@@ -1,2 +1,4 @@
 /target
+/bin
+/test-tmp
 **/*.rs.bk
