@@ -285,9 +285,9 @@ GUI_SCROLLBAR_THUMB_SPRITE :: 40
 GUI_SCROLLBAR_GAP :: 17
 GUI_LISTBOX_SELECTED_FONT_STYLE :: "Font Orange"
 GUI_LISTBOX_HOVER_FONT_STYLE :: "Font White"
-// The hovered row keeps the white fill and changes only its outline to the red
-// tone of the red font palette (Palette_Font_Red entry 60 = 126,0,0).
-GUI_LISTBOX_HOVER_OUTLINE :: rl.Color{126, 0, 0, 255}
+// Hovered text keeps the white fill and changes only its outline to the red tone of
+// the red font palette (Palette_Font_Red entry 60 = 126,0,0).
+GUI_HOVER_OUTLINE :: rl.Color{126, 0, 0, 255}
 
 // Every GUI control declares its font name as its second argument.
 gui_control_font_name :: proc(field: ^Definition_Field) -> string {
@@ -876,7 +876,7 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 		if first_row + i == selected {
 			style = GUI_LISTBOX_SELECTED_FONT_STYLE
 		} else if hovered, hovered_ok := gui_listbox_row_at_pointer(view); hovered_ok && hovered == first_row + i {
-			outline = GUI_LISTBOX_HOVER_OUTLINE
+			outline = GUI_HOVER_OUTLINE
 		}
 		draw_gui_text(row_font, style, gui_display_text(row.name), row_rectangle, scale, rl.Vector2{}, Gui_Text_Vertical.Centre, outline)
 	}
@@ -1167,14 +1167,24 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 		vertical := Gui_Text_Vertical.Centre
 		_ = text_inset
 		font_name := gui_control_font_name(field)
+		// Every menu label reacts to the pointer: the outline turns red while the
+		// fill stays white, the same treatment the list rows use.
+		hover_outline := rl.Color{}
+		if field.key == "GUI_BUTTON" && view.pointer_enabled {
+			if view.pointer.x >= rectangle.x && view.pointer.x < rectangle.x + rectangle.width &&
+			   view.pointer.y >= rectangle.y && view.pointer.y < rectangle.y + rectangle.height {
+				hover_outline = GUI_HOVER_OUTLINE
+			}
+		}
 		if outline, enabled := gui_text_outline_style(field); enabled {
 			x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, vertical)
 			if size >= 1 {
 				_, outline_color := gui_text_colors(outline)
+				if hover_outline.a != 0 { outline_color = hover_outline }
 				draw_gui_text_outline(text, x, y, size, spacing, outline_color)
 			}
 		}
-		draw_gui_text(font_name, font_style, text, rectangle, scale, offset, vertical)
+		draw_gui_text(font_name, font_style, text, rectangle, scale, offset, vertical, hover_outline)
 	}
 }
 

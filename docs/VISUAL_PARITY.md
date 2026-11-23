@@ -509,7 +509,10 @@ inspection aids rather than an automated assertion.
 
 Screenshot 64 shows the pointer hovering "Tutorial 4" while "Tutorial 1" is
 selected: the hovered row keeps the white fill but its outline turns red, the
-selected row is orange, the rest keep the grey outline.
+selected row is orange, the rest keep the grey outline. The same treatment applies
+to every menu label (`GUI_BUTTON`): hovering "Single Player" on the Main Menu or
+"Tutorial" on the Singleplayer menu changes 664 outline pixels to the red tone and
+none without the pointer.
 Screenshot 65 shows the same screen after clicking "Tutorial 4": the orange
 selection moves to Tutorial 4 and the parchment panel shows Tutorial 4's own map
 preview. The viewer now matches both states: rows resolve through the white/grey, white/red-outline and orange ramps
