@@ -49,10 +49,19 @@ python tools/compare_captures.py test-tmp/gui-network-original-800.png     test-
 
 With the pointer fixed inside `MainMenu Multi` (declared rectangle
 46,405,59,68) the record is: overall mean absolute difference 5.48, shield
-region 10.91 (bright coverage 641 reference vs 1341 current). The reference is a
-1.8x LANCZOS downscale of a 1440x1080 game area while the current capture is 1:1,
-so per-region differences are dominated by resampling and edge softness rather
-than by artwork or placement.
+region 10.91 (bright coverage 641 reference vs 1341 current), Viking region 7.60.
+The reference is a 1.8x LANCZOS downscale of a 1440x1080 game area while the
+current capture is 1:1, so per-region differences are dominated by resampling and
+edge softness rather than by artwork or placement. The Viking region difference
+also shows the captured menu and the viewer use the same static Pause1 pose.
+
+Moving the fixed pointer from `MainMenu Multi` to `MainMenu Credits`
+(62,474,49,54) changes only those two controls: overall difference between the
+two viewer captures is 0.28, the Multi region drops from 225 to 17 bright pixels
+and the Credits region rises from 46 to 77. Hover routing is therefore
+per-control; the original reference capture only ever shows `Multi` hovered, so
+other controls' hover artwork is verified by routing, not by an original
+capture.
 
 ## Checklist
 
