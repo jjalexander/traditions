@@ -516,3 +516,73 @@ gui_screen_filter_matches_names_case_insensitively :: proc(t: ^testing.T) {
 	testing.expect(t, !gui_name_matches("Main Screen", "Main Screen Extra"))
 	testing.expect(t, !gui_name_matches("Main Screen", ""))
 }
+
+@(test)
+scenario_rows_read_installed_map_text_files :: proc(t: ^testing.T) {
+	lines := make([dynamic]Cif_Line, context.allocator)
+	defer delete(lines)
+	append(&lines,
+		Cif_Line{kind = 1, text = "text"},
+		Cif_Line{kind = 2, text = "sn 0 \"Bone Valley\""},
+		Cif_Line{kind = 2, text = "s \"A valley full of bones.\""},
+		Cif_Line{kind = 2, text = "sn 10 \"Viking\""},
+		Cif_Line{kind = 2, text = "s \"Ralf\""},
+	)
+	data := make_cif_text_fixture(lines[:])
+	defer delete(data)
+	definition, error := parse_definition(data[:])
+	defer destroy_definition(&definition)
+	testing.expect_value(t, error, Definition_Error.None)
+	name, description, ok := scenario_row_from_definition(&definition)
+	testing.expect(t, ok)
+	testing.expect_value(t, name, "Bone Valley")
+	testing.expect_value(t, description, "A valley full of bones.")
+}
+
+@(test)
+palette_buttons_declare_their_board_artwork :: proc(t: ^testing.T) {
+	field := Definition_Field{key = "GUI_PALETTEBUTTON"}
+	field.args = make([dynamic]string, 17)
+	defer delete(field.args)
+	values := [17]string{
+		"Campaign Segment", "Papyrus16_NoBackground", "165", "0", "545", "479",
+		"Campaign", "Campaign", "0", "", "GUI/Graphics/Gui_Campaign1_packed.bmd",
+		"65535", "3", "2501", "Campaign", "MenuSet", "1",
+	}
+	for value, index in values { field.args[index] = value }
+	library, sprite, ok := gui_palette_button(&field)
+	testing.expect(t, ok)
+	testing.expect_value(t, library, "GUI/Graphics/Gui_Campaign1_packed.bmd")
+	testing.expect_value(t, sprite, 3)
+
+	// Missing arguments stay unresolved instead of guessing artwork.
+	short := Definition_Field{key = "GUI_PALETTEBUTTON"}
+	short.args = make([dynamic]string, 5)
+	defer delete(short.args)
+	_, _, ok = gui_palette_button(&short)
+	testing.expect(t, !ok)
+}
+
+@(test)
+menu_text_sizes_come_from_declared_font_names_on_multiples_of_ten :: proc(t: ^testing.T) {
+	testing.expect_value(t, gui_font_size("Papyrus20_NoBackground"), 20)
+	testing.expect_value(t, gui_font_size("Papyrus16_NoBackground"), 20)
+	testing.expect_value(t, gui_font_size("Papyrus8_NoBackground"), 10)
+	testing.expect_value(t, gui_font_size("Papyrus24_NoBackground"), 20)
+	// Names without a declared size fall back to the default text size.
+	testing.expect_value(t, gui_font_size("Headline"), GUI_DEFAULT_TEXT_SIZE)
+	testing.expect_value(t, gui_text_size_step(13), 10)
+	testing.expect_value(t, gui_text_size_step(15), 20)
+	testing.expect_value(t, gui_text_size_step(3), 10)
+}
+
+@(test)
+beginner_scenario_rows_carry_the_beginner_marker :: proc(t: ^testing.T) {
+	row := Gui_Scenario_Row{name = "Bone Valley  (for beginners)"}
+	testing.expect(t, scenario_row_is_beginner(row))
+	row = Gui_Scenario_Row{name = "Bone Valley"}
+	testing.expect(t, !scenario_row_is_beginner(row))
+	// Only the declared Beginner Scenarios screen filters the installed texts.
+	testing.expect(t, gui_screen_lists_beginner_scenarios("Select Easy Map Screen"))
+	testing.expect(t, !gui_screen_lists_beginner_scenarios("Select Campaign Screen"))
+}

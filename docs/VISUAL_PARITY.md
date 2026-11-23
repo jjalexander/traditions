@@ -291,17 +291,77 @@ that same authored art.
   not replicate it (user-approved exception); the documented 68x38 projection is
   kept. Terrain colour and composition otherwise match the supplied in-game
   capture, and there are no uncovered cell margins.
-* Scenario lists, the scenario scrollbar, the parchment map thumbnail, the
-  campaign map painting, its marker and the wrapped briefing caption are drawn
-  from scenario/campaign data rather than declared control artwork. The viewer
-  renders the surrounding GUI but not that content; this is campaign/scenario
-  presentation, which is outside the current engine scope.
+* Scenario list rows are drawn from the installed `data_m\*txt.cif` texts: the
+  Beginner Scenarios list is exactly the installed rows whose declared name
+  carries the `(for beginners)` marker (`f_003`, `f_005`, `f_008`, `f_010`,
+  `f_011`), ordered by name. The original list membership is therefore derived
+  from installed data, not compiled into the executable. The campaign board's
+  paintings, its marker and the wrapped briefing caption come from runtime
+  campaign state (the original chooses the active campaign segment); the viewer
+  shows one declared segment at a time as explicit inspection state.
 * Landscape animation now uses the same 71 ms animation clock as the GUI
   sequences instead of an arbitrary 8 Hz cadence, and map smoke captures pin
   that clock so they are byte-identical between runs; the original landscape
   cadence has not been measured against a capture.
 * Derived remap tables have no side-by-side capture; the sprite inspector shows
   remap results but the original derived-remap visuals are not compared.
+
+## Singleplayer campaign menu pass
+
+This pass narrows the target to the singleplayer campaign menu and replaces the
+original glyph faces with raylib's built-in default font.
+
+* Font substitution: menu text is drawn with raylib's default font. The declared
+  control font name still supplies the pixel size (`Papyrus20_NoBackground` ->
+  20), sizes stay on multiples of ten like the viewer chrome (`Papyrus8` -> 10,
+  `Papyrus16` -> 20, the `Headline` plaque face -> 30), and labels are centred
+  vertically inside their declared control rectangle (a 60 px-high menu button
+  puts its label top at +23, matching the reference rows). Glyph shapes, letter
+  spacing and the original faces' baked shading are therefore not reproduced,
+  and text-shape differences in the comparisons below are expected rather than
+  defects.
+* Text colour follows the reference artwork: white fill with a grey outline for
+  ordinary labels and list rows, the orange ramp for the selected row, and the
+  declared `Font Outline` pass drawn as an outline colour under the fill. The
+  listbox's declared `Default` palette ramps from light edges to dark cores for
+  graphics shading, which inverts text, so list rows resolve through the
+  `Font White` / `Font Orange` ramps that every text control on the screen
+  declares.
+* Bitmap-button artwork is centred in its declared rectangle: the ordinary
+  sprite is smaller than the rect while the pressed sprite fills it, so centring
+  keeps every state on the same plaque (measured +5,+5 offsets otherwise). The
+  shield ornaments now match the reference plaque positions.
+* The campaign board is drawn from `Gui_Campaign1_packed.bmd` sprite 1 through
+  the palette its segment buttons declare (`Campaign`), so the authored parchment
+  is no longer recoloured by the field's own `Default` style.
+
+### Recorded comparisons (campaign menu)
+
+```sh
+./bin/traditions.exe --game <path> --smoke-test gui --gui-screen "Singleplayer"
+./bin/traditions.exe --game <path> --smoke-test gui --gui-screen "Select Campaign"
+./bin/traditions.exe --game <path> --smoke-test gui --gui-screen "Select Easy Map"
+python tools/compare_captures.py test-tmp/ref-singleplayer-800.png test-tmp/gui-singleplayer-current.png
+```
+
+| Screen | Overall mean abs diff | Changed > 24 | Title region | Notes |
+| --- | --- | --- | --- | --- |
+| Singleplayer | 7.56 | 5.65% | 31.82 | rows, ornaments and title align; glyph shapes differ |
+| Select Campaign | 9.69 | 7.98% | 34.07 | board, plaque, Viking; board frame still differs |
+| Beginner Scenarios | 12.59 | 12.00% | 39.09 | rows and order match; text is wider than the original face |
+
+Label positions were checked against the captures directly: menu button rows sit
+at the same y as the reference rows (button top + 23), the Beginner Scenarios
+rows keep the reference 30 px pitch, and the plaque headings are centred in the
+76 px-high title rectangle. The plaque title region still scores worst because
+raylib's default face is thicker than the original outlined face; that is the
+documented font substitution, not a placement error.
+
+Known deltas still open in this pass: the campaign board's outer wooden frame
+and chains, the parchment header panel at the top-left of the Beginner
+Scenarios screen, the campaign briefing caption (runtime text) and the scenario
+scrollbar. They are being worked in the campaign-menu-content task; none of them
+is claimed as matched yet.
 
 ## Review rule
 

@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:strings"
 import rl "vendor:raylib"
 
 Gui_Palette :: struct {
@@ -31,12 +32,14 @@ Gui_Graphic :: struct {
 	width, height: int,
 }
 
-Gui_Font_Style :: struct {
-	font: string,
-	style: string,
-	glyphs: Bmd_Textures,
-	line_height: int,
-	valid: bool,
+// One row of an installed map's text file (`data_m/*_txt.cif`): the scenario
+// name, its tooltip/description and the source entry. Listboxes are filled at
+// runtime by the original; these installed texts are the declared source for
+// the strings they display.
+Gui_Scenario_Row :: struct {
+	name:        string,
+	description: string,
+	source:      string,
 }
 
 GUI_ANIMATION_FRAME_SECONDS :: ANIMATION_FRAME_SECONDS
@@ -68,7 +71,6 @@ Gui_View :: struct {
 	has_active_palette: bool,
 	backgrounds: [dynamic]Gui_Background,
 	graphics: [dynamic]Gui_Graphic,
-	font_styles: [dynamic]Gui_Font_Style,
 	error: Render_Error,
 	unresolved: int,
 	viking_kind: int,
@@ -78,6 +80,12 @@ Gui_View :: struct {
 	// hover for inspection; zero means "normal unless the pointer is inside the
 	// control", and pointer_enabled keeps deterministic captures normal.
 	control_state: int,
+	// Campaign board segment and scenario row selection are viewer inspection
+	// state; the original derives both from campaign progress and map data.
+	campaign_segment: int,
+	campaign_button_count: int,
+	scenarios: [dynamic]Gui_Scenario_Row,
+	scenario_selected: int,
 	pointer_enabled: bool,
 	pointer: rl.Vector2,
 	pointer_down: bool,
@@ -111,7 +119,6 @@ load_gui_view :: proc(assets: ^Render_Assets, allocator := context.allocator) ->
 	view.palettes = make([dynamic]Gui_Palette, allocator)
 	view.backgrounds = make([dynamic]Gui_Background, allocator)
 	view.graphics = make([dynamic]Gui_Graphic, allocator)
-	view.font_styles = make([dynamic]Gui_Font_Style, allocator)
 	palette_bytes, palette_found := render_asset_bytes(assets, GUI_SYSTEM_PALETTE_PATH)
 	if !palette_found { view.error = .Missing_Asset; return view }
 	palette_image, palette_error := parse_pcx(palette_bytes, context.temp_allocator)
@@ -133,6 +140,7 @@ load_gui_view :: proc(assets: ^Render_Assets, allocator := context.allocator) ->
 	for &section, i in gui.definition.sections {
 		if section.kind == "GUI_SCREEN" { append(&view.screens, i) }
 	}
+	view.scenarios = load_gui_scenarios(assets, allocator)
 	return view
 }
 
@@ -142,8 +150,6 @@ destroy_gui_view :: proc(view: ^Gui_View) {
 		view.layer = rl.RenderTexture{}
 		view.layer_width, view.layer_height = 0, 0
 	}
-	for &style in view.font_styles { destroy_bmd_textures(&style.glyphs) }
-	delete(view.font_styles)
 	for &graphic in view.graphics { unload_texture(&graphic.texture) }
 	delete(view.graphics)
 	for &font in view.fonts { destroy_fnt(&font.font) }
@@ -154,9 +160,94 @@ destroy_gui_view :: proc(view: ^Gui_View) {
 	delete(view.backgrounds)
 	delete(view.palettes)
 	delete(view.screens)
+	for &row in view.scenarios {
+		delete(row.name)
+		delete(row.description)
+		delete(row.source)
+	}
+	delete(view.scenarios)
 	if view.has_language { destroy_language_table(&view.language) }
 	destroy_gui(&view.gui)
 	view^ = Gui_View{}
+}
+
+// scenario_row_from_definition reads the `sn 0 "<name>"` and first `s
+// "<description>"` fields that every installed map text file declares.
+scenario_row_from_definition :: proc(definition: ^Definition) -> (name, description: string, ok: bool) {
+	for &section in definition.sections {
+		for &field in section.fields {
+			if field.key == "sn" && len(field.args) == 2 && field.args[0] == "0" { name = field.args[1] }
+			if field.key == "s" && len(field.args) == 1 && name != "" && description == "" { description = field.args[0] }
+		}
+	}
+	return name, description, name != ""
+}
+
+// load_gui_scenarios collects the scenario rows installed under data_m. The
+// list order is the original entry order, which keeps the viewer stable.
+// The Beginner Scenarios screen lists the installed scenario texts whose declared
+// name carries the beginner marker; the original membership is not compiled into
+// the executable but written into those files. Screen identity comes from the
+// declared section name.
+SCENARIO_BEGINNER_MARKER :: "(for beginners)"
+GUI_LISTBOX_FONT_STYLE :: "Font White"
+GUI_LISTBOX_SELECTED_FONT_STYLE :: "Font Orange"
+
+// Every GUI control declares its font name as its second argument.
+gui_control_font_name :: proc(field: ^Definition_Field) -> string {
+	if len(field.args) > 1 { return field.args[1] }
+	return ""
+}
+
+gui_screen_lists_beginner_scenarios :: proc(name: string) -> bool {
+	low := strings.to_lower(name, context.temp_allocator)
+	return strings.contains(low, "easy map")
+}
+
+scenario_row_is_beginner :: proc(row: Gui_Scenario_Row) -> bool {
+	if row.name == "" { return false }
+	low := strings.to_lower(row.name, context.temp_allocator)
+	return strings.contains(low, SCENARIO_BEGINNER_MARKER)
+}
+
+load_gui_scenarios :: proc(assets: ^Render_Assets, allocator := context.allocator) -> [dynamic]Gui_Scenario_Row {
+	rows := make([dynamic]Gui_Scenario_Row, 0, 16, allocator)
+	for entry in assets.maps.entries {
+		low := strings.to_lower(entry.name, context.temp_allocator)
+		if !strings.has_suffix(low, ".cif") || !strings.has_suffix(low, "txt.cif") { continue }
+		bytes, found := archive_read(&assets.maps, entry.name)
+		if !found { continue }
+		definition, error := parse_definition(bytes)
+		if error != .None { continue }
+		name, description, ok := scenario_row_from_definition(&definition)
+		if ok {
+			append(&rows, Gui_Scenario_Row{
+				name = strings.clone(name, allocator),
+				description = strings.clone(description, allocator),
+				source = strings.clone(entry.name, allocator),
+			})
+		}
+		destroy_definition(&definition)
+	}
+	// Stable name order so captures and tests do not depend on archive order.
+	for i in 1 ..< len(rows) {
+		value := rows[i]
+		j := i
+		for j > 0 && strings.compare(rows[j - 1].name, value.name) > 0 {
+			rows[j] = rows[j - 1]
+			j -= 1
+		}
+		rows[j] = value
+	}
+	return rows
+}
+
+// gui_palette_button reads the declared board artwork of a campaign segment.
+gui_palette_button :: proc(field: ^Definition_Field) -> (library: string, sprite: int, ok: bool) {
+	if field == nil || len(field.args) < 13 { return "", 0, false }
+	library = field.args[10]
+	sprite, ok = definition_integer(field.args[12])
+	return library, sprite, ok && library != ""
 }
 
 gui_style_path :: proc(gui: ^Gui, name: string) -> (string, bool, bool) {
@@ -319,6 +410,36 @@ draw_gui_graphic :: proc(graphic: ^Gui_Graphic, x, y: f32, scale: f32, center :=
 	rl.DrawTextureEx(graphic.texture, position, 0, scale, rl.WHITE)
 }
 
+// gui_custom_field_is_board reports whether a custom field declares full-board
+// artwork. The campaign board overlaps its own title plaque, so board sprites
+// are drawn as a background layer before the remaining controls.
+gui_custom_field_is_board :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Definition_Field) -> bool {
+	if field == nil || len(field.args) < 12 { return false }
+	if field.key != "GUI_FIELD_CUSTOM" && field.key != "GUI_FIELD_CUSTOM_O" { return false }
+	sprite, ok := definition_integer(field.args[11])
+	if !ok { return false }
+	index, loaded := gui_graphic(view, assets, field.args[10], sprite, field.args[6])
+	if !loaded { return false }
+	graphic := view.graphics[index]
+	// Board artwork spans most of the 800x600 screen (540x479); title plaques and
+	// icons are much smaller even when they are wide.
+	return graphic.width >= 400 && graphic.height >= 300
+}
+
+// draw_gui_graphic_fitted fits a GUI sprite inside its declared rectangle.
+// Custom-field hotspots are -(sprite width/2), -(sprite height/2) for centred
+// icons and small offsets for full-board sprites, so centring the sprite in the
+// rectangle reproduces both cases; palette-button map fragments instead use
+// their hotspots as offsets from the board origin.
+draw_gui_graphic_fitted :: proc(graphic: ^Gui_Graphic, rectangle: rl.Rectangle, scale: f32) {
+	if graphic.texture.id == 0 { return }
+	position := rl.Vector2{
+		rectangle.x + (rectangle.width - f32(graphic.width) * scale) / 2,
+		rectangle.y + (rectangle.height - f32(graphic.height) * scale) / 2,
+	}
+	rl.DrawTextureEx(graphic.texture, position, 0, scale, rl.WHITE)
+}
+
 gui_named_font :: proc(view: ^Gui_View, path: string) -> (^Fnt_File, bool) {
 	for &named in view.fonts {
 		if entry_name_equal(named.name, path) { return &named.font, true }
@@ -326,69 +447,89 @@ gui_named_font :: proc(view: ^Gui_View, path: string) -> (^Fnt_File, bool) {
 	return nil, false
 }
 
-gui_font_style :: proc(view: ^Gui_View, assets: ^Render_Assets, font_path, style: string) -> (int, bool) {
-	for cached, i in view.font_styles {
-		if entry_name_equal(cached.font, font_path) && entry_name_equal(cached.style, style) {
-			if !cached.valid { view.unresolved += 1 }
-			return i, cached.valid
+// Declared GUI font names carry the pixel size of the face they name
+// ("Papyrus16_NoBackground" -> 16). Menu text is drawn with raylib's own default
+// font: the declared sizes and control rectangles still drive placement, while
+// original FNT glyph shapes are not reproduced this pass. Text sizes stay on
+// multiples of ten like the viewer chrome.
+GUI_DEFAULT_TEXT_SIZE :: 20
+GUI_TITLE_TEXT_SIZE :: 30
+GUI_TEXT_SIZE_STEP :: 10
+
+gui_font_size :: proc(path: string, fallback := GUI_DEFAULT_TEXT_SIZE) -> int {
+	low := strings.to_lower(path, context.temp_allocator)
+	for i := 0; i < len(low); i += 1 {
+		if low[i] < '0' || low[i] > '9' { continue }
+		start := i
+		end := i
+		for end < len(low) && low[end] >= '0' && low[end] <= '9' { end += 1 }
+		if value, ok := definition_integer(low[start:end]); ok && value > 0 && value <= 96 {
+			return gui_text_size_step(value)
 		}
+		i = end
 	}
-	entry := Gui_Font_Style{font = font_path, style = style}
-	append(&view.font_styles, entry)
-	result := len(view.font_styles) - 1
-	font, exists := gui_named_font(view, font_path)
-	if !exists {
-		found, error := find_gui_fnt(&assets.data, &view.fonts, font_path)
-		if !found || error != .None { view.unresolved += 1; return result, false }
-		font, _ = gui_named_font(view, font_path)
-	}
-	palette_index, palette_found := gui_cached_palette(view, assets, style)
-	if !palette_found { view.unresolved += 1; return result, false }
-	glyphs := Bmd_Textures{
-		textures = make([dynamic]rl.Texture, len(font.glyphs)),
-		hotspots = make([dynamic]Terrain_Point, len(font.glyphs)),
-		widths = make([dynamic]int, len(font.glyphs)),
-		heights = make([dynamic]int, len(font.glyphs)),
-	}
-	for &glyph, i in font.glyphs {
-		glyphs.textures[i] = upload_palette_pixels(glyph.width, glyph.height, glyph.pixels, &view.palettes[palette_index])
-		glyphs.hotspots[i] = Terrain_Point{int(glyph.hotspot_x), int(glyph.hotspot_y)}
-		glyphs.widths[i] = glyph.width
-		glyphs.heights[i] = glyph.height
-	}
-	view.font_styles[result].glyphs = glyphs
-	view.font_styles[result].line_height = font.line_height
-	view.font_styles[result].valid = true
-	return result, true
+	return gui_text_size_step(fallback)
 }
 
-draw_gui_text :: proc(style: ^Gui_Font_Style, text: string, rectangle: rl.Rectangle, scale: f32, offset := rl.Vector2{}) {
-	width := gui_font_text_width(style.glyphs.widths[:], text)
-	x := f32(rectangle.x) + (f32(rectangle.width) - f32(width) * scale) / 2 + offset.x * scale
-	// FNT hotspot_y is the glyph's offset below the common text origin, not
-	// an ascent subtracted from a baseline. Original font20 M (height 26,
-	// Y=13) and n (height 13, Y=24) consequently share nearly the same bottom.
-	// The original GUI wrapper receives the common text origin directly; it
-	// does not centre the font vertically within the control rectangle.
-	text_origin := rectangle.y + offset.y * scale
-	for i in 0 ..< len(text) {
-		value := text[i]
-		advance := gui_font_advance(style.glyphs.widths[:], value)
-		// Whitespace borrows glyph slot 0x49 for its advance but does not draw
-		// that glyph. Other source bytes use their normal FNT slot directly.
-		if value == ' ' || value == '\t' {
-			x += f32(advance) * scale
-			continue
+// The plaque headings declare the "Headline" face rather than a digit-sized
+// Papyrus name; the reference headings are twice the body height.
+gui_font_is_headline :: proc(path: string) -> bool {
+	return strings.contains(strings.to_lower(path, context.temp_allocator), "headline")
+}
+
+// Declared sizes and the viewer chrome stay on multiples of ten.
+gui_text_size_step :: proc(value: int) -> int {
+	stepped := ((value + GUI_TEXT_SIZE_STEP / 2) / GUI_TEXT_SIZE_STEP) * GUI_TEXT_SIZE_STEP
+	return clamp(stepped, GUI_TEXT_SIZE_STEP, 90)
+}
+
+// Text colours follow the reference artwork: white fill with a grey outline for
+// ordinary labels and headlines, the orange ramp for the selected row.
+gui_text_colors :: proc(style: string) -> (fill, outline: rl.Color) {
+	low := strings.to_lower(style, context.temp_allocator)
+	switch {
+	case strings.contains(low, "orange"):
+		return rl.Color{196, 134, 32, 255}, rl.Color{58, 38, 10, 255}
+	case strings.contains(low, "grey"), strings.contains(low, "gray"):
+		return rl.Color{205, 205, 205, 255}, rl.Color{70, 70, 70, 255}
+	case strings.contains(low, "black"):
+		return rl.Color{40, 40, 40, 255}, rl.Color{200, 200, 200, 255}
+	}
+	return rl.WHITE, rl.Color{128, 120, 110, 255}
+}
+
+gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, scale: f32, offset: rl.Vector2, center_vertical := false) -> (x, y, size, spacing: f32) {
+	size = f32(gui_font_size(font_name, gui_font_is_headline(font_name) ? GUI_TITLE_TEXT_SIZE : GUI_DEFAULT_TEXT_SIZE)) * scale
+	if size < 1 { return }
+	spacing = size / 10
+	measured := rl.MeasureTextEx(rl.GetFontDefault(), strings.unsafe_string_to_cstring(text), size, spacing)
+	x = f32(rectangle.x) + (f32(rectangle.width) - measured.x) / 2 + offset.x * scale
+	// Controls centre their label inside the declared rectangle: the original
+	// menu rows sit 23 px below a 60 px-high button rect, which is exactly the
+	// centred position (measured against the supplied captures).
+	top := f32(rectangle.y)
+	if center_vertical { top += (f32(rectangle.height) - measured.y) / 2 }
+	y = top + offset.y * scale
+	return
+}
+
+draw_gui_text :: proc(font_name, style_name: string, text: string, rectangle: rl.Rectangle, scale: f32, offset := rl.Vector2{}, center_vertical := false) {
+	if text == "" { return }
+	x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, center_vertical)
+	if size < 1 { return }
+	_, outline := gui_text_colors(style_name)
+	draw_gui_text_outline(text, x, y, size, spacing, outline)
+	fill, _ := gui_text_colors(style_name)
+	rl.DrawTextEx(rl.GetFontDefault(), strings.unsafe_string_to_cstring(text), rl.Vector2{x, y}, size, spacing, fill)
+}
+
+draw_gui_text_outline :: proc(text: string, x, y, size, spacing: f32, outline: rl.Color) {
+	thickness := max(f32(1), size / 12)
+	for dy in ([3]f32{-thickness, 0, thickness}) {
+		for dx in ([3]f32{-thickness, 0, thickness}) {
+			if dx == 0 && dy == 0 { continue }
+			rl.DrawTextEx(rl.GetFontDefault(), strings.unsafe_string_to_cstring(text), rl.Vector2{x + dx, y + dy}, size, spacing, outline)
 		}
-		slot := gui_text_glyph_slot(value)
-		if slot >= 0 && slot < len(style.glyphs.textures) {
-			texture := style.glyphs.textures[slot]
-			if texture.id != 0 {
-				hotspot := style.glyphs.hotspots[slot]
-				rl.DrawTextureEx(texture, rl.Vector2{x + f32(hotspot.x) * scale, text_origin + f32(hotspot.y) * scale}, 0, scale, rl.WHITE)
-			}
-		}
-		x += f32(advance) * scale
 	}
 }
 
@@ -493,7 +634,44 @@ draw_gui_viking :: proc(view: ^Gui_View, assets: ^Render_Assets, origin: rl.Vect
 	rl.EndScissorMode()
 }
 
-draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Definition_Field, origin: rl.Vector2, scale: f32) {
+// draw_gui_listbox_rows renders installed scenario rows inside a declared
+// listbox. Row spacing comes from the control's own declaration (the beginner
+// listbox declares 30) and the selected row uses the Font Orange style, whose
+// palette matches the highlighted row colour in the original capture.
+draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Definition_Field, rectangle: rl.Rectangle, scale: f32, beginner_only := false) {
+	if len(view.scenarios) == 0 || len(field.args) < 8 { return }
+	// Row spacing comes from the control's own declaration (the beginner listbox
+	// declares 30) and the declared font name supplies the text size.
+	row_spacing := 30
+	if value, ok := definition_integer(field.args[10]); ok && value > 0 { row_spacing = value }
+	row_height := f32(row_spacing) * scale
+	if row_height <= 0 { return }
+	first_offset := f32(row_spacing) * scale / 3
+	visible := int(rectangle.height / row_height)
+	if visible <= 0 { return }
+	row_font := gui_control_font_name(field)
+	visible_rows := make([dynamic]int, 0, len(view.scenarios), context.temp_allocator)
+	for row, index in view.scenarios {
+		if beginner_only && !scenario_row_is_beginner(row) { continue }
+		append(&visible_rows, index)
+	}
+	for i in 0 ..< min(visible, len(visible_rows)) {
+		row := &view.scenarios[visible_rows[i]]
+		row_rectangle := rl.Rectangle{
+			x = rectangle.x,
+			y = rectangle.y + first_offset + f32(i) * row_height,
+			width = rectangle.width,
+			height = row_height,
+		}
+		// The selected row uses the orange ramp; every other row uses the white
+		// fill with a grey outline, matching the reference list.
+		style := GUI_LISTBOX_FONT_STYLE
+		if i == view.scenario_selected { style = GUI_LISTBOX_SELECTED_FONT_STYLE }
+		draw_gui_text(row_font, style, row.name, row_rectangle, scale)
+	}
+}
+
+draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Definition_Field, origin: rl.Vector2, scale: f32, palette_ordinal: int, style_override := "", beginner_only := false) {
 	coordinate_at := 2
 	remap_at := 6
 	if field.key == "GUI_SLIDER" { coordinate_at = 1; remap_at = 5 }
@@ -506,6 +684,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 	rectangle := rl.Rectangle{origin.x + f32(x) * scale, origin.y + f32(y) * scale, f32(w) * scale, f32(h) * scale}
 	graphics_style := field.args[remap_at]
 	font_style := field.args[remap_at + 1]
+	if style_override != "" { graphics_style = style_override }
 	if field.key != "GUI_SLIDER" { draw_gui_layout(view, assets, field, rectangle, scale, graphics_style) }
 	if field.key == "GUI_FIELD_CUSTOM" || field.key == "GUI_FIELD_CUSTOM_O" {
 		// Compiled cursor hotspots own the mouse artwork, not a menu graphic.
@@ -514,10 +693,23 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 			if ok {
 				index, loaded := gui_graphic(view, assets, field.args[10], sprite, graphics_style)
 				if loaded {
-					draw_gui_graphic(&view.graphics[index], rectangle.x + rectangle.width / 2, rectangle.y + rectangle.height / 2, scale, true)
+					draw_gui_graphic_fitted(&view.graphics[index], rectangle, scale)
 				}
 			}
 		}
+	} else if field.key == "GUI_PALETTEBUTTON" {
+		// Campaign board artwork: one declared painting per segment. The active
+		// segment is viewer inspection state, so only that painting is drawn.
+		if palette_ordinal == view.campaign_segment {
+			if library, sprite, ok := gui_palette_button(field); ok {
+				index, loaded := gui_graphic(view, assets, library, sprite, graphics_style)
+				// Segment fragments are positioned on the board by their signed
+				// hotspot, exactly like the custom-field title/board sprites.
+				if loaded { draw_gui_graphic(&view.graphics[index], rectangle.x, rectangle.y, scale, true) }
+			}
+		}
+	} else if field.key == "GUI_LISTBOX" {
+		draw_gui_listbox_rows(view, assets, field, rectangle, scale, beginner_only)
 	} else if field.key == "GUI_BITMAPBUTTON" || field.key == "GUI_BITMAPBUTTON_O" {
 		if len(field.args) >= 11 {
 			pointer := view.pointer
@@ -535,7 +727,10 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 					}
 				}
 				index, loaded := gui_graphic(view, assets, library, sprite, graphics_style, state)
-				if loaded { draw_gui_graphic(&view.graphics[index], rectangle.x, rectangle.y, scale) }
+				// The ordinary button sprite is smaller than the declared rect while
+				// the pressed sprite fills it, so centring the sprite in the rect keeps
+				// every state on the same plaque (measured +5,+5 offsets otherwise).
+				if loaded { draw_gui_graphic_fitted(&view.graphics[index], rectangle, scale) }
 			}
 		}
 	}
@@ -546,23 +741,20 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 			view.unresolved += 1
 			return
 		}
-		layout, found := find_gui_layout(&view.gui, field.args[1])
-		if found {
-			text_inset := gui_layout_text_inset(layout)
-			style_index, ok := gui_font_style(view, assets, layout.font, font_style)
-			if ok {
-				if outline, enabled := gui_text_outline_style(field); enabled {
-					outline_index, outline_ok := gui_font_style(view, assets, layout.font, outline)
-					if outline_ok {
-						for pass in 0 ..< 4 {
-							x, y, _ := gui_text_outline_offset(pass)
-							draw_gui_text(&view.font_styles[outline_index], text, rectangle, scale, rl.Vector2{f32(x), f32(y + text_inset)})
-						}
-					}
-				}
-				draw_gui_text(&view.font_styles[style_index], text, rectangle, scale, rl.Vector2{0, f32(text_inset)})
+		text_inset := 0
+		if layout, found := find_gui_layout(&view.gui, field.args[1]); found {
+			text_inset = gui_layout_text_inset(layout)
+		}
+		offset := rl.Vector2{0, f32(text_inset)}
+		font_name := gui_control_font_name(field)
+		if outline, enabled := gui_text_outline_style(field); enabled {
+			x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, true)
+			if size >= 1 {
+				_, outline_color := gui_text_colors(outline)
+				draw_gui_text_outline(text, x, y, size, spacing, outline_color)
 			}
 		}
+		draw_gui_text(font_name, font_style, text, rectangle, scale, offset, true)
 	}
 }
 
@@ -621,9 +813,30 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 	// The common Viking is a background layer. MainMenu bitmap-button controls
 	// occupy the shield ornament positions and must be composed on top of it.
 	if common_menu_background { draw_gui_viking(view, assets, rl.Vector2{}, width, height, 1) }
+	// Full-board artwork shares the palette that the screen's segment buttons
+	// declare; drawing it through the field's own style would recolour the
+	// authored parchment.
+	board_style := ""
 	for &field in section.fields {
-		if is_gui_control(field.key) { draw_gui_control(view, assets, &field, rl.Vector2{}, 1) }
+		if field.key == "GUI_PALETTEBUTTON" && len(field.args) > 6 { board_style = field.args[6]; break }
 	}
+	for &field in section.fields {
+		if gui_custom_field_is_board(view, assets, &field) {
+			draw_gui_control(view, assets, &field, rl.Vector2{}, 1, -1, board_style)
+		}
+	}
+	beginner_only := gui_screen_lists_beginner_scenarios(name)
+	palette_ordinal := 0
+	for &field in section.fields {
+		if gui_custom_field_is_board(view, assets, &field) { continue }
+		if field.key == "GUI_PALETTEBUTTON" {
+			if is_gui_control(field.key) { draw_gui_control(view, assets, &field, rl.Vector2{}, 1, palette_ordinal) }
+			palette_ordinal += 1
+			continue
+		}
+		if is_gui_control(field.key) { draw_gui_control(view, assets, &field, rl.Vector2{}, 1, -1, "", beginner_only) }
+	}
+	view.campaign_button_count = palette_ordinal
 	rl.EndTextureMode()
 	// Composed at the declared 800x600 resolution and blitted once, so pixels
 	// land like the original display path instead of being re-rasterised at the

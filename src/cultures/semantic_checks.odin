@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:strings"
 
 installation_archive :: proc(installation: ^Installation, name: string) -> (Archive, Archive_Error) {
 	for path in installation.archive_paths {
@@ -143,6 +144,20 @@ find_gui_bmd :: proc(archive: ^Archive, cache: ^[dynamic]Named_Bmd, path: string
 	return true, .None
 }
 
+// Declared GUI font names such as "Papyrus16_NoBackground" name the glyph size of
+// the Papyrus face that ships as data/gui/graphics/fonts/font16.fnt; the declared
+// name is not itself an archive path.
+gui_papyrus_font_path :: proc(path: string) -> (string, bool) {
+	low := strings.to_lower(path, context.temp_allocator)
+	at := strings.index(low, "papyrus")
+	if at < 0 { return "", false }
+	start := at + len("papyrus")
+	end := start
+	for end < len(low) && low[end] >= '0' && low[end] <= '9' { end += 1 }
+	if end == start { return "", false }
+	return fmt.tprintf("data/gui/graphics/fonts/font%s.fnt", low[start:end]), true
+}
+
 find_gui_fnt :: proc(archive: ^Archive, cache: ^[dynamic]Named_Fnt, path: string) -> (bool, Graphics_Error) {
 	for named in cache {
 		if entry_name_equal(named.name, path) {
@@ -151,7 +166,10 @@ find_gui_fnt :: proc(archive: ^Archive, cache: ^[dynamic]Named_Fnt, path: string
 	}
 	contents, found := archive_read(archive, gui_archive_path(path))
 	if !found {
-		return false, .None
+		papyrus_path, mapped := gui_papyrus_font_path(path)
+		if !mapped { return false, .None }
+		contents, found = archive_read(archive, papyrus_path)
+		if !found { return false, .None }
 	}
 	font, error := parse_fnt(contents)
 	if error != .None {

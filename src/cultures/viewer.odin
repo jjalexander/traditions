@@ -259,6 +259,18 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.V) {
 		select_gui_viking_sequence(&viewer.gui, gui_next_viking_sequence(viewer.gui.viking_kind))
 	}
+	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.TAB) {
+		// Inspection state: the board paints one declared campaign segment.
+		if viewer.gui.campaign_button_count > 0 {
+			viewer.gui.campaign_segment = (viewer.gui.campaign_segment + 1) % viewer.gui.campaign_button_count
+		}
+	}
+	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.DOWN) {
+		if len(viewer.gui.scenarios) > 0 { viewer.gui.scenario_selected = min(viewer.gui.scenario_selected + 1, len(viewer.gui.scenarios) - 1) }
+	}
+	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.UP) {
+		if viewer.gui.scenario_selected > 0 { viewer.gui.scenario_selected -= 1 }
+	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.S) {
 		// Inspection-only: the original hover/press state comes from pointer
 		// routing, which this asset viewer does not reproduce.
