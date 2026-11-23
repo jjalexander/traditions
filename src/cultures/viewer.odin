@@ -38,10 +38,19 @@ Viewer :: struct {
 	// Minimal game session: the mission started from the menus, its declared map
 	// path and the last notice shown over it.
 	quit_requested: bool,
+	// Startup extraction: every visual library is decoded into the installation cache
+	// before the menus appear, so no mission has to pay for it later.
+	extract_entries: []int,
+	extracting:      bool,
+	extract_index:   int,
 	// A started mission parses its creature animations in small batches so the window
 	// keeps drawing a progress line instead of freezing for the whole load.
 	loading:       bool,
+	loading_phase: int,
 	loading_index: int,
+	load_batch:    int,
+	loading_frames: int,
+	pending_map:   string,
 	game_layer: rl.RenderTexture,
 	game_map: string,
 	game_notice: string,
@@ -160,7 +169,53 @@ viewer_path_key :: proc(path: string, allocator := context.temp_allocator) -> st
 
 // viewer_load_creature_batch parses a few creature animations and enters the session
 // once every creature sprite is ready.
+// viewer_begin_extraction lists the visual libraries that are not extracted yet.
+viewer_begin_extraction :: proc(viewer: ^Viewer, allocator := context.allocator) {
+	missing := make([dynamic]int, 0, 64, allocator)
+	for entry, index in viewer.assets.visuals.entries {
+		if !extension_is(entry.name, ".bmd") { continue }
+		bytes := viewer.assets.visuals.data[int(entry.offset):int(entry.offset) + int(entry.size)]
+		if cache_has_library(viewer.assets.cache_root, entry.name, bytes) { continue }
+		append(&missing, index)
+	}
+	viewer.extract_entries = missing[:]
+	viewer.extracting = len(missing) > 0
+	viewer.extract_index = 0
+}
+
+// viewer_extract_batch decodes and writes a few libraries, staying inside a small time
+// budget so the window keeps redrawing its progress line.
+viewer_extract_batch :: proc(viewer: ^Viewer, budget_seconds: f64 = 0.05) {
+	if !viewer.extracting { return }
+	start := rl.GetTime()
+	for viewer.extract_index < len(viewer.extract_entries) {
+		index := viewer.extract_entries[viewer.extract_index]
+		entry := viewer.assets.visuals.entries[index]
+		bytes := viewer.assets.visuals.data[int(entry.offset):int(entry.offset) + int(entry.size)]
+		if !cache_has_library(viewer.assets.cache_root, entry.name, bytes) {
+			if library, decode_error := parse_bmd(bytes); decode_error == .None {
+				_ = cache_write_library(viewer.assets.cache_root, entry.name, bytes, &library)
+				destroy_bmd(&library)
+			}
+		}
+		viewer.extract_index += 1
+		if rl.GetTime() - start >= budget_seconds { break }
+	}
+	if viewer.extract_index >= len(viewer.extract_entries) { viewer.extracting = false }
+}
+
 viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
+	viewer.loading_frames += 1
+	if viewer.loading_phase == 0 {
+		// Parse the map into the session view; this is the expensive decode, and it
+		// happens while the loading line is already drawn.
+		viewer_reload_map(viewer)
+		view_width, view_height := game_view_size(viewer)
+		viewer_center_map_viewport(viewer, view_width, view_height)
+		viewer.loading_phase = 1
+		return
+	}
+	start := rl.GetTime()
 	total := len(viewer.map_view.mission_creature_draws)
 	for _ in 0 ..< batch {
 		if viewer.loading_index >= total {
@@ -184,6 +239,14 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 			_, _ = creature_texture(&viewer.map_view, &viewer.assets, index, draw.frame, false)
 		}
 		viewer.loading_index += 1
+	}
+	// Warm caches finish whole missions in one batch; a cold one stays responsive by
+	// shrinking back to single libraries.
+	elapsed := rl.GetTime() - start
+	if elapsed < 0.008 {
+		viewer.load_batch = min(viewer.load_batch * 2, 128)
+	} else if elapsed > 0.04 {
+		viewer.load_batch = 1
 	}
 }
 
@@ -211,14 +274,16 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 		return false
 	}
 	viewer.map_index = index
-	viewer_reload_map(viewer)
-	view_width, view_height := game_view_size(viewer)
-	viewer_center_map_viewport(viewer, view_width, view_height)
-	// The session keeps these strings beyond the caller's temporary allocations.
+	// The map itself is parsed on the next frame, so the click returns immediately and
+	// the loading line is already on screen while the parse and the animation batches
+	// run.
 	delete(viewer.game_map)
 	viewer.game_map = strings.clone(map_name)
 	viewer.loading = true
+	viewer.loading_phase = 0
 	viewer.loading_index = 0
+	viewer.load_batch = 1
+	viewer.loading_frames = 0
 	return true
 }
 
@@ -609,6 +674,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		delete(viewer.game_notice)
 	}
 	defer destroy_render_assets(&viewer.assets)
+	defer if viewer.extract_entries != nil { delete(viewer.extract_entries) }
 
 	render_assets, asset_error := load_render_assets(installation)
 	viewer.assets = render_assets
@@ -616,6 +682,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		fmt.eprintfln("Could not load rendering assets: %v", asset_error)
 		return
 	}
+	viewer_begin_extraction(&viewer)
 	viewer.map_index = viewer_load_map_index(&viewer)
 	viewer_reload_map(&viewer)
 	viewer_set_mode(&viewer, start_mode)
@@ -677,6 +744,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			// exit control and the return to the Tutorial screen.
 			switch frame {
 			case 0:
+				// Extraction runs before the menus in the app; the smoke drains it here
+				// so its frame-driven script keeps its timing.
+				for viewer.extracting { viewer_extract_batch(&viewer, 5.0) }
 				// Resolve every row through the same path the panel uses.
 				viewer.gui.filter = .Tutorial
 				for index in 0 ..< 4 {
@@ -713,6 +783,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer_load_creature_batch(&viewer, 2)
 				fmt.printfln("SMOKE GAME loading batch %d->%d of %d in %.2fs (still loading=%v)", batch_before, viewer.loading_index, len(viewer.map_view.mission_creature_draws), rl.GetTime() - batch_start, viewer.loading)
 				viewer_finish_loading(&viewer)
+				fmt.printfln("SMOKE GAME loading frames=%d", viewer.loading_frames)
 				if viewer.mode != .Game {
 					fmt.eprintfln("SMOKE GAME menu start did not enter the session")
 					rl.CloseWindow()
@@ -839,11 +910,21 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			zoom := focus.zoom > 0 ? focus.zoom : viewer.camera.zoom
 			viewer.camera = map_focus_camera(focus.world, zoom, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
 		}
-		if viewer.loading { viewer_load_creature_batch(&viewer) }
+		if viewer.extracting { viewer_extract_batch(&viewer) }
+		if viewer.loading { viewer_load_creature_batch(&viewer, viewer.load_batch) }
 		delta := min(rl.GetFrameTime(), f32(0.1))
 		viewer_update(&viewer, delta)
 		rl.BeginDrawing()
 		rl.ClearBackground(rl.Color{17, 22, 27, 255})
+		if viewer.extracting {
+			rl.DrawText(
+				fmt.ctprintf("Extracting game data  %d/%d", viewer.extract_index, len(viewer.extract_entries)),
+				24, rl.GetScreenHeight() / 2, HUD_TEXT_SIZE, rl.RAYWHITE,
+			)
+			frame += 1
+			rl.EndDrawing()
+			continue
+		}
 		switch viewer.mode {
 		case .Game:
 			if viewer.loading {

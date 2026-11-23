@@ -92,6 +92,14 @@ cache_write_library :: proc(root, library_name: string, source: []u8, library: ^
 	return write_error == nil
 }
 
+// cache_has_library answers whether an extracted copy exists for these source bytes.
+cache_has_library :: proc(root, library_name: string, source: []u8) -> bool {
+	if root == "" { return false }
+	path := cache_library_path(root, library_name, source, context.temp_allocator)
+	info, error := os.stat(path, context.temp_allocator)
+	return error == nil && info.size > 0
+}
+
 cache_read_library :: proc(root, library_name: string, source: []u8, allocator := context.allocator) -> (library: Bmd_File, ok: bool) {
 	if root == "" { return {}, false }
 	path := cache_library_path(root, library_name, source, context.temp_allocator)

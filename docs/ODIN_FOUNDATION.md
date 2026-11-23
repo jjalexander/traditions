@@ -103,13 +103,15 @@ are reported for that directory and it is skipped, never guessed at. The menu st
 Singleplayer, Tutorial) and the action ids that connect them (101, 106, 108, …) live
 in `menu_flow.odin`.
 
-Extraction cache: at startup the engine creates `<game>/traditions-cache/` inside the
-player's installation and writes each decoded BMD animation library there on first
-use, keyed by the source file's content hash. Later runs read the extracted copy
-instead of decoding the archive again (first mission 10.8 s -> 0.25 s), and an updated
-installation invalidates its entries by hash. The directory is derived data from the
-player's own files: it stays inside their installation, is never committed, and can be
-deleted at any time.
+Extraction at startup: the engine creates `<game>/traditions-cache/` inside the
+player's installation and extracts every visual library it can use (all 314 `.bmd`
+entries of `data_v.lib`) before the menus appear, writing each decoded library keyed by
+the source file's content hash. Cold start: ~30 s with an "Extracting game data n/N"
+line and ~109 MB of cache; warm start: ~1 s, because extractable files are skipped.
+Missions then never pay for decoding (first mission 0.23 s). An updated installation
+invalidates entries by hash. The directory is derived data from the player's own
+files: it stays inside their installation, is never committed, and can be deleted at
+any time.
 
 Escape pops one screen through the menu flow (Tutorial -> Singleplayer -> Main Menu);
 raylib's default close-on-Escape is disabled so the window is closed with its own close
