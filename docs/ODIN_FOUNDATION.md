@@ -125,6 +125,11 @@ Escape pops one screen through the menu flow (Tutorial -> Singleplayer -> Main M
 raylib's default close-on-Escape is disabled so the window is closed with its own close
 control.
 
+A mission start shows a loading screen between the double-click and the world: the map
+name centred, a progress bar and percentage driven by the map parse, the landscape
+sprite uploads and the creature animation batches (plus the FPS HUD). The world appears
+once everything is prepared.
+
 Minimal game session: a single click on a list row selects it (highlight, preview and
 label follow); a second click on the same row within 0.45 s — a double-click — starts
 that mission, and Enter starts the selected row as well. The declared list screens

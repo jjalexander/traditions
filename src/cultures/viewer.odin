@@ -170,6 +170,41 @@ viewer_path_key :: proc(path: string, allocator := context.temp_allocator) -> st
 
 // viewer_load_creature_batch parses a few creature animations and enters the session
 // once every creature sprite is ready.
+// viewer_loading_progress is the fraction of the mission load completed: the map
+// parse, then the landscape sprites, then the creature animations.
+viewer_loading_progress :: proc(viewer: ^Viewer) -> f32 {
+	if !viewer.loading { return 1 }
+	if viewer.loading_phase == 0 { return 0.02 }
+	elements := max(1, len(viewer.map_view.used_elements))
+	creatures := max(1, len(viewer.map_view.mission_creature_draws))
+	element_fraction := min(f32(viewer.loading_element) / f32(elements), 1)
+	creature_fraction := min(f32(viewer.loading_index) / f32(creatures), 1)
+	return clamp(0.02 + 0.68 * element_fraction + 0.30 * creature_fraction, 0, 1)
+}
+
+// draw_loading_screen fills the window while a started mission is being prepared.
+draw_loading_screen :: proc(viewer: ^Viewer) {
+	width := f32(rl.GetScreenWidth())
+	height := f32(rl.GetScreenHeight())
+	rl.ClearBackground(rl.Color{12, 16, 18, 255})
+
+	name := viewer.game_map
+	if at := strings.last_index_byte(name, '/'); at >= 0 { name = name[at + 1:] }
+	title := fmt.ctprintf("Loading %s", name)
+	title_width := rl.MeasureText(title, HUD_TITLE_SIZE)
+	rl.DrawText(title, i32((width - f32(title_width)) / 2), i32(height * 0.42), HUD_TITLE_SIZE, rl.RAYWHITE)
+
+	progress := viewer_loading_progress(viewer)
+	bar_width := f32(min(width * 0.5, 420))
+	bar_x := (width - bar_width) / 2
+	bar_y := height * 0.52
+	rl.DrawRectangleRec(rl.Rectangle{bar_x - 2, bar_y - 2, bar_width + 4, 22}, rl.Color{60, 70, 80, 255})
+	rl.DrawRectangleRec(rl.Rectangle{bar_x, bar_y, bar_width * progress, 18}, rl.Color{170, 130, 60, 255})
+	percent := fmt.ctprintf("%d%%", int(progress * 100))
+	percent_width := rl.MeasureText(percent, HUD_TEXT_SIZE)
+	rl.DrawText(percent, i32((width - f32(percent_width)) / 2), i32(bar_y + 34), HUD_TEXT_SIZE, rl.LIGHTGRAY)
+}
+
 // viewer_begin_extraction lists the visual libraries that are not extracted yet.
 viewer_begin_extraction :: proc(viewer: ^Viewer, allocator := context.allocator) {
 	missing := make([dynamic]int, 0, 64, allocator)
@@ -1007,12 +1042,16 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			rl.EndDrawing()
 			continue
 		}
+		if viewer.loading {
+			draw_loading_screen(&viewer)
+			if smoke == .None { draw_fps_hud() }
+			frame += 1
+			rl.EndDrawing()
+			continue
+		}
 		switch viewer.mode {
 		case .Game:
-			if viewer.loading {
-				total := max(1, len(viewer.map_view.mission_creature_draws))
-				rl.DrawText(fmt.ctprintf("Loading %s  %d/%d", viewer.game_map, min(viewer.loading_index, total), total), 24, rl.GetScreenHeight() / 2, HUD_TEXT_SIZE, rl.RAYWHITE)
-			} else if viewer.map_loaded {
+			if viewer.map_loaded {
 				// The session renders the declared 800x600 view and the window blits it
 				// aspect-fitted, so bars appear only when the window is not 4:3.
 				view_width, view_height := game_view_size(&viewer)
