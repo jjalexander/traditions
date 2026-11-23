@@ -373,11 +373,11 @@ Regions are the same on every screen so the values stay comparable: title
 
 | Screen | Overall | Changed > 24 | Title | Shield | Board | List | Header |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Singleplayer | 7.47 | 5.52% | 29.93 | 7.14 | 9.08 | 9.08 | 2.67 |
-| Select Campaign | 6.12 | 4.14% | 31.76 | 6.06 | 6.85 | 3.97 | 3.06 |
-| Beginner Scenarios | 10.34 | 8.68% | 36.45 | 5.98 | 14.33 | 14.86 | 10.85 |
-| Main Menu | 6.89 | 5.22% | - | 6.24 | 6.10 | - | - |
-| Tutorial | 6.62 | 4.92% | - | 5.61 | - | 4.60 | 9.21 |
+| Singleplayer | 6.95 | 5.07% | - | - | - | - | - |
+| Select Campaign | inspector only since the game pivot | | | | | | |
+| Beginner Scenarios | inspector only since the game pivot | | | | | | |
+| Main Menu | 6.37 | 4.77% | - | - | - | - | - |
+| Tutorial | 6.09 | 4.47% | - | - | - | - | - |
 
 Two residuals are structural rather than placement errors. The title region is
 worst on every screen because raylib's face is thicker and brighter than the

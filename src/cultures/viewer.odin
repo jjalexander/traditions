@@ -11,6 +11,10 @@ HUD_TEXT_SIZE :: 20
 HUD_TITLE_SIZE :: 30
 
 Viewer_Mode :: enum { Map, Sprites, GUI, Game }
+
+// The declared game resolution; the window shows this 4:3 area scaled to fit.
+GAME_VIEW_WIDTH :: 800
+GAME_VIEW_HEIGHT :: 600
 Viewer_Smoke_Mode :: enum { None, Map, Sprites, GUI, Menus, Game }
 
 Viewer :: struct {
@@ -33,6 +37,7 @@ Viewer :: struct {
 	gui_focus: Gui_Focus,
 	// Minimal game session: the mission started from the menus, its declared map
 	// path and the last notice shown over it.
+	game_layer: rl.RenderTexture,
 	game_map: string,
 	game_notice: string,
 	game_notice_until: f64,
@@ -89,15 +94,32 @@ gui_name_matches :: proc(name, filter: string) -> bool {
 	return strings.contains(gui_name_key(name), gui_name_key(filter))
 }
 
+// aspect_fit_rect fits a content rectangle into a window, letterboxing only when the
+// aspect ratios differ.
+aspect_fit_rect :: proc(window_width, window_height, content_width, content_height: int) -> rl.Rectangle {
+	if content_width <= 0 || content_height <= 0 { return {} }
+	scale := min(f32(window_width) / f32(content_width), f32(window_height) / f32(content_height))
+	width := f32(content_width) * scale
+	height := f32(content_height) * scale
+	return rl.Rectangle{(f32(window_width) - width) / 2, (f32(window_height) - height) / 2, width, height}
+}
+
+// viewer_center_map centres the camera for the current window (inspector modes).
 viewer_center_map :: proc(viewer: ^Viewer) {
+	viewer_center_map_viewport(viewer, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
+}
+
+// viewer_center_map_viewport centres the camera for an explicit viewport, so the
+// game session can render into its own 800x600 target regardless of window size.
+viewer_center_map_viewport :: proc(viewer: ^Viewer, viewport_width, viewport_height: int) {
 	viewer.camera.zoom = 0.75
 	// A mission script's StartPos is the settlement the game opens on, so prefer
 	// it over the geometric map centre.
 	if viewer.map_view.has_mission && viewer.map_view.mission.has_start_position {
 		start := map_cell_world(&viewer.map_view, viewer.map_view.mission.start_x, viewer.map_view.mission.start_y)
 		viewer.camera.zoom = 1.0
-		viewer.camera.x = f32(rl.GetScreenWidth()) / 2 - f32(start.x) * viewer.camera.zoom
-		viewer.camera.y = f32(rl.GetScreenHeight()) / 2 - f32(start.y) * viewer.camera.zoom - 74
+		viewer.camera.x = f32(viewport_width) / 2 - f32(start.x) * viewer.camera.zoom
+		viewer.camera.y = f32(viewport_height) / 2 - f32(start.y) * viewer.camera.zoom - 74
 		return
 	}
 	// The map has width/2 and depth/2 diamond cells. Original default cell
@@ -141,6 +163,7 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 	}
 	viewer.map_index = index
 	viewer_reload_map(viewer)
+	viewer_center_map_viewport(viewer, GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT)
 	viewer.game_map = map_name
 	viewer.mode = .Game
 	return true
@@ -504,8 +527,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	// recorded 800x600 viewport is pixel-exact instead of a 1.216x resample.
 	// GUI presentation uses a window whose derived scale is exactly 1.0 so the
 	// declared 800x600 menus appear at their authored size.
-	window_width: i32 = start_mode == .GUI ? 840 : 1280
-	window_height: i32 = start_mode == .GUI ? 770 : 900
+	game_presentation := start_mode == .GUI && !gui_focus.all_screens
+	window_width: i32 = game_presentation ? GAME_VIEW_WIDTH : 1280
+	window_height: i32 = game_presentation ? GAME_VIEW_HEIGHT : 900
 	rl.InitWindow(window_width, window_height, "Traditions - Cultures (2000)")
 	defer rl.CloseWindow()
 	if !rl.IsWindowReady() {
@@ -519,6 +543,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	defer if viewer.sprites_loaded { destroy_sprite_view(&viewer.sprites) }
 	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
 	defer if viewer.map_loaded { destroy_map_view(&viewer.map_view) }
+	defer if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
 	defer destroy_render_assets(&viewer.assets)
 
 	render_assets, asset_error := load_render_assets(installation)
@@ -623,10 +648,21 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		switch viewer.mode {
 		case .Game:
 			if viewer.map_loaded {
-				// The session shows the world only: no inspector counters or key hints.
+				// The session renders the declared 800x600 view and the window blits it
+				// aspect-fitted, so bars appear only when the window is not 4:3.
+				if viewer.game_layer.id == 0 {
+					viewer.game_layer = rl.LoadRenderTexture(GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT)
+					rl.SetTextureFilter(viewer.game_layer.texture, .BILINEAR)
+				}
+				rl.BeginTextureMode(viewer.game_layer)
+				rl.ClearBackground(rl.Color{12, 16, 18, 255})
 				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
+				rl.EndTextureMode()
+				fit := aspect_fit_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT)
+				source := rl.Rectangle{0, 0, GAME_VIEW_WIDTH, -GAME_VIEW_HEIGHT}
+				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
 			} else {
 				rl.DrawText("No mission map is loaded.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)
 			}

@@ -1338,11 +1338,20 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 	if len(view.screens) < len(GUI_FOCUSED_SCREEN_NAMES) {
 		rl.DrawText(fmt.ctprintf("Focused menus incomplete: %d of %d declared screens resolved", len(view.screens), len(GUI_FOCUSED_SCREEN_NAMES)), 24, 136, HUD_TEXT_SIZE, rl.ORANGE)
 	}
-	available_width := rl.GetScreenWidth() - 40
-	available_height := rl.GetScreenHeight() - 170
-	scale := min(f32(available_width) / f32(width), f32(available_height) / f32(height))
-	if scale > 1.5 { scale = 1.5 }
-	origin := rl.Vector2{(f32(rl.GetScreenWidth()) - f32(width) * scale) / 2, 148 + (f32(available_height) - f32(height) * scale) / 2}
+	// The game presentation fills the window at its own 4:3 aspect; the inspector
+	// keeps room for its chrome. Bars appear only when the window aspect differs.
+	chrome := !view.focused
+	side_inset: i32 = chrome ? 20 : 0
+	top_inset: i32 = chrome ? 148 : 0
+	bottom_inset: i32 = chrome ? 22 : 0
+	available_width := f32(rl.GetScreenWidth() - side_inset * 2)
+	available_height := f32(rl.GetScreenHeight() - top_inset - bottom_inset)
+	scale := min(available_width / f32(width), available_height / f32(height))
+	if chrome && scale > 1.5 { scale = 1.5 }
+	origin := rl.Vector2{
+		f32(side_inset) + (available_width - f32(width) * scale) / 2,
+		f32(top_inset) + (available_height - f32(height) * scale) / 2,
+	}
 	if view.layer_width != width || view.layer_height != height || view.layer.id == 0 {
 		if view.layer.id != 0 { rl.UnloadRenderTexture(view.layer) }
 		view.layer = rl.LoadRenderTexture(i32(width), i32(height))
