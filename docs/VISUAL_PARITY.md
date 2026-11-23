@@ -529,7 +529,8 @@ claims macOS parity or macOS build success.
 
 | Criterion | Evidence | Status |
 | --- | --- | --- |
-| Native builds and tests on the host, Linux build plus `--check` reproduce the counters | `odin test src/cultures` 94 tests pass; optimised Windows build; WSL Linux build; both `--check` runs print the same GUI/map/mission counters | met |
+| Screenshots 53-65 (Main Menu, Singleplayer, Tutorial) | measured 6.89 / 7.47 / 9.09 with the tutorial list at 4.60; tutorial rows 169/204/239 (35 px) | met |
+| Native builds and tests on the host, Linux build plus `--check` reproduce the counters | `odin test src/cultures` 95 tests pass; optimised Windows build; WSL Linux build; both `--check` runs print the same GUI/map/mission counters | met |
 | Readers keep strict synthetic tests and corpus diagnostics | tests cover archive, PCX, BMP, packed/masked BMD, FNT, GUI/layout CIF, language tables, maps, animations, remaps, terrain; `--check` reports supported, unsupported and corrupt counts | met |
 | Interactive viewer shows the in-scope screens, navigates, cycles segments, moves rows with listbox scrolling | Left/Right screens, Tab segment, Up/Down row; `--campaign-segment 0..12` and `--scenario-row 0..4` write distinct clamped captures; `gui_listbox_first_row` is unit-tested | met |
 | Draws from installation palettes/remaps, layout artwork, background and Viking; all text from raylib's default font | per-state palettes and hover sprites verified by capture; no FNT glyphs are drawn for menu text | met |
