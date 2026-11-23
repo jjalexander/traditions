@@ -6,12 +6,13 @@ import "core:testing"
 menu_actions_come_from_the_declared_control_ids :: proc(t: ^testing.T) {
 	testing.expect_value(t, menu_action_for(MENU_MAIN_SCREEN, 101), Menu_Action.Go_Singleplayer)
 	testing.expect_value(t, menu_action_for(MENU_MAIN_SCREEN, 102), Menu_Action.Ignored)
-	testing.expect_value(t, menu_action_for(MENU_MAIN_SCREEN, 107), Menu_Action.Ignored)
+	// The Exit control ends the session instead of being ignored.
+	testing.expect_value(t, menu_action_for(MENU_MAIN_SCREEN, 107), Menu_Action.Quit)
 	testing.expect_value(t, menu_action_for(MENU_MAIN_SCREEN, 999), Menu_Action.None)
 
 	testing.expect_value(t, menu_action_for(MENU_SINGLEPLAYER_SCREEN, 108), Menu_Action.Go_Tutorial)
 	testing.expect_value(t, menu_action_for(MENU_SINGLEPLAYER_SCREEN, 106), Menu_Action.Back)
-	testing.expect_value(t, menu_action_for(MENU_SINGLEPLAYER_SCREEN, 111), Menu_Action.Ignored)
+	testing.expect_value(t, menu_action_for(MENU_SINGLEPLAYER_SCREEN, 111), Menu_Action.Go_Beginner)
 	testing.expect_value(t, menu_action_for(MENU_SINGLEPLAYER_SCREEN, 112), Menu_Action.Ignored)
 	testing.expect_value(t, menu_action_for(MENU_SINGLEPLAYER_SCREEN, 999), Menu_Action.None)
 

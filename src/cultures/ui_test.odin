@@ -579,7 +579,9 @@ menu_text_sizes_come_from_declared_font_names_on_multiples_of_ten :: proc(t: ^te
 
 @(test)
 beginner_scenario_rows_carry_the_beginner_marker :: proc(t: ^testing.T) {
-	row := Gui_Scenario_Row{name = "Bone Valley  (for beginners)"}
+	// Rows now carry their family from the content folder that produced them, so the
+	// marker is the row's family rather than a suffix in the installed text.
+	row := Gui_Scenario_Row{name = "Bone Valley", family = .Beginner}
 	testing.expect(t, scenario_row_is_beginner(row))
 	row = Gui_Scenario_Row{name = "Bone Valley"}
 	testing.expect(t, !scenario_row_is_beginner(row))
@@ -640,12 +642,14 @@ destroy_named_screens :: proc(screens: []Definition_Section) {
 
 @(test)
 focused_menu_set_comes_from_the_declared_screen_names :: proc(t: ^testing.T) {
-	screens := make([]Definition_Section, 4)
+	screens := make([]Definition_Section, 6)
 	defer delete(screens)
 	screens[0] = make_named_screen("Options Screen")
 	screens[1] = make_named_screen("Main Screen")
 	screens[2] = make_named_screen("Singleplayer Screen")
 	screens[3] = make_named_screen("Single Tutorial Screen")
+	screens[4] = make_named_screen("Select Easy Map Screen")
+	screens[5] = make_named_screen("Select Map Screen")
 	defer destroy_named_screens(screens)
 
 	rows, missing := gui_focused_screen_indices(screens, context.temp_allocator)
@@ -654,6 +658,8 @@ focused_menu_set_comes_from_the_declared_screen_names :: proc(t: ^testing.T) {
 	testing.expect_value(t, rows[0], 1)
 	testing.expect_value(t, rows[1], 2)
 	testing.expect_value(t, rows[2], 3)
+	testing.expect_value(t, rows[3], 4)
+	testing.expect_value(t, rows[4], 5)
 
 	// A missing menu is reported, and the resolvable ones keep their order.
 	partial := make([]Definition_Section, 2)
@@ -661,8 +667,11 @@ focused_menu_set_comes_from_the_declared_screen_names :: proc(t: ^testing.T) {
 	partial[0] = make_named_screen("main screen")
 	partial[1] = make_named_screen("Singleplayer Screen")
 	defer destroy_named_screens(partial)
+	// Two of the five focused screens are absent from this fixture: the lowercase
+	// "main screen" name does not match the declared "Main Screen", and the other
+	// select screens were never added.
 	rows, missing = gui_focused_screen_indices(partial, context.temp_allocator)
-	testing.expect_value(t, missing, 1)
+	testing.expect_value(t, missing, len(GUI_FOCUSED_SCREEN_NAMES) - 2)
 	testing.expect_value(t, len(rows), 2)
 	testing.expect_value(t, rows[0], 0)
 	testing.expect_value(t, rows[1], 1)
