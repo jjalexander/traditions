@@ -413,7 +413,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		case .GUI:
 			draw_gui_view(&viewer.gui, &viewer.assets)
 		}
-		draw_viewer_chrome(&viewer)
+		// Smoke captures record the rendered view only: the chrome band and hint
+		// line would otherwise overlap the composed GUI layer.
+		if smoke == .None { draw_viewer_chrome(&viewer) }
 		rl.EndDrawing()
 		if smoke == .Map || smoke == .Sprites {
 			if frame == 4 {

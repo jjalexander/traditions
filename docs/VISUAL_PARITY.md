@@ -19,7 +19,9 @@ diagnostic captures referenced below live under `test-tmp/`, which git ignores.
 * Map captures use `--smoke-test map` with `--map-center X,Y` and `--map-zoom Z`
   to frame the campaign settlement instead of the whole-map default view.
 * Smoke captures run with pointer hover disabled so hovered-control artwork does
-  not vary between runs.
+  not vary between runs, and they draw no viewer chrome: the chrome band and hint
+  line used to overlap the bottom rows of the composed GUI layer, which put
+  non-game pixels into the compared images.
 * The reference GUI capture is a 1920x1080 original screen downscaled with
   LANCZOS to 800x600; the current capture is cropped with NEAREST from the
   840x770 window. Normalised comparisons are diagnostic aids, and are never a
@@ -350,9 +352,9 @@ original glyph faces with raylib's built-in default font.
 
 | Screen | Declared content rendered | Comparison | Status |
 | --- | --- | --- | --- |
-| Singleplayer | background, Viking, title plaque, six menu buttons with hover/pressed artwork, shield ornaments, tooltip field | measured against the supplied capture (7.55 / 5.59%, title 29.93) | layout and artwork match; text shapes differ by design |
-| Select Campaign | title plaque, parchment board, one declared segment painting, six menu buttons, shield ornaments, back arrow | measured (6.20 / 4.21%, board 6.85) | layout, board artwork and palette match; the runtime segment marker and briefing caption are open |
-| Beginner Scenarios / Select Easy Map | title plaque, parchment header panel, five installed beginner rows, selected-row highlight, listbox scrollbar, tooltip field, menu buttons | measured (12.48 / 11.99%, title 36.45) | rows, order, colours and pitch match; substituted glyphs are wider than the original face |
+| Singleplayer | background, Viking, title plaque, six menu buttons with hover/pressed artwork, shield ornaments, tooltip field | measured against the supplied capture (7.47 / 5.52%, title 29.93) | layout and artwork match; text shapes differ by design |
+| Select Campaign | title plaque, parchment board, one declared segment painting, six menu buttons, shield ornaments, back arrow | measured (6.12 / 4.14%, board 6.85) | layout, board artwork and palette match; the runtime segment marker and briefing caption are open |
+| Beginner Scenarios / Select Easy Map | title plaque, parchment header panel, five installed beginner rows, selected-row highlight, listbox scrollbar, tooltip field, menu buttons | measured (12.39 / 11.92%, title 36.45) | rows, order, colours and pitch match; substituted glyphs are wider than the original face |
 | Load Game | background, Viking, title plaque, save-slot controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
 | Single Highscore | background, Viking, title plaque, highscore field/controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
 | Single Tutorial | background, Viking, title plaque, tutorial list controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
@@ -365,9 +367,9 @@ Regions are the same on every screen so the values stay comparable: title
 
 | Screen | Overall | Changed > 24 | Title | Shield | Board | List | Header |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Singleplayer | 7.55 | 5.59% | 29.93 | 7.14 | 9.08 | 9.08 | 2.67 |
-| Select Campaign | 6.20 | 4.21% | 31.76 | 6.06 | 6.85 | 3.97 | 3.06 |
-| Beginner Scenarios | 12.48 | 11.99% | 36.45 | 5.98 | 14.33 | 14.86 | 32.99 |
+| Singleplayer | 7.47 | 5.52% | 29.93 | 7.14 | 9.08 | 9.08 | 2.67 |
+| Select Campaign | 6.12 | 4.14% | 31.76 | 6.06 | 6.85 | 3.97 | 3.06 |
+| Beginner Scenarios | 12.39 | 11.92% | 36.45 | 5.98 | 14.33 | 14.86 | 32.99 |
 
 Two residuals are structural rather than placement errors. The title region is
 worst on every screen because raylib's face is thicker and brighter than the
