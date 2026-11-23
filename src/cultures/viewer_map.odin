@@ -681,9 +681,13 @@ draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_C
 	view.transition_unsupported = 0
 	current_texture: u32
 	batch_open := false
-	for row in 0 ..< rows - 1 {
+	// Only the cells inside the camera view are drawn: the projection is linear in the
+	// cell grid, so the visible rows and columns are a small range with a margin for
+	// elevation offsets and transition strips.
+	row_min, row_max, column_min, column_max := visible_cell_range(camera, columns, rows)
+	for row in row_min ..< row_max {
 		offset := row % 2
-		for column in 0 ..< columns {
+		for column in column_min ..< column_max {
 			cell := row * columns + column
 			a0 := cell
 			a1 := cell + columns + offset
@@ -804,6 +808,32 @@ landscape_frame :: proc(animation_frame, first_bob, elements: int) -> int {
 // Slack around the visible band: sprite heights plus the elevation offset.
 WORLD_BAND_MARGIN_ROWS :: 10
 WORLD_BAND_MARGIN_COLUMNS :: 10
+
+// Slack cells around the visible grid: elevation offsets and transition strips.
+TERRAIN_CELL_MARGIN :: 8
+
+// visible_cell_range is the half-open cell range the camera can see, clipped to the
+// map grid.
+visible_cell_range :: proc(camera: ^Map_Camera, columns, rows: int) -> (row_min, row_max, column_min, column_max: int) {
+	if camera.zoom <= 0 {
+		return 0, max(0, rows - 1), 0, columns
+	}
+	// Terrain vertex rows advance two half-heights per row
+	// (y = row * 2 * TERRAIN_HALF_HEIGHT), so the row unit is twice the placement unit.
+	row_unit := 2 * f32(TERRAIN_HALF_HEIGHT) * camera.zoom
+	top := (-260 * camera.zoom - camera.y - 74) / row_unit
+	bottom := (f32(rl.GetScreenHeight()) + 300 * camera.zoom - camera.y - 74) / row_unit
+	// Terrain vertex columns advance two half-widths per column (x = (2*column + row%2)
+	// * TERRAIN_HALF_WIDTH), so the column unit is twice the placement unit.
+	column_unit := 2 * f32(TERRAIN_HALF_WIDTH) * camera.zoom
+	left := (-260 * camera.zoom - camera.x) / column_unit
+	right := (f32(rl.GetScreenWidth()) + 300 * camera.zoom - camera.x) / column_unit
+	row_min = max(0, int(top) - TERRAIN_CELL_MARGIN)
+	row_max = min(max(0, rows - 1), int(bottom) + TERRAIN_CELL_MARGIN)
+	column_min = max(0, int(left) - TERRAIN_CELL_MARGIN)
+	column_max = min(columns, int(right) + TERRAIN_CELL_MARGIN)
+	return
+}
 
 // visible_row_band converts the camera view into a conservative map-row range. The
 // margin covers sprite heights and the elevation offset.
