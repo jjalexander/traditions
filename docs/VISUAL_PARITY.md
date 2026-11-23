@@ -497,6 +497,31 @@ repository is not approved, and the user directed that it be dropped. The Window
 and Linux results above are the verification basis for this pass; nothing here
 claims macOS parity or macOS build success.
 
+## Final review (singleplayer campaign menu pass)
+
+| Criterion | Evidence | Status |
+| --- | --- | --- |
+| Native builds and tests on the host, Linux build plus `--check` reproduce the counters | `odin test src/cultures` 94 tests pass; optimised Windows build; WSL Linux build; both `--check` runs print the same GUI/map/mission counters | met |
+| Readers keep strict synthetic tests and corpus diagnostics | tests cover archive, PCX, BMP, packed/masked BMD, FNT, GUI/layout CIF, language tables, maps, animations, remaps, terrain; `--check` reports supported, unsupported and corrupt counts | met |
+| Interactive viewer shows the in-scope screens, navigates, cycles segments, moves rows with listbox scrolling | Left/Right screens, Tab segment, Up/Down row; `--campaign-segment 0..12` and `--scenario-row 0..4` write distinct clamped captures; `gui_listbox_first_row` is unit-tested | met |
+| Draws from installation palettes/remaps, layout artwork, background and Viking; all text from raylib's default font | per-state palettes and hover sprites verified by capture; no FNT glyphs are drawn for menu text | met |
+| Nonzero exit without `--game` or with an invalid installation | exit 2 without `--game`; exit 1 for an invalid path; 2 for malformed options | met |
+| `--check` reports counts, unsupported variants and corrupt entries precisely | GUI 36 screens/565 controls/25 layouts/60 sprite parts/208 palette references; maps 51 supported, 8 unsupported, 0 corrupt; missions 29 scripts with 0 unresolved houses/creatures | met |
+| Parity checklist with measured overall and per-region results, substitution stated, runtime content stated | per-screen and per-region tables above; raylib-font substitution documented; board segments, marker and caption labelled runtime state | met |
+| Every listed difference carries an explicit reason | title/list residuals: substituted face and downscaled reference; header panel: runtime map image; marker and caption: runtime state; none is claimed as parity | met |
+| macOS | dropped at the user's direction for this pass | out of scope |
+
+Runtime-state items, recorded rather than guessed, as the objective allows:
+
+1. The Select Mission briefing caption. Its text is not present in any readable
+   installed file, so the viewer draws no campaign caption; the listbox tooltip
+   (hovered scenario description) is the only caption the viewer fills, and it is
+   drawn from installed scenario data.
+2. The campaign marker position, which depends on campaign progress. The marker
+   artwork is declared (sprite 15) but the viewer does not draw it, because the
+   declared rectangle is only an anchor and the reference capture shows no marker
+   there.
+
 ## Review rule
 
 Before the visual-parity checklist can be called complete:

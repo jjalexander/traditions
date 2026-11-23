@@ -987,6 +987,13 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 		rl.SetTextureFilter(view.layer.texture, .BILINEAR)
 	}
 	view.unresolved = 0
+	// Listbox geometry is per frame: a screen without a listbox must not resolve
+	// tooltips against rows recorded while another screen was drawn.
+	delete(view.listbox_rows)
+	view.listbox_rows = nil
+	view.listbox_rect = rl.Rectangle{}
+	view.listbox_row_height = 0
+	view.listbox_first_offset = 0
 	if !view.pointer_fixed {
 		pointer := rl.GetMousePosition()
 		// Controls are composed in layer space, so hover needs the pointer mapped
