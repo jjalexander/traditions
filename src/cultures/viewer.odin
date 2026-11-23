@@ -676,7 +676,9 @@ run_menu_flow_step :: proc(viewer: ^Viewer, frame: int) -> bool {
 
 run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}, gui_focus := Gui_Focus{forced_state = -1}) {
 	start_mode := initial_viewer_mode(smoke, focus)
-	rl.SetConfigFlags(rl.ConfigFlags{.WINDOW_RESIZABLE, .VSYNC_HINT})
+	// VSync stays off so the frame-rate HUD reports the real cost; the loop is
+	// time-based, so rendering faster than the display does not change behaviour.
+	rl.SetConfigFlags(rl.ConfigFlags{.WINDOW_RESIZABLE})
 	// GUI smoke captures use a window whose derived scale is exactly 1.0, so the
 	// recorded 800x600 viewport is pixel-exact instead of a 1.216x resample.
 	// GUI presentation uses a window whose derived scale is exactly 1.0 so the
@@ -690,7 +692,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		fmt.eprintln("Could not initialize raylib window")
 		return
 	}
-	rl.SetTargetFPS(60)
+	rl.SetTargetFPS(0)
 	// raylib closes the window on Escape by default; Escape belongs to the menu flow
 	// (one screen back) and the window is closed with its own close control.
 	rl.SetExitKey(.KEY_NULL)

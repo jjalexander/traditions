@@ -113,6 +113,10 @@ invalidates entries by hash. The directory is derived data from the player's own
 files: it stays inside their installation, is never committed, and can be deleted at
 any time.
 
+The window runs without VSync and without a frame-rate cap (`SetTargetFPS(0)`), so the
+frame-rate HUD shows the real render cost; the game loop is elapsed-time based, so
+running faster than the display does not change animation or input behaviour.
+
 The frame rate is shown in a small top-right HUD during interactive runs (menus,
 mission and inspectors); it is suppressed while extraction/loading progress is on
 screen and never appears in smoke captures, so parity images stay clean.
