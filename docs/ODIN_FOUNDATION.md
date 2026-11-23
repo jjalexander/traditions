@@ -97,8 +97,8 @@ map view. `--smoke-test map|sprites` likewise selects those modes.
 Minimal game session: on the Tutorial screen, selecting a row and then clicking it
 again (or pressing Enter) starts that mission. The session loads
 `data_m/<row>.map`, renders terrain, transitions, landscape, mission houses and
-creatures, and responds to `WASD`/right-drag pan, wheel zoom and `Home`; `Esc`
-returns to the menus. Mission scripts resolve as `<map>_a.cif` first and fall back
+creatures with no on-screen text at all, and responds to `WASD`/right-drag pan,
+wheel zoom and `Home`; `Esc` returns to the menus. Mission scripts resolve as `<map>_a.cif` first and fall back
 to `<map>.cif`, because tutorial missions ship without the `_a` suffix. A tutorial
 whose map is not installed (i_002/i_004 here) reports it in a notice instead of
 leaving the menu. `--smoke-test game` walks the real path (Tutorial screen, first

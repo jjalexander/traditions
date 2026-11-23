@@ -623,14 +623,10 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		switch viewer.mode {
 		case .Game:
 			if viewer.map_loaded {
+				// The session shows the world only: no inspector counters or key hints.
 				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
-				rl.DrawRectangle(0, 0, rl.GetScreenWidth(), 34, rl.Color{25, 31, 37, 200})
-				rl.DrawText(fmt.ctprintf("%s   houses %d   creatures %d   [Esc] menu   WASD pan   wheel zoom", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws)), 16, 8, HUD_TEXT_SIZE, rl.RAYWHITE)
-				if viewer.game_notice != "" && rl.GetTime() < viewer.game_notice_until {
-					rl.DrawText(fmt.ctprintf("%s", viewer.game_notice), 16, 40, HUD_TEXT_SIZE, rl.ORANGE)
-				}
 			} else {
 				rl.DrawText("No mission map is loaded.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)
 			}
