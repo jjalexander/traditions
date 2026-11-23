@@ -62,6 +62,8 @@ Gui_Scenario_Row :: struct {
 }
 
 GUI_ANIMATION_FRAME_SECONDS :: ANIMATION_FRAME_SECONDS
+// Window in which a second click on the same list row counts as a double-click.
+GUI_DOUBLE_CLICK_SECONDS :: 0.45
 GUI_SYSTEM_PALETTE_PATH :: "data/system/palette.pcx"
 GUI_MENU_BACKGROUND_PATH :: "GUI\\Graphics\\Background.bmp"
 
@@ -121,6 +123,10 @@ Gui_View :: struct {
 	// Set when the user asks to start the selected mission (Enter or clicking the
 	// already-selected row); the viewer acts on it before the next frame.
 	menu_start_requested: bool,
+	// Double-click detection for the list: a second click on the same row within the
+	// window starts the mission, a single click only selects it.
+	last_click_row:  int,
+	last_click_time: f64,
 	graphics: [dynamic]Gui_Graphic,
 	error: Render_Error,
 	unresolved: int,
@@ -1444,9 +1450,14 @@ gui_menu_input :: proc(view: ^Gui_View, press, release, escape: bool) -> (Menu_S
 	// name follow the selection on the next frame.
 	if release {
 		if row, ok := gui_listbox_row_at_pointer(view); ok {
-			// Clicking the row that is already selected starts its mission; the first
-			// click only selects it.
-			if row == view.listbox_selected { view.menu_start_requested = true }
+			// A single click selects; a second click on the same row within the
+			// double-click window starts that mission. The screen declares no Start
+			// control, so the list itself is the only way to begin.
+			now := rl.GetTime()
+			double_click := row == view.last_click_row && now - view.last_click_time <= GUI_DOUBLE_CLICK_SECONDS
+			if double_click { view.menu_start_requested = true }
+			view.last_click_row = row
+			view.last_click_time = now
 			view.scenario_selected = row
 			view.listbox_selected = row
 			return .None, screen

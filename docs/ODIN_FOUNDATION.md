@@ -103,8 +103,10 @@ are reported for that directory and it is skipped, never guessed at. The menu st
 Singleplayer, Tutorial) and the action ids that connect them (101, 106, 108, …) live
 in `menu_flow.odin`.
 
-Minimal game session: on the Tutorial screen, selecting a row and then clicking it
-again (or pressing Enter) starts that mission. The session renders at the screen's declared `RESOLUTION` (800x600 in this
+Minimal game session: a single click on a list row selects it (highlight, preview and
+label follow); a second click on the same row within 0.45 s — a double-click — starts
+that mission, and Enter starts the selected row as well. The declared list screens
+carry no Start control, so the list itself is the only way to begin a mission. The session renders at the screen's declared `RESOLUTION` (800x600 in this
 installation) and loads `data_m/<row>.map`, renders terrain, transitions, landscape, mission houses and
 creatures with no on-screen text at all, and responds to `WASD`/right-drag pan,
 wheel zoom and `Home`; `Esc` returns to the menus. Mission scripts resolve as `<map>_a.cif` first and fall back

@@ -621,29 +621,19 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				reload_sprite_textures(&viewer.sprites, &viewer.assets)
 			}
 		} else if smoke == .Game {
-			if frame == 0 {
-				// Resolve every tutorial row's label, map and preview through the same
-				// path the panel uses, so the menu content is checkable without a human.
+			// The smoke walks the real game path: list rows from the MVP folders, a
+			// menu start, list clicks (single vs double), both content families, the
+			// exit control and the return to the Tutorial screen.
+			switch frame {
+			case 0:
+				// Resolve every row through the same path the panel uses.
 				viewer.gui.filter = .Tutorial
 				for index in 0 ..< 4 {
 					gui_select_scenario_row(&viewer.gui, index)
 					if row, has_row := gui_selected_scenario(&viewer.gui); has_row {
-						preview := "-"
-						if path, has_path := gui_preview_path(&viewer.gui, &viewer.assets, row); has_path { preview = path }
-						fmt.printfln("SMOKE GAME row=%d label=%q map=%q preview=%q", index, gui_display_text(row.name), row.map_path, preview)
+						fmt.printfln("SMOKE GAME row=%d label=%q map=%q preview=%q", index, gui_display_text(row.name), row.map_path, row.preview_path)
 					}
 				}
-				// Click the fourth row through the real input path and report what the
-				// panel would show, so selection via mouse is covered too.
-				viewer.gui.pointer = rl.Vector2{430, 254}
-				viewer.gui.pointer_fixed = true
-				_, _ = gui_menu_input(&viewer.gui, true, false, false)
-				_, _ = gui_menu_input(&viewer.gui, false, true, false)
-				if row, has_row := gui_selected_scenario(&viewer.gui); has_row {
-					fmt.printfln("SMOKE GAME click row=3 label=%q map=%q preview=%q", gui_display_text(row.name), row.map_path, row.preview_path)
-				}
-				gui_select_scenario_row(&viewer.gui, 0)
-				// The beginner scenarios use the same folder mechanism.
 				viewer.gui.filter = .Beginner
 				for index in 0 ..< 5 {
 					gui_select_scenario_row(&viewer.gui, index)
@@ -651,7 +641,6 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						fmt.printfln("SMOKE GAME beginner=%d label=%q map=%q preview=%q", index, gui_display_text(row.name), row.map_path, row.preview_path)
 					}
 				}
-				// Free scenarios use the same folder mechanism.
 				viewer.gui.filter = .Freeplay
 				for index in 0 ..< 12 {
 					gui_select_scenario_row(&viewer.gui, index)
@@ -659,43 +648,45 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						fmt.printfln("SMOKE GAME freeplay=%d label=%q map=%q preview=%q", index, gui_display_text(row.name), row.map_path, row.preview_path)
 					}
 				}
-				gui_select_scenario_row(&viewer.gui, 0)
-				if !viewer_start_selected_map(&viewer) || !entry_name_equal(viewer.game_map, "data_m/f_001.map") {
-					fmt.eprintfln("SMOKE GAME freeplay start reached %q", viewer.game_map)
-					rl.CloseWindow()
-					os.exit(2)
-				}
-				fmt.printfln("SMOKE GAME freeplay start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
-				viewer_set_mode(&viewer, .GUI)
 				viewer.gui.filter = .Tutorial
 				gui_select_scenario_row(&viewer.gui, 0)
-				// The Main Menu's exit control is a real action; press it without
-				// acting on the result so the smoke can prove the routing.
-				if gui_select_screen_name(&viewer.gui, MENU_MAIN_SCREEN) {
-					if point, has_point := gui_menu_control_center(&viewer.gui, MENU_ID_MAIN_EXIT); has_point {
-						viewer.gui.pointer = point
-						viewer.gui.pointer_fixed = true
-						_, _ = gui_menu_input(&viewer.gui, true, false, false)
-						exit_step, _ := gui_menu_input(&viewer.gui, false, true, false)
-						fmt.printfln("SMOKE GAME exit action=%v (expected Quit)", exit_step)
-						if exit_step != .Quit {
-							rl.CloseWindow()
-							os.exit(2)
-						}
-					}
-				}
-				if !gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN) {
+			case 1:
+				viewer.gui.menu_start_requested = true
+			case 2:
+				if viewer.mode != .Game {
+					fmt.eprintfln("SMOKE GAME menu start did not enter the session")
 					rl.CloseWindow()
 					os.exit(2)
 				}
-				gui_select_scenario_row(&viewer.gui, 0)
+				os.make_directory_all("test-tmp")
+				rl.TakeScreenshot("test-tmp/game-start.png")
+				fmt.printfln("SMOKE GAME map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
+				// Back to the Tutorial list for the click checks.
+				viewer_set_mode(&viewer, .GUI)
+				if !gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN) { rl.CloseWindow(); os.exit(2) }
+				viewer.gui.filter = .Tutorial
+				gui_select_scenario_row(&viewer.gui, 3)
 				viewer.gui.pointer = rl.Vector2{-1, -1}
-			}
-			if frame == 1 {
-				viewer.gui.menu_start_requested = true
-			}
-			if frame == 2 {
-				// A beginner scenario starts the same way from its MVP declaration.
+			case 3:
+				// The listbox geometry is recorded while drawing, so the clicks happen a
+				// frame after the screen was drawn.
+				if point, has_point := gui_menu_control_center(&viewer.gui, 0); has_point { _ = point }
+				viewer.gui.pointer = rl.Vector2{430, 254}
+				viewer.gui.pointer_fixed = true
+				// Smoke runs start with hover disabled; the click checks need the pointer.
+				viewer.gui.pointer_enabled = true
+				_, _ = gui_menu_input(&viewer.gui, true, false, false)
+				_, _ = gui_menu_input(&viewer.gui, false, true, false)
+				single := viewer.gui.menu_start_requested
+				_, _ = gui_menu_input(&viewer.gui, true, false, false)
+				_, _ = gui_menu_input(&viewer.gui, false, true, false)
+				double := viewer.gui.menu_start_requested
+				viewer.gui.menu_start_requested = false
+				viewer.gui.pointer = rl.Vector2{-1, -1}
+				fmt.printfln("SMOKE GAME single click start=%v double click start=%v (expected false true)", single, double)
+				if single || !double { rl.CloseWindow(); os.exit(2) }
+			case 4:
+				// Both other content families start from their declarations.
 				viewer.gui.filter = .Beginner
 				gui_select_scenario_row(&viewer.gui, 0)
 				if !viewer_start_selected_map(&viewer) || !entry_name_equal(viewer.game_map, "data_m/f_010.map") {
@@ -705,22 +696,34 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				}
 				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				viewer_set_mode(&viewer, .GUI)
-				viewer.gui.filter = .Tutorial
+			case 5:
+				viewer.gui.filter = .Freeplay
 				gui_select_scenario_row(&viewer.gui, 0)
-				_ = viewer_start_selected_map(&viewer)
-			}
-			if frame == 3 {
-				if viewer.mode != .Game {
-					fmt.eprintfln("SMOKE GAME menu start did not enter the session")
+				if !viewer_start_selected_map(&viewer) || !entry_name_equal(viewer.game_map, "data_m/f_001.map") {
+					fmt.eprintfln("SMOKE GAME freeplay start reached %q", viewer.game_map)
 					rl.CloseWindow()
 					os.exit(2)
 				}
-				os.make_directory_all("test-tmp")
-				rl.TakeScreenshot("test-tmp/game-start.png")
-				fmt.printfln("SMOKE GAME map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
-			}
-			if frame == 5 {
+				fmt.printfln("SMOKE GAME freeplay start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				viewer_set_mode(&viewer, .GUI)
+			case 6:
+				// The Main Menu's exit control is a real action; press it without acting
+				// on the result so the smoke proves the routing.
+				if gui_select_screen_name(&viewer.gui, MENU_MAIN_SCREEN) {
+					if point, has_point := gui_menu_control_center(&viewer.gui, MENU_ID_MAIN_EXIT); has_point {
+						viewer.gui.pointer = point
+						viewer.gui.pointer_fixed = true
+						_, _ = gui_menu_input(&viewer.gui, true, false, false)
+						exit_step, _ := gui_menu_input(&viewer.gui, false, true, false)
+						fmt.printfln("SMOKE GAME exit action=%v (expected Quit)", exit_step)
+						if exit_step != .Quit { rl.CloseWindow(); os.exit(2) }
+					}
+				}
+				viewer.gui.pointer = rl.Vector2{-1, -1}
+				if !gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN) { rl.CloseWindow(); os.exit(2) }
+				viewer.gui.filter = .Tutorial
+				gui_select_scenario_row(&viewer.gui, 0)
+			case 7:
 				name, _ := gui_current_screen_name(&viewer.gui)
 				if !menu_screen_is(name, MENU_TUTORIAL_SCREEN) {
 					fmt.eprintfln("SMOKE GAME did not return to the Tutorial screen (got %s)", name)
@@ -729,6 +732,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				}
 				fmt.printfln("SMOKE GAME menu ok screen=%s", name)
 			}
+
 		} else if smoke == .Menus {
 			if !run_menu_flow_step(&viewer, frame) {
 				rl.CloseWindow()
@@ -859,7 +863,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		if (smoke == .Map || smoke == .Sprites) && frame >= 5 { return }
 		if smoke == .GUI && gui_screen_focused && frame >= 6 { return }
 		if smoke == .Menus && frame >= len(MENU_FLOW_SCRIPT) * 2 + 3 { return }
-		if smoke == .Game && frame >= 6 { return }
+		if smoke == .Game && frame >= 9 { return }
 		if smoke == .GUI && frame >= len(viewer.gui.screens) * 2 + 3 { return }
 	}
 }
