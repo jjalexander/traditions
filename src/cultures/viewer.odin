@@ -218,10 +218,10 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 	}
 	// Landscape sprites are uploaded up front too: otherwise the first pan that reveals
 	// a new element pays for its texture in the middle of a frame.
-	if viewer.loading_element < len(viewer.map_view.landscape.elements) {
+	if viewer.loading_element < len(viewer.map_view.used_elements) {
 		start_element := rl.GetTime()
-		for viewer.loading_element < len(viewer.map_view.landscape.elements) {
-			index := viewer.loading_element
+		for viewer.loading_element < len(viewer.map_view.used_elements) {
+			index := viewer.map_view.used_elements[viewer.loading_element]
 			element := &viewer.map_view.landscape.elements[index]
 			if element.has_graphics {
 				_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_bob, false)
@@ -892,7 +892,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer.gui.filter = .Beginner
 				gui_select_scenario_row(&viewer.gui, 2)
 				if viewer_start_selected_map(&viewer) {
+					load_start := rl.GetTime()
 					viewer_finish_loading(&viewer)
+					load_seconds := rl.GetTime() - load_start
 					if viewer.mode == .Game && viewer.map_loaded {
 						start := rl.GetTime()
 						draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
@@ -908,7 +910,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						pan_seconds := rl.GetTime() - start
 						row_min, row_max := visible_row_band(&viewer.camera)
 						first := world_draw_lower_row(viewer.map_view.world_draws[:], row_min)
-						fmt.printfln("SMOKE GAME heavy map=%s draws=%d visible=%d rebuild_iters=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), rebuild_iterations, rebuild_seconds * 1000, steady_seconds * 1000, pan_seconds * 1000)
+						fmt.printfln("SMOKE GAME heavy map=%s load_s=%.2f elements=%d used=%d textures=%d draws=%d visible=%d rebuild_iters=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, load_seconds, len(viewer.map_view.landscape.elements), len(viewer.map_view.used_elements), len(viewer.map_view.textures), len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), rebuild_iterations, rebuild_seconds * 1000, steady_seconds * 1000, pan_seconds * 1000)
 					}
 					viewer_set_mode(&viewer, .GUI)
 				}
@@ -931,6 +933,26 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					os.exit(2)
 				}
 			case 9:
+				// The campaign map is the largest world order; measure it too.
+				if viewer_start_map(&viewer, "data_m/c1_01.map") {
+					viewer_finish_loading(&viewer)
+					if viewer.mode == .Game && viewer.map_loaded {
+						start := rl.GetTime()
+						draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
+						rebuild := rl.GetTime() - start
+						camera := viewer.camera
+						start = rl.GetTime()
+						draw_map_world(&viewer.map_view, &viewer.assets, &camera, 0)
+						steady := rl.GetTime() - start
+						panned := camera
+						panned.x += 240
+						start = rl.GetTime()
+						draw_map_world(&viewer.map_view, &viewer.assets, &panned, 0)
+						pan := rl.GetTime() - start
+						fmt.printfln("SMOKE GAME campaign map=%s draws=%d visible=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), rebuild * 1000, steady * 1000, pan * 1000)
+					}
+					viewer_set_mode(&viewer, .GUI)
+				}
 				_ = gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN)
 				name, _ := gui_current_screen_name(&viewer.gui)
 				if !menu_screen_is(name, MENU_TUTORIAL_SCREEN) {

@@ -50,6 +50,8 @@ Map_View :: struct {
 	// built once: the drawing loop used to re-scan the landscape set and the visual
 	// archive for every placement.
 	element_for_name: []int,
+	// Landscape elements this map actually places, so the load uploads only those.
+	used_elements: []int,
 	shadow_counts:    []int,
 	order: [dynamic]int,
 	world_draws: [dynamic]World_Draw,
@@ -184,6 +186,14 @@ load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context
 			}
 		}
 	}
+	used := make([dynamic]int, 0, len(view.landscape.elements), allocator)
+	seen := make([]bool, len(view.landscape.elements), allocator)
+	for element in view.element_for_name {
+		if element < 0 || element >= len(seen) || seen[element] { continue }
+		seen[element] = true
+		append(&used, element)
+	}
+	view.used_elements = used[:]
 	view.shadow_counts = make([]int, len(view.landscape.elements), allocator)
 	for &count in view.shadow_counts { count = -1 }
 	prepare_world_order(&view)
