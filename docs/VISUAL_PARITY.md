@@ -114,6 +114,7 @@ animated-sequence row remains **Partial** rather than being tuned by eye.
 | Landscape placements and frame ranges | all 51 supported maps | **Structural pass.** Every unique placement name resolves (7893 names, 0 unresolved). 6 `ambient wind`/`ambient water` elements declare empty libraries and are treated as sound-only ambient emitters, not missing artwork. 768 declarations point past their shadow library and are reported as `UNRESOLVED LANDSCAPE FRAMES` rather than clamped; see the shadow-range analysis below. |
 | Mission script objects (`StartPos`, `SetHouse`, `SetCreature`) | `data_m/c1_01_a.cif` and the settlement it places | **Structural pass for placement.** All 782 installed `SetHouse` placements resolve through `houses.cif`'s `TempLandscape` to a landscape element (0 unresolved), and all 8335 `SetCreature` placements resolve to a declared `CreatureType` and a walk animation (0 unresolved). Of the creatures, 6573 use the `100 + index` animal ids (179-196 maps to sections 79-96); `--check` prints that count so the inference stays visible. Houses and creatures are drawn with the same packed/shadow sprite rules as landscape placements, inside the shared depth order. No original settlement capture exists, so sprite selection, shadow frame and creature facing are inspected, not compared. |
 | Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) against an original in-game screenshot | **Pass for composition and colour, with one documented exception.** The settlement, coastline, water, dirt paths, cliffs, landscape placements and scripts line up with the original capture; local terrain windows agree in mean RGB (grass 98,86,43 vs 86,83,30; stone 81,81,29 vs 88,89,32; water 100,92,49 vs 99,95,53) while per-pixel differences stay near 40 because the original applies a slight vertical squash to the map that is deliberately **not** replicated (user-directed exception, see below). The original shows authored mud/rock boundary strips and no uncovered cell margins, which resolves the earlier margin-wedge question: the dark strips in our render are the same authored transition art. Deterministic counters for the default view: `transitions drawn/matched=260/2890, unmatched=74171, ambiguous=159, unsupported=0`. |
+| List, palette-button and board content | `Beginner Scenarios`, campaign `Select Mission` | **Partial by design.** Screen chrome, background, parchment frame, title and Viking match (title 14.30 / 13.75). Scenario names, the scrollbar, the parchment map thumbnail, the campaign map painting and its wrapped briefing caption come from scenario/campaign data, not from declared control artwork, and are not reproduced. |
 | Shadows | packed 8-bit and 32-bit paths | **Partial.** Encoding-2 RGB halving matches the demonstrated 32-bit path; the 8-bit shadow CDF table is implemented for the remapping path but has no side-by-side capture. |
 
 ## Mission script rendering (campaign 1, mission 01)
@@ -197,6 +198,32 @@ and the original clamps or skips. The viewer keeps the references visible and
 never clamps them; empty masked libraries mean "no shadow art" rather than an
 overflow, and `--check` lists the references explicitly.
 
+### Recorded comparison (scenario list and campaign select)
+
+Two further original captures were supplied: the `Beginner Scenarios` screen and
+the campaign `Select Mission` screen (both 1920x1080 with a 1440x1080 game area,
+cropped and scaled to 800x600 for comparison).
+
+```sh
+./bin/traditions.exe --game "$GAME" --smoke-test gui     --gui-screen "Select Easy Map" --gui-pointer 700,300
+./bin/traditions.exe --game "$GAME" --smoke-test gui     --gui-screen "Select Campaign" --gui-pointer 700,300
+python tools/compare_captures.py test-tmp/gui-easy-map-original-800.png     test-tmp/gui-easy-map-current.png --region title:250,0,374,76     --region list:220,120,420,350
+python tools/compare_captures.py test-tmp/gui-campaign-original-800.png     test-tmp/gui-campaign-current.png --region title:250,0,374,76     --region board:167,0,545,479
+```
+
+`Beginner Scenarios`: overall mean absolute difference 15.58; the title plaque
+matches (14.30, bright coverage 2269 reference vs 2259 current) and so does the
+rock background, parchment frame and Viking. The list region differs (10.60) only
+because the original draws five scenario names, a scrollbar arrow and a map
+thumbnail inside the parchment; those are scenario data, not declared control
+artwork, and the viewer does not draw them.
+
+`Select Mission`: overall 48.27; the title matches (13.75, bright 1937 vs 1935),
+while the board region differs (62.70, bright 11190 vs 1976) because the original
+draws the campaign map painting, its marker and a wrapped briefing caption. The
+`GUI_PALETTEBUTTON` board rectangle is parsed and validated but its content is
+campaign data, so neither the painting nor the caption is reproduced.
+
 ## In-game terrain capture (campaign 1, mission 01)
 
 The player supplied one original in-game screenshot of the first campaign
@@ -264,6 +291,11 @@ that same authored art.
   not replicate it (user-approved exception); the documented 68x38 projection is
   kept. Terrain colour and composition otherwise match the supplied in-game
   capture, and there are no uncovered cell margins.
+* Scenario lists, the scenario scrollbar, the parchment map thumbnail, the
+  campaign map painting, its marker and the wrapped briefing caption are drawn
+  from scenario/campaign data rather than declared control artwork. The viewer
+  renders the surrounding GUI but not that content; this is campaign/scenario
+  presentation, which is outside the current engine scope.
 * Landscape animation now uses the same 71 ms animation clock as the GUI
   sequences instead of an arbitrary 8 Hz cadence, and map smoke captures pin
   that clock so they are byte-identical between runs; the original landscape
