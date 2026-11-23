@@ -491,35 +491,11 @@ Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):
 | invalid `--game` path | exits 1 with a diagnostic |
 | malformed `--map-center`, `--gui-state`, `--gui-pointer`, `--campaign-segment`, `--scenario-row` | exit 2 |
 
-macOS: there is still no local macOS environment and the pinned `macos-latest` CI
-job has never run, because publishing the repository has not been approved. This
-is an open item: it needs either an approved repository push to run the CI job, a
-macOS run by the user, or an explicit user-approved exception. No macOS claim is
-made until one of those exists.
-
-## Final review (singleplayer campaign menu pass)
-
-Each success criterion of this pass, with the evidence that exists today.
-
-| Criterion | Evidence | Status |
-| --- | --- | --- |
-| Native Odin builds and tests on Windows and Linux | `odin build src -o:speed` on Windows; `~/odin-linux/odin build src` in WSL; both binaries run `--check` with identical counters | met |
-| macOS build/CI evidence or approved exception | no local macOS host; pinned `macos-latest` job never ran because publishing is not approved | **open** |
-| `odin test src/cultures` | 94 tests pass, including strict synthetic tests for every reader the menu uses | met |
-| `--check` corpus diagnostics | exits 0 and prints GUI/map/mission/text counters with unsupported and corrupt counts | met |
-| Viewer shows the in-scope screens and allows navigation, segment cycling and row movement | Tab/Up/Down in the viewer; `--campaign-segment` and `--scenario-row` produce distinct clamped captures | met |
-| Draws from the installation's palettes, layouts, background and Viking, with all text from raylib's default font | per-state palettes, layout artwork, Viking layer, `Font White`/`Font Orange` text colours; no FNT glyphs are drawn | met |
-| Nonzero exit without `--game` or with an invalid installation | exits 2 and 1 with diagnostics; malformed options exit 2 | met |
-| Documented visual-parity checklist with measured results | per-screen and per-region tables above; comparison commands recorded | met |
-| Known source of text-shape differences stated | the raylib-font substitution is documented as the cause of the title/list residuals | met (user-directed) |
-| Runtime-versus-declared content stated | board segments, marker position, briefing caption and header map are labelled runtime state | met |
-
-Open items, all requiring a decision or new evidence rather than more code:
-
-1. macOS evidence (see the criterion above).
-2. The Select Mission briefing caption's text source, which is not present in any
-   readable installed file.
-3. The runtime campaign marker's position, which depends on campaign progress.
+macOS is out of scope for this pass at the user's direction: no macOS host is
+available, the pinned `macos-latest` CI job has never run because publishing the
+repository is not approved, and the user directed that it be dropped. The Windows
+and Linux results above are the verification basis for this pass; nothing here
+claims macOS parity or macOS build success.
 
 ## Review rule
 
