@@ -520,6 +520,18 @@ difference between Tutorial 1 and Tutorial 4, and the hover capture shows the ho
 row's outline in the red font tone (`Palette_Font_Red` entry 60 = 126,0,0) over the
 white fill).
 
+### Verification environment note
+
+Windows verification is run on every change. Linux was verified with the WSL
+toolchain (Odin 2026-11a) at commit `3f20589`: `odin build src -out:bin/traditions-linux`,
+`--check` (exit 0, same counters as Windows) and `--smoke-test menus`
+(`SMOKE MENUS ok transitions=4`). The two commits after that (`97298f5` and its
+documentation) touch only `src/cultures/*.odin` GUI code and docs — `git diff
+3f20589..HEAD -- src` adds no imports, build tags or platform branches — but they
+have not been re-run on Linux because the WSL distribution disappeared from this
+machine mid-session (`wsl -l -v` reports no installed distributions) and Docker is
+not available. That gap is recorded rather than claimed as verified.
+
 ### Artwork-state and hover evidence
 
 `--gui-state 0..4` on the Singleplayer screen writes five distinct captures, which
