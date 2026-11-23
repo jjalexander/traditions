@@ -578,12 +578,26 @@ map_triangle_visible :: proc(points: [3]rl.Vector2) -> bool {
 	return max_x >= 0 && min_x <= f32(rl.GetScreenWidth()) && max_y >= 74 && min_y <= f32(rl.GetScreenHeight())
 }
 
+// terrain_batch_begin/end separate our direct rlgl geometry from raylib's own queued
+// batch. Mixing both without a flush lets raylib append our vertices to a batch that is
+// bound to another texture, which is what painted strips of foreign art into the world.
+terrain_batch_begin :: proc(texture_id: u32) {
+	rlgl.DrawRenderBatchActive()
+	rlgl.Begin(rlgl.TRIANGLES)
+	rlgl.SetTexture(texture_id)
+}
+
+terrain_batch_end :: proc() {
+	rlgl.End()
+	rlgl.DrawRenderBatchActive()
+}
+
 draw_terrain_triangle :: proc(view: ^Map_View, assets: ^Render_Assets, pattern: ^Pattern_Definition, triangle: Terrain_Triangle, positions: [3]rl.Vector2, vertices: [3]int, current_texture: ^u32, batch_open: ^bool) {
 	if !map_triangle_visible(positions) { return }
 	// Uploading an atlas texture must never happen between rlgl.Begin/End: it loses the
 	// batch state, which showed up as bands of foreign art on large windows.
 	if batch_open^ && !map_atlas_exists(view, pattern.set_id) {
-		rlgl.End()
+		terrain_batch_end()
 		batch_open^ = false
 		current_texture^ = 0
 	}
@@ -591,9 +605,8 @@ draw_terrain_triangle :: proc(view: ^Map_View, assets: ^Render_Assets, pattern: 
 	if !ok { return }
 	atlas := &view.atlases[atlas_index]
 	if !batch_open^ || current_texture^ != atlas.texture.id {
-		if batch_open^ { rlgl.End() }
-		rlgl.Begin(rlgl.TRIANGLES)
-		rlgl.SetTexture(atlas.texture.id)
+		if batch_open^ { terrain_batch_end() }
+		terrain_batch_begin(atlas.texture.id)
 		current_texture^ = atlas.texture.id
 		batch_open^ = true
 	}
@@ -601,11 +614,10 @@ draw_terrain_triangle :: proc(view: ^Map_View, assets: ^Render_Assets, pattern: 
 	// internal flush while our manual batch is open loses the texture binding, which
 	// showed up as bands of foreign atlas art on large windows.
 	if view.batch_vertices + 3 > TERRAIN_BATCH_VERTICES {
-		if batch_open^ { rlgl.End(); batch_open^ = false }
+		if batch_open^ { terrain_batch_end(); batch_open^ = false }
 		view.batch_vertices = 0
 		if !batch_open^ || current_texture^ != atlas.texture.id {
-			rlgl.Begin(rlgl.TRIANGLES)
-			rlgl.SetTexture(atlas.texture.id)
+			terrain_batch_begin(atlas.texture.id)
 			current_texture^ = atlas.texture.id
 			batch_open^ = true
 		}
@@ -646,7 +658,7 @@ draw_terrain_transition_fan :: proc(view: ^Map_View, assets: ^Render_Assets, def
 	positions := map_screen_triangle(fan, camera)
 	if !map_triangle_visible(positions) { return false }
 	if batch_open^ && !map_atlas_exists(view, definition.set_id) {
-		rlgl.End()
+		terrain_batch_end()
 		batch_open^ = false
 		current_texture^ = 0
 	}
@@ -654,9 +666,8 @@ draw_terrain_transition_fan :: proc(view: ^Map_View, assets: ^Render_Assets, def
 	if !atlas_ok { return false }
 	atlas := &view.atlases[atlas_index]
 	if !batch_open^ || current_texture^ != atlas.texture.id {
-		if batch_open^ { rlgl.End() }
-		rlgl.Begin(rlgl.TRIANGLES)
-		rlgl.SetTexture(atlas.texture.id)
+		if batch_open^ { terrain_batch_end() }
+		terrain_batch_begin(atlas.texture.id)
 		current_texture^ = atlas.texture.id
 		batch_open^ = true
 	}
@@ -669,11 +680,10 @@ draw_terrain_transition_fan :: proc(view: ^Map_View, assets: ^Render_Assets, def
 		center_value = sum / 3
 	}
 	if view.batch_vertices + 3 > TERRAIN_BATCH_VERTICES {
-		if batch_open^ { rlgl.End(); batch_open^ = false }
+		if batch_open^ { terrain_batch_end(); batch_open^ = false }
 		view.batch_vertices = 0
 		if !batch_open^ || current_texture^ != atlas.texture.id {
-			rlgl.Begin(rlgl.TRIANGLES)
-			rlgl.SetTexture(atlas.texture.id)
+			terrain_batch_begin(atlas.texture.id)
 			current_texture^ = atlas.texture.id
 			batch_open^ = true
 		}
@@ -784,7 +794,7 @@ draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_C
 		}
 	}
 	if batch_open {
-		rlgl.End()
+		terrain_batch_end()
 		rlgl.SetTexture(0)
 	}
 }

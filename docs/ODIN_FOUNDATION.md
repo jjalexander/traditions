@@ -113,9 +113,12 @@ invalidates entries by hash. The directory is derived data from the player's own
 files: it stays inside their installation, is never committed, and can be deleted at
 any time.
 
-The window runs without VSync and without a frame-rate cap (`SetTargetFPS(0)`), so the
-frame-rate HUD shows the real render cost; the game loop is elapsed-time based, so
-running faster than the display does not change animation or input behaviour.
+Interactive runs present in step with the display (VSync, `SetTargetFPS(0)`): a
+maximised window that renders several frames per refresh shows the result torn into
+bands of older art, which reads as corruption. Deterministic runs (`--smoke-test`) keep
+VSync off so the timing lines measure real cost, and `--no-vsync` disables it for
+benchmarking. The loop is elapsed-time based, so the presentation rate never changes
+animation or input behaviour.
 
 The frame rate is shown in a small top-right HUD during interactive runs (menus,
 mission and inspectors); it is suppressed while extraction/loading progress is on
