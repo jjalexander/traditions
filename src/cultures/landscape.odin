@@ -1,0 +1,169 @@
+package cultures
+
+Landscape_Error :: enum {
+	None,
+	Invalid_Definition,
+	Unknown_Section,
+	Unknown_Field,
+	Missing_Field,
+	Invalid_Field,
+	Invalid_Value,
+	Duplicate_Name,
+}
+
+Landscape_Element :: struct {
+	name: string,
+	mode: int,
+	packed_library: string,
+	masked_library: string,
+	first_bob: int,
+	elements: int,
+	first_shadow_bob: int,
+	has_first_shadow_bob: bool,
+	remap_name: string,
+	remap_disable: int,
+	shading_factor: int,
+	has_graphics: bool,
+}
+
+Landscape_Set :: struct {
+	definition: Definition,
+	elements: [dynamic]Landscape_Element,
+}
+
+landscape_field_known :: proc(key: string) -> bool {
+	switch key {
+	case "Name", "GroupName", "Mode", "FlagSet", "FirstBob", "Elements", "BobLibs",
+	     "RemapDisable", "RemapName", "ShadingFactor", "BaseArea", "ExtendedArea",
+	     "SpecialArea", "SoundName", "FirstShadowBob", "MotivateReligion",
+	     "AddNextLandscape", "WaterNecessity", "NutritionalNecessity", "WaterLimit",
+	     "NutritionalLimit", "Reproduce", "ReproduceData", "Energy", "Seedling",
+	     "ShadowRemapName", "HighColorShadingMode", "MotivateCulture":
+		return true
+	}
+	return false
+}
+
+landscape_int_field :: proc(section: ^Definition_Section, key: string, required: bool, default_value: int) -> (int, bool) {
+	args, present := definition_arguments(section, key)
+	if !present {
+		return default_value, !required
+	}
+	if len(args) != 1 {
+		return 0, false
+	}
+	return definition_integer(args[0])
+}
+
+build_landscape_element :: proc(section: ^Definition_Section) -> (Landscape_Element, Landscape_Error) {
+	element: Landscape_Element
+	valid: bool
+	element.name, valid = definition_required_string(section, "Name")
+	if !valid { return Landscape_Element{}, .Missing_Field }
+	element.mode, valid = landscape_int_field(section, "Mode", true, 0)
+	if !valid { return Landscape_Element{}, .Invalid_Field }
+	element.first_bob, valid = landscape_int_field(section, "FirstBob", false, 0)
+	if !valid { return Landscape_Element{}, .Invalid_Field }
+	element.elements, valid = landscape_int_field(section, "Elements", false, 0)
+	if !valid { return Landscape_Element{}, .Invalid_Field }
+	_, element.has_graphics = definition_arguments(section, "FirstBob")
+	if element.has_graphics {
+		args, ok := definition_required_arguments(section, "BobLibs", 2)
+		if !ok || element.elements <= 0 || element.first_bob < 0 {
+			return Landscape_Element{}, .Invalid_Value
+		}
+		element.packed_library = args[0]
+		element.masked_library = args[1]
+		// Empty library names declare no artwork. The installed `ambient wind`
+		// and `ambient water` entries carry FirstBob/BobLibs but name empty
+		// libraries, so they are sound-only ambient emitters rather than
+		// graphical elements with missing sprites.
+		if element.packed_library == "" { element.has_graphics = false }
+		element.remap_disable, valid = landscape_int_field(section, "RemapDisable", true, 0)
+		if !valid { return Landscape_Element{}, .Invalid_Field }
+	}
+	element.first_shadow_bob, valid = landscape_int_field(section, "FirstShadowBob", false, element.first_bob)
+	if !valid { return Landscape_Element{}, .Invalid_Field }
+	_, element.has_first_shadow_bob = definition_arguments(section, "FirstShadowBob")
+	element.remap_name, _ = definition_optional_string(section, "RemapName")
+	element.shading_factor, valid = landscape_int_field(section, "ShadingFactor", false, 255)
+	if !valid { return Landscape_Element{}, .Invalid_Field }
+	if element.first_shadow_bob < 0 || element.shading_factor < 0 || element.shading_factor > 255 {
+		return Landscape_Element{}, .Invalid_Value
+	}
+	return element, .None
+}
+
+definition_optional_string :: proc(section: ^Definition_Section, key: string) -> (string, bool) {
+	args, ok := definition_arguments(section, key)
+	if !ok || len(args) != 1 { return "", false }
+	return args[0], true
+}
+
+parse_landscape :: proc(data: []u8, allocator := context.allocator) -> (Landscape_Set, Landscape_Error) {
+	result: Landscape_Set
+	success := false
+	defer if !success { destroy_landscape_set(&result) }
+	definition, error := parse_definition(data, allocator)
+	if error != .None { return Landscape_Set{}, .Invalid_Definition }
+	result.definition = definition
+	result.elements = make([dynamic]Landscape_Element, allocator)
+	for &section in result.definition.sections {
+		if section.kind == "view_only" {
+			if len(section.fields) != 0 { return Landscape_Set{}, .Unknown_Field }
+			continue
+		}
+		if section.kind != "LandscapeElement" { return Landscape_Set{}, .Unknown_Section }
+		for field in section.fields {
+			if !landscape_field_known(field.key) { return Landscape_Set{}, .Unknown_Field }
+		}
+		element, element_error := build_landscape_element(&section)
+		if element_error != .None { return Landscape_Set{}, element_error }
+		duplicate := false
+		for existing in result.elements {
+			if !entry_name_equal(existing.name, element.name) { continue }
+			// The original contains five semantically identical good_water
+			// redeclarations (only RemapName letter case differs). Preserve the
+			// source sections, but do not create an ambiguous second lookup entry.
+			if existing.mode != element.mode || existing.packed_library != element.packed_library ||
+			   existing.masked_library != element.masked_library || existing.first_bob != element.first_bob ||
+			   existing.elements != element.elements || existing.first_shadow_bob != element.first_shadow_bob ||
+			   existing.has_first_shadow_bob != element.has_first_shadow_bob ||
+			   !entry_name_equal(existing.remap_name, element.remap_name) ||
+			   existing.remap_disable != element.remap_disable || existing.shading_factor != element.shading_factor ||
+			   existing.has_graphics != element.has_graphics {
+				return Landscape_Set{}, .Duplicate_Name
+			}
+			duplicate = true
+			break
+		}
+		if !duplicate { append(&result.elements, element) }
+	}
+	success = true
+	return result, .None
+}
+
+destroy_landscape_set :: proc(set: ^Landscape_Set) {
+	delete(set.elements)
+	destroy_definition(&set.definition)
+	set^ = Landscape_Set{}
+}
+
+// A masked library with no sprites provides no shadow artwork; such an element
+// renders without a shadow instead of reporting an out-of-range frame. A masked
+// library that does have sprites keeps its declared frame range, so genuine
+// overflows stay visible.
+landscape_shadow_available :: proc(masked_library: string, masked_sprites: int) -> bool {
+	return masked_library != "" && masked_sprites > 0
+}
+
+landscape_frame_range_valid :: proc(first, count, sprites: int) -> bool {
+	return sprites > 0 && first >= 0 && count > 0 && first + count <= sprites
+}
+
+find_landscape :: proc(set: ^Landscape_Set, name: string) -> (int, bool) {
+	for element, i in set.elements {
+		if entry_name_equal(element.name, name) { return i, true }
+	}
+	return 0, false
+}

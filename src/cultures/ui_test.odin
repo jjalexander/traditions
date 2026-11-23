@@ -1,0 +1,462 @@
+package cultures
+
+import "core:testing"
+
+valid_gui_text_lines :: proc(allocator := context.allocator) -> [dynamic]Cif_Line {
+	lines := make([dynamic]Cif_Line, allocator)
+	append(&lines,
+		Cif_Line{kind = 1, text = "REMAPTABLESET"},
+		Cif_Line{kind = 2, text = "NAME Default"},
+		Cif_Line{kind = 2, text = "REMAPTABLE \"GUI\\Graphics\\default.pcx\""},
+		Cif_Line{kind = 1, text = "PALETTESET"},
+		Cif_Line{kind = 2, text = "NAME \"Default Plus\""},
+		Cif_Line{kind = 2, text = "PALETTE \"GUI\\Graphics\\plus.pcx\""},
+		Cif_Line{kind = 1, text = "TEXTMANAGER"},
+		Cif_Line{kind = 2, text = "TEXTMANAGER \"text.cif\" 0"},
+		Cif_Line{kind = 1, text = "BOBMANAGER"},
+		Cif_Line{kind = 2, text = "BOBMANAGER \"bob.cif\""},
+		Cif_Line{kind = 1, text = "SOUNDSET"},
+		Cif_Line{kind = 2, text = "NAME Sounds"},
+		Cif_Line{kind = 2, text = "SOUND \"click.wav\""},
+		Cif_Line{kind = 1, text = "GUI_SCREEN"},
+		Cif_Line{kind = 2, text = "NAME Main"},
+		Cif_Line{kind = 2, text = "BACKGROUND \"screen.pcx\""},
+		Cif_Line{kind = 2, text = "RESOLUTION 800 600"},
+		Cif_Line{kind = 2, text = "GUI_FIELD 1 TestLayout 10 20 30 40 Default \"Default Plus\""},
+		Cif_Line{kind = 2, text = "GUI_SLIDER 2 10 20 30 40 Default Default"},
+	)
+	return lines
+}
+
+valid_layout_text_lines :: proc(allocator := context.allocator) -> [dynamic]Cif_Line {
+	lines := make([dynamic]Cif_Line, allocator)
+	append(&lines,
+		Cif_Line{kind = 1, text = "GUI_LAYOUT"},
+		Cif_Line{kind = 2, text = "NAME TestLayout"},
+		Cif_Line{kind = 2, text = "FONT \"GUI\\Graphics\\Fonts\\Font16.fnt\""},
+		Cif_Line{kind = 2, text = "BOB_UP_LEFT \"GUI\\Graphics\\gui.bmd\" 0 4 6 -2"},
+		Cif_Line{kind = 2, text = "BOB_UP_CENTER"},
+		Cif_Line{kind = 2, text = "BOB_UP_RIGHT"},
+		Cif_Line{kind = 2, text = "BOB_MIDDLE_LEFT 8"},
+		Cif_Line{kind = 2, text = "BOB_MIDDLE_CENTER"},
+		Cif_Line{kind = 2, text = "BOB_MIDDLE_RIGHT"},
+		Cif_Line{kind = 2, text = "BOB_DOWN_LEFT"},
+		Cif_Line{kind = 2, text = "BOB_DOWN_CENTER"},
+		Cif_Line{kind = 2, text = "BOB_DOWN_RIGHT"},
+	)
+	return lines
+}
+
+parse_test_gui :: proc(gui_lines, layout_lines: []Cif_Line) -> (Gui, Gui_Error, [dynamic]u8, [dynamic]u8) {
+	gui_data := make_cif_text_fixture(gui_lines)
+	layout_data := make_cif_text_fixture(layout_lines)
+	gui, error := parse_gui(gui_data[:], layout_data[:])
+	return gui, error, gui_data, layout_data
+}
+
+@(test)
+gui_reads_screens_styles_controls_and_all_layout_part_forms :: proc(t: ^testing.T) {
+	gui_lines := valid_gui_text_lines()
+	layout_lines := valid_layout_text_lines()
+	defer delete(gui_lines)
+	defer delete(layout_lines)
+	gui, error, gui_data, layout_data := parse_test_gui(gui_lines[:], layout_lines[:])
+	defer destroy_gui(&gui)
+	defer delete(gui_data)
+	defer delete(layout_data)
+	testing.expect_value(t, error, Gui_Error.None)
+	testing.expect_value(t, len(gui.layouts), 1)
+	if len(gui.layouts) == 1 {
+		layout := &gui.layouts[0]
+		testing.expect_value(t, layout.name, "TestLayout")
+		testing.expect_value(t, layout.font, "GUI\\Graphics\\Fonts\\Font16.fnt")
+		testing.expect_value(t, layout.parts[0].has_sprite, true)
+		testing.expect_value(t, layout.parts[0].width, 4)
+		testing.expect_value(t, layout.parts[0].height, 6)
+		testing.expect_value(t, layout.parts[0].extra, -2)
+		testing.expect_value(t, len(layout.parts[1].args), 0)
+		testing.expect_value(t, len(layout.parts[3].args), 1)
+	}
+}
+
+@(test)
+gui_static_text_ids_and_default_language_are_explicit :: proc(t: ^testing.T) {
+	initial_args := []string{"Button", "Layout", "0", "0", "10", "10", "Default", "Default", "0", "101", "3"}
+	button_args := make([dynamic]string, len(initial_args))
+	copy(button_args[:], initial_args)
+	defer delete(button_args)
+	button := Definition_Field{key = "GUI_BUTTON", args = button_args}
+	id, present := gui_display_text_id(&button)
+	testing.expect(t, present)
+	testing.expect_value(t, id, 3)
+	button.args[10] = "65535"
+	_, present = gui_display_text_id(&button)
+	testing.expect(t, !present)
+	button.args[10] = "invalid"
+	_, present = gui_display_text_id(&button)
+	testing.expect(t, !present)
+	button.key = "GUI_BITMAPBUTTON"
+	button.args[10] = "3"
+	_, present = gui_display_text_id(&button)
+	testing.expect(t, !present)
+	button.key = "GUI_FIELD"
+	button.args[9] = "7"
+	button.args[10] = "3"
+	id, present = gui_display_text_id(&button)
+	testing.expect(t, present)
+	testing.expect_value(t, id, 7)
+
+	gui_lines := valid_gui_text_lines(context.temp_allocator)
+	layout_lines := valid_layout_text_lines(context.temp_allocator)
+	gui, error, gui_data, layout_data := parse_test_gui(gui_lines[:], layout_lines[:])
+	defer destroy_gui(&gui)
+	defer delete(gui_lines)
+	defer delete(layout_lines)
+	defer delete(gui_data)
+	defer delete(layout_data)
+	testing.expect_value(t, error, Gui_Error.None)
+	path, found := gui_default_language_path(&gui)
+	testing.expect(t, found)
+	testing.expect_value(t, path, "text.cif")
+}
+
+@(test)
+gui_validates_layout_sprite_dimensions_and_fonts :: proc(t: ^testing.T) {
+	gui_lines := valid_gui_text_lines()
+	layout_lines := valid_layout_text_lines()
+	gui, _, gui_data, layout_data := parse_test_gui(gui_lines[:], layout_lines[:])
+	defer destroy_gui(&gui)
+	defer delete(gui_lines)
+	defer delete(layout_lines)
+	defer delete(gui_data)
+	defer delete(layout_data)
+
+	record := []Bitmap_Record{{encoding = 1, width = 4, height = 2}}
+	bmd_data := make_bmd_fixture(record, []u8{1, 'x', 0}, []u32{0, 0xffffffff})
+	library, _ := parse_bmd(bmd_data[:])
+	font_record := []Bitmap_Record{{encoding = 1, width = 1, height = 1}}
+	fnt_data := make_fnt_fixture(font_record, []u8{0}, []u32{0})
+	font, _ := parse_fnt(fnt_data[:])
+	defer destroy_bmd(&library)
+	defer destroy_fnt(&font)
+	defer delete(bmd_data)
+	defer delete(fnt_data)
+	libraries := []Named_Bmd{{name = "gui/graphics/gui.bmd", library = library}}
+	fonts := []Named_Fnt{{name = "gui/graphics/fonts/font16.fnt", font = font}}
+	checked, error := validate_layout_assets(gui.layouts[:], libraries, fonts)
+	testing.expect_value(t, error, Gui_Error.None)
+	testing.expect_value(t, checked, 1)
+
+	gui.layouts[0].parts[0].height = 1
+	checked, error = validate_layout_assets(gui.layouts[:], libraries, fonts)
+	testing.expect_value(t, error, Gui_Error.Dimension_Mismatch)
+	testing.expect_value(t, checked, 0)
+	gui.layouts[0].parts[0].height = 6
+	gui.layouts[0].parts[0].width = 5
+	_, error = validate_layout_assets(gui.layouts[:], libraries, fonts)
+	testing.expect_value(t, error, Gui_Error.Dimension_Mismatch)
+}
+
+@(test)
+gui_rejects_unknown_styles_layouts_fields_and_singletons :: proc(t: ^testing.T) {
+	gui_lines := valid_gui_text_lines()
+	layout_lines := valid_layout_text_lines()
+	gui_lines[17].text = "GUI_FIELD 1 TestLayout 10 20 30 40 Default Missing"
+	_, error, gui_data, layout_data := parse_test_gui(gui_lines[:], layout_lines[:])
+	testing.expect_value(t, error, Gui_Error.Unknown_Style)
+	delete(gui_data)
+	delete(layout_data)
+
+	gui_lines[17].text = "GUI_FIELD 1 TestLayout 10 20 30 40 Default \"Default Plus\" 0 7 0 1 MissingOutline"
+	_, error, gui_data, layout_data = parse_test_gui(gui_lines[:], layout_lines[:])
+	testing.expect_value(t, error, Gui_Error.Unknown_Style)
+	delete(gui_data)
+	delete(layout_data)
+
+	gui_lines[17].text = "GUI_FIELD 1 MissingLayout 10 20 30 40 Default Default"
+	_, error, gui_data, layout_data = parse_test_gui(gui_lines[:], layout_lines[:])
+	testing.expect_value(t, error, Gui_Error.Unknown_Layout)
+	delete(gui_data)
+	delete(layout_data)
+
+	gui_lines[17].text = "UNKNOWN 1"
+	_, error, gui_data, layout_data = parse_test_gui(gui_lines[:], layout_lines[:])
+	testing.expect_value(t, error, Gui_Error.Unknown_Field)
+	delete(gui_data)
+	delete(layout_data)
+	gui_lines[17].text = "GUI_FIELD 1 TestLayout 10 20 30 40 Default \"Default Plus\""
+
+	ordered_remove(&gui_lines, 7)
+	ordered_remove(&gui_lines, 6)
+	_, error, gui_data, layout_data = parse_test_gui(gui_lines[:], layout_lines[:])
+	defer delete(gui_lines)
+	defer delete(layout_lines)
+	defer delete(gui_data)
+	defer delete(layout_data)
+	testing.expect_value(t, error, Gui_Error.Invalid_Singleton)
+}
+
+@(test)
+gui_rejects_duplicate_names_bad_geometry_and_missing_layout_parts :: proc(t: ^testing.T) {
+	gui_lines := valid_gui_text_lines()
+	layout_lines := valid_layout_text_lines()
+	append(&gui_lines,
+		Cif_Line{kind = 1, text = "REMAPTABLESET"},
+		Cif_Line{kind = 2, text = "NAME Default"},
+	)
+	_, error, gui_data, layout_data := parse_test_gui(gui_lines[:], layout_lines[:])
+	testing.expect_value(t, error, Gui_Error.Duplicate_Name)
+	delete(gui_data)
+	delete(layout_data)
+	ordered_remove(&gui_lines, len(gui_lines) - 1)
+	ordered_remove(&gui_lines, len(gui_lines) - 1)
+
+	gui_lines[16].text = "RESOLUTION zero 600"
+	_, error, gui_data, layout_data = parse_test_gui(gui_lines[:], layout_lines[:])
+	testing.expect_value(t, error, Gui_Error.Invalid_Resolution)
+	delete(gui_data)
+	delete(layout_data)
+	gui_lines[16].text = "RESOLUTION 800 600"
+
+	_, error, gui_data, layout_data = parse_test_gui(gui_lines[:], layout_lines[:len(layout_lines) - 1])
+	defer delete(gui_lines)
+	defer delete(layout_lines)
+	defer delete(gui_data)
+	defer delete(layout_data)
+	testing.expect_value(t, error, Gui_Error.Missing_Layout_Part)
+}
+
+@(test)
+gui_background_tiling_slots_and_palette_indices_are_explicit :: proc(t: ^testing.T) {
+	layout_lines := valid_layout_text_lines()
+	defer delete(layout_lines)
+	lines := make_cif_text_fixture(layout_lines[:])
+	defer delete(lines)
+	definition, error := parse_definition(lines[:])
+	defer destroy_definition(&definition)
+	layout, layout_error := build_gui_layout(&definition.sections[0])
+	testing.expect_value(t, layout_error, Gui_Error.None)
+	testing.expect(t, gui_layout_has_background(&layout))
+	for i in 1 ..< len(layout.parts) { layout.parts[i].has_sprite = false }
+	layout.parts[0].has_sprite = false
+	testing.expect(t, !gui_layout_has_background(&layout))
+	layout.parts[0].args = []string{"8"}
+	testing.expect_value(t, gui_layout_text_inset(&layout), 8)
+	layout.parts[0].args = []string{"invalid"}
+	testing.expect_value(t, gui_layout_text_inset(&layout), 0)
+	layout.parts[0].args = []string{"8", "extra"}
+	testing.expect_value(t, gui_layout_text_inset(&layout), 0)
+	layout.parts[0].args = []string{"8"}
+	layout.parts[0].has_sprite = true
+	testing.expect_value(t, gui_layout_text_inset(&layout), 0)
+	layout.parts[0].has_sprite = false
+	layout.parts[4].has_sprite = true
+	testing.expect(t, gui_layout_has_background(&layout))
+	horizontal, vertical := gui_layout_tile_axes(0)
+	testing.expect(t, !horizontal && !vertical)
+	horizontal, vertical = gui_layout_tile_axes(1)
+	testing.expect(t, horizontal && !vertical)
+	horizontal, vertical = gui_layout_tile_axes(3)
+	testing.expect(t, !horizontal && vertical)
+	horizontal, vertical = gui_layout_tile_axes(4)
+	testing.expect(t, horizontal && vertical)
+	testing.expect_value(t, gui_char_slot(31), -1)
+	testing.expect_value(t, gui_char_slot(32), 0)
+	testing.expect_value(t, gui_char_slot(65), 33)
+	testing.expect_value(t, gui_char_slot(252), 220)
+	palette: [256]Rgb
+	palette[7] = Rgb{12, 34, 56}
+	color, opaque := gui_palette_pixel(&palette, 7)
+	testing.expect(t, opaque)
+	testing.expect_value(t, color, Rgb{12, 34, 56})
+	_, opaque = gui_palette_pixel(&palette, 0)
+	testing.expect(t, !opaque)
+}
+
+@(test)
+gui_palette_remap_uses_original_weighted_nearest_colours :: proc(t: ^testing.T) {
+	source, destination: [256]Rgb
+	for i in 0 ..< len(destination) { destination[i] = Rgb{255, 255, 255} }
+	source[1] = Rgb{100, 80, 60}
+	destination[4] = Rgb{100, 80, 60}
+	source[2] = Rgb{0, 0, 0}
+	destination[5] = Rgb{0, 0, 1} // Blue weight 29.
+	destination[6] = Rgb{1, 0, 0} // Red weight 15 wins despite coming second.
+	remap := gui_palette_remap(&source, &destination)
+	testing.expect_value(t, remap[1], 4)
+	testing.expect_value(t, remap[2], 6)
+	color, opaque := gui_remapped_palette_pixel(&remap, &destination, 1)
+	testing.expect(t, opaque)
+	testing.expect_value(t, color, source[1])
+	_, opaque = gui_remapped_palette_pixel(&remap, &destination, 0)
+	testing.expect(t, !opaque)
+
+	// Equal scores preserve the first destination entry, as in 0x483a30.
+	source = {}
+	destination = {}
+	for i in 0 ..< len(destination) { destination[i] = Rgb{255, 255, 255} }
+	destination[7] = Rgb{1, 0, 0}
+	destination[8] = Rgb{1, 0, 0}
+	remap = gui_palette_remap(&source, &destination)
+	testing.expect_value(t, remap[0], 7)
+}
+
+@(test)
+gui_text_metrics_and_outline_composition_match_original_controls :: proc(t: ^testing.T) {
+	widths := make([]int, 74)
+	defer delete(widths)
+	widths[33] = 7 // A
+	widths[0x49] = 3 // Original whitespace advance source.
+	testing.expect_value(t, gui_text_glyph_slot(' '), 0x49)
+	testing.expect_value(t, gui_text_glyph_slot('\t'), 0x49)
+	testing.expect_value(t, gui_text_glyph_slot('A'), 33)
+	testing.expect_value(t, gui_font_advance(widths[:], 'A'), 8)
+	testing.expect_value(t, gui_font_advance(widths[:], ' '), 4)
+	testing.expect_value(t, gui_font_text_width(widths[:], "A A"), 21)
+	testing.expect_value(t, gui_font_text_width(widths[:], " "), 5)
+	testing.expect_value(t, gui_font_text_width(widths[:], ""), 1)
+	// The measurement includes one final pixel, not one extra pixel per word.
+	testing.expect_value(t, gui_font_text_width(widths[:], "AA"), 17)
+
+	expected_x := []int{-1, 0, 1, 0}
+	expected_y := []int{0, -1, 0, 1}
+	for pass in 0 ..< 4 {
+		x, y, present := gui_text_outline_offset(pass)
+		testing.expect(t, present)
+		testing.expect_value(t, x, expected_x[pass])
+		testing.expect_value(t, y, expected_y[pass])
+	}
+	_, _, present := gui_text_outline_offset(4)
+	testing.expect(t, !present)
+
+	initial_args := []string{"Button", "Layout", "0", "0", "10", "10", "Default", "Default", "0", "101", "3", "2151", "1", "Font Outline"}
+	args := make([dynamic]string, len(initial_args))
+	copy(args[:], initial_args)
+	defer delete(args)
+	field := Definition_Field{key = "GUI_BUTTON", args = args}
+	style, enabled := gui_text_outline_style(&field)
+	testing.expect(t, enabled)
+	testing.expect_value(t, style, "Font Outline")
+	field.args[12] = "0"
+	_, enabled = gui_text_outline_style(&field)
+	testing.expect(t, !enabled)
+	field.key = "GUI_FIELD"
+	field.args[11] = "1"
+	field.args[12] = "Font Outline"
+	style, enabled = gui_text_outline_style(&field)
+	testing.expect(t, enabled)
+	testing.expect_value(t, style, "Font Outline")
+	field.key = "GUI_BITMAPBUTTON"
+	_, enabled = gui_text_outline_style(&field)
+	testing.expect(t, !enabled)
+}
+
+@(test)
+gui_viking_sequences_use_compiled_animation_types_and_declared_resources :: proc(t: ^testing.T) {
+	testing.expect_value(t, gui_viking_bottom_origin(600, 385), 215)
+	sequence, present := gui_viking_sequence(18)
+	testing.expect(t, present)
+	testing.expect_value(t, sequence.first, 460)
+	testing.expect_value(t, sequence.last, 460)
+	testing.expect_value(t, sequence.static_library_sprite, 460)
+	testing.expect_value(t, sequence.palette, "Animation Viking_Pause1")
+	testing.expect_value(t, sequence.library, "GUI\\Graphics\\gui_rahmen_packed.bmd")
+
+	sequence, present = gui_viking_sequence(16)
+	testing.expect(t, present)
+	testing.expect_value(t, sequence.first, 1)
+	testing.expect_value(t, sequence.last, 60)
+	testing.expect_value(t, sequence.library, "GUI\\Graphics\\GUI_Viking_Pause1_packed.bmd")
+
+	sequence, present = gui_viking_sequence(17)
+	testing.expect(t, present)
+	testing.expect_value(t, sequence.last, 27)
+	// Hola shares the eye/look library in the original compiled table.
+	testing.expect_value(t, sequence.library, "GUI\\Graphics\\GUI_Viking_Eye_Look_packed.bmd")
+	testing.expect_value(t, gui_next_viking_sequence(18), 16)
+	testing.expect_value(t, gui_next_viking_sequence(17), 18)
+	testing.expect_value(t, gui_next_viking_sequence(99), 18)
+	_, present = gui_viking_sequence(10)
+	testing.expect(t, !present)
+}
+
+@(test)
+gui_bitmap_buttons_select_declared_per_state_artwork :: proc(t: ^testing.T) {
+	// Argument layout of an installed GUI_BITMAPBUTTON_O control: two style
+	// names, a blank field, tooltip/text IDs, then five sprite indices.
+	initial := []string{
+		"MainMenu Multi", "Papyrus8_NoBackground", "46", "405", "59", "68",
+		"MainDisplay", "MainDisplay", "0", "102", "7", "8", "9", "8", "7",
+		"2157", "MenuSet", "1",
+	}
+	args := make([dynamic]string, len(initial))
+	copy(args[:], initial)
+	defer delete(args)
+	field := Definition_Field{key = "GUI_BITMAPBUTTON_O", args = args}
+
+	expected := [5]int{7, 8, 9, 8, 7}
+	for state in 0 ..< GUI_BITMAP_STATE_COUNT {
+		sprite, present := gui_bitmap_button_sprite(&field, state)
+		testing.expect(t, present)
+		testing.expect_value(t, sprite, expected[state])
+	}
+	_, present := gui_bitmap_button_sprite(&field, GUI_BITMAP_STATE_COUNT)
+	testing.expect(t, !present)
+	_, present = gui_bitmap_button_sprite(&field, -1)
+	testing.expect(t, !present)
+
+	// Other control kinds carry no per-state sprite list.
+	field.key = "GUI_BUTTON"
+	_, present = gui_bitmap_button_sprite(&field, 0)
+	testing.expect(t, !present)
+
+	testing.expect_value(t, gui_bitmap_state_name(0), "normal")
+	testing.expect_value(t, gui_bitmap_state_name(1), "hover")
+	testing.expect_value(t, gui_bitmap_state_name(2), "pressed")
+}
+
+@(test)
+gui_button_state_follows_pointer_and_forced_inspection :: proc(t: ^testing.T) {
+	// Inside 100,200 60x40: hover; outside or on the far edge: normal.
+	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 130, 220, 0), 1)
+	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 99, 220, 0), 0)
+	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 160, 220, 0), 0)
+	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 130, 240, 0), 0)
+	// A disabled pointer leaves deterministic captures on the normal state.
+	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, -1, -1, 0), 0)
+	// A forced inspection state wins, and degenerate rectangles never hover.
+	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, -1, -1, 2), 2)
+	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 0, 40, 100, 220, 0), 0)
+}
+
+@(test)
+gui_cursor_hotspot_controls_do_not_paint_menu_artwork :: proc(t: ^testing.T) {
+	hotspot_args := []string{
+		"MoorH", "Papyrus16_NoBackground", "650", "0", "92", "81",
+		"Default", "Default", "0", "", "GUI\\Graphics\\gui_rahmen_packed.bmd", "97",
+	}
+	hotspot_dynamic := make([dynamic]string, len(hotspot_args))
+	copy(hotspot_dynamic[:], hotspot_args)
+	defer delete(hotspot_dynamic)
+	field := Definition_Field{key = "GUI_FIELD_CUSTOM", args = hotspot_dynamic}
+	testing.expect(t, gui_control_is_cursor_hotspot(&field))
+	field.key = "GUI_FIELD_CUSTOM_O"
+	testing.expect(t, gui_control_is_cursor_hotspot(&field))
+
+	title_args := []string{
+		"Screen Title", "Papyrus16_NoBackground", "250", "0", "374", "76",
+		"Shield_Top", "Shield_Top", "0", "", "GUI\\Graphics\\gui_rahmen_packed.bmd", "16",
+	}
+	title_dynamic := make([dynamic]string, len(title_args))
+	copy(title_dynamic[:], title_args)
+	defer delete(title_dynamic)
+	title := Definition_Field{key = "GUI_FIELD_CUSTOM", args = title_dynamic}
+	testing.expect(t, !gui_control_is_cursor_hotspot(&title))
+
+	// Only custom fields can be hotspots; a plain bitmap button keeps its art.
+	button_args := make([dynamic]string, len(hotspot_args))
+	copy(button_args[:], hotspot_args)
+	defer delete(button_args)
+	button := Definition_Field{key = "GUI_BITMAPBUTTON", args = button_args}
+	testing.expect(t, !gui_control_is_cursor_hotspot(&button))
+}

@@ -1,0 +1,379 @@
+package cultures
+
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import rl "vendor:raylib"
+
+// raylib's built-in font is a 10-pixel bitmap font, so only multiples of ten
+// keep its glyphs pixel-aligned. The viewer chrome uses exactly these sizes.
+HUD_TEXT_SIZE :: 20
+HUD_TITLE_SIZE :: 30
+
+Viewer_Mode :: enum { Map, Sprites, GUI }
+Viewer_Smoke_Mode :: enum { None, Map, Sprites, GUI }
+
+Viewer :: struct {
+	assets: Render_Assets,
+	mode: Viewer_Mode,
+	maps: [dynamic]string,
+	map_index: int,
+	map_view: Map_View,
+	map_loaded: bool,
+	camera: Map_Camera,
+	sprites: Sprite_View,
+	sprites_loaded: bool,
+	gui: Gui_View,
+	gui_loaded: bool,
+	// Pointer-driven bitmap-button hover is presentation only; smoke captures
+	// disable it so each screen stays in its recorded normal state.
+	gui_hover_enabled: bool,
+	screenshot_message_until: f64,
+}
+
+viewer_center_map :: proc(viewer: ^Viewer) {
+	viewer.camera.zoom = 0.75
+	// A mission script's StartPos is the settlement the game opens on, so prefer
+	// it over the geometric map centre.
+	if viewer.map_view.has_mission && viewer.map_view.mission.has_start_position {
+		start := map_cell_world(&viewer.map_view, viewer.map_view.mission.start_x, viewer.map_view.mission.start_y)
+		viewer.camera.zoom = 1.0
+		viewer.camera.x = f32(rl.GetScreenWidth()) / 2 - f32(start.x) * viewer.camera.zoom
+		viewer.camera.y = f32(rl.GetScreenHeight()) / 2 - f32(start.y) * viewer.camera.zoom - 74
+		return
+	}
+	// The map has width/2 and depth/2 diamond cells. Original default cell
+	// vertices advance two half-width/half-height units; raw map dimensions
+	// therefore map to the same full extents used by terrain_vertex_position.
+	center_x := f32(viewer.map_view.parsed.width) * MAP_HALF_WIDTH / 2
+	center_y := f32(viewer.map_view.parsed.depth) * MAP_HALF_HEIGHT / 2
+	viewer.camera.x = f32(rl.GetScreenWidth()) / 2 - center_x * viewer.camera.zoom
+	viewer.camera.y = (f32(rl.GetScreenHeight()) + 120) / 2 - center_y * viewer.camera.zoom
+}
+
+viewer_reload_map :: proc(viewer: ^Viewer) {
+	if viewer.map_loaded {
+		destroy_map_view(&viewer.map_view)
+		viewer.map_loaded = false
+	}
+	if viewer.map_index < 0 || viewer.map_index >= len(viewer.maps) { return }
+	viewer.map_view = load_map_view(&viewer.assets, viewer.maps[viewer.map_index])
+	viewer.map_loaded = true
+	viewer_center_map(viewer)
+}
+
+viewer_load_map_index :: proc(viewer: ^Viewer) -> int {
+	preferred := "data_m/c1_01.map"
+	fallback := -1
+	for entry, i in viewer.assets.maps.entries {
+		path := entry.name
+		if !strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".map") { continue }
+		if entry.size < 4 { continue }
+		bytes, found := archive_read(&viewer.assets.maps, path)
+		if !found { continue }
+		version := read_u16(bytes, 0)
+		if version != 11 && version != 12 { continue }
+		if fallback < 0 { fallback = len(viewer.maps) }
+		append(&viewer.maps, path)
+	}
+	sort_campaign_maps(viewer.maps[:])
+	for path, i in viewer.maps {
+		if entry_name_equal(path, preferred) { return i }
+	}
+	return max(fallback, 0)
+}
+
+// Campaign missions (`c1_01` ... `c1_13`) come first in chapter/mission order,
+// followed by the remaining map families in path order. The naming convention
+// is the only ordering evidence available in the archive, so it is applied as
+// an inspection convenience rather than as game data.
+sort_campaign_maps :: proc(maps: []string) {
+	for i in 1 ..< len(maps) {
+		value := maps[i]
+		value_rank, value_chapter, value_mission := campaign_map_key(value)
+		j := i - 1
+		for j >= 0 {
+			rank, chapter, mission := campaign_map_key(maps[j])
+			before := rank < value_rank ||
+				(rank == value_rank && chapter < value_chapter) ||
+				(rank == value_rank && chapter == value_chapter && mission <= value_mission)
+			if before { break }
+			maps[j + 1] = maps[j]
+			j -= 1
+		}
+		maps[j + 1] = value
+	}
+}
+
+campaign_map_key :: proc(path: string) -> (rank, chapter, mission: int) {
+	name := path
+	if index := strings.last_index_byte(name, '/'); index >= 0 { name = name[index + 1:] }
+	if index := strings.last_index_byte(name, '\\'); index >= 0 { name = name[index + 1:] }
+	// Only campaign naming carries an order worth honouring.
+	if len(name) >= 5 && (name[0] == 'c' || name[0] == 'C') && name[2] == '_' {
+		chapter, chapter_ok := map_number(name[1:2])
+		mission, mission_ok := map_number(name[3:])
+		if chapter_ok && mission_ok { return 0, chapter, mission }
+	}
+	return 1, 0, 0
+}
+
+map_number :: proc(text: string) -> (int, bool) {
+	value := 0
+	count := 0
+	for i in 0 ..< len(text) {
+		c := text[i]
+		if c < '0' || c > '9' { break }
+		if count >= 4 { return 0, false }
+		value = value * 10 + int(c - '0')
+		count += 1
+	}
+	return value, count > 0
+}
+
+// Filenames are the only mission labels the archive provides; no CIF carries a
+// translated mission title for these maps. The caller supplies the buffer so
+// the per-frame HUD does not allocate.
+campaign_map_label :: proc(path: string, buffer: []u8) -> string {
+	name := path
+	if index := strings.last_index_byte(name, '/'); index >= 0 { name = name[index + 1:] }
+	if index := strings.last_index_byte(name, '\\'); index >= 0 { name = name[index + 1:] }
+	if len(name) >= 5 && (name[0] == 'c' || name[0] == 'C') && name[2] == '_' {
+		chapter, chapter_ok := map_number(name[1:2])
+		mission, mission_ok := map_number(name[3:])
+		if chapter_ok && mission_ok {
+			return fmt.bprintf(buffer, "Campaign %d - Mission %02d", chapter, mission)
+		}
+	}
+	return name
+}
+
+viewer_set_mode :: proc(viewer: ^Viewer, mode: Viewer_Mode) {
+	viewer.mode = mode
+	switch mode {
+	case .Map:
+	case .Sprites:
+		if !viewer.sprites_loaded {
+			viewer.sprites = load_sprite_view(&viewer.assets)
+			viewer.sprites_loaded = true
+		}
+	case .GUI:
+		if !viewer.gui_loaded {
+			viewer.gui = load_gui_view(&viewer.assets)
+			viewer.gui_loaded = true
+		}
+		// Deterministic smoke captures keep every control in its normal state.
+		viewer.gui.pointer_enabled = viewer.gui_hover_enabled
+	}
+}
+
+viewer_cycle_selection :: proc(viewer: ^Viewer, direction: int) {
+	switch viewer.mode {
+	case .Map:
+		if len(viewer.maps) == 0 { return }
+		viewer.map_index = (viewer.map_index + direction + len(viewer.maps)) % len(viewer.maps)
+		viewer_reload_map(viewer)
+	case .Sprites:
+		sprite_change_animation(&viewer.sprites, &viewer.assets, direction)
+	case .GUI:
+		if len(viewer.gui.screens) == 0 { return }
+		viewer.gui.selected = (viewer.gui.selected + direction + len(viewer.gui.screens)) % len(viewer.gui.screens)
+	}
+}
+
+viewer_update :: proc(viewer: ^Viewer, delta: f32) {
+	if rl.IsKeyPressed(.F1) { viewer_set_mode(viewer, .Map) }
+	if rl.IsKeyPressed(.F2) { viewer_set_mode(viewer, .Sprites) }
+	if rl.IsKeyPressed(.F3) { viewer_set_mode(viewer, .GUI) }
+	if rl.IsKeyPressed(.RIGHT) { viewer_cycle_selection(viewer, 1) }
+	if rl.IsKeyPressed(.LEFT) { viewer_cycle_selection(viewer, -1) }
+	if rl.IsKeyPressed(.PAGE_DOWN) { viewer_cycle_selection(viewer, 10) }
+	if rl.IsKeyPressed(.PAGE_UP) { viewer_cycle_selection(viewer, -10) }
+	if viewer.mode == .Map && viewer.map_loaded {
+		speed := f32(420) * delta
+		if rl.IsKeyDown(.A) { viewer.camera.x += speed }
+		if rl.IsKeyDown(.D) { viewer.camera.x -= speed }
+		if rl.IsKeyDown(.W) { viewer.camera.y += speed }
+		if rl.IsKeyDown(.S) { viewer.camera.y -= speed }
+		if rl.IsMouseButtonDown(.RIGHT) {
+			delta_mouse := rl.GetMouseDelta()
+			viewer.camera.x += delta_mouse.x
+			viewer.camera.y += delta_mouse.y
+		}
+		wheel := rl.GetMouseWheelMove()
+		if wheel != 0 {
+			mouse := rl.GetMousePosition()
+			old_zoom := viewer.camera.zoom
+			new_zoom := clamp(old_zoom * (wheel > 0 ? 1.1 : 1.0 / 1.1), 0.20, 3.0)
+			viewer.camera.x = mouse.x - (mouse.x - viewer.camera.x) * new_zoom / old_zoom
+			viewer.camera.y = mouse.y - (mouse.y - viewer.camera.y) * new_zoom / old_zoom
+			viewer.camera.zoom = new_zoom
+		}
+		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
+	}
+	if viewer.mode == .Sprites && viewer.sprites.loaded {
+		if rl.IsKeyPressed(.R) { sprite_change_remap(&viewer.sprites, &viewer.assets, 1) }
+		if rl.IsKeyPressed(.S) { sprite_change_remap(&viewer.sprites, &viewer.assets, -1) }
+		if rl.IsKeyPressed(.EQUAL) || rl.IsKeyPressed(.KP_ADD) { viewer.sprites.scale = clamp(viewer.sprites.scale + 0.25, 0.5, 4) }
+		if rl.IsKeyPressed(.MINUS) || rl.IsKeyPressed(.KP_SUBTRACT) { viewer.sprites.scale = clamp(viewer.sprites.scale - 0.25, 0.5, 4) }
+	}
+	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.V) {
+		select_gui_viking_sequence(&viewer.gui, gui_next_viking_sequence(viewer.gui.viking_kind))
+	}
+	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.S) {
+		// Inspection-only: the original hover/press state comes from pointer
+		// routing, which this asset viewer does not reproduce.
+		viewer.gui.control_state = (viewer.gui.control_state + 1) % GUI_BITMAP_STATE_COUNT
+	}
+	if rl.IsKeyPressed(.F12) {
+		directory_error := os.make_directory_all("test-tmp")
+		name := fmt.ctprintf("test-tmp/viewer-%s.png", viewer.mode == .Map ? "map" : viewer.mode == .Sprites ? "sprites" : "gui")
+		if directory_error == os.ERROR_NONE {
+			rl.TakeScreenshot(name)
+			viewer.screenshot_message_until = rl.GetTime() + 2
+		}
+	}
+}
+
+draw_viewer_chrome :: proc(viewer: ^Viewer) {
+	rl.DrawRectangle(0, 0, rl.GetScreenWidth(), 76, rl.Color{25, 31, 37, 255})
+	rl.DrawText("TRADITIONS - Cultures (2000) asset viewer", 24, 12, HUD_TITLE_SIZE, rl.RAYWHITE)
+	rl.DrawText("F1 Map   F2 Sprites   F3 GUI     Left/Right select     F12 capture", 24, 45, HUD_TEXT_SIZE, rl.LIGHTGRAY)
+	if viewer.mode == .Map {
+		rl.DrawText("WASD/right-drag pan   Mouse wheel zoom   Home center", rl.GetScreenWidth() - 440, rl.GetScreenHeight() - 34, HUD_TEXT_SIZE, rl.LIGHTGRAY)
+	} else if viewer.mode == .Sprites {
+		rl.DrawText("R/S remap   +/- scale", rl.GetScreenWidth() - 290, rl.GetScreenHeight() - 34, HUD_TEXT_SIZE, rl.LIGHTGRAY)
+	} else if viewer.mode == .GUI {
+		rl.DrawText("V Viking   S button state", rl.GetScreenWidth() - 260, rl.GetScreenHeight() - 34, HUD_TEXT_SIZE, rl.LIGHTGRAY)
+	}
+	if rl.GetTime() < viewer.screenshot_message_until {
+		rl.DrawText("Capture saved under test-tmp/", rl.GetScreenWidth() - 280, 45, HUD_TEXT_SIZE, rl.LIME)
+	}
+}
+
+run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}) {
+	rl.SetConfigFlags(rl.ConfigFlags{.WINDOW_RESIZABLE, .VSYNC_HINT})
+	// GUI smoke captures use a window whose derived scale is exactly 1.0, so the
+	// recorded 800x600 viewport is pixel-exact instead of a 1.216x resample.
+	window_width: i32 = smoke == .GUI ? 840 : 1280
+	window_height: i32 = smoke == .GUI ? 770 : 900
+	rl.InitWindow(window_width, window_height, "Traditions - Cultures (2000) asset viewer")
+	defer rl.CloseWindow()
+	if !rl.IsWindowReady() {
+		fmt.eprintln("Could not initialize raylib window")
+		return
+	}
+	rl.SetTargetFPS(60)
+
+	viewer := Viewer{mode = .Map, maps = make([dynamic]string), gui_hover_enabled = smoke == .None}
+	defer delete(viewer.maps)
+	defer if viewer.sprites_loaded { destroy_sprite_view(&viewer.sprites) }
+	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
+	defer if viewer.map_loaded { destroy_map_view(&viewer.map_view) }
+	defer destroy_render_assets(&viewer.assets)
+
+	render_assets, asset_error := load_render_assets(installation)
+	viewer.assets = render_assets
+	if asset_error != .None {
+		fmt.eprintfln("Could not load rendering assets: %v", asset_error)
+		return
+	}
+	viewer.map_index = viewer_load_map_index(&viewer)
+	viewer_reload_map(&viewer)
+	if smoke == .Sprites { viewer_set_mode(&viewer, .Sprites) }
+	if smoke == .GUI { viewer_set_mode(&viewer, .GUI) }
+	frame := 0
+	initial_map := viewer.map_index
+	initial_animation := viewer.sprites.selected
+	initial_remap := viewer.sprites.remap_index
+
+	for !rl.WindowShouldClose() {
+		// Deterministic smoke navigation exercises lazy loading and destruction.
+		// Normal interactive behavior remains entirely input-driven.
+		if smoke == .Map {
+			if frame == 1 {
+				rl.SetWindowSize(1152, 864)
+				viewer_cycle_selection(&viewer, 1)
+			} else if frame == 2 {
+				viewer.map_index = initial_map
+				viewer_reload_map(&viewer)
+				rl.SetWindowSize(1280, 900)
+				viewer_center_map(&viewer)
+			}
+		} else if smoke == .Sprites {
+			if frame == 1 {
+				sprite_change_animation(&viewer.sprites, &viewer.assets, 1)
+				sprite_change_remap(&viewer.sprites, &viewer.assets, 1)
+			} else if frame == 2 {
+				viewer.sprites.selected = initial_animation
+				viewer.sprites.remap_index = initial_remap
+				reload_sprite_textures(&viewer.sprites, &viewer.assets)
+			}
+		} else if smoke == .GUI && len(viewer.gui.screens) > 0 {
+			screen := frame / 2
+			viewer.gui.selected = screen < len(viewer.gui.screens) ? screen : 0
+		}
+		// Smoke navigation reloads the map and recentres the camera, so a
+		// requested focus is re-applied every frame until the capture settles.
+		if focus.has && viewer.map_loaded && viewer.mode == .Map {
+			zoom := focus.zoom > 0 ? focus.zoom : viewer.camera.zoom
+			viewer.camera = map_focus_camera(focus.world, zoom, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
+		}
+		delta := min(rl.GetFrameTime(), f32(0.1))
+		viewer_update(&viewer, delta)
+		rl.BeginDrawing()
+		rl.ClearBackground(rl.Color{17, 22, 27, 255})
+		switch viewer.mode {
+		case .Map:
+			if viewer.map_loaded {
+				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
+				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, rl.GetTime())
+				name := ""
+				if viewer.map_index >= 0 && viewer.map_index < len(viewer.maps) { name = viewer.maps[viewer.map_index] }
+				// The map is drawn under the chrome, so the two HUD lines need
+				// their own backdrop to stay readable over bright terrain.
+				rl.DrawRectangle(0, 78, rl.GetScreenWidth(), 78, rl.Color{25, 31, 37, 215})
+				label_buffer: [64]u8
+				label := campaign_map_label(name, label_buffer[:])
+				rl.DrawText(fmt.ctprintf("MAP %d/%d  %s  [%s]  %dx%d   zoom %.2f   unresolved %d/%d", viewer.map_index + 1, len(viewer.maps), label, name, viewer.map_view.parsed.width, viewer.map_view.parsed.depth, viewer.camera.zoom, viewer.map_view.unresolved_names, viewer.map_view.unresolved_frames), 16, 84, HUD_TEXT_SIZE, rl.RAYWHITE)
+				rl.DrawText(fmt.ctprintf("TRANSITIONS drawn/matched %d/%d  unmatched %d  ambiguous %d  unsupported %d", viewer.map_view.transitions_drawn, viewer.map_view.transition_matches, viewer.map_view.transition_unmatched, viewer.map_view.transition_ambiguous, viewer.map_view.transition_unsupported), 16, 106, HUD_TEXT_SIZE, rl.RAYWHITE)
+				if viewer.map_view.has_mission {
+					rl.DrawText(fmt.ctprintf("MISSION script objects  houses %d (%d unresolved)  creatures %d (%d unresolved)  unmodelled commands %d", len(viewer.map_view.mission_houses), viewer.map_view.unresolved_houses, len(viewer.map_view.mission_creature_draws), viewer.map_view.unresolved_creatures, viewer.map_view.unmodelled_mission_commands), 16, 128, HUD_TEXT_SIZE, rl.RAYWHITE)
+				} else {
+					rl.DrawText("MISSION no script for this map", 16, 128, HUD_TEXT_SIZE, rl.GRAY)
+				}
+			} else {
+				rl.DrawText("No supported official map was found.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)
+			}
+		case .Sprites:
+			draw_sprite_view(&viewer.sprites, &viewer.assets, rl.GetTime())
+		case .GUI:
+			draw_gui_view(&viewer.gui, &viewer.assets)
+		}
+		draw_viewer_chrome(&viewer)
+		rl.EndDrawing()
+		if smoke == .Map || smoke == .Sprites {
+			if frame == 4 {
+				os.make_directory_all("test-tmp")
+				rl.TakeScreenshot("test-tmp/viewer-smoke.png")
+				if smoke == .Map {
+					rl.TakeScreenshot("test-tmp/viewer-map.png")
+					fmt.printfln("SMOKE MAP transitions drawn/matched=%d/%d unmatched=%d ambiguous=%d unsupported=%d", viewer.map_view.transitions_drawn, viewer.map_view.transition_matches, viewer.map_view.transition_unmatched, viewer.map_view.transition_ambiguous, viewer.map_view.transition_unsupported)
+				}
+			}
+		} else if smoke == .GUI {
+			os.make_directory_all("test-tmp")
+			screen := frame / 2
+			if screen < len(viewer.gui.screens) && frame % 2 == 1 {
+				rl.TakeScreenshot(fmt.ctprintf("test-tmp/gui-smoke-%02d.png", screen))
+				name, _ := section_name(&viewer.gui.gui.definition.sections[viewer.gui.screens[screen]])
+				fmt.printfln("SMOKE GUI %02d/%d %s unresolved=%d", screen + 1, len(viewer.gui.screens), name, viewer.gui.unresolved)
+			} else if frame == len(viewer.gui.screens) * 2 + 2 {
+				rl.TakeScreenshot("test-tmp/viewer-smoke.png")
+			}
+		}
+		frame += 1
+		if (smoke == .Map || smoke == .Sprites) && frame >= 5 { return }
+		if smoke == .GUI && frame >= len(viewer.gui.screens) * 2 + 3 { return }
+	}
+}

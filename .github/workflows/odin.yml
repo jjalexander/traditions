@@ -1,0 +1,62 @@
+name: odin-desktop
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            asset: odin-windows-amd64-dev-2026-11a.zip
+            extension: .exe
+          - runner: ubuntu-latest
+            asset: odin-linux-amd64-dev-2026-11a.tar.gz
+            extension: ""
+          - runner: macos-latest
+            asset: odin-macos-arm64-dev-2026-11a.tar.gz
+            extension: ""
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux native linker and X11 development libraries
+        if: matrix.runner == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y clang libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev
+      - name: Install pinned Odin toolchain
+        run: |
+          set -eu
+          mkdir .odin
+          curl -L --fail --retry 3 "https://github.com/odin-lang/Odin/releases/download/dev-2026-11a/${{ matrix.asset }}" -o /tmp/odin-toolchain
+          case "${{ matrix.asset }}" in
+            *.zip) unzip -q /tmp/odin-toolchain -d .odin ;;
+            *) tar -xzf /tmp/odin-toolchain -C .odin --strip-components=1 ;;
+          esac
+          echo "$PWD/.odin" >> "$GITHUB_PATH"
+          .odin/odin${{ matrix.extension }} version
+      - name: Test synthetic readers and build native raylib executable
+        run: |
+          set -eu
+          odin test src/cultures
+          mkdir -p bin
+          odin build src -collection:traditions=src -out:bin/traditions${{ matrix.extension }}
+      - name: Verify actionable startup failures without proprietary assets
+        run: |
+          set -eu
+          executable="bin/traditions${{ matrix.extension }}"
+          set +e
+          "$executable" > startup-missing.log 2>&1
+          missing_status=$?
+          "$executable" --game . > startup-invalid.log 2>&1
+          invalid_status=$?
+          set -e
+          test "$missing_status" -eq 2
+          test "$invalid_status" -eq 1
+          grep -- "--game" startup-missing.log
+          grep "installation" startup-invalid.log

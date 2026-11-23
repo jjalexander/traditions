@@ -1,0 +1,828 @@
+package cultures
+
+import "core:fmt"
+import rl "vendor:raylib"
+import rlgl "vendor:raylib/rlgl"
+
+MAP_TERRAIN_PATH :: "data_v/ve_graphics/pattern1/patterndefs_normal.cif"
+MAP_HOUSES_PATH :: "data_v/ve_graphics/houses/houses.cif"
+MAP_CREATURES_PATH :: "data_v/ve_graphics/creatures/z_creature_descriptions.cif"
+MAP_ANIMATIONS_PATH :: "data_v/ve_graphics/creatures/z_animation_descriptions.cif"
+MAP_WALK_DATA_PATH :: "data_v/ve_graphics/creatures/z_walkdata_descriptions.cif"
+CREATURE_TEXTURE_BASE :: 1 << 20
+MAP_LANDSCAPE_PATH :: "data_v/ve_graphics/landscape/landscapedefs.cif"
+MAP_HALF_WIDTH :: f32(TERRAIN_HALF_WIDTH)
+MAP_HALF_HEIGHT :: f32(TERRAIN_HALF_HEIGHT)
+
+Map_Texture :: struct {
+	element: int,
+	frame: int,
+	shadow: bool,
+	texture: rl.Texture,
+	hotspot: Terrain_Point,
+	width, height: int,
+}
+
+Map_Atlas :: struct {
+	set_id: int,
+	texture: rl.Texture,
+	width, height: int,
+}
+
+Map_View :: struct {
+	path: string,
+	parsed: Cultures_Map,
+	terrain: Terrain_Definitions,
+	landscape: Landscape_Set,
+	placements: Landscape_Data,
+	heights: []u8,
+	lights: []u8,
+	patterns_a: []u8,
+	patterns_b: []u8,
+	pattern_indices: []int,
+	atlases: [dynamic]Map_Atlas,
+	libraries: [dynamic]Named_Bmd,
+	textures: [dynamic]Map_Texture,
+	order: [dynamic]int,
+	world_draws: [dynamic]World_Draw,
+	// Mission script placements (`data_m/<map>_a.cif`). Houses are drawn from
+	// the landscape element named by houses.cif's TempLandscape; creatures are
+	// counted but not drawn yet.
+	mission: Mission_Definition,
+	has_mission: bool,
+	house_set: House_Set,
+	has_house_set: bool,
+	mission_houses: [dynamic]Mission_House_Draw,
+	creature_set: Creature_Set,
+	has_creature_set: bool,
+	animations: Animation_Set,
+	has_animations: bool,
+	walks: Walk_Set,
+	has_walks: bool,
+	mission_creature_draws: [dynamic]Mission_Creature_Draw,
+	unresolved_creatures: int,
+	mission_creatures: int,
+	unmodelled_mission_commands: int,
+	unresolved_houses: int,
+	unresolved_names: int,
+	unresolved_frames: int,
+	transition_matches: int,
+	transitions_drawn: int,
+	transition_unmatched: int,
+	transition_ambiguous: int,
+	transition_unsupported: int,
+	error: Render_Error,
+}
+
+map_decode_layer :: proc(view: ^Map_View, tag: string) -> ([]u8, Render_Error) {
+	for chunk in view.parsed.chunks {
+		if chunk.tag != tag { continue }
+		if !is_compressed_map_layer(chunk.payload) { return nil, .Invalid_Map }
+		layer, error := decode_map_layer(chunk.payload)
+		if error != .None { return nil, .Invalid_Map }
+		return layer, .None
+	}
+	return nil, .None
+}
+
+load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context.allocator) -> Map_View {
+	view := Map_View{path = path, error = .None}
+	view.pattern_indices = make([]int, 65536, allocator)
+	for &index in view.pattern_indices { index = -1 }
+	bytes, found := archive_read(&assets.maps, path)
+	if !found {
+		view.error = .Missing_Asset
+		return view
+	}
+	parsed, map_error := parse_map(bytes, allocator)
+	if map_error != .None {
+		view.error = .Invalid_Map
+		return view
+	}
+	view.parsed = parsed
+	_, validation_error := validate_map(&view.parsed, context.temp_allocator)
+	if validation_error != .None {
+		view.error = .Invalid_Map
+		return view
+	}
+	error: Render_Error
+	view.heights, error = map_decode_layer(&view, "iehm")
+	view.lights, error = map_decode_layer(&view, "gilm")
+	view.patterns_a, error = map_decode_layer(&view, "apem")
+	view.patterns_b, error = map_decode_layer(&view, "bpem")
+	if error != .None || len(view.heights) == 0 || len(view.lights) == 0 || len(view.patterns_a) == 0 || len(view.patterns_b) == 0 {
+		view.error = .Invalid_Map
+		return view
+	}
+	terrain_bytes, terrain_found := render_asset_bytes(assets, MAP_TERRAIN_PATH)
+	if !terrain_found { view.error = .Missing_Asset; return view }
+	terrain, terrain_error := parse_terrain(terrain_bytes, allocator)
+	if terrain_error != .None { view.error = .Invalid_Definition; return view }
+	view.terrain = terrain
+	if validate_terrain_references(&view.terrain) != .None {
+		view.error = .Invalid_Definition
+		return view
+	}
+	for pattern, i in terrain.patterns {
+		key := (pattern.set_id << 8) | pattern.id
+		if key >= 0 && key < len(view.pattern_indices) { view.pattern_indices[key] = i }
+	}
+	landscape_bytes, landscape_found := render_asset_bytes(assets, MAP_LANDSCAPE_PATH)
+	if !landscape_found { view.error = .Missing_Asset; return view }
+	landscape, landscape_error := parse_landscape(landscape_bytes, allocator)
+	if landscape_error != .None { fmt.eprintfln("MAP: landscape parse error %v", landscape_error); view.error = .Invalid_Definition; return view }
+	view.landscape = landscape
+	for chunk in view.parsed.chunks {
+		if chunk.tag == "nall" {
+			placements, placement_error := parse_nall(chunk.payload, allocator)
+			if placement_error != .None { view.error = .Invalid_Map; return view }
+			view.placements = placements
+			break
+		}
+	}
+	view.atlases = make([dynamic]Map_Atlas, allocator)
+	// Never create a GPU texture between rlgl.Begin/End: texture creation
+	// changes native renderer state and invalidates an active terrain batch.
+	for pattern in view.terrain.patterns {
+		map_atlas(&view, assets, pattern.set_id)
+	}
+	for definition in view.terrain.transition_definitions {
+		map_atlas(&view, assets, definition.set_id)
+	}
+	view.libraries = make([dynamic]Named_Bmd, allocator)
+	view.textures = make([dynamic]Map_Texture, allocator)
+	view.order = make([dynamic]int, len(view.placements.placements), allocator)
+	for _, i in view.order { view.order[i] = i }
+	// Placement order is by depth first, then horizontal coordinate and original
+	// record index.
+	prepare_landscape_order(&view)
+	view.mission_houses = make([dynamic]Mission_House_Draw, allocator)
+	view.mission_creature_draws = make([dynamic]Mission_Creature_Draw, allocator)
+	load_map_mission(&view, assets, allocator)
+	load_map_creatures(&view, assets, allocator)
+	prepare_world_order(&view)
+	return view
+}
+
+prepare_landscape_order :: proc(view: ^Map_View) {
+	// Insertion sort is fast for the original already nearly depth-sorted NALL
+	// records and avoids global renderer state in a sorting callback.
+	for i in 1 ..< len(view.order) {
+		value := view.order[i]
+		j := i
+		for j > 0 {
+			a := view.placements.placements[view.order[j - 1]]
+			b := view.placements.placements[value]
+			if a.y < b.y || (a.y == b.y && a.x <= b.x) { break }
+			view.order[j] = view.order[j - 1]
+			j -= 1
+		}
+		view.order[j] = value
+	}
+}
+
+// Landscape placements, scripted houses and scripted creatures share one world
+// depth order. The original draws world objects back to front by cell depth, so
+// a house cannot be hidden behind a tree that stands in front of it.
+World_Draw_Kind :: enum u8 {
+	Landscape,
+	House,
+	Creature,
+}
+
+World_Draw :: struct {
+	kind:  World_Draw_Kind,
+	index: int,
+	x:     u16,
+	y:     u16,
+}
+
+prepare_world_order :: proc(view: ^Map_View) {
+	total := len(view.placements.placements) + len(view.mission_houses) + len(view.mission_creature_draws)
+	view.world_draws = make([dynamic]World_Draw, 0, total, context.allocator)
+	for placement, i in view.placements.placements {
+		append(&view.world_draws, World_Draw{kind = .Landscape, index = i, x = placement.x, y = placement.y})
+	}
+	for house, i in view.mission_houses {
+		append(&view.world_draws, World_Draw{kind = .House, index = i, x = u16(house.x), y = u16(house.y)})
+	}
+	for draw, i in view.mission_creature_draws {
+		append(&view.world_draws, World_Draw{kind = .Creature, index = i, x = u16(draw.x), y = u16(draw.y)})
+	}
+	sort_world_draws(view.world_draws[:])
+}
+
+// sort_world_draws is the same depth-first comparator as the landscape order;
+// records that tie keep the landscape-before-house-before-creature order they
+// were appended in.
+sort_world_draws :: proc(draws: []World_Draw) {
+	for i in 1 ..< len(draws) {
+		value := draws[i]
+		j := i
+		for j > 0 {
+			a := draws[j - 1]
+			if a.y < value.y || (a.y == value.y && a.x <= value.x) { break }
+			draws[j] = draws[j - 1]
+			j -= 1
+		}
+		draws[j] = value
+	}
+}
+
+destroy_map_view :: proc(view: ^Map_View) {
+	if view.has_creature_set { destroy_creature_set(&view.creature_set) }
+	if view.has_walks { destroy_walk_set(&view.walks) }
+	if view.has_animations { destroy_animations(&view.animations) }
+	delete(view.world_draws)
+	delete(view.mission_creature_draws)
+	if view.has_house_set { destroy_house_set(&view.house_set) }
+	if view.has_mission { destroy_mission(&view.mission) }
+	delete(view.mission_houses)
+	for &entry in view.textures { unload_texture(&entry.texture) }
+	delete(view.textures)
+	for &named in view.libraries { destroy_bmd(&named.library) }
+	delete(view.libraries)
+	for &atlas in view.atlases { unload_texture(&atlas.texture) }
+	delete(view.atlases)
+	delete(view.order)
+	delete(view.pattern_indices)
+	destroy_landscape(&view.placements)
+	destroy_landscape_set(&view.landscape)
+	destroy_terrain(&view.terrain)
+	delete(view.heights)
+	delete(view.lights)
+	delete(view.patterns_a)
+	delete(view.patterns_b)
+	destroy_map(&view.parsed)
+	view^ = Map_View{}
+}
+
+Mission_House_Draw :: struct {
+	element: int,
+	x, y:    int,
+	player:  int,
+}
+
+Mission_Creature_Draw :: struct {
+	animation: int,
+	frame:     int,
+	x, y:      int,
+	remap:     string,
+}
+
+// A mission script sits beside its map: data_m/c1_01.map -> data_m/c1_01_a.cif.
+mission_path_for_map :: proc(path: string) -> (string, bool) {
+	if !extension_is(path, ".map") || len(path) <= 4 { return "", false }
+	return fmt.aprintf("%s_a.cif", path[:len(path) - 4]), true
+}
+
+load_map_mission :: proc(view: ^Map_View, assets: ^Render_Assets, allocator := context.allocator) {
+	mission_path, path_ok := mission_path_for_map(view.path)
+	if !path_ok { return }
+	bytes, found := render_asset_bytes(assets, mission_path)
+	if !found { return }
+	mission, mission_error := parse_mission(bytes, allocator)
+	if mission_error != .None {
+		destroy_mission(&mission)
+		fmt.eprintfln("MAP: mission script %s rejected (%v)", mission_path, mission_error)
+		return
+	}
+	view.mission = mission
+	view.has_mission = true
+	view.mission_creatures = len(mission.creatures)
+	view.unmodelled_mission_commands = mission.unmodelled_commands
+	if len(mission.houses) == 0 { return }
+	houses_bytes, houses_found := render_asset_bytes(assets, MAP_HOUSES_PATH)
+	if !houses_found {
+		view.unresolved_houses += len(mission.houses)
+		return
+	}
+	house_set, house_error := parse_houses(houses_bytes, allocator)
+	if house_error != .None {
+		destroy_house_set(&house_set)
+		fmt.eprintfln("MAP: house definitions rejected (%v)", house_error)
+		view.unresolved_houses += len(mission.houses)
+		return
+	}
+	view.house_set = house_set
+	view.has_house_set = true
+	for house in mission.houses {
+		house_index, house_found := find_house(&view.house_set, house.house_type)
+		if !house_found || !view.house_set.houses[house_index].has_temp_landscape {
+			view.unresolved_houses += 1
+			continue
+		}
+		element_index, element_found := find_landscape(&view.landscape, view.house_set.houses[house_index].temp_landscape)
+		if !element_found {
+			view.unresolved_houses += 1
+			continue
+		}
+		append(&view.mission_houses, Mission_House_Draw{
+			element = element_index,
+			x = house.x,
+			y = house.y,
+			player = house.player,
+		})
+	}
+}
+
+load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator := context.allocator) {
+	if !view.has_mission || len(view.mission.creatures) == 0 { return }
+	creature_bytes, creature_found := render_asset_bytes(assets, MAP_CREATURES_PATH)
+	if !creature_found { view.unresolved_creatures += len(view.mission.creatures); return }
+	creature_set, creature_error := parse_creatures(creature_bytes, allocator)
+	if creature_error != .None {
+		destroy_creature_set(&creature_set)
+		view.unresolved_creatures += len(view.mission.creatures)
+		return
+	}
+	view.creature_set = creature_set
+	view.has_creature_set = true
+	animation_bytes, animation_found := render_asset_bytes(assets, MAP_ANIMATIONS_PATH)
+	if !animation_found { view.unresolved_creatures += len(view.mission.creatures); return }
+	animations, animation_error := parse_animations(animation_bytes, allocator)
+	if animation_error != .None {
+		destroy_animations(&animations)
+		view.unresolved_creatures += len(view.mission.creatures)
+		return
+	}
+	view.animations = animations
+	view.has_animations = true
+	walk_bytes, walk_found := render_asset_bytes(assets, MAP_WALK_DATA_PATH)
+	if !walk_found { view.unresolved_creatures += len(view.mission.creatures); return }
+	walks, walk_error := parse_walk_data(walk_bytes, allocator)
+	if walk_error != .None {
+		destroy_walk_set(&walks)
+		view.unresolved_creatures += len(view.mission.creatures)
+		return
+	}
+	view.walks = walks
+	view.has_walks = true
+	for creature in view.mission.creatures {
+		type_index, type_ok, _ := mission_creature_type_index(creature.creature_type, len(view.creature_set.types))
+		creature_type: ^Creature_Type
+		if type_ok { creature_type, type_ok = find_creature_type(&view.creature_set, type_index) }
+		if !type_ok || !creature_type.has_walk_type { view.unresolved_creatures += 1; continue }
+		animation_index, animation_ok := creature_stand_animation(&view.animations, &view.walks, creature_type.walk_type)
+		if !animation_ok { view.unresolved_creatures += 1; continue }
+		animation := &view.animations.animations[animation_index]
+		append(&view.mission_creature_draws, Mission_Creature_Draw{
+			animation = animation_index,
+			frame = animation.bob_offset + animation.bobs[0],
+			x = creature.x,
+			y = creature.y,
+			remap = creature_type.remap_name,
+		})
+	}
+}
+
+// map_cell_world mirrors landscape_position for a single cell coordinate, so
+// mission placements and landscape placements share one projection.
+map_cell_world :: proc(view: ^Map_View, x, y: int) -> Terrain_Point {
+	columns := int(view.parsed.width) / 2
+	vertex := (y / 2) * columns + x / 2
+	height := 0
+	if vertex >= 0 && vertex < len(view.heights) { height = int(view.heights[vertex]) }
+	return Terrain_Point{
+		x = int(f32(x + y % 2) * MAP_HALF_WIDTH),
+		y = y * TERRAIN_HALF_HEIGHT + terrain_elevation_offset(height),
+	}
+}
+
+map_atlas :: proc(view: ^Map_View, assets: ^Render_Assets, set_id: int) -> (int, bool) {
+	for atlas, i in view.atlases {
+		if atlas.set_id == set_id { return i, atlas.texture.id != 0 }
+	}
+	path := fmt.tprintf("data_v/ve_graphics/textures1/free/text_%03d.pcx", set_id)
+	// Terrain and transition atlases both reserve palette index zero for their
+	// transparent magenta-like margin; authored triangles never sample it as art.
+	texture, error := load_pcx_texture(assets, path, true)
+	atlas := Map_Atlas{set_id = set_id, texture = texture, width = int(texture.width), height = int(texture.height)}
+	append(&view.atlases, atlas)
+	return len(view.atlases) - 1, error == .None && texture.id != 0
+}
+
+Map_Camera :: struct {
+	x, y: f32,
+	zoom: f32,
+}
+
+// Map_Focus asks the viewer to frame one world point; used by --map-center and
+// --map-zoom so parity captures can target a mission's base instead of the
+// whole-map default view.
+Map_Focus :: struct {
+	has: bool,
+	world: Terrain_Point,
+	zoom: f32,
+}
+
+map_vertex_world :: proc(view: ^Map_View, vertex: int, x, y: int) -> Terrain_Point {
+	height := 0
+	if vertex >= 0 && vertex < len(view.heights) { height = int(view.heights[vertex]) }
+	return terrain_vertex_position(x, y, height)
+}
+
+map_screen_point :: proc(point: Terrain_Point, camera: ^Map_Camera) -> rl.Vector2 {
+	return rl.Vector2{f32(point.x) * camera.zoom + camera.x, f32(point.y) * camera.zoom + camera.y + 74}
+}
+
+// map_focus_camera centres one world point in the viewport at the given zoom.
+// The +74 vertical offset belongs to map_screen_point, so it is subtracted here
+// to keep the requested point exactly at the screen centre.
+map_focus_camera :: proc(world: Terrain_Point, zoom: f32, screen_width, screen_height: int) -> Map_Camera {
+	camera := Map_Camera{zoom = zoom}
+	camera.x = f32(screen_width) / 2 - f32(world.x) * zoom
+	camera.y = f32(screen_height) / 2 - f32(world.y) * zoom - 74
+	return camera
+}
+
+map_screen_triangle :: proc(points: [3]Terrain_Point, camera: ^Map_Camera) -> [3]rl.Vector2 {
+	return [3]rl.Vector2{map_screen_point(points[0], camera), map_screen_point(points[1], camera), map_screen_point(points[2], camera)}
+}
+
+map_vertex :: proc(view: ^Map_View, vertex: int, x, y: int, camera: ^Map_Camera, screen_height := 0) -> rl.Vector2 {
+	return map_screen_point(map_vertex_world(view, vertex, x, y), camera)
+}
+
+map_gouraud_light_value :: proc(value: int, enabled: bool) -> f32 {
+	if !enabled { return 1 }
+	brightness := (f32(value) - 127) / 256 + 1
+	if brightness < 0 { return 0 }
+	if brightness > 2 { return 2 }
+	return brightness
+}
+
+map_gouraud_light :: proc(view: ^Map_View, vertex: int, enabled: bool) -> f32 {
+	if !enabled { return 1 }
+	if vertex < 0 || vertex >= len(view.lights) { return 1 }
+	return map_gouraud_light_value(int(view.lights[vertex]), true)
+}
+
+map_light :: proc(view: ^Map_View, vertex: int, pattern: ^Pattern_Definition) -> f32 {
+	return map_gouraud_light(view, vertex, pattern.has_gouraud && pattern.gouraud != 0)
+}
+
+emit_map_vertex :: proc(position: rl.Vector2, point: Terrain_Point, texture: ^rl.Texture, brightness: f32) {
+	rlgl.Color4f(brightness, brightness, brightness, 1)
+	rlgl.TexCoord2f(f32(point.x) / f32(texture.width), f32(point.y) / f32(texture.height))
+	rlgl.Vertex2f(position.x, position.y)
+}
+
+map_triangle_visible :: proc(points: [3]rl.Vector2) -> bool {
+	min_x, max_x := points[0].x, points[0].x
+	min_y, max_y := points[0].y, points[0].y
+	for i in 1 ..< 3 {
+		point := points[i]
+		if point.x < min_x { min_x = point.x }
+		if point.x > max_x { max_x = point.x }
+		if point.y < min_y { min_y = point.y }
+		if point.y > max_y { max_y = point.y }
+	}
+	return max_x >= 0 && min_x <= f32(rl.GetScreenWidth()) && max_y >= 74 && min_y <= f32(rl.GetScreenHeight())
+}
+
+draw_terrain_triangle :: proc(view: ^Map_View, assets: ^Render_Assets, pattern: ^Pattern_Definition, triangle: Terrain_Triangle, positions: [3]rl.Vector2, vertices: [3]int, current_texture: ^u32, batch_open: ^bool) {
+	if !map_triangle_visible(positions) { return }
+	atlas_index, ok := map_atlas(view, assets, pattern.set_id)
+	if !ok { return }
+	atlas := &view.atlases[atlas_index]
+	if !batch_open^ || current_texture^ != atlas.texture.id {
+		if batch_open^ { rlgl.End() }
+		rlgl.Begin(rlgl.TRIANGLES)
+		rlgl.SetTexture(atlas.texture.id)
+		current_texture^ = atlas.texture.id
+		batch_open^ = true
+	}
+	// Keep a complete GL_TRIANGLES primitive in one raylib batch. The default
+	// per-vertex overflow check can otherwise flush between vertices of a cell.
+	_ = rlgl.CheckRenderBatchLimit(3)
+	for i in 0 ..< 3 {
+		brightness := map_light(view, vertices[i], pattern)
+		emit_map_vertex(positions[i], triangle.points[i], &atlas.texture, brightness)
+	}
+}
+
+map_pattern :: proc(view: ^Map_View, layer: []u8, cell: int) -> (^Pattern_Definition, bool) {
+	if cell < 0 || cell * 2 + 1 >= len(layer) { return nil, false }
+	key := int(read_u16(layer, cell * 2))
+	if key < 0 || key >= len(view.pattern_indices) { return nil, false }
+	index := view.pattern_indices[key]
+	if index < 0 { return nil, false }
+	return &view.terrain.patterns[index], true
+}
+
+map_wrapped_cell :: proc(columns, rows, column, row: int) -> int {
+	if columns <= 0 || rows <= 0 { return -1 }
+	wrapped_column := (column % columns + columns) % columns
+	wrapped_row := (row % rows + rows) % rows
+	return wrapped_row * columns + wrapped_column
+}
+
+draw_terrain_transition_fan :: proc(view: ^Map_View, assets: ^Render_Assets, definition: ^Transition_Definition, side: Terrain_Triangle_Side, partition: int, outer: [3]Terrain_Point, vertices: [3]int, camera: ^Map_Camera, current_texture: ^u32, batch_open: ^bool) -> bool {
+	triangle, fan, sources, ok := terrain_transition_fan(definition, side, partition, outer)
+	if !ok { return false }
+	positions := map_screen_triangle(fan, camera)
+	if !map_triangle_visible(positions) { return false }
+	atlas_index, atlas_ok := map_atlas(view, assets, definition.set_id)
+	if !atlas_ok { return false }
+	atlas := &view.atlases[atlas_index]
+	if !batch_open^ || current_texture^ != atlas.texture.id {
+		if batch_open^ { rlgl.End() }
+		rlgl.Begin(rlgl.TRIANGLES)
+		rlgl.SetTexture(atlas.texture.id)
+		current_texture^ = atlas.texture.id
+		batch_open^ = true
+	}
+	center_value := 127
+	if definition.gouraud != 0 {
+		sum := 0
+		for vertex in vertices {
+			if vertex >= 0 && vertex < len(view.lights) { sum += int(view.lights[vertex]) } else { sum += 127 }
+		}
+		center_value = sum / 3
+	}
+	_ = rlgl.CheckRenderBatchLimit(3)
+	for i in 0 ..< 3 {
+		source := sources[i]
+		brightness := map_gouraud_light_value(center_value, definition.gouraud != 0)
+		if source >= 0 { brightness = map_gouraud_light(view, vertices[source], definition.gouraud != 0) }
+		emit_map_vertex(positions[i], triangle.points[i], &atlas.texture, brightness)
+	}
+	return true
+}
+
+draw_directed_terrain_transition :: proc(view: ^Map_View, assets: ^Render_Assets, source_layer: []u8, source_cell: int, destination_layer: []u8, destination_cell: int, side: Terrain_Triangle_Side, partition: int, outer: [3]Terrain_Point, vertices: [3]int, camera: ^Map_Camera, current_texture: ^u32, batch_open: ^bool) {
+	source, source_ok := map_pattern(view, source_layer, source_cell)
+	destination, destination_ok := map_pattern(view, destination_layer, destination_cell)
+	if !source_ok || !destination_ok {
+		view.transition_unmatched += 1
+		return
+	}
+	definition_index, status := match_terrain_transition(&view.terrain, source, destination)
+	switch status {
+	case .Unmatched:
+		view.transition_unmatched += 1
+	case .Ambiguous:
+		view.transition_ambiguous += 1
+	case .Unsupported:
+		view.transition_unsupported += 1
+	case .Matched:
+		view.transition_matches += 1
+		if draw_terrain_transition_fan(view, assets, &view.terrain.transition_definitions[definition_index], side, partition, outer, vertices, camera, current_texture, batch_open) {
+			view.transitions_drawn += 1
+		}
+	}
+}
+
+draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera) {
+	// Both A and B source triangles use the original winding. This is a 2D
+	// surface, so neither side may be hidden by native backface culling.
+	rlgl.DisableBackfaceCulling()
+	// Transition atlases draw a boundary strip inside a mostly transparent
+	// 48x48 cell (33-48% index-zero pixels inside the declared triangles), so
+	// the raw batch needs explicit source-alpha blending; otherwise those texels
+	// write opaque black wedges over the terrain.
+	rlgl.EnableColorBlend()
+	columns, rows := int(view.parsed.width) / 2, int(view.parsed.depth) / 2
+	if columns <= 0 || rows < 2 { return }
+	view.transition_matches = 0
+	view.transitions_drawn = 0
+	view.transition_unmatched = 0
+	view.transition_ambiguous = 0
+	view.transition_unsupported = 0
+	current_texture: u32
+	batch_open := false
+	for row in 0 ..< rows - 1 {
+		offset := row % 2
+		for column in 0 ..< columns {
+			cell := row * columns + column
+			a0 := cell
+			a1 := cell + columns + offset
+			a2 := a1 - 1
+			b1 := cell + 1
+			vertices_a := [3]int{a0, a1, a2}
+			vertices_b := [3]int{a0, b1, a1}
+			outer_a := [3]Terrain_Point{
+				map_vertex_world(view, a0, column, row),
+				map_vertex_world(view, a1, column + offset, row + 1),
+				map_vertex_world(view, a2, column + offset - 1, row + 1),
+			}
+			outer_b := [3]Terrain_Point{
+				map_vertex_world(view, a0, column, row),
+				map_vertex_world(view, b1, column + 1, row),
+				map_vertex_world(view, a1, column + offset, row + 1),
+			}
+			pattern_a, a_ok := map_pattern(view, view.patterns_a, cell)
+			pattern_b, b_ok := map_pattern(view, view.patterns_b, cell)
+			if a_ok {
+				draw_terrain_triangle(view, assets, pattern_a, pattern_a.a, map_screen_triangle(outer_a, camera), vertices_a, &current_texture, &batch_open)
+			}
+			if b_ok {
+				draw_terrain_triangle(view, assets, pattern_b, pattern_b.b, map_screen_triangle(outer_b, camera), vertices_b, &current_texture, &batch_open)
+			}
+			// The executable's six directed lookups are not interchangeable:
+			// A blends same-cell/below/left B; B blends above/right/same-cell A.
+			below_b := map_wrapped_cell(columns, rows, column + offset - 1, row + 1)
+			left_b := map_wrapped_cell(columns, rows, column - 1, row)
+			above_a := map_wrapped_cell(columns, rows, column + offset, row - 1)
+			right_a := map_wrapped_cell(columns, rows, column + 1, row)
+			draw_directed_terrain_transition(view, assets, view.patterns_a, cell, view.patterns_b, cell, .A, 0, outer_a, vertices_a, camera, &current_texture, &batch_open)
+			draw_directed_terrain_transition(view, assets, view.patterns_a, cell, view.patterns_b, below_b, .A, 1, outer_a, vertices_a, camera, &current_texture, &batch_open)
+			draw_directed_terrain_transition(view, assets, view.patterns_a, cell, view.patterns_b, left_b, .A, 2, outer_a, vertices_a, camera, &current_texture, &batch_open)
+			draw_directed_terrain_transition(view, assets, view.patterns_b, cell, view.patterns_a, above_a, .B, 0, outer_b, vertices_b, camera, &current_texture, &batch_open)
+			draw_directed_terrain_transition(view, assets, view.patterns_b, cell, view.patterns_a, right_a, .B, 1, outer_b, vertices_b, camera, &current_texture, &batch_open)
+			draw_directed_terrain_transition(view, assets, view.patterns_b, cell, view.patterns_a, cell, .B, 2, outer_b, vertices_b, camera, &current_texture, &batch_open)
+		}
+	}
+	if batch_open {
+		rlgl.End()
+		rlgl.SetTexture(0)
+	}
+}
+
+landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index, frame: int, shadow: bool) -> (int, bool) {
+	for cached, i in view.textures {
+		if cached.element == element_index && cached.frame == frame && cached.shadow == shadow {
+			return i, cached.texture.id != 0
+		}
+	}
+	element := &view.landscape.elements[element_index]
+	reference := element.packed_library
+	if shadow { reference = element.masked_library }
+	library_index, found, decode_error := find_animation_library(&assets.visuals, &view.libraries, reference)
+	if decode_error != .None || !found || frame < 0 || frame >= len(view.libraries[library_index].library.sprites) {
+		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
+		view.unresolved_frames += 1
+		return len(view.textures) - 1, false
+	}
+	sprite := &view.libraries[library_index].library.sprites[frame]
+	texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+	entry := Map_Texture{
+		element = element_index, frame = frame, shadow = shadow, texture = texture,
+		hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
+		width = sprite.width, height = sprite.height,
+	}
+	append(&view.textures, entry)
+	return len(view.textures) - 1, texture.id != 0
+}
+
+// A shadow is drawn only when the masked library actually holds sprites. An
+// empty masked library means the element has no shadow artwork, while a small
+// non-empty library keeps its declared range so overflows stay diagnostic.
+landscape_shadow_sprites :: proc(view: ^Map_View, assets: ^Render_Assets, element: ^Landscape_Element) -> int {
+	if element.masked_library == "" { return 0 }
+	library_index, found, decode_error := find_animation_library(&assets.visuals, &view.libraries, element.masked_library)
+	if decode_error != .None || !found { return 0 }
+	if library_index < 0 || library_index >= len(view.libraries) { return 0 }
+	return len(view.libraries[library_index].library.sprites)
+}
+
+landscape_position :: proc(view: ^Map_View, placement: ^Landscape_Placement, camera: ^Map_Camera) -> rl.Vector2 {
+	columns := int(view.parsed.width) / 2
+	vertex := int(placement.y / 2) * columns + int(placement.x / 2)
+	height := 0
+	if vertex >= 0 && vertex < len(view.heights) { height = int(view.heights[vertex]) }
+	wx := f32(int(placement.x) + int(placement.y) % 2) * MAP_HALF_WIDTH
+	wy := f32(int(placement.y) * TERRAIN_HALF_HEIGHT + terrain_elevation_offset(height))
+	return rl.Vector2{wx * camera.zoom + camera.x, wy * camera.zoom + camera.y + 74}
+}
+
+draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, time: f64) {
+	view.unresolved_names = 0
+	view.unresolved_frames = 0
+	frame_clock := int(time * 8)
+	for draw in view.world_draws {
+		switch draw.kind {
+		case .Landscape:
+			draw_map_landscape_item(view, assets, camera, draw.index, frame_clock)
+		case .House:
+			draw_map_house_item(view, assets, camera, draw.index)
+		case .Creature:
+			draw_map_creature_item(view, assets, camera, draw.index)
+		}
+	}
+}
+
+draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index, frame_clock: int) {
+	placement := &view.placements.placements[index]
+	if int(placement.name_id) >= len(view.placements.names) { return }
+	element_index, found := find_landscape(&view.landscape, view.placements.names[placement.name_id])
+	if !found {
+		view.unresolved_names += 1
+		return
+	}
+	element := &view.landscape.elements[element_index]
+	if !element.has_graphics { return }
+	position := landscape_position(view, placement, camera)
+	if position.x < -300 * camera.zoom || position.x > f32(rl.GetScreenWidth()) + 300 * camera.zoom ||
+	   position.y < -350 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 350 * camera.zoom {
+		return
+	}
+	frame := element.first_bob + frame_clock % element.elements
+	shadow_frame := element.first_shadow_bob + frame_clock % element.elements
+	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, element)) {
+		cached_shadow, shadow_ok := landscape_texture(view, assets, element_index, shadow_frame, true)
+		if shadow_ok {
+			entry := &view.textures[cached_shadow]
+			// Completed landscape sprites use the original 32-bit masked path:
+			// covered RGB channels are halved. ShadingFactor belongs to other
+			// declaration/rendering paths and is not an extra opacity multiplier.
+			draw_sprite_entry(entry, position, camera.zoom, rl.WHITE)
+		}
+	}
+	cached, ok := landscape_texture(view, assets, element_index, frame, false)
+	if !ok { return }
+	entry := &view.textures[cached]
+	if position.x + f32(entry.hotspot.x + entry.width) * camera.zoom < 0 ||
+	   position.x + f32(entry.hotspot.x) * camera.zoom > f32(rl.GetScreenWidth()) ||
+	   position.y + f32(entry.hotspot.y + entry.height) * camera.zoom < 74 ||
+	   position.y + f32(entry.hotspot.y) * camera.zoom > f32(rl.GetScreenHeight()) {
+		return
+	}
+	draw_sprite_entry(entry, position, camera.zoom, rl.WHITE)
+}
+
+// Mission scripts place the starting settlement. Each house type resolves
+// through houses.cif's TempLandscape to a landscape element, so houses are drawn
+// with exactly the same sprite, shadow and hotspot rules as landscape
+// placements.
+draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index: int) {
+	house := view.mission_houses[index]
+	if house.element < 0 || house.element >= len(view.landscape.elements) { return }
+	element := &view.landscape.elements[house.element]
+	if !element.has_graphics { return }
+	cell := Landscape_Placement{x = u16(house.x), y = u16(house.y)}
+	position := landscape_position(view, &cell, camera)
+	if position.x < -400 * camera.zoom || position.x > f32(rl.GetScreenWidth()) + 400 * camera.zoom ||
+	   position.y < -500 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 500 * camera.zoom {
+		return
+	}
+	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, element)) {
+		shadow_index, shadow_ok := landscape_texture(view, assets, house.element, element.first_shadow_bob, true)
+		if shadow_ok {
+			draw_sprite_entry(&view.textures[shadow_index], position, camera.zoom, rl.WHITE)
+		}
+	}
+	packed_index, packed_ok := landscape_texture(view, assets, house.element, element.first_bob, false)
+	if !packed_ok { return }
+	draw_sprite_entry(&view.textures[packed_index], position, camera.zoom, rl.WHITE)
+}
+
+draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index: int) {
+	draw := view.mission_creature_draws[index]
+	cell := map_cell_world(view, draw.x, draw.y)
+	position := rl.Vector2{f32(cell.x) * camera.zoom + camera.x, f32(cell.y) * camera.zoom + camera.y + 74}
+	if position.x < -200 * camera.zoom || position.x > f32(rl.GetScreenWidth()) + 200 * camera.zoom ||
+	   position.y < -200 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 200 * camera.zoom {
+		return
+	}
+	if shadow_index, shadow_ok := creature_texture(view, assets, index, draw.frame, true); shadow_ok {
+		draw_sprite_entry(&view.textures[shadow_index], position, camera.zoom, rl.WHITE)
+	}
+	if packed_index, packed_ok := creature_texture(view, assets, index, draw.frame, false); packed_ok {
+		draw_sprite_entry(&view.textures[packed_index], position, camera.zoom, rl.WHITE)
+	}
+}
+
+// Mission creatures are drawn as one static frame of their declared walk
+// animation, with the creature type's default remap. This is presentation only:
+// positions, facing and animation state are not simulated.
+creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, frame: int, shadow: bool) -> (int, bool) {
+	key := CREATURE_TEXTURE_BASE + draw_index
+	for cached, i in view.textures {
+		if cached.element == key && cached.frame == frame && cached.shadow == shadow {
+			return i, cached.texture.id != 0
+		}
+	}
+	draw := &view.mission_creature_draws[draw_index]
+	animation := &view.animations.animations[draw.animation]
+	library_name := animation.bob_library
+	if shadow { library_name = animation.shadow_bob_library }
+	library_index, found, decode_error := find_animation_library(&assets.visuals, &view.libraries, library_name)
+	if decode_error != .None || !found || frame < 0 || frame >= len(view.libraries[library_index].library.sprites) {
+		append(&view.textures, Map_Texture{element = key, frame = frame, shadow = shadow})
+		view.unresolved_frames += 1
+		return len(view.textures) - 1, false
+	}
+	sprite := &view.libraries[library_index].library.sprites[frame]
+	texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
+	append(&view.textures, Map_Texture{
+		element = key,
+		frame = frame,
+		shadow = shadow,
+		texture = texture,
+		hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
+		width = sprite.width,
+		height = sprite.height,
+	})
+	return len(view.textures) - 1, texture.id != 0
+}
+
+draw_sprite_entry :: proc(entry: ^Map_Texture, position: rl.Vector2, zoom: f32, tint: rl.Color) {
+	if entry.texture.id == 0 { return }
+	// The original common BMD drawer copies the signed directory hotspot into
+	// its destination rectangle, then adds the supplied draw origin before
+	// dispatching to packed or masked encodings (0x48479b, 0x4847b0, 0x48d180).
+	p := rl.Vector2{position.x + f32(entry.hotspot.x) * zoom, position.y + f32(entry.hotspot.y) * zoom}
+	rl.DrawTextureEx(entry.texture, p, 0, zoom, tint)
+}

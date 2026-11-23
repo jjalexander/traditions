@@ -55,9 +55,34 @@ Other arguments are preserved without assigning speculative meanings.
 Each style reference must resolve to a declared remap set **or** palette set.
 `Default Minus` and `Default Plus`, used by custom fields on the sound-options
 screen, are declared only as palette sets. All other missing-reference cases
-are rejected. This acceptance does **not** claim that palette and remap sets
-render identically or share runtime behavior; it records the reference kinds
-actually present in the source.
+are rejected.
+
+### Style palettes resolve pixels directly
+
+Both kinds retain the referenced PCX's 256-entry palette and use it as the
+palette for the control's source pixels. The common drawer selects that palette
+object at `0x485452–0x48547f` (per-entry palette pointer, then the bitmap's own
+`+0x38`, then the global `0x4cf008` drawing palette), converts it to
+display-format words once in `0x483b90`, and stores `word ptr [edi + eax*2]` at
+`0x485554`. Authoring observations agree: `gui_rahmen_packed.bmd` sprite 16
+(the `Shield_Top` title plaque) resolves to coherent wood in
+`Palette_Shield_Top.pcx`, the five `MainDisplay` ornament sprites resolve to the
+dark stone seen on the shipped shield, and `Font White`'s grey ramp produces
+white/grey glyphs.
+
+`0x44760e`/`0x483f20` build a separate 256-byte table with the weighted
+nearest-colour routine `0x483a30` (weights 15/65/29 for R/G/B, first minimum
+wins). That table converts a source index into the **8-bit display palette**
+and is required only on an 8-bit destination surface, where `0x485360` stores
+the composed index directly. A 32-bit RGB renderer therefore follows the
+palette-resolved path; quantising every GUI pixel through the display palette
+only adds a visible hue shift away from the authored artwork.
+
+The reminder of this section's reference kinds is preserved: identical
+reference acceptance does not assert that every style record is state
+equivalent. `REMAPTABLESET` styles carry several palette records per state
+(for example `Default` cycles Grey80/White/Orange/Grey) and mapping control
+states to record indices remains unverified.
 
 All non-slider controls reference one of the parsed layouts. Geometry is checked
 as integer data at the evidenced argument positions. Control IDs, text indices,
@@ -114,16 +139,32 @@ Font10, Font16, Font20, and Font24. All full parts reference the single
 leading `data/`; normalizing that prefix and slash/case differences is a path
 resolution rule, not a semantic asset merge.
 
+## Custom-field hotspots
+
+`MoorH` is declared as a 92x81 custom field at 650,0 on every common-menu
+screen, using sprite 97 of `gui_rahmen_packed.bmd` with the `Default` style,
+and it also has its own `PALETTESET MoorH` (`Palette_MoorH.pcx`). The
+executable keeps a dedicated cursor string `data_l\MouseMH.cur`, and its
+resource switch maps the name `MoorH` to that cursor slot (`0x473577`); an
+update path at `0x4701f3` copies the resolved figure into that cursor object
+while the pointer is inside the 800x600 surface. None of the four available
+original menu captures shows the figure in the declared 92x81 region, so the
+field is a compiled cursor hotspot rather than menu artwork: the viewer keeps
+the region for pointer hover but does not paint the figure. `MoorH` is the only
+installed custom field of this kind and is listed explicitly instead of being
+matched by a geometric heuristic.
+
 ## Remaining unknowns
 
 - Runtime meaning of every control argument beyond the validated geometry,
   layout, and style references.
 - The short layout part's integer and the signed fifth full-part value.
 - Declared-height composition and hotspot placement.
-- Palette versus remap selection and all color-index transformations.
+- Mapping control states (normal, hover, pressed, disabled) to the repeated
+  per-style palette records.
 - Nine-part stretching/tiling and original hit-testing or focus behavior.
 - Text-manager indices, localized string loading, and font glyph/color mapping.
 - Exact screen appearance and interaction compared with the original renderer.
 
 These declarations provide a validated import foundation, not a claim that the
-current Bevy HUD already reproduces the original UI.
+current Odin viewer already reproduces every original UI state.

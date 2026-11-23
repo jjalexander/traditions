@@ -83,14 +83,17 @@ containing version 25 and zero for seven following fields, with no directory or 
 
 ## BMD row table and compression
 
-For a normal row entry, bits 0–21 hold the compressed row's byte offset into the row stream.
-Rows may share offsets and may point backward. A row ends at the next greater distinct offset,
-or at compressed-stream length for the last stored row. The high ten bits are preserved as
-`row_entries`; their semantics are not yet established.
+For a normal row entry, bits 0–21 (`entry & 0x3fffff`) hold the compressed row's byte offset
+into the row stream. Bits 22–31 (`entry >> 22`) select the destination horizontal pixel origin.
+They are not a payload length or remap flag. Rows may share offsets and may point backward. A
+row ends at the next greater distinct offset, or at compressed-stream length for the last stored
+row. Decoding starts at `y * width + pixel_origin`; an origin greater than the declared width is
+rejected as `Run_Overflow`.
 
-Entry `0xffffffff` has no new payload and repeats the preceding decoded row within that sprite.
-A leading repeat is rejected. Empty rows can also be represented directly in the compressed
-stream, so the repeat marker is not treated as a blank-row marker.
+Entry `0xffffffff` skips that row without changing its zero-initialized destination. It does not
+copy the preceding decoded row, and a leading empty row is valid. Empty rows can also be
+represented directly in the compressed stream. Sparse pixels and encoding-3 coverage both use
+the selected horizontal origin.
 
 ### Encoding 1: sparse rows
 
@@ -101,19 +104,42 @@ stream, so the repeat marker is not treated as a blank-row marker.
 - Runs cannot exceed record width, literals cannot exceed the row boundary, and bytes after a
   terminator are rejected.
 
-### Encodings 2 and 3: count/value rows
+### Encoding 2: masked runs
+
+- A zero control ends the row.
+- A nonzero control is not followed by a value byte. Its low seven bits are the run length.
+- With bit 7 set, the run skips destination pixels. With bit 7 clear, the run shades destination
+  pixels. The next byte is immediately the next control.
+- Unspecified trailing pixels stay uncovered.
+- Runs and terminators are bounded exactly as for encoding 1.
+
+Encoding 2 is the original masked drawing variant. Both its 16-bit and 32-bit disassembly paths
+read only controls: for example, `0x485cf7–0x485d2c` skips or shades runs without consuming a
+payload value. The 8-bit path remaps covered destination indices, while the 32-bit path shifts
+every covered destination red, green, and blue channel right by one (`RGB >> 1`). The raylib
+renderer targets the demonstrated 32-bit behavior with flat black at 128/255 alpha and no
+additional shade multiplier.
+
+### Encoding 3: count/value rows
 
 - A zero control ends the row.
 - Otherwise the control is followed by one value byte. The value is emitted `control & 0x7f`
   times.
-- Unspecified trailing pixels stay zero.
-- Bit 7 of the control is preserved only implicitly in the original bytes and has no assigned
-  rendering semantics yet. Structural decoding must ignore it for the count.
+- Unspecified trailing pixels stay zero and uncovered.
 - Runs and terminators are bounded exactly as for encoding 1.
 
-The encodings describe compression structure. Their complete visual roles—indexed colour,
-shadow, mask, alpha, or remapping—must be established against palettes, CIF/CDF animation data,
-and rendered comparisons before the art pipeline treats them as final RGBA pixels.
+Encoding 1 supplies the original normal/remapped packed paths. Encoding 3 reaches a separate
+direct-index drawing branch rather than either ordinary packed case. Its observed caller supplies
+254 as an inclusive value threshold: written indices 0–254 address the runtime palette directly,
+255 skips pixels, and unspecified trailing pixels are untouched. The reader retains a coverage
+mask for encoding 3 so explicit black/index zero remains distinct from transparent 255 and
+unwritten trailing zero-filled storage. This special path does not apply a named remap. Encoding
+values alone do not establish every composition or remapping rule.
+
+The original `Shadow` CDF table supplies the default 8-bit destination-index transform.
+`ShadowRemapName` overrides it for the declared smoke/fire/campfire cases, while the separate
+32-bit path uses the RGB-halving operation above. `ShadingFactor` remains authored declaration
+data used by other paths; it is not an extra multiplier on completed 32-bit shadows.
 
 ## FNT fonts
 
@@ -143,13 +169,16 @@ size.
 The remaining blocks are the compressed stream and four-byte row entry table, with exact stream
 sizes and end-of-file validation. Glyphs may share complete rows; sorted glyph intervals may
 overlap, but their union must cover the table without gaps. This is why logical row count can
-exceed the stored row count. Repeat entry `0xffffffff` repeats the preceding row within a glyph.
+exceed the stored row count. Row entries use the same layout as BMD: the low 22 bits select the
+compressed offset, the high ten bits select the destination horizontal pixel origin, and
+`0xffffffff` leaves that glyph row empty rather than copying another row. Origins beyond glyph
+width are rejected.
 
 FNT has one important difference from BMD row compression: an entry can point inside another
 row's encoded commands to share an encoded suffix. FNT therefore decodes from its own stream
-offset to its own zero terminator and declared glyph width. It must not stop at the next
-referenced offset. Sparse control semantics are otherwise the same as BMD encoding 1. High bits
-in the row entries remain unknown.
+offset to its own zero terminator at the selected pixel origin and declared glyph width. It must
+not stop at the next referenced offset. Sparse control semantics are otherwise the same as BMD
+encoding 1.
 
 The reader exposes all glyph slots, metrics, indexed pixels, and glyph lookup. Mapping character
 encodings to these slots and converting glyph values to font colours still require text/UI
@@ -182,23 +211,29 @@ These anomalies are not silently remapped, discarded, or claimed to be working a
 They require original-renderer observation or additional layer/fallback evidence. An empty shadow
 library name is preserved and does not require a shadow BMD.
 
-Synthetic CIF and animation tests are installation-independent:
+Synthetic CIF and animation tests are installation-independent. Installed-corpus diagnostics
+use the native viewer and require the original installation explicitly:
 
 ```sh
-python tools/test_cultures_animation.py
-python -I tools/cultures_animation.py --check
-python -I tools/cultures_animation.py BaseCharacter_Walk_SW
+odin test src/cultures
+traditions --game PATH_TO_ORIGINAL_INSTALLATION --check
 ```
 
 ## Still unknown
 
 - BMD header fields 4, 24, and 28.
-- High ten bits in row-table entries and the high bit on count/value controls.
-- Palette/remap selection and exact colour conversion for sprite encoding values.
+- The high bit on encoding-three count/value controls.
+- Palette/remap selection and exact colour conversion for sprite encoding values, except the
+  established GUI style paths above: a style's retained PCX palette resolves its own pixels
+  directly, while the weighted nearest-colour table (`15/65/29` R/G/B, first minimum wins) is the
+  8-bit display-palette quantisation used when the composed index is written into an 8-bit surface.
 - Render-order and composition rules for related packed/masked libraries.
-- Whether record origin signs are used directly or negated by each original drawing path.
+- GUI-specific placement variants beyond the common BMD landscape rule. The original common
+  landscape drawer copies the signed directory fields into a rectangle at `0x48479b`, passes draw
+  coordinates at `0x4847b0–0x4847ba`, and adds both offsets at `0x48d180`; packed and masked
+  landscape sprites therefore use `draw origin + signed hotspot`.
 - Manual visual comparison of decoded sprites against the original renderer.
-- FNT header fields 32 and 36, glyph-value colour semantics, and character-to-glyph mapping.
+- FNT header fields 32 and 36 and colour semantics outside the demonstrated GUI style-palette path.
 - Serialized CDF record layouts and semantics; CIF animation declarations are readable text but
   are not a CDF decoder. Early byte observations are recorded separately in
   `CULTURES_CDF_FORMAT.md` without promoting guessed fields to a format.

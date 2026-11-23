@@ -21,6 +21,10 @@ asset set:
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --check
 ```
 
+`--map-center X,Y` and `--map-zoom Z` frame one terrain world point, which is
+how mission captures target a base instead of the whole-map default view. Both
+accept only explicit numbers and reject malformed values with exit status 2.
+
 The initial entry point verifies that the installation directory, `data_l`, and
 all three required archives exist, then parses every archive before reporting
 success. The optional `--check` mode additionally parses every CIF entry in
@@ -53,3 +57,61 @@ optional installed-corpus check. Unknown bytes and fields remain preserved.
 
 No proprietary archive contents, images, audio, maps, or extracted files are
 copied into this repository or into `bin/`.
+
+## Interactive viewer
+
+The viewer has three modes and a deterministic capture path:
+
+- `F1`/`F2`/`F3` switch between map, sprite library, and GUI screens. Campaign
+  missions are listed first in chapter/mission order and labelled from their
+  filename (`data_m/c1_01.map` becomes `Campaign 1 - Mission 01`), followed by
+  free, multiplayer, scenario, and island map families in path order.
+- `Left`/`Right` (and `Page Up`/`Page Down`) move through maps, animations, or
+  GUI screens; `V` in GUI mode cycles the Viking sequences for inspection only.
+- `Home`/`WASD`/right-drag/scroll wheel control the map camera; `R`/`S` select
+  sprite remap tables and `+`/`-` change sprite scale.
+- `S` in GUI mode forces a bitmap-button artwork state (normal, hover, pressed,
+  then the control's repeated artwork). Pointer hover selects the same state
+  while the viewer is interactive, and smoke captures disable hover so every
+  recorded screen stays in its ordinary state.
+- `F12` writes `test-tmp/viewer-<mode>.png`.
+- All viewer chrome text uses `HUD_TEXT_SIZE` (20) or `HUD_TITLE_SIZE` (30).
+  raylib's built-in font is a 10-pixel bitmap, so any other size resamples the
+  glyphs and looks uneven; a synthetic test keeps both constants on multiples of
+  ten. The map HUD lines sit on a translucent panel because the map is drawn
+  underneath the chrome.
+
+`--smoke-test map|sprites|gui` renders settled frames, writes captures, and
+exits with destructors run; GUI mode also prints `unresolved=<n>` per screen.
+GUI screens are composed at their declared 800x600 resolution into a render
+target and blitted once to the window, matching the original's display scaling,
+and GUI smoke runs use a window whose derived scale is exactly 1.0 so captures
+are pixel-exact.
+
+The map viewer also draws the mission script's starting settlement: `StartPos`
+sets the default camera, `SetHouse` placements resolve through `houses.cif`'s
+`TempLandscape` to landscape elements, and `SetCreature` placements resolve
+through `CreatureType` -> `WalkDataType` to a standing animation frame. All three
+object kinds share the landscape depth order, so scripted houses and settlers are
+occluded by whatever the landscape places in front of them. The HUD reports
+`MISSION script objects houses ... creatures ... unmodelled commands ...`.
+See `CULTURES_MISSION_FORMAT.md` for the script fields, the walk-animation table,
+and the `100 + index` animal ids.
+
+Installed-data probes under `tools/probes/` (`tools/probes/README.md`) inspect
+missions, terrain composition, landscape references, shadow ranges, atlases,
+palettes, and sprite ranges against a `--game` installation. They are
+diagnostics only and are never invoked by the engine, tests, or `--check`.
+
+`--check` also validates installed maps and mission scripts and prints the
+family split and mission coverage:
+
+```
+Map families: 13 campaign missions, 12 free, 17 multiplayer, 2 scenarios, 2 islands
+Maps: 51 supported, 457 compressed layers, 1445703 landscape placements; 8 unsupported; 0 corrupt; 574 entries in other/unexamined formats
+Map landscapes: 7893 resolved names, 0 unresolved names, 768 out-of-range frame references
+Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures (8335 drawable, 6573 using the 100+index animal ids, 0 unmapped, 0 unresolved), 2678 unmodelled script commands
+```
+
+`docs/VISUAL_PARITY.md` records which comparisons have actually been made
+against the original game and which remain open.

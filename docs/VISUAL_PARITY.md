@@ -1,0 +1,159 @@
+# Visual-parity checklist
+
+This document records what has actually been compared against the original
+Cultures (2000) installation, what the evidence was, and what remains
+unverified. It is a review aid, not a claim of parity: a clean build, a passing
+test, a low pixel difference, or a plausible-looking capture does not by itself
+establish visual parity.
+
+All comparisons use a legally obtained installation at runtime. No original
+asset, capture, or generated cache is stored in this repository; the local
+diagnostic captures referenced below live under `test-tmp/`, which git ignores.
+
+## How comparisons are produced
+
+* GUI screens are composed at their declared 800x600 resolution into a raylib
+  render target and blitted once, matching the original display path. The GUI
+  smoke capture uses an 840x770 window so the derived scale is exactly 1.0 and
+  the capture is pixel-exact; other modes use 1280x900.
+* Map captures use `--smoke-test map` with `--map-center X,Y` and `--map-zoom Z`
+  to frame the campaign settlement instead of the whole-map default view.
+* Smoke captures run with pointer hover disabled so hovered-control artwork does
+  not vary between runs.
+* The reference GUI capture is a 1920x1080 original screen downscaled with
+  LANCZOS to 800x600; the current capture is cropped with NEAREST from the
+  840x770 window. Normalised comparisons are diagnostic aids, and are never a
+  reason to tune metrics, colours, state selection, or layout by eye.
+
+## Checklist
+
+| Area | Compared against the original | Result |
+| --- | --- | --- |
+| GUI background (`GUI\Graphics\Background.bmp`) | `MP Network Screen` | **Pass.** Mean RGB of flat rock/grass/sky regions agrees within 1-2 levels, which is the resampling error. |
+| GUI title plaque (`Shield_Top`, sprite 16 of `gui_rahmen_packed.bmd`) | same screen | **Pass.** Renders as the authored brown wood with visible grain and dark border. |
+| GUI text (`Font White`, `Font Multi`, `Font Outline`) | same screen | **Pass.** Measured glyph bounding boxes agree with the reference within one pixel (`286-639` vs `286-640`, `315-586` vs `316-586`) and coverage counts agree within 1.5%. |
+| GUI ornaments (`MainDisplay`, sprites 1-15) | same screen, ordinary state | **Pass for colour and artwork.** All five declared bitmap buttons resolve to the shipped dark stone ornaments in the declared positions. |
+| GUI hover artwork | same screen, forced state 1 | **Pass for artwork.** Selecting state 1 draws the coloured figure artwork that the reference capture shows. The reference capture is a *single* hovered control (the pointer rested on `MainMenu Multi`), so reproducing it exactly requires per-control pointer hover, not a global state. |
+| GUI layout tiling and insets | title text, Internet/Local buttons | **Pass for placement.** Baselines and horizontal centring match; nine-part tiling samples only real sprite pixels. |
+| Static and animated Viking sequences | framing, proportions, timing | **Partial.** Bottom-origin placement, type 18/sprite 460 selection and 71 ms advancement are consistent with the original code, but no original animation frame sequence was captured for a frame-by-frame comparison. |
+| Packed and masked sprites | `gui_rahmen_packed.bmd`, landscape libraries | **Partial.** Row reconstruction, span advancement, encoding-2 shading and encoding-3 coverage are verified by synthetic tests and visually inspected; no original sprite-by-sprite capture exists. |
+| Palette/remap resolution | GUI style palettes and display palette | **Pass for the 16-bit path.** Style palettes resolve their own pixels directly, matching the original artwork. The weighted nearest-colour table is the 8-bit display quantisation and is deliberately not applied to this RGB renderer. |
+| Fonts (`Font8/10/16/20/24`) | title and button text | **Pass for metrics and colour**; per-glyph kerning beyond the width-plus-one rule is not separately compared. |
+| Landscape placements and frame ranges | all 51 supported maps | **Structural pass.** Every unique placement name resolves (7893 names, 0 unresolved). 6 `ambient wind`/`ambient water` elements declare empty libraries and are treated as sound-only ambient emitters, not missing artwork. 768 declarations point past their shadow library and are reported as `UNRESOLVED LANDSCAPE FRAMES` rather than clamped; see the shadow-range analysis below. |
+| Mission script objects (`StartPos`, `SetHouse`, `SetCreature`) | `data_m/c1_01_a.cif` and the settlement it places | **Structural pass for placement.** All 782 installed `SetHouse` placements resolve through `houses.cif`'s `TempLandscape` to a landscape element (0 unresolved), and all 8335 `SetCreature` placements resolve to a declared `CreatureType` and a walk animation (0 unresolved). Of the creatures, 6573 use the `100 + index` animal ids (179-196 maps to sections 79-96); `--check` prints that count so the inference stays visible. Houses and creatures are drawn with the same packed/shadow sprite rules as landscape placements, inside the shared depth order. No original settlement capture exists, so sprite selection, shadow frame and creature facing are inspected, not compared. |
+| Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) | **Blocked for colour/edge parity.** No original in-game terrain frame exists, so this is inspected for structural plausibility only. Established while inspecting: terrain cells leave no uncovered regions (a magenta clear-colour probe through the whole viewport produced zero magenta pixels), source-alpha blending is active, and the terrain/transition atlases place magenta and near-black margin art inside each 48x48 cell, so cell edges currently show dark margin wedges. Whether the original crops those margins, keys them out, or draws a wider hexagon cannot be decided without a reference frame. Deterministic counters for the default view: `transitions drawn/matched=260/2890, unmatched=74171, ambiguous=159, unsupported=0`. |
+| Shadows | packed 8-bit and 32-bit paths | **Partial.** Encoding-2 RGB halving matches the demonstrated 32-bit path; the 8-bit shadow CDF table is implemented for the remapping path but has no side-by-side capture. |
+
+## Mission script rendering (campaign 1, mission 01)
+
+`data_m/c1_01_a.cif` is the first campaign mission: `MapFile "C1_01.map"`,
+`StartPos 0 222 128`, `SetHouse 0 "HEADQUARTER_SHIP_HOUSE" 222 128 1`, a stock
+house at 210,124 and home houses at 207,114 and 214,140. The map file itself has
+no ship, houses or settlers, which is why a landscape-only view of `c1_01.map`
+does not resemble the game's opening scene. See `CULTURES_MISSION_FORMAT.md` for
+the script and id rules.
+
+The viewer now draws the scripted settlement:
+
+* houses resolve `houses.cif` `TempLandscape` to a landscape element and draw
+  that element's first packed frame and its shadow frame at the placement cell,
+* creatures resolve `CreatureType` to `WalkType` to `WalkDataType`, take the
+  vertical south animation (falling back to south-west, south-east, then any
+  declared entry), and draw that animation's first frame with the type's
+  `RemapName`,
+* every world object (landscape placement, house, creature) is sorted into one
+  depth order by cell, so a house is occluded by trees in front of it exactly
+  like the original world pass,
+* the default camera uses `StartPos` when a mission is present.
+
+Current counters for this mission: 14 scripted houses (0 unresolved),
+242 scripted creatures (0 unresolved), 110 unmodelled script commands
+(`AddHouseStock`, `SetMilestone`, ...) that are counted but not interpreted.
+
+Current capture: `test-tmp/campaign-c1-01-mission-view.png`
+(`--map-center` derived from `StartPos`, zoom 1.0).
+
+## Terrain investigation log (campaign 1, mission 01)
+
+Every hypothesis below was tested and reverted when it did not reduce the
+difference honestly; none was kept because it looked better by eye.
+
+1. **Uncovered geometry between cells** — false. Rendering with a magenta clear
+   colour and scanning the viewport found zero magenta pixels, so the
+   projected terrain covers the screen.
+2. **Disabled blending** — false. Source-alpha blending is required; disabling
+   it dims the terrain correctly but is not what produces the edge wedges.
+3. **Index-0 atlas margin keyed out** — false. Keying index 0 changed only 29
+   pixels in the inspected region.
+4. **Magenta key colour** — false. The atlas palette's black is index 0, and the
+   inspected transition cell contains no magenta pixels at all.
+5. **Overscan of 1.03** — reverted. It changed the frame by less than 3% and
+   had no principled source.
+6. **UV inset of 1.5 pixels** — reverted. It did not reduce the difference and
+   is not evidenced by the atlas data.
+
+Remaining open question: the atlases contain authored 48x48 cell margin art
+(magenta and near-black wedges), and the viewer draws it. Whether the original
+crops it, keys it, or uses a different sampling region cannot be decided from
+the assets alone; one original in-game terrain frame is required.
+
+## Landscape shadow-range analysis
+
+`--check` reports 768 landscape declarations whose shadow frame range exceeds
+the sprites in their masked library. All of them have
+`FirstShadowBob == FirstBob` with a masked library shorter than the packed one:
+
+| Element(s) | Masked library | Sprites |
+| --- | --- | --- |
+| `fire`, `fire2`, `fire3`, `fire_blue`, `fire2_blue`, `fire_big`, `fire_big_blue` | `house_smoke_masked` | 24 |
+| `reed 02a`-`05b` (8 elements) | `steed_greens_masked` | 19 |
+| `Rock_mountain_01`-`03` | `steed_objekte_masked` | 86 |
+| `good_cadaver_bison_05` | `animal_bison_masked` | 100 |
+| `potter pottery` | `house_potter_house_masked` | 1 |
+
+18,097 of 1,445,634 placements are affected and only 220 are building
+placements. Two readings remain possible: the packed frame number is written
+into `FirstShadowBob` by design, or the shadow artwork genuinely stops earlier
+and the original clamps or skips. The viewer keeps the references visible and
+never clamps them; empty masked libraries mean "no shadow art" rather than an
+overflow, and `--check` lists the references explicitly.
+
+## Known visual differences that remain
+
+* The reference GUI capture has one hovered control. Viewer captures are
+  ordinary-state unless a pointer rests on a control (interactive) or an
+  inspection state is forced with the `S` key.
+* Mapping the repeated per-style palette records to control states is not
+  established; every control currently uses the first record of its style.
+* The `MoorH` custom field is a compiled cursor hotspot, not menu artwork: the
+  executable maps that resource name to `data_l\MouseMH.cur` and feeds the
+  resolved figure into the cursor object. No original menu capture shows a
+  figure in its 92x81 region, and the viewer no longer paints one; the region
+  still participates in pointer hover. After this correction the region's mean
+  RGB agrees with the reference (about 50,75,66 versus 48,74,64) instead of
+  showing a large light-grey figure.
+* The Back arrow renders with the declared `Arrow` palette and sprite, but its
+  exact state selection has not been compared against an original hover/press
+  transition.
+* Mission objects are static: no build animation, walking, facing changes or
+  settlement state is simulated, and the creature frame is the first frame of
+  its standing walk animation rather than a settled idle pose.
+* Terrain and transition visuals still require an original reference frame
+  before any parity claim. The open question is specifically the dark/magenta
+  margin wedges at cell edges in `data_m/c1_01.map`; geometry coverage,
+  blending, pattern selection, elevation and atlas lookup are otherwise
+  exercised.
+* Derived remap tables and the animated landscape frame clock (8 Hz here) have
+  no side-by-side capture; the sprite inspector shows remap results but the
+  original animation cadence is not measured.
+
+## Review rule
+
+Before the visual-parity checklist can be called complete:
+
+1. Each row marked **Partial** or **Blocked** needs a concrete comparison that
+   is described here, with the capture and the reasoning.
+2. Any deliberate difference needs a documented, user-approved exception. A
+   difference that is merely unverified is not an exception.
+3. Passing builds, tests, smoke runs, and zero unresolved references are
+   prerequisites, not evidence of parity.

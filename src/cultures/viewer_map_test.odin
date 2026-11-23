@@ -1,0 +1,122 @@
+package cultures
+
+import "core:testing"
+
+@(test)
+map_border_cells_wrap_in_both_dimensions :: proc(t: ^testing.T) {
+	testing.expect_value(t, map_wrapped_cell(4, 3, -1, 0), 3)
+	testing.expect_value(t, map_wrapped_cell(4, 3, 4, 0), 0)
+	testing.expect_value(t, map_wrapped_cell(4, 3, 0, -1), 8)
+	testing.expect_value(t, map_wrapped_cell(4, 3, 0, 3), 0)
+	testing.expect_value(t, map_wrapped_cell(4, 3, -1, -1), 11)
+	testing.expect_value(t, map_wrapped_cell(4, 3, 4, 3), 0)
+	testing.expect_value(t, map_wrapped_cell(0, 3, 0, 0), -1)
+	testing.expect_value(t, map_wrapped_cell(4, 0, 0, 0), -1)
+}
+
+@(test)
+map_lighting_and_projection_helpers_preserve_original_ranges :: proc(t: ^testing.T) {
+	testing.expect_value(t, map_gouraud_light_value(0, true), f32(129.0 / 256.0))
+	testing.expect_value(t, map_gouraud_light_value(127, true), f32(1))
+	testing.expect_value(t, map_gouraud_light_value(255, true), f32(1.5))
+	testing.expect_value(t, map_gouraud_light_value(0, false), f32(1))
+
+	view := Map_View{heights = []u8{0, 5, 255}}
+	testing.expect_value(t, map_vertex_world(&view, 1, 3, 4), Terrain_Point{204, 146})
+	testing.expect_value(t, map_vertex_world(&view, -1, 3, 4), Terrain_Point{204, 152})
+	testing.expect_value(t, map_vertex_world(&view, 2, 3, 4), Terrain_Point{204, -154})
+}
+
+@(test)
+landscape_order_is_depth_then_x_and_stable_for_duplicates :: proc(t: ^testing.T) {
+	view: Map_View
+	view.placements.placements = make([dynamic]Landscape_Placement)
+	view.order = make([dynamic]int, 5)
+	defer delete(view.placements.placements)
+	defer delete(view.order)
+	append(&view.placements.placements,
+		Landscape_Placement{x = 4, y = 2},
+		Landscape_Placement{x = 2, y = 2},
+		Landscape_Placement{x = 1, y = 1},
+		Landscape_Placement{x = 2, y = 2},
+		Landscape_Placement{x = 2, y = 1},
+	)
+	for _, i in view.order { view.order[i] = i }
+	prepare_landscape_order(&view)
+	expected := []int{2, 4, 1, 3, 0}
+	for value, i in expected { testing.expect_value(t, view.order[i], value) }
+}
+
+@(test)
+campaign_maps_sort_before_other_families_and_label_by_filename :: proc(t: ^testing.T) {
+	maps := []string{
+		"data_m/f_004.map",
+		"data_m/c1_10.map",
+		"data_m/m_001.map",
+		"data_m/c1_02.map",
+		"data_m/c1_01.map",
+	}
+	sort_campaign_maps(maps)
+	expected := []string{
+		"data_m/c1_01.map",
+		"data_m/c1_02.map",
+		"data_m/c1_10.map",
+		"data_m/f_004.map",
+		"data_m/m_001.map",
+	}
+	for path, i in expected {
+		testing.expect_value(t, maps[i], path)
+	}
+
+	buffer: [64]u8
+	testing.expect_value(t, campaign_map_label("data_m\\c1_01.map", buffer[:]), "Campaign 1 - Mission 01")
+	testing.expect_value(t, campaign_map_label("data_m\\c1_13.map", buffer[:]), "Campaign 1 - Mission 13")
+	testing.expect_value(t, campaign_map_label("data_m\\f_004.map", buffer[:]), "f_004.map")
+
+	rank, chapter, mission := campaign_map_key("data_m\\c1_07.map")
+	testing.expect_value(t, rank, 0)
+	testing.expect_value(t, chapter, 1)
+	testing.expect_value(t, mission, 7)
+	rank, _, _ = campaign_map_key("data_m\\m_020.map")
+	testing.expect_value(t, rank, 1)
+}
+
+@(test)
+hud_text_sizes_stay_on_ten_pixel_boundaries :: proc(t: ^testing.T) {
+	// raylib's built-in bitmap font is 10 pixels tall, so any other size
+	// resamples it. The viewer chrome must stay on multiples of ten.
+	testing.expect_value(t, HUD_TEXT_SIZE % 10, 0)
+	testing.expect_value(t, HUD_TITLE_SIZE % 10, 0)
+	testing.expect(t, HUD_TITLE_SIZE >= HUD_TEXT_SIZE)
+}
+
+@(test)
+map_focus_camera_puts_the_requested_world_point_at_screen_centre :: proc(t: ^testing.T) {
+	world := Terrain_Point{x = 4522, y = 1377}
+	camera := map_focus_camera(world, 1.25, 1280, 900)
+	screen := map_screen_point(world, &camera)
+	testing.expect_value(t, int(screen.x), 640)
+	testing.expect_value(t, int(screen.y), 450)
+}
+
+@(test)
+world_draws_sort_by_depth_then_column_keeping_ties_stable :: proc(t: ^testing.T) {
+	// Ties keep their appended order, so a landscape record drawn at the same
+	// cell as a house or creature stays underneath it.
+	draws := [6]World_Draw{
+		{kind = .Landscape, index = 0, x = 10, y = 5},
+		{kind = .House, index = 1, x = 10, y = 5},
+		{kind = .Creature, index = 2, x = 10, y = 5},
+		{kind = .Landscape, index = 3, x = 2, y = 5},
+		{kind = .House, index = 4, x = 40, y = 1},
+		{kind = .Creature, index = 5, x = 1, y = 9},
+	}
+	sort_world_draws(draws[:])
+	expected := [6]int{4, 3, 0, 1, 2, 5}
+	for draw, i in draws {
+		testing.expect_value(t, draw.index, expected[i])
+	}
+	testing.expect_value(t, draws[0].kind, World_Draw_Kind.House)
+	testing.expect_value(t, draws[2].kind, World_Draw_Kind.Landscape)
+	testing.expect_value(t, draws[4].kind, World_Draw_Kind.Creature)
+}
