@@ -594,6 +594,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		return
 	}
 	rl.SetTargetFPS(60)
+	// raylib closes the window on Escape by default; Escape belongs to the menu flow
+	// (one screen back) and the window is closed with its own close control.
+	rl.SetExitKey(.KEY_NULL)
 
 	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus}
 	defer delete(viewer.maps)
@@ -794,6 +797,24 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer.gui.filter = .Tutorial
 				gui_select_scenario_row(&viewer.gui, 0)
 			case 7:
+				// Escape pops one screen: Tutorial -> Singleplayer -> Main Menu.
+				_ = gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN)
+				viewer.gui.menu_flow = Menu_Flow{
+					current = MENU_TUTORIAL_SCREEN,
+					depth = 2,
+				}
+				viewer.gui.menu_flow.history[0] = MENU_MAIN_SCREEN
+				viewer.gui.menu_flow.history[1] = MENU_SINGLEPLAYER_SCREEN
+				_, after_first := gui_menu_input(&viewer.gui, false, false, true)
+				_ = gui_select_screen_name(&viewer.gui, after_first)
+				_, after_second := gui_menu_input(&viewer.gui, false, false, true)
+				_ = gui_select_screen_name(&viewer.gui, after_second)
+				fmt.printfln("SMOKE GAME escape went %s -> %s", after_first, after_second)
+				if !menu_screen_is(after_first, MENU_SINGLEPLAYER_SCREEN) || !menu_screen_is(after_second, MENU_MAIN_SCREEN) {
+					rl.CloseWindow()
+					os.exit(2)
+				}
+				_ = gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN)
 				name, _ := gui_current_screen_name(&viewer.gui)
 				if !menu_screen_is(name, MENU_TUTORIAL_SCREEN) {
 					fmt.eprintfln("SMOKE GAME did not return to the Tutorial screen (got %s)", name)

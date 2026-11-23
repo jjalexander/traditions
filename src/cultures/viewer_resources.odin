@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:os"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 
@@ -28,6 +29,8 @@ Render_Assets :: struct {
 	// Parsed visual libraries are shared by every map load: decoding a library is
 	// the expensive part of drawing its first sprite.
 	animation_libraries: [dynamic]Named_Bmd,
+	// Extraction directory inside the player's installation; empty if unavailable.
+	cache_root: string,
 }
 
 load_render_assets :: proc(installation: ^Installation, allocator := context.allocator) -> (Render_Assets, Render_Error) {
@@ -37,6 +40,8 @@ load_render_assets :: proc(installation: ^Installation, allocator := context.all
 		destroy_render_assets(&assets)
 	}
 	assets.animation_libraries = make([dynamic]Named_Bmd, allocator)
+	assets.cache_root = cache_root_for(installation, allocator)
+	_ = os.make_directory_all(assets.cache_root)
 	error: Archive_Error
 	assets.data, error = load_archive(installation.archive_paths[0], allocator)
 	if error != .None {
@@ -72,6 +77,7 @@ load_render_assets :: proc(installation: ^Installation, allocator := context.all
 destroy_render_assets :: proc(assets: ^Render_Assets) {
 	for &named in assets.animation_libraries { destroy_bmd(&named.library) }
 	delete(assets.animation_libraries)
+	delete(assets.cache_root)
 	destroy_cdf_remaps(&assets.remaps)
 	destroy_archive(&assets.maps)
 	destroy_archive(&assets.visuals)

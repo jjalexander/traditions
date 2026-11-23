@@ -406,14 +406,29 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 // search walks every archive entry when a library is absent, which used to happen
 // once per drawn creature.
 map_find_animation_library :: proc(view: ^Map_View, assets: ^Render_Assets, reference: string) -> (int, bool, Graphics_Error) {
+	for named, i in assets.animation_libraries {
+		if animation_library_name_equal(named.name, reference) { return i, true, .None }
+	}
 	for missing in view.missing_libraries {
 		if animation_library_name_equal(missing, reference) { return 0, false, .None }
 	}
-	index, found, decode_error := find_animation_library(&assets.visuals, &assets.animation_libraries, reference)
-	if !found && decode_error == .None {
-		append(&view.missing_libraries, strings.clone(reference))
+	for entry in assets.visuals.entries {
+		if !extension_is(entry.name, ".bmd") || !animation_library_name_equal(entry.name, reference) { continue }
+		bytes := assets.visuals.data[int(entry.offset):int(entry.offset) + int(entry.size)]
+		// The extracted copy is used when it exists; otherwise the library is decoded
+		// once and written into the installation's cache directory for later runs.
+		if cached, ok := cache_read_library(assets.cache_root, entry.name, bytes); ok {
+			append(&assets.animation_libraries, Named_Bmd{name = entry.name, library = cached})
+			return len(assets.animation_libraries) - 1, true, .None
+		}
+		library, decode_error := parse_bmd(bytes)
+		if decode_error != .None { return 0, false, decode_error }
+		_ = cache_write_library(assets.cache_root, entry.name, bytes, &library)
+		append(&assets.animation_libraries, Named_Bmd{name = entry.name, library = library})
+		return len(assets.animation_libraries) - 1, true, .None
 	}
-	return index, found, decode_error
+	append(&view.missing_libraries, strings.clone(reference))
+	return 0, false, .None
 }
 
 map_cell_world :: proc(view: ^Map_View, x, y: int) -> Terrain_Point {

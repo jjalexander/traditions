@@ -103,6 +103,18 @@ are reported for that directory and it is skipped, never guessed at. The menu st
 Singleplayer, Tutorial) and the action ids that connect them (101, 106, 108, …) live
 in `menu_flow.odin`.
 
+Extraction cache: at startup the engine creates `<game>/traditions-cache/` inside the
+player's installation and writes each decoded BMD animation library there on first
+use, keyed by the source file's content hash. Later runs read the extracted copy
+instead of decoding the archive again (first mission 10.8 s -> 0.25 s), and an updated
+installation invalidates its entries by hash. The directory is derived data from the
+player's own files: it stays inside their installation, is never committed, and can be
+deleted at any time.
+
+Escape pops one screen through the menu flow (Tutorial -> Singleplayer -> Main Menu);
+raylib's default close-on-Escape is disabled so the window is closed with its own close
+control.
+
 Minimal game session: a single click on a list row selects it (highlight, preview and
 label follow); a second click on the same row within 0.45 s — a double-click — starts
 that mission, and Enter starts the selected row as well. The declared list screens
