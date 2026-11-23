@@ -1,4 +1,4 @@
-Name        "Tutorial 4"
-Description "Battle and diplomacy"
-Map         "data_m/i_003.map"
-Preview     "data_m/I_001.pcx"
+name: "Tutorial 4"
+description: "Battle and diplomacy"
+map: "data_m/i_003.map"
+preview: "data_m/I_001.pcx"

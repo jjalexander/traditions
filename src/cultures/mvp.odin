@@ -9,21 +9,74 @@ import "core:strings"
 // files: one directory per tutorial under mvp/tutorials, each declaring the map it
 // plays. The installation is still required for the map, its art and its mission
 // script, but the list itself is ours.
+//
+// tutorial.cif is a plain text file of `key: value` lines (a `#` starts a comment).
+// The binary CIF container the installation uses is not needed for our own content,
+// so this format is deliberately simple and is parsed strictly: unknown keys and
+// missing required keys are reported for that directory instead of being guessed.
 
 MVP_TUTORIALS_DIR :: "mvp/tutorials"
 MVP_TUTORIAL_FILE :: "tutorial.cif"
 
-mvp_field :: proc(definition: ^Definition, key: string) -> string {
-	for &section in definition.sections {
-		for &field in section.fields {
-			if len(field.args) >= 1 && entry_name_equal(field.key, key) { return field.args[0] }
-		}
-	}
-	return ""
+Mvp_Error :: enum {
+	None,
+	Unreadable,
+	Malformed_Line,
+	Unknown_Key,
+	Missing_Name,
+	Missing_Map,
 }
 
-// load_mvp_tutorials reads mvp/tutorials in sorted directory order. Name and Map are
-// required; a directory missing either is reported and skipped, never guessed at.
+mvp_error_text :: proc(error: Mvp_Error) -> string {
+	switch error {
+	case .None: return "ok"
+	case .Unreadable: return "file could not be read"
+	case .Malformed_Line: return "line is not `key: value`"
+	case .Unknown_Key: return "unknown key"
+	case .Missing_Name: return "missing name"
+	case .Missing_Map: return "missing map"
+	}
+	return "unknown error"
+}
+
+// parse_mvp_tutorial reads one declarative record. Values may be quoted; the quotes
+// are stripped.
+parse_mvp_tutorial :: proc(bytes: []u8, allocator := context.allocator) -> (row: Gui_Scenario_Row, error: Mvp_Error) {
+	text := string(bytes)
+	line_start := 0
+	for index := 0; index <= len(text); index += 1 {
+		if index < len(text) && text[index] != u8(10) { continue }
+		line := strings.trim_space(text[line_start:index])
+		line_start = index + 1
+		if line == "" || line[0] == '#' { continue }
+		colon := strings.index_byte(line, ':')
+		if colon <= 0 { return {}, .Malformed_Line }
+		key := strings.to_lower(strings.trim_space(line[:colon]), context.temp_allocator)
+		value := strings.trim_space(line[colon + 1:])
+		if len(value) >= 2 && value[0] == '"' && value[len(value) - 1] == '"' {
+			value = value[1:len(value) - 1]
+		}
+		switch key {
+		case "name":
+			row.name = strings.clone(value, allocator)
+		case "description":
+			row.description = strings.clone(value, allocator)
+		case "map":
+			row.map_path = strings.clone(value, allocator)
+		case "preview":
+			row.preview_path = strings.clone(value, allocator)
+		case:
+			return {}, .Unknown_Key
+		}
+	}
+	if row.name == "" { return {}, .Missing_Name }
+	if row.map_path == "" { return {}, .Missing_Map }
+	row.is_tutorial = true
+	return row, .None
+}
+
+// load_mvp_tutorials reads mvp/tutorials in sorted directory order. A directory that
+// fails to parse is reported and skipped; the rest of the list still loads.
 load_mvp_tutorials :: proc(allocator := context.allocator) -> [dynamic]Gui_Scenario_Row {
 	rows := make([dynamic]Gui_Scenario_Row, 0, 8, allocator)
 	entries, directory_error := os.read_all_directory_by_path(MVP_TUTORIALS_DIR, context.temp_allocator)
@@ -41,31 +94,27 @@ load_mvp_tutorials :: proc(allocator := context.allocator) -> [dynamic]Gui_Scena
 		file := fmt.aprintf("%s/%s", path, MVP_TUTORIAL_FILE)
 		bytes, read_error := os.read_entire_file(file, context.temp_allocator)
 		if read_error != nil {
-			fmt.eprintfln("MVP: %s has no %s", path, MVP_TUTORIAL_FILE)
+			fmt.eprintfln("MVP: %s has no readable %s", path, MVP_TUTORIAL_FILE)
 			continue
 		}
-		definition, parse_error := parse_definition(bytes)
+		row, parse_error := parse_mvp_tutorial(bytes, allocator)
 		if parse_error != .None {
-			fmt.eprintfln("MVP: %s rejected (%v)", file, parse_error)
+			fmt.eprintfln("MVP: %s rejected: %s", file, mvp_error_text(parse_error))
 			continue
 		}
-		name := mvp_field(&definition, "Name")
-		map_path := mvp_field(&definition, "Map")
-		description := mvp_field(&definition, "Description")
-		preview := mvp_field(&definition, "Preview")
-		destroy_definition(&definition)
-		if name == "" || map_path == "" {
-			fmt.eprintfln("MVP: %s needs Name and Map", file)
-			continue
-		}
-		append(&rows, Gui_Scenario_Row{
-			name = strings.clone(name, allocator),
-			description = strings.clone(description, allocator),
-			source = strings.clone(path, allocator),
-			map_path = strings.clone(map_path, allocator),
-			preview_path = strings.clone(preview, allocator),
-			is_tutorial = true,
-		})
+		row.source = strings.clone(path, allocator)
+		append(&rows, row)
 	}
 	return rows
+}
+
+destroy_mvp_tutorials :: proc(rows: ^[dynamic]Gui_Scenario_Row) {
+	for &row in rows {
+		delete(row.name)
+		delete(row.description)
+		delete(row.source)
+		delete(row.map_path)
+		delete(row.preview_path)
+	}
+	delete(rows^)
 }

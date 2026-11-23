@@ -611,6 +611,29 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				reload_sprite_textures(&viewer.sprites, &viewer.assets)
 			}
 		} else if smoke == .Game {
+			if frame == 0 {
+				// Resolve every tutorial row's label, map and preview through the same
+				// path the panel uses, so the menu content is checkable without a human.
+				viewer.gui.filter = .Tutorial
+				for index in 0 ..< 4 {
+					gui_select_scenario_row(&viewer.gui, index)
+					if row, has_row := gui_selected_scenario(&viewer.gui); has_row {
+						preview := "-"
+						if path, has_path := gui_preview_path(&viewer.gui, &viewer.assets, row); has_path { preview = path }
+						fmt.printfln("SMOKE GAME row=%d label=%q map=%q preview=%q", index, gui_display_text(row.name), row.map_path, preview)
+					}
+				}
+				// Click the fourth row through the real input path and report what the
+				// panel would show, so selection via mouse is covered too.
+				viewer.gui.pointer = rl.Vector2{430, 254}
+				viewer.gui.pointer_fixed = true
+				_, _ = gui_menu_input(&viewer.gui, true, false, false)
+				_, _ = gui_menu_input(&viewer.gui, false, true, false)
+				if row, has_row := gui_selected_scenario(&viewer.gui); has_row {
+					fmt.printfln("SMOKE GAME click row=3 label=%q map=%q preview=%q", gui_display_text(row.name), row.map_path, row.preview_path)
+				}
+				gui_select_scenario_row(&viewer.gui, 0)
+			}
 			if frame == 1 {
 				viewer.gui.menu_start_requested = true
 			}

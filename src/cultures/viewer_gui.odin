@@ -346,8 +346,7 @@ gui_screen_row_filter :: proc(name: string) -> Gui_Row_Filter {
 }
 
 scenario_row_is_tutorial :: proc(row: Gui_Scenario_Row) -> bool {
-	low := strings.to_lower(row.source, context.temp_allocator)
-	return strings.contains(low, "\\i_")
+	return row.is_tutorial
 }
 
 scenario_row_is_beginner :: proc(row: Gui_Scenario_Row) -> bool {

@@ -1,4 +1,4 @@
-Name        "Tutorial 3"
-Description "Trade with other tribes"
-Map         "data_m/i_003.map"
-Preview     "data_m/I_001.pcx"
+name: "Tutorial 3"
+description: "Trade with other tribes"
+map: "data_m/i_003.map"
+preview: "data_m/I_001.pcx"

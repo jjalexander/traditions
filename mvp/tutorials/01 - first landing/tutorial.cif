@@ -1,4 +1,4 @@
-Name        "Tutorial 1"
-Description "Basic game-principles"
-Map         "data_m/i_001.map"
-Preview     "data_m/I_001.pcx"
+name: "Tutorial 1"
+description: "Basic game-principles"
+map: "data_m/i_001.map"
+preview: "data_m/I_001.pcx"

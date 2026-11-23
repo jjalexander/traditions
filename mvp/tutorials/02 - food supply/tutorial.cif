@@ -1,4 +1,4 @@
-Name        "Tutorial 2"
-Description "Set up a permanent food supply"
-Map         "data_m/i_001.map"
-Preview     "data_m/I_001.pcx"
+name: "Tutorial 2"
+description: "Set up a permanent food supply"
+map: "data_m/i_001.map"
+preview: "data_m/I_001.pcx"

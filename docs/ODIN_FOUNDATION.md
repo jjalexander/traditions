@@ -96,9 +96,10 @@ map view. `--smoke-test map|sprites` likewise selects those modes.
 
 MVP content layout: the tutorial list belongs to this repository, not to the
 installation. Each tutorial is a directory under `mvp/tutorials/`, read in sorted
-order, with a `tutorial.cif` declaring `Name`, `Description`, `Map` (an installed map
-path) and optionally `Preview`; a directory without `Name` or `Map` is reported and
-skipped. The menu structure itself is hardcoded: the focused screens (Main,
+order, with a plain-text `tutorial.cif` of `key: value` lines: `name`, `description`,
+`map` (an installed map path) and optionally `preview` (`#` starts a comment). The
+format is parsed strictly — unknown keys, malformed lines and a missing `name`/`map`
+are reported for that directory and it is skipped, never guessed at. The menu structure itself is hardcoded: the focused screens (Main,
 Singleplayer, Tutorial) and the action ids that connect them (101, 106, 108, …) live
 in `menu_flow.odin`.
 
