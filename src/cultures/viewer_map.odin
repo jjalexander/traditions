@@ -280,7 +280,14 @@ load_map_mission :: proc(view: ^Map_View, assets: ^Render_Assets, allocator := c
 	mission_path, path_ok := mission_path_for_map(view.path)
 	if !path_ok { return }
 	bytes, found := render_asset_bytes(assets, mission_path)
-	if !found { return }
+	if !found {
+		// Tutorial missions ship beside their map without the _a suffix
+		// (data_m/i_001.map -> data_m/i_001.cif).
+		plain_path := fmt.aprintf("%s.cif", view.path[:len(view.path) - 4])
+		bytes, found = render_asset_bytes(assets, plain_path)
+		if !found { return }
+		mission_path = plain_path
+	}
 	mission, mission_error := parse_mission(bytes, allocator)
 	if mission_error != .None {
 		destroy_mission(&mission)

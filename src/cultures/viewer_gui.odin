@@ -102,6 +102,10 @@ Gui_View :: struct {
 	menu_notice_until: f64,
 	// The row the listbox currently shows as selected (click or keyboard).
 	listbox_selected: int,
+	// Set when the user asks to start the selected mission (Enter or clicking the
+	// already-selected row); the viewer acts on it before the next frame.
+	menu_start_requested: bool,
+	menu_screen_is_tutorial: bool,
 	graphics: [dynamic]Gui_Graphic,
 	error: Render_Error,
 	unresolved: int,
@@ -1269,6 +1273,9 @@ gui_menu_input :: proc(view: ^Gui_View, press, release, escape: bool) -> (Menu_S
 	// name follow the selection on the next frame.
 	if release {
 		if row, ok := gui_listbox_row_at_pointer(view); ok {
+			// Clicking the row that is already selected starts its mission; the first
+			// click only selects it.
+			if row == view.listbox_selected { view.menu_start_requested = true }
 			view.scenario_selected = row
 			view.listbox_selected = row
 			return .None, screen
@@ -1385,6 +1392,7 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 	}
 	filter := gui_screen_row_filter(name)
 	view.filter = filter
+	view.menu_screen_is_tutorial = strings.contains(strings.to_lower(name, context.temp_allocator), "tutorial")
 	palette_ordinal := 0
 	for &field in section.fields {
 		if gui_custom_field_is_board(view, assets, &field) { continue }

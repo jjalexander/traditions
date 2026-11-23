@@ -523,6 +523,17 @@ difference between Tutorial 1 and Tutorial 4, and the hover capture shows the ho
 row's outline in the red font tone (`Palette_Font_Red` entry 60 = 126,0,0) over the
 white fill).
 
+### Minimal game session
+
+The Tutorial menu now starts a real mission instead of only highlighting a row:
+`--smoke-test game` selects the Tutorial screen, requests the start of row 0 and
+prints `SMOKE GAME map=data_m/i_001.map houses=1 creatures=79`, then returns with
+`SMOKE GAME menu ok screen=Single Tutorial Screen` and writes
+`test-tmp/game-start.png`. That capture shows the tutorial's coastline, the viking
+ship that the mission places as a house, villagers, sheep and trees – the same
+terrain, landscape and mission rendering the map inspector produces, without the
+inspector HUD.
+
 ### Verification environment note
 
 Windows verification is run on every change. Linux was verified with the WSL

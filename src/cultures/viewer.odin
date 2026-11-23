@@ -10,8 +10,8 @@ import rl "vendor:raylib"
 HUD_TEXT_SIZE :: 20
 HUD_TITLE_SIZE :: 30
 
-Viewer_Mode :: enum { Map, Sprites, GUI }
-Viewer_Smoke_Mode :: enum { None, Map, Sprites, GUI, Menus }
+Viewer_Mode :: enum { Map, Sprites, GUI, Game }
+Viewer_Smoke_Mode :: enum { None, Map, Sprites, GUI, Menus, Game }
 
 Viewer :: struct {
 	assets: Render_Assets,
@@ -31,6 +31,11 @@ Viewer :: struct {
 	// Fixed pointer position, forced artwork state and screen filter for
 	// reproducible GUI parity captures (see Gui_Focus).
 	gui_focus: Gui_Focus,
+	// Minimal game session: the mission started from the menus, its declared map
+	// path and the last notice shown over it.
+	game_map: string,
+	game_notice: string,
+	game_notice_until: f64,
 	screenshot_message_until: f64,
 }
 
@@ -102,6 +107,60 @@ viewer_center_map :: proc(viewer: ^Viewer) {
 	center_y := f32(viewer.map_view.parsed.depth) * MAP_HALF_HEIGHT / 2
 	viewer.camera.x = f32(rl.GetScreenWidth()) / 2 - center_x * viewer.camera.zoom
 	viewer.camera.y = (f32(rl.GetScreenHeight()) + 120) / 2 - center_y * viewer.camera.zoom
+}
+
+// viewer_path_key lowercases a path and makes its separators uniform, so
+// "data_m/i_001.map" and "data_m\i_001.map" compare equal.
+viewer_path_key :: proc(path: string, allocator := context.temp_allocator) -> string {
+	buffer := make([dynamic]u8, 0, len(path), allocator)
+	for index in 0 ..< len(path) {
+		value := path[index]
+		if value == u8(47) { value = u8(92) }
+		if value >= u8(65) && value <= u8(90) { value += 32 }
+		append(&buffer, value)
+	}
+	return string(buffer[:])
+}
+
+// viewer_map_index resolves a declared map path to the loaded map list.
+viewer_map_index :: proc(viewer: ^Viewer, map_name: string) -> int {
+	wanted := viewer_path_key(map_name)
+	for name, index in viewer.maps {
+		if viewer_path_key(name) == wanted { return index }
+	}
+	return -1
+}
+
+// viewer_start_map loads a declared map and enters the game session.
+viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
+	index := viewer_map_index(viewer, map_name)
+	if index < 0 {
+		viewer.game_notice = fmt.aprintf("Map %s is not installed", map_name)
+		viewer.game_notice_until = rl.GetTime() + 3
+		return false
+	}
+	viewer.map_index = index
+	viewer_reload_map(viewer)
+	viewer.game_map = map_name
+	viewer.mode = .Game
+	return true
+}
+
+// viewer_start_selected_map starts the mission of the scenario row the menu shows.
+viewer_start_selected_map :: proc(viewer: ^Viewer) -> bool {
+	row, has_row := gui_selected_scenario(&viewer.gui)
+	if !has_row {
+		viewer.game_notice = "No scenario row is selected"
+		viewer.game_notice_until = rl.GetTime() + 3
+		return false
+	}
+	stem, has_stem := gui_preview_stem(row.source)
+	if !has_stem {
+		viewer.game_notice = fmt.aprintf("%s has no map", row.name)
+		viewer.game_notice_until = rl.GetTime() + 3
+		return false
+	}
+	return viewer_start_map(viewer, fmt.aprintf("data_m/%s.map", stem))
 }
 
 viewer_reload_map :: proc(viewer: ^Viewer) {
@@ -210,6 +269,7 @@ viewer_set_mode :: proc(viewer: ^Viewer, mode: Viewer_Mode) {
 			viewer.sprites = load_sprite_view(&viewer.assets)
 			viewer.sprites_loaded = true
 		}
+	case .Game:
 	case .GUI:
 		if !viewer.gui_loaded {
 			viewer.gui = load_gui_view(&viewer.assets)
@@ -249,6 +309,8 @@ viewer_cycle_selection :: proc(viewer: ^Viewer, direction: int) {
 		viewer_reload_map(viewer)
 	case .Sprites:
 		sprite_change_animation(&viewer.sprites, &viewer.assets, direction)
+	case .Game:
+		// A running mission has no sibling sessions to cycle through yet.
 	case .GUI:
 		if len(viewer.gui.screens) == 0 { return }
 		viewer.gui.selected = (viewer.gui.selected + direction + len(viewer.gui.screens)) % len(viewer.gui.screens)
@@ -263,7 +325,10 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 	if rl.IsKeyPressed(.LEFT) { viewer_cycle_selection(viewer, -1) }
 	if rl.IsKeyPressed(.PAGE_DOWN) { viewer_cycle_selection(viewer, 10) }
 	if rl.IsKeyPressed(.PAGE_UP) { viewer_cycle_selection(viewer, -10) }
-	if viewer.mode == .Map && viewer.map_loaded {
+	if viewer.mode == .Game && rl.IsKeyPressed(.ESCAPE) {
+		viewer_set_mode(viewer, viewer.gui_loaded ? .GUI : .Map)
+	}
+	if (viewer.mode == .Map || viewer.mode == .Game) && viewer.map_loaded {
 		speed := f32(420) * delta
 		if rl.IsKeyDown(.A) { viewer.camera.x += speed }
 		if rl.IsKeyDown(.D) { viewer.camera.x -= speed }
@@ -300,6 +365,18 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		if viewer.gui.focused {
 			step, next := gui_menu_update(&viewer.gui)
 			if step == .Moved { _ = gui_select_screen_name(&viewer.gui, next) }
+		}
+	}
+	if viewer.mode == .GUI && viewer.gui_loaded && viewer.gui.focused &&
+	   (rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.KP_ENTER) || viewer.gui.menu_start_requested) {
+		viewer.gui.menu_start_requested = false
+		if viewer.gui.menu_screen_is_tutorial {
+			if !viewer_start_selected_map(viewer) {
+				// The notice is drawn over the menu instead of leaving the view.
+			}
+		} else {
+			viewer.gui.menu_notice = "Start a tutorial to enter a mission"
+			viewer.gui.menu_notice_until = rl.GetTime() + 2.5
 		}
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.V) {
@@ -362,7 +439,7 @@ initial_viewer_mode :: proc(smoke: Viewer_Smoke_Mode, focus: Map_Focus) -> Viewe
 	switch smoke {
 	case .Map: return .Map
 	case .Sprites: return .Sprites
-	case .GUI, .Menus: return .GUI
+	case .GUI, .Menus, .Game: return .GUI
 	case .None:
 	}
 	if focus.has { return .Map }
@@ -453,6 +530,16 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	viewer.map_index = viewer_load_map_index(&viewer)
 	viewer_reload_map(&viewer)
 	viewer_set_mode(&viewer, start_mode)
+	if smoke == .Game {
+		// The smoke session walks the real menu path: Tutorial screen, first row,
+		// start request, then Escape back to the menus.
+		if !gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN) {
+			fmt.eprintfln("SMOKE GAME could not select the Tutorial screen")
+			rl.CloseWindow()
+			os.exit(2)
+		}
+		gui_select_scenario_row(&viewer.gui, 0)
+	}
 	gui_screen_focused := false
 	if gui_focus.screen != "" {
 		gui_screen_focused = viewer_select_gui_screen(&viewer, gui_focus.screen)
@@ -490,6 +577,30 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer.sprites.remap_index = initial_remap
 				reload_sprite_textures(&viewer.sprites, &viewer.assets)
 			}
+		} else if smoke == .Game {
+			if frame == 1 {
+				viewer.gui.menu_start_requested = true
+			}
+			if frame == 3 {
+				if viewer.mode != .Game {
+					fmt.eprintfln("SMOKE GAME menu start did not enter the session")
+					rl.CloseWindow()
+					os.exit(2)
+				}
+				os.make_directory_all("test-tmp")
+				rl.TakeScreenshot("test-tmp/game-start.png")
+				fmt.printfln("SMOKE GAME map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
+			}
+			if frame == 5 {
+				viewer_set_mode(&viewer, .GUI)
+				name, _ := gui_current_screen_name(&viewer.gui)
+				if !menu_screen_is(name, MENU_TUTORIAL_SCREEN) {
+					fmt.eprintfln("SMOKE GAME did not return to the Tutorial screen (got %s)", name)
+					rl.CloseWindow()
+					os.exit(2)
+				}
+				fmt.printfln("SMOKE GAME menu ok screen=%s", name)
+			}
 		} else if smoke == .Menus {
 			if !run_menu_flow_step(&viewer, frame) {
 				rl.CloseWindow()
@@ -510,6 +621,19 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		rl.BeginDrawing()
 		rl.ClearBackground(rl.Color{17, 22, 27, 255})
 		switch viewer.mode {
+		case .Game:
+			if viewer.map_loaded {
+				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
+				game_time := smoke == .None ? rl.GetTime() : 0
+				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
+				rl.DrawRectangle(0, 0, rl.GetScreenWidth(), 34, rl.Color{25, 31, 37, 200})
+				rl.DrawText(fmt.ctprintf("%s   houses %d   creatures %d   [Esc] menu   WASD pan   wheel zoom", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws)), 16, 8, HUD_TEXT_SIZE, rl.RAYWHITE)
+				if viewer.game_notice != "" && rl.GetTime() < viewer.game_notice_until {
+					rl.DrawText(fmt.ctprintf("%s", viewer.game_notice), 16, 40, HUD_TEXT_SIZE, rl.ORANGE)
+				}
+			} else {
+				rl.DrawText("No mission map is loaded.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)
+			}
 		case .Map:
 			if viewer.map_loaded {
 				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
@@ -595,6 +719,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		if (smoke == .Map || smoke == .Sprites) && frame >= 5 { return }
 		if smoke == .GUI && gui_screen_focused && frame >= 6 { return }
 		if smoke == .Menus && frame >= len(MENU_FLOW_SCRIPT) * 2 + 3 { return }
+		if smoke == .Game && frame >= 6 { return }
 		if smoke == .GUI && frame >= len(viewer.gui.screens) * 2 + 3 { return }
 	}
 }
