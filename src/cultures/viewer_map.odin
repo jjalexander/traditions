@@ -53,6 +53,13 @@ Map_View :: struct {
 	shadow_counts:    []int,
 	order: [dynamic]int,
 	world_draws: [dynamic]World_Draw,
+	// world_draws is sorted by row then column; row_offsets[r] is the first draw of row
+	// r, so a frame only walks the rows and columns inside the camera view.
+	row_offsets: []int,
+	// Draw indices inside the last camera view, rebuilt only when the camera moves.
+	visible_draws:  [dynamic]int,
+	visible_camera: Map_Camera,
+	visible_valid:  bool,
 	// Mission script placements (`data_m/<map>_a.cif`). Houses are drawn from
 	// the landscape element named by houses.cif's TempLandscape; creatures are
 	// counted but not drawn yet.
@@ -180,6 +187,16 @@ load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context
 	view.shadow_counts = make([]int, len(view.landscape.elements), allocator)
 	for &count in view.shadow_counts { count = -1 }
 	prepare_world_order(&view)
+	view.visible_valid = false
+	rows := 0
+	for draw in view.world_draws { rows = max(rows, int(draw.y) + 1) }
+	view.row_offsets = make([]int, rows + 1, allocator)
+	position := 0
+	for row in 0 ..< rows {
+		view.row_offsets[row] = position
+		for position < len(view.world_draws) && int(view.world_draws[position].y) == row { position += 1 }
+	}
+	view.row_offsets[rows] = position
 	return view
 }
 
@@ -764,11 +781,63 @@ landscape_frame :: proc(animation_frame, first_bob, elements: int) -> int {
 	return first_bob + animation_frame % elements
 }
 
+// Slack around the visible band: sprite heights plus the elevation offset.
+WORLD_BAND_MARGIN_ROWS :: 10
+WORLD_BAND_MARGIN_COLUMNS :: 10
+
+// visible_row_band converts the camera view into a conservative map-row range. The
+// margin covers sprite heights and the elevation offset.
+visible_row_band :: proc(camera: ^Map_Camera) -> (row_min, row_max: int) {
+	if camera.zoom <= 0 { return -1 << 30, 1 << 30 }
+	top := (-420 * camera.zoom - camera.y - 74) / (f32(TERRAIN_HALF_HEIGHT) * camera.zoom)
+	bottom := (f32(rl.GetScreenHeight()) + 520 * camera.zoom - camera.y - 74) / (f32(TERRAIN_HALF_HEIGHT) * camera.zoom)
+	row_min = int(top) - WORLD_BAND_MARGIN_ROWS
+	row_max = int(bottom) + WORLD_BAND_MARGIN_ROWS
+	return
+}
+
+// world_draw_lower_row is the first index whose row is not below `row`.
+world_draw_lower_row :: proc(draws: []World_Draw, row: int) -> int {
+	low, high := 0, len(draws)
+	for low < high {
+		mid := (low + high) / 2
+		if int(draws[mid].y) < row { low = mid + 1 } else { high = mid }
+	}
+	return low
+}
+
 draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, time: f64) {
 	view.unresolved_names = 0
 	view.unresolved_frames = 0
 	frame_clock := landscape_animation_frame(time)
-	for draw in view.world_draws {
+	// Only the rows and columns inside the camera view are walked; the sorted world
+	// order and its row offsets make both bands a binary search.
+	if !view.visible_valid || view.visible_camera != camera^ {
+		clear(&view.visible_draws)
+		row_min, row_max := visible_row_band(camera)
+		column_min, column_max := visible_column_band(camera)
+		for row in max(row_min, 0) ..< min(row_max + 1, len(view.row_offsets) - 1) {
+			start := view.row_offsets[row]
+			end := view.row_offsets[row + 1]
+			first := world_draw_lower_column(view.world_draws[:], start, end, column_min)
+			for index in first ..< end {
+				draw := view.world_draws[index]
+				if int(draw.x) > column_max { break }
+				cell_x := f32(int(draw.x) + int(draw.y) % 2) * f32(TERRAIN_HALF_WIDTH) * camera.zoom + camera.x
+				cell_y := f32(int(draw.y) * TERRAIN_HALF_HEIGHT) * camera.zoom + camera.y + 74
+				if cell_x < -360 * camera.zoom || cell_x > f32(rl.GetScreenWidth()) + 360 * camera.zoom ||
+				   cell_y < -420 * camera.zoom || cell_y > f32(rl.GetScreenHeight()) + 420 * camera.zoom {
+					continue
+				}
+				append(&view.visible_draws, index)
+			}
+		}
+		view.visible_camera = camera^
+		view.visible_valid = true
+		profile_visible = len(view.visible_draws)
+	}
+	for index in view.visible_draws {
+		draw := view.world_draws[index]
 		switch draw.kind {
 		case .Landscape:
 			draw_map_landscape_item(view, assets, camera, draw.index, frame_clock)
@@ -778,6 +847,26 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 			draw_map_creature_item(view, assets, camera, draw.index)
 		}
 	}
+}
+
+// visible_column_band converts the camera view into a map-column range.
+visible_column_band :: proc(camera: ^Map_Camera) -> (column_min, column_max: int) {
+	if camera.zoom <= 0 { return -1 << 30, 1 << 30 }
+	unit := f32(TERRAIN_HALF_WIDTH) * camera.zoom
+	left := (-420 * camera.zoom - camera.x) / unit
+	right := (f32(rl.GetScreenWidth()) + 520 * camera.zoom - camera.x) / unit
+	return int(left) - WORLD_BAND_MARGIN_COLUMNS, int(right) + WORLD_BAND_MARGIN_COLUMNS
+}
+
+// world_draw_lower_column is the first draw in [start, end) whose column is not below
+// `column`.
+world_draw_lower_column :: proc(draws: []World_Draw, start, end, column: int) -> int {
+	low, high := start, end
+	for low < high {
+		mid := (low + high) / 2
+		if int(draws[mid].x) < column { low = mid + 1 } else { high = mid }
+	}
+	return low
 }
 
 draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index, frame_clock: int) {
@@ -816,8 +905,12 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	   position.y + f32(entry.hotspot.y) * camera.zoom > f32(rl.GetScreenHeight()) {
 		return
 	}
+	profile_visible += 1
 	draw_sprite_entry(entry, position, camera.zoom, rl.WHITE)
 }
+
+profile_visible: int
+profile_iterations: int
 
 // Mission scripts place the starting settlement. Each house type resolves
 // through houses.cif's TempLandscape to a landscape element, so houses are drawn

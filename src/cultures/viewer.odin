@@ -868,6 +868,26 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer.gui.filter = .Tutorial
 				gui_select_scenario_row(&viewer.gui, 0)
 			case 7:
+				// The heaviest beginner map times one world draw so its cost is visible.
+				viewer.gui.filter = .Beginner
+				gui_select_scenario_row(&viewer.gui, 2)
+				if viewer_start_selected_map(&viewer) {
+					viewer_finish_loading(&viewer)
+					if viewer.mode == .Game && viewer.map_loaded {
+						start := rl.GetTime()
+						draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
+						rebuild_seconds := rl.GetTime() - start
+						camera := viewer.camera
+						start = rl.GetTime()
+						draw_map_world(&viewer.map_view, &viewer.assets, &camera, 0)
+						steady_seconds := rl.GetTime() - start
+						row_min, row_max := visible_row_band(&viewer.camera)
+						first := world_draw_lower_row(viewer.map_view.world_draws[:], row_min)
+						fmt.printfln("SMOKE GAME heavy map=%s draws=%d visible=%d rebuild_ms=%.1f steady_ms=%.1f", viewer.game_map, len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), rebuild_seconds * 1000, steady_seconds * 1000)
+					}
+					viewer_set_mode(&viewer, .GUI)
+				}
+			case 8:
 				// Escape pops one screen: Tutorial -> Singleplayer -> Main Menu.
 				_ = gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN)
 				viewer.gui.menu_flow = Menu_Flow{
@@ -885,6 +905,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					rl.CloseWindow()
 					os.exit(2)
 				}
+			case 9:
 				_ = gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN)
 				name, _ := gui_current_screen_name(&viewer.gui)
 				if !menu_screen_is(name, MENU_TUTORIAL_SCREEN) {
@@ -1039,7 +1060,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		if (smoke == .Map || smoke == .Sprites) && frame >= 5 { return }
 		if smoke == .GUI && gui_screen_focused && frame >= 6 { return }
 		if smoke == .Menus && frame >= len(MENU_FLOW_SCRIPT) * 2 + 3 { return }
-		if smoke == .Game && frame >= 9 { return }
+		if smoke == .Game && frame >= 11 { return }
 		if smoke == .GUI && frame >= len(viewer.gui.screens) * 2 + 3 { return }
 	}
 }
