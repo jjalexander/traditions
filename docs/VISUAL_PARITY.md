@@ -381,9 +381,19 @@ capture ("Greenland. Before the ship can put to sea...") does not appear in any
 installed `data_m\c1_txt\c1_fhll	ext_*.txt` briefing body, so its selection is
 campaign runtime state that has not been derived yet.
 
+The parchment header panel at the top-left of the Beginner Scenarios screen is
+drawn from its declared artwork (`gui_rahmen_packed.bmd` sprite 22 through the
+`MapBox` palette); the engraved map inside it is runtime map imagery of the
+selected scenario, which belongs to map rendering and stays out of this pass.
+
+`Load Game Screen`, `Single Highscore Screen` and `Single Tutorial Screen` render
+from their declared controls, layouts and text with zero unresolved references in
+the 36-screen GUI smoke, but no original capture of those three screens was
+supplied, so they are recorded as uncompared rather than as passing.
+
 Known deltas still open in this pass: the campaign board's outer wooden frame
-and chains, the parchment header panel at the top-left of the Beginner
-Scenarios screen and the campaign briefing caption. They stay in the
+and chains, the shield ornament art at the left of the board and the campaign
+briefing caption. They stay in the
 campaign-menu-content task and are not claimed as matched yet.
 
 ## Review rule
