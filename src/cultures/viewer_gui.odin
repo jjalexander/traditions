@@ -843,6 +843,10 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 	if style_override != "" { graphics_style = style_override }
 	if field.key != "GUI_SLIDER" { draw_gui_layout(view, assets, field, rectangle, scale, graphics_style) }
 	if field.key == "GUI_FIELD_CUSTOM" || field.key == "GUI_FIELD_CUSTOM_O" {
+		// The campaign marker's rectangle is only an anchor: the original places it
+		// on the mission the campaign has reached, which is runtime progress the
+		// viewer does not derive. Drawing it at the anchor would invent a position.
+		if len(field.args) >= 1 && entry_name_equal(field.args[0], "Campaign Icon") { return }
 		// Compiled cursor hotspots own the mouse artwork, not a menu graphic.
 		if len(field.args) >= 12 && !gui_control_is_cursor_hotspot(field) {
 			sprite, ok := definition_integer(field.args[11])

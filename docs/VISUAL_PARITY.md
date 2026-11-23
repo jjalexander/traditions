@@ -345,7 +345,7 @@ original glyph faces with raylib's built-in default font.
 | Screen | Declared content rendered | Comparison | Status |
 | --- | --- | --- | --- |
 | Singleplayer | background, Viking, title plaque, six menu buttons with hover/pressed artwork, shield ornaments, tooltip field | measured against the supplied capture (7.55 / 5.59%, title 29.93) | layout and artwork match; text shapes differ by design |
-| Select Campaign | title plaque, parchment board, one declared segment painting, campaign icon field, six menu buttons, shield ornaments, back arrow | measured (9.55 / 7.92%, title 31.81) | layout, board artwork and palette match; the runtime segment marker and briefing caption are open |
+| Select Campaign | title plaque, parchment board, one declared segment painting, six menu buttons, shield ornaments, back arrow | measured (9.32 / 7.72%) | layout, board artwork and palette match; the runtime segment marker and briefing caption are open |
 | Beginner Scenarios / Select Easy Map | title plaque, parchment header panel, five installed beginner rows, selected-row highlight, listbox scrollbar, tooltip field, menu buttons | measured (12.48 / 11.99%, title 36.45) | rows, order, colours and pitch match; substituted glyphs are wider than the original face |
 | Load Game | background, Viking, title plaque, save-slot controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
 | Single Highscore | background, Viking, title plaque, highscore field/controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
@@ -374,8 +374,13 @@ pointer over a row to see its description), and captures without the pointer ove
 the list show no tooltip text, matching the reference. The campaign screen's own
 briefing caption is still open: the caption in the supplied Select Mission
 capture ("Greenland. Before the ship can put to sea...") does not appear in any
-installed `data_m/c1_txt/c1_fhll/text_*.txt` briefing body, so its selection is
-campaign runtime state that has not been derived yet.
+installed `data_m/c1_txt/c1_fhll/text_*.txt` briefing body: every entry of
+`data_l/data.lib`, `data_l/data_m.lib` and `data_l/data_v.lib` was scanned for
+the strings `Greenland` and `efore the ship`, and the executable was scanned for
+`Greenland`, with no match. The caption therefore comes from state the
+installation does not expose as a readable text file (campaign progress or a
+localised resource not present here), and it is recorded as an open, unresolved
+data source rather than guessed.
 
 Each declared campaign segment paints its own board fragment:
 `--campaign-segment 0..12` writes a distinct capture for every segment (checked by
@@ -389,8 +394,14 @@ drawn from its declared artwork (`gui_rahmen_packed.bmd` sprite 22 through the
 `MapBox` palette); the engraved map inside it is runtime map imagery of the
 selected scenario, which belongs to map rendering and stays out of this pass.
 
+The campaign marker (`GUI_FIELD_CUSTOM "Campaign Icon"`, sprite 15) is declared
+but not drawn: its rectangle is only an anchor, and the original places the
+marker on the mission the campaign has reached. Drawing it at the anchor adds a
+white marker the reference capture does not show, so the viewer leaves it out
+instead of inventing a position; the marker position stays runtime progress.
+
 Known deltas still open in this pass: the campaign board's runtime segment marker
-and briefing caption, and the shield ornament art at the left edge of the board.
+and briefing caption.
 They stay in the campaign-menu-content task and are not claimed as matched yet.
 
 ### Build and verification commands (this pass)
