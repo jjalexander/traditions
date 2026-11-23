@@ -505,3 +505,14 @@ gui_style_palettes_select_the_record_for_the_control_state :: proc(t: ^testing.T
 	_, _, found = gui_style_path_at(&gui, "Missing", 0)
 	testing.expect(t, !found)
 }
+
+@(test)
+gui_screen_filter_matches_names_case_insensitively :: proc(t: ^testing.T) {
+	testing.expect(t, gui_name_matches("MP Network Screen", "network"))
+	testing.expect(t, gui_name_matches("MP Network Screen", "MP NETWORK"))
+	testing.expect(t, gui_name_matches("Credits Screen", "credits"))
+	testing.expect(t, !gui_name_matches("Main Screen", "MP Network"))
+	testing.expect(t, !gui_name_matches("Credits Screen", "MP Network"))
+	testing.expect(t, !gui_name_matches("Main Screen", "Main Screen Extra"))
+	testing.expect(t, !gui_name_matches("Main Screen", ""))
+}

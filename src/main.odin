@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui] [--map-center X,Y] [--map-zoom Z]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -24,11 +24,23 @@ parse_map_center :: proc(text: string, focus: ^cultures.Map_Focus) -> bool {
 	return true
 }
 
+parse_gui_pointer :: proc(text: string, gui_focus: ^cultures.Gui_Focus) -> bool {
+	comma := strings.index_byte(text, ',')
+	if comma <= 0 || comma + 1 >= len(text) { return false }
+	x, x_ok := strconv.parse_f32(text[:comma])
+	y, y_ok := strconv.parse_f32(text[comma + 1:])
+	if !x_ok || !y_ok { return false }
+	gui_focus.has_pointer = true
+	gui_focus.pointer = {x, y}
+	return true
+}
+
 main :: proc() {
 	game := ""
 	check := false
 	smoke := cultures.Viewer_Smoke_Mode.None
 	focus := cultures.Map_Focus{}
+	gui_focus := cultures.Gui_Focus{forced_state = -1}
 
 	args := os.args[1:]
 	index := 0
@@ -58,6 +70,31 @@ main :: proc() {
 				fmt.eprintln("--map-center expects X,Y in terrain world coordinates")
 				os.exit(2)
 			}
+		case "--gui-screen":
+			index += 1
+			if index >= len(args) || args[index] == "" {
+				fmt.eprintln("--gui-screen expects part of a GUI screen name")
+				os.exit(2)
+			}
+			gui_focus.screen = args[index]
+		case "--gui-pointer":
+			index += 1
+			if index >= len(args) || !parse_gui_pointer(args[index], &gui_focus) {
+				fmt.eprintln("--gui-pointer expects X,Y viewport coordinates")
+				os.exit(2)
+			}
+		case "--gui-state":
+			index += 1
+			if index >= len(args) {
+				fmt.eprintln("--gui-state expects the artwork state 0 to 4")
+				os.exit(2)
+			}
+			state, state_ok := strconv.parse_int(args[index])
+			if !state_ok || state < 0 || state > 4 {
+				fmt.eprintln("--gui-state expects the artwork state 0 to 4")
+				os.exit(2)
+			}
+			gui_focus.forced_state = state
 		case "--map-zoom":
 			index += 1
 			if index >= len(args) {
@@ -97,5 +134,5 @@ main :: proc() {
 		return
 	}
 
-	cultures.run_viewer(&installation, smoke, focus)
+	cultures.run_viewer(&installation, smoke, focus, gui_focus)
 }

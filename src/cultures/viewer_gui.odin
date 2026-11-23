@@ -43,6 +43,17 @@ GUI_ANIMATION_FRAME_SECONDS :: ANIMATION_FRAME_SECONDS
 GUI_SYSTEM_PALETTE_PATH :: "data/system/palette.pcx"
 GUI_MENU_BACKGROUND_PATH :: "GUI\\Graphics\\Background.bmp"
 
+// Gui_Focus makes GUI parity captures reproducible: a fixed pointer position
+// enables per-control hover (smoke captures disable hover otherwise), a forced
+// state selects one of the five artwork states, and a screen filter selects a
+// single named screen instead of cycling every screen.
+Gui_Focus :: struct {
+	has_pointer:  bool,
+	pointer:      rl.Vector2,
+	forced_state: int,
+	screen:       string,
+}
+
 Gui_View :: struct {
 	gui: Gui,
 	language: Language_Table,
@@ -70,6 +81,9 @@ Gui_View :: struct {
 	pointer_enabled: bool,
 	pointer: rl.Vector2,
 	pointer_down: bool,
+	// A fixed pointer position (--gui-pointer) replaces the live mouse so GUI
+	// hover captures are reproducible.
+	pointer_fixed: bool,
 	// The GUI is composed at its declared resolution and then blitted to the
 	// window, matching the original 800x600 display path: fractional window
 	// scales filter the finished screen instead of re-rasterising every glyph
@@ -581,10 +595,12 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 		rl.SetTextureFilter(view.layer.texture, .BILINEAR)
 	}
 	view.unresolved = 0
-	pointer := rl.GetMousePosition()
-	// Controls are composed in layer space, so hover needs the pointer mapped
-	// through the same viewport transform.
-	view.pointer = rl.Vector2{(pointer.x - origin.x) / scale, (pointer.y - origin.y) / scale}
+	if !view.pointer_fixed {
+		pointer := rl.GetMousePosition()
+		// Controls are composed in layer space, so hover needs the pointer mapped
+		// through the same viewport transform.
+		view.pointer = rl.Vector2{(pointer.x - origin.x) / scale, (pointer.y - origin.y) / scale}
+	}
 	common_menu_background := false
 	rl.BeginTextureMode(view.layer)
 	rl.ClearBackground(rl.BLANK)

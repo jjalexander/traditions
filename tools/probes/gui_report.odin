@@ -55,8 +55,14 @@ main :: proc() {
 					}
 					fmt.printf("]")
 				}
-				if len(field.args) > 2 {
-					fmt.printf(" args=%v", field.args[:min(4, len(field.args))])
+				if len(field.args) > 5 {
+					x, x_ok := traditions.definition_integer(field.args[2])
+					y, y_ok := traditions.definition_integer(field.args[3])
+					w, w_ok := traditions.definition_integer(field.args[4])
+					h, h_ok := traditions.definition_integer(field.args[5])
+					if x_ok && y_ok && w_ok && h_ok {
+						fmt.printf(" rect=%d,%d,%d,%d", x, y, w, h)
+					}
 				}
 				fmt.println()
 			}

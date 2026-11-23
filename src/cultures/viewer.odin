@@ -28,7 +28,35 @@ Viewer :: struct {
 	// Pointer-driven bitmap-button hover is presentation only; smoke captures
 	// disable it so each screen stays in its recorded normal state.
 	gui_hover_enabled: bool,
+	// Fixed pointer position, forced artwork state and screen filter for
+	// reproducible GUI parity captures (see Gui_Focus).
+	gui_focus: Gui_Focus,
 	screenshot_message_until: f64,
+}
+
+// viewer_select_gui_screen selects the first screen whose name contains the
+// filter, case-insensitively, and reports whether it found one.
+viewer_select_gui_screen :: proc(viewer: ^Viewer, filter: string) -> bool {
+	if viewer == nil || !viewer.gui_loaded || filter == "" { return false }
+	for screen, i in viewer.gui.screens {
+		if screen < 0 || screen >= len(viewer.gui.gui.definition.sections) { continue }
+		name, found := section_name(&viewer.gui.gui.definition.sections[screen])
+		if !found { continue }
+		if gui_name_matches(name, filter) {
+			viewer.gui.selected = i
+			return true
+		}
+	}
+	fmt.eprintfln("No GUI screen name contains %q", filter)
+	return false
+}
+
+// gui_name_matches is a case-insensitive substring test used by --gui-screen.
+gui_name_matches :: proc(name, filter: string) -> bool {
+	if filter == "" { return false }
+	lower_name := strings.to_lower(name, context.temp_allocator)
+	lower_filter := strings.to_lower(filter, context.temp_allocator)
+	return strings.contains(lower_name, lower_filter)
 }
 
 viewer_center_map :: proc(viewer: ^Viewer) {
@@ -162,9 +190,19 @@ viewer_set_mode :: proc(viewer: ^Viewer, mode: Viewer_Mode) {
 			viewer.gui = load_gui_view(&viewer.assets)
 			viewer.gui_loaded = true
 		}
-		// Deterministic smoke captures keep every control in its normal state.
+		// Deterministic smoke captures keep every control in its normal state
+		// unless a fixed pointer position was requested.
 		viewer.gui.pointer_enabled = viewer.gui_hover_enabled
 		viewer.gui.pointer_down = viewer.gui_hover_enabled && rl.IsMouseButtonDown(.LEFT)
+		if viewer.gui_focus.has_pointer {
+			viewer.gui.pointer = viewer.gui_focus.pointer
+			viewer.gui.pointer_enabled = true
+			viewer.gui.pointer_down = false
+			viewer.gui.pointer_fixed = true
+		}
+		if viewer.gui_focus.forced_state >= 0 {
+			viewer.gui.control_state = viewer.gui_focus.forced_state
+		}
 	}
 }
 
@@ -252,7 +290,7 @@ draw_viewer_chrome :: proc(viewer: ^Viewer) {
 	}
 }
 
-run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}) {
+run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}, gui_focus := Gui_Focus{forced_state = -1}) {
 	rl.SetConfigFlags(rl.ConfigFlags{.WINDOW_RESIZABLE, .VSYNC_HINT})
 	// GUI smoke captures use a window whose derived scale is exactly 1.0, so the
 	// recorded 800x600 viewport is pixel-exact instead of a 1.216x resample.
@@ -266,7 +304,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	}
 	rl.SetTargetFPS(60)
 
-	viewer := Viewer{mode = .Map, maps = make([dynamic]string), gui_hover_enabled = smoke == .None}
+	viewer := Viewer{mode = .Map, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus}
 	defer delete(viewer.maps)
 	defer if viewer.sprites_loaded { destroy_sprite_view(&viewer.sprites) }
 	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
@@ -283,6 +321,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	viewer_reload_map(&viewer)
 	if smoke == .Sprites { viewer_set_mode(&viewer, .Sprites) }
 	if smoke == .GUI { viewer_set_mode(&viewer, .GUI) }
+	gui_screen_focused := false
+	if gui_focus.screen != "" { gui_screen_focused = viewer_select_gui_screen(&viewer, gui_focus.screen) }
 	frame := 0
 	initial_map := viewer.map_index
 	initial_animation := viewer.sprites.selected
@@ -310,7 +350,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer.sprites.remap_index = initial_remap
 				reload_sprite_textures(&viewer.sprites, &viewer.assets)
 			}
-		} else if smoke == .GUI && len(viewer.gui.screens) > 0 {
+		} else if smoke == .GUI && !gui_screen_focused && len(viewer.gui.screens) > 0 {
 			screen := frame / 2
 			viewer.gui.selected = screen < len(viewer.gui.screens) ? screen : 0
 		}
@@ -368,6 +408,16 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					fmt.printfln("SMOKE MAP transitions drawn/matched=%d/%d unmatched=%d ambiguous=%d unsupported=%d", viewer.map_view.transitions_drawn, viewer.map_view.transition_matches, viewer.map_view.transition_unmatched, viewer.map_view.transition_ambiguous, viewer.map_view.transition_unsupported)
 				}
 			}
+		} else if smoke == .GUI && gui_screen_focused {
+			os.make_directory_all("test-tmp")
+			// Capture after the presentation boundary so the recorded frame is
+			// the one that shows the selected screen.
+			if frame == 4 {
+				rl.TakeScreenshot("test-tmp/viewer-smoke.png")
+				rl.TakeScreenshot("test-tmp/viewer-gui-focus.png")
+				name, _ := section_name(&viewer.gui.gui.definition.sections[viewer.gui.screens[viewer.gui.selected]])
+				fmt.printfln("SMOKE GUI FOCUS %s state=%d pointer=%v unresolved=%d", name, viewer.gui.control_state, viewer.gui.pointer, viewer.gui.unresolved)
+			}
 		} else if smoke == .GUI {
 			os.make_directory_all("test-tmp")
 			screen := frame / 2
@@ -381,6 +431,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		}
 		frame += 1
 		if (smoke == .Map || smoke == .Sprites) && frame >= 5 { return }
+		if smoke == .GUI && gui_screen_focused && frame >= 6 { return }
 		if smoke == .GUI && frame >= len(viewer.gui.screens) * 2 + 3 { return }
 	}
 }

@@ -83,6 +83,13 @@ The viewer has three modes and a deterministic capture path:
 
 `--smoke-test map|sprites|gui` renders settled frames, writes captures, and
 exits with destructors run; GUI mode also prints `unresolved=<n>` per screen.
+Three options make GUI parity captures reproducible without a live pointer:
+`--gui-screen NAME` selects one screen by name substring, `--gui-pointer X,Y`
+fixes the pointer at viewport coordinates so per-control hover artwork is
+recorded deterministically, and `--gui-state 0-4` forces one artwork state.
+A focused run writes `test-tmp/viewer-gui-focus.png` and prints
+`SMOKE GUI FOCUS <screen> state=<n> pointer=<x,y> unresolved=<n>`; malformed
+values exit with status 2.
 GUI screens are composed at their declared 800x600 resolution into a render
 target and blitted once to the window, matching the original's display scaling,
 and GUI smoke runs use a window whose derived scale is exactly 1.0 so captures

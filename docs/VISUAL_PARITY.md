@@ -40,6 +40,20 @@ Title plaque 10.89 (bright coverage 1477 original vs 1487 current), label text
 10.41 (1225 vs 1236), ornaments 2.78 (20 vs 16). The residual is concentrated in
 resampled edges and text antialiasing, not in colour or placement.
 
+### Recorded comparison (hovered control)
+
+```sh
+./bin/traditions.exe --game "$GAME" --smoke-test gui     --gui-screen "MP Network" --gui-pointer 75,439
+python tools/compare_captures.py test-tmp/gui-network-original-800.png     test-tmp/gui-network-hover-current.png --region shield:0,380,220,220
+```
+
+With the pointer fixed inside `MainMenu Multi` (declared rectangle
+46,405,59,68) the record is: overall mean absolute difference 5.48, shield
+region 10.91 (bright coverage 641 reference vs 1341 current). The reference is a
+1.8x LANCZOS downscale of a 1440x1080 game area while the current capture is 1:1,
+so per-region differences are dominated by resampling and edge softness rather
+than by artwork or placement.
+
 ## Checklist
 
 | Area | Compared against the original | Result |
