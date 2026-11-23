@@ -688,3 +688,13 @@ display_text_collapses_whitespace_and_preview_stems_follow_the_map_family :: pro
 	_, ok := gui_preview_stem("data_m\\not_a_text.bmd")
 	testing.expect(t, !ok)
 }
+
+@(test)
+gui_screen_filters_ignore_case_and_separators :: proc(t: ^testing.T) {
+	testing.expect(t, gui_name_matches("Singleplayer Screen", "Single Player"))
+	testing.expect(t, gui_name_matches("Singleplayer Screen", "singleplayer"))
+	testing.expect(t, gui_name_matches("Single Tutorial Screen", "tutorial"))
+	testing.expect(t, gui_name_matches("Main Screen", "main"))
+	testing.expect(t, !gui_name_matches("Main Screen", "multiplayer"))
+	testing.expect(t, !gui_name_matches("Main Screen", ""))
+}

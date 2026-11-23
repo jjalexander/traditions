@@ -97,7 +97,9 @@ segments, Up/Down moves the scenario row, and the status line names the mode.
 focused mode falls back to all screens with a stderr diagnostic when a required
 menu is missing.
 Four options make GUI parity captures reproducible without a live pointer:
-`--gui-screen NAME` selects one screen by name substring, `--gui-pointer X,Y`
+`--gui-screen NAME` selects one screen by name substring, ignoring case and the
+separators that differ between menu labels and declared names ("Single Player"
+selects "Singleplayer Screen"), `--gui-pointer X,Y`
 fixes the pointer at viewport coordinates so per-control hover artwork is
 recorded deterministically, `--gui-state 0-4` forces one artwork state, and
 `--campaign-segment N` pins the Select Campaign board to one declared segment

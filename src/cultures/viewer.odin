@@ -66,11 +66,22 @@ viewer_select_gui_screen :: proc(viewer: ^Viewer, filter: string) -> bool {
 }
 
 // gui_name_matches is a case-insensitive substring test used by --gui-screen.
+// gui_name_matches compares a declared screen name with a user filter, ignoring
+// case and the separators that differ between the menu labels and the declared
+// names ("Single Player" selects "Singleplayer Screen").
+gui_name_key :: proc(text: string, allocator := context.temp_allocator) -> string {
+	buffer := make([dynamic]u8, 0, len(text), allocator)
+	for index in 0 ..< len(text) {
+		value := text[index]
+		if value == u8(32) || value == u8(45) || value == u8(95) { continue }
+		append(&buffer, value >= u8(65) && value <= u8(90) ? value + 32 : value)
+	}
+	return string(buffer[:])
+}
+
 gui_name_matches :: proc(name, filter: string) -> bool {
 	if filter == "" { return false }
-	lower_name := strings.to_lower(name, context.temp_allocator)
-	lower_filter := strings.to_lower(filter, context.temp_allocator)
-	return strings.contains(lower_name, lower_filter)
+	return strings.contains(gui_name_key(name), gui_name_key(filter))
 }
 
 viewer_center_map :: proc(viewer: ^Viewer) {
