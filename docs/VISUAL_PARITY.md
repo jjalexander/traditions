@@ -523,6 +523,15 @@ difference between Tutorial 1 and Tutorial 4, and the hover capture shows the ho
 row's outline in the red font tone (`Palette_Font_Red` entry 60 = 126,0,0) over the
 white fill).
 
+### Tutorial previews (screenshots 59-65)
+
+Every tutorial row shows the tutorial family's preview picture
+(`data_m/i_001.pcx`): the installed data contains only that one preview for the
+family, tutorials 2 and 4 reuse the maps of 1 and 3 (`i_002.cif -> I_001.map`,
+`i_004.cif -> I_003.map`), and screenshot 65 (Tutorial 4 selected) shows the same
+two-island parchment as Tutorial 1. The viewer therefore resolves tutorial rows to
+`data_m/i_001.pcx` and other families to their own `<map>.pcx`.
+
 ### Minimal game session
 
 The Tutorial menu now starts a real mission instead of only highlighting a row:

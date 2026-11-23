@@ -559,6 +559,17 @@ gui_preview_stem :: proc(source: string, allocator := context.temp_allocator) ->
 	return name, true
 }
 
+// gui_preview_path resolves the preview picture for a row source. The tutorial
+// family ships a single preview (`data_m/i_001.pcx`) that every tutorial row shows,
+// which is what the supplied captures of Tutorial 1..4 show; other families keep one
+// picture per map.
+gui_preview_path :: proc(source: string) -> (string, bool) {
+	stem, has_stem := gui_preview_stem(source)
+	if !has_stem { return "", false }
+	if strings.has_prefix(stem, "i_") { return "data_m/i_001.pcx", true }
+	return fmt.aprintf("data_m/%s.pcx", stem), true
+}
+
 // gui_map_preview loads the selected map's preview picture from the map archive.
 gui_map_preview :: proc(view: ^Gui_View, assets: ^Render_Assets, path: string) -> (int, bool) {
 	for preview, i in view.previews {
@@ -1129,8 +1140,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 	// draws `data_m\<map>.pcx` (175x130) into the Map Pic rectangle.
 	if len(field.args) > 0 && entry_name_equal(field.args[0], "Map Pic") {
 		if row, has_row := gui_selected_scenario(view); has_row {
-			if stem, stem_ok := gui_preview_stem(row.source); stem_ok {
-				path := fmt.tprintf("data_m/%s.pcx", stem)
+			if path, path_ok := gui_preview_path(row.source); path_ok {
 				if index, loaded := gui_map_preview(view, assets, path); loaded {
 					preview := &view.previews[index]
 					rl.DrawTextureEx(preview.texture, rl.Vector2{rectangle.x, rectangle.y}, 0, scale, rl.WHITE)
