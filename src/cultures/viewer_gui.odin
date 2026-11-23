@@ -53,6 +53,11 @@ Gui_Scenario_Row :: struct {
 	name:        string,
 	description: string,
 	source:      string,
+	// Rows declared by our own MVP content carry their map and preview directly;
+	// rows read from the installation resolve them from the mission script.
+	map_path:     string,
+	preview_path: string,
+	is_tutorial:  bool,
 }
 
 GUI_ANIMATION_FRAME_SECONDS :: ANIMATION_FRAME_SECONDS
@@ -196,6 +201,9 @@ load_gui_view :: proc(assets: ^Render_Assets, allocator := context.allocator) ->
 	}
 	for screen in view.all_screens { append(&view.screens, screen) }
 	view.scenarios = load_gui_scenarios(assets, allocator)
+	mvp_tutorials := load_mvp_tutorials(allocator)
+	for row in mvp_tutorials { append(&view.scenarios, row) }
+	delete(mvp_tutorials)
 	return view
 }
 
@@ -602,7 +610,9 @@ preview_archive_path :: proc(path: string, allocator := context.temp_allocator) 
 // gui_preview_path resolves the preview picture a row shows. The mission script
 // declares it (`MapPicture data_m\I_001.pcx`), which is why every tutorial row shows
 // the same picture; rows whose script has no MapPicture fall back to <map>.pcx.
-gui_preview_path :: proc(view: ^Gui_View, assets: ^Render_Assets, source: string) -> (string, bool) {
+gui_preview_path :: proc(view: ^Gui_View, assets: ^Render_Assets, row: ^Gui_Scenario_Row) -> (string, bool) {
+	if row.preview_path != "" { return preview_archive_path(row.preview_path), true }
+	source := row.source
 	for cached in view.preview_paths {
 		if entry_name_equal(cached.source, source) { return cached.path, cached.path != "" }
 	}
@@ -1203,7 +1213,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 	// draws `data_m\<map>.pcx` (175x130) into the Map Pic rectangle.
 	if len(field.args) > 0 && entry_name_equal(field.args[0], "Map Pic") {
 		if row, has_row := gui_selected_scenario(view); has_row {
-			if path, path_ok := gui_preview_path(view, assets, row.source); path_ok {
+			if path, path_ok := gui_preview_path(view, assets, row); path_ok {
 				if index, loaded := gui_map_preview(view, assets, path); loaded {
 					preview := &view.previews[index]
 					rl.DrawTextureEx(preview.texture, rl.Vector2{rectangle.x, rectangle.y}, 0, scale, rl.WHITE)

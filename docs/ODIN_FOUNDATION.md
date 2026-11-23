@@ -94,6 +94,14 @@ at 1:1; the map and sprite inspectors are reachable with F1/F2, and
 `--map-center`/`--map-zoom` still open the map inspector because they ask for a
 map view. `--smoke-test map|sprites` likewise selects those modes.
 
+MVP content layout: the tutorial list belongs to this repository, not to the
+installation. Each tutorial is a directory under `mvp/tutorials/`, read in sorted
+order, with a `tutorial.cif` declaring `Name`, `Description`, `Map` (an installed map
+path) and optionally `Preview`; a directory without `Name` or `Map` is reported and
+skipped. The menu structure itself is hardcoded: the focused screens (Main,
+Singleplayer, Tutorial) and the action ids that connect them (101, 106, 108, …) live
+in `menu_flow.odin`.
+
 Minimal game session: on the Tutorial screen, selecting a row and then clicking it
 again (or pressing Enter) starts that mission. The session renders at the screen's declared `RESOLUTION` (800x600 in this
 installation) and loads `data_m/<row>.map`, renders terrain, transitions, landscape, mission houses and

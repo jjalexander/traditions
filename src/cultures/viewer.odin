@@ -187,6 +187,9 @@ viewer_start_selected_map :: proc(viewer: ^Viewer) -> bool {
 		viewer.game_notice_until = rl.GetTime() + 3
 		return false
 	}
+	if row.map_path != "" {
+		return viewer_start_map(viewer, preview_archive_path(row.map_path))
+	}
 	stem, has_stem := gui_preview_stem(row.source)
 	if !has_stem {
 		viewer.game_notice = fmt.aprintf("%s has no map", row.name)
