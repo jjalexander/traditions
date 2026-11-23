@@ -50,6 +50,7 @@ Viewer :: struct {
 	loading_index: int,
 	load_batch:    int,
 	loading_frames: int,
+	loading_element: int,
 	pending_map:   string,
 	game_layer: rl.RenderTexture,
 	game_map: string,
@@ -215,6 +216,24 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 		viewer.loading_phase = 1
 		return
 	}
+	// Landscape sprites are uploaded up front too: otherwise the first pan that reveals
+	// a new element pays for its texture in the middle of a frame.
+	if viewer.loading_element < len(viewer.map_view.landscape.elements) {
+		start_element := rl.GetTime()
+		for viewer.loading_element < len(viewer.map_view.landscape.elements) {
+			index := viewer.loading_element
+			element := &viewer.map_view.landscape.elements[index]
+			if element.has_graphics {
+				_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_bob, false)
+				if landscape_shadow_sprites(&viewer.map_view, &viewer.assets, index) > 0 {
+					_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_shadow_bob, true)
+				}
+			}
+			viewer.loading_element += 1
+			if rl.GetTime() - start_element >= 0.03 { return }
+		}
+		return
+	}
 	start := rl.GetTime()
 	total := len(viewer.map_view.mission_creature_draws)
 	for _ in 0 ..< batch {
@@ -284,6 +303,7 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 	viewer.loading_index = 0
 	viewer.load_batch = 1
 	viewer.loading_frames = 0
+	viewer.loading_element = 0
 	return true
 }
 
@@ -881,9 +901,14 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						start = rl.GetTime()
 						draw_map_world(&viewer.map_view, &viewer.assets, &camera, 0)
 						steady_seconds := rl.GetTime() - start
+						panned := camera
+						panned.x += 240
+						start = rl.GetTime()
+						draw_map_world(&viewer.map_view, &viewer.assets, &panned, 0)
+						pan_seconds := rl.GetTime() - start
 						row_min, row_max := visible_row_band(&viewer.camera)
 						first := world_draw_lower_row(viewer.map_view.world_draws[:], row_min)
-						fmt.printfln("SMOKE GAME heavy map=%s draws=%d visible=%d rebuild_ms=%.1f steady_ms=%.1f", viewer.game_map, len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), rebuild_seconds * 1000, steady_seconds * 1000)
+						fmt.printfln("SMOKE GAME heavy map=%s draws=%d visible=%d rebuild_iters=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), rebuild_iterations, rebuild_seconds * 1000, steady_seconds * 1000, pan_seconds * 1000)
 					}
 					viewer_set_mode(&viewer, .GUI)
 				}

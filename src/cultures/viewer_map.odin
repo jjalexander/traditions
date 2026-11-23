@@ -812,6 +812,7 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 	frame_clock := landscape_animation_frame(time)
 	// Only the rows and columns inside the camera view are walked; the sorted world
 	// order and its row offsets make both bands a binary search.
+	rebuild_count := 0
 	if !view.visible_valid || view.visible_camera != camera^ {
 		clear(&view.visible_draws)
 		row_min, row_max := visible_row_band(camera)
@@ -822,6 +823,7 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 			first := world_draw_lower_column(view.world_draws[:], start, end, column_min)
 			for index in first ..< end {
 				draw := view.world_draws[index]
+				rebuild_count += 1
 				if int(draw.x) > column_max { break }
 				cell_x := f32(int(draw.x) + int(draw.y) % 2) * f32(TERRAIN_HALF_WIDTH) * camera.zoom + camera.x
 				cell_y := f32(int(draw.y) * TERRAIN_HALF_HEIGHT) * camera.zoom + camera.y + 74
@@ -834,6 +836,7 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 		}
 		view.visible_camera = camera^
 		view.visible_valid = true
+		rebuild_iterations = rebuild_count
 		profile_visible = len(view.visible_draws)
 	}
 	for index in view.visible_draws {
@@ -910,6 +913,7 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 }
 
 profile_visible: int
+rebuild_iterations: int
 profile_iterations: int
 
 // Mission scripts place the starting settlement. Each house type resolves
