@@ -583,6 +583,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			os.exit(2)
 		}
 	}
+	// A screen outside the focused set is inspector content: give it the inspector
+	// window instead of the game-sized one chosen before the screen was resolved.
+	if viewer.gui_loaded && !viewer.gui.focused && game_presentation {
+		rl.SetWindowSize(1280, 900)
+	}
 	frame := 0
 	initial_map := viewer.map_index
 	initial_animation := viewer.sprites.selected

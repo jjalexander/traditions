@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:math"
 import "core:strings"
 import rl "vendor:raylib"
 
@@ -773,6 +774,62 @@ Gui_Text_Vertical :: enum {
 	Bottom,
 }
 
+// gui_text_lines packs text into lines that fit a width, so long map or mission
+// names wrap instead of spilling outside the parchment.
+gui_text_lines :: proc(font_name, text: string, max_width, scale: f32, allocator := context.temp_allocator) -> [dynamic]string {
+	lines := make([dynamic]string, 0, 4, allocator)
+	size := f32(gui_font_size(font_name)) * scale
+	if size < 1 || max_width <= 0 || text == "" { return lines }
+	spacing := max(f32(1), size / 20)
+	line_start := 0
+	line_end := 0
+	line_width := f32(0)
+	count := 0
+	word_start := 0
+	for index := 0; index <= len(text); index += 1 {
+		if index < len(text) && text[index] != u8(32) { continue }
+		if index > word_start {
+			width := rl.MeasureTextEx(rl.GetFontDefault(), strings.clone_to_cstring(text[word_start:index], context.temp_allocator), size, spacing).x
+			gap := count > 0 ? spacing : f32(0)
+			if count > 0 && line_width + gap + width > max_width {
+				append(&lines, text[line_start:line_end])
+				line_start = word_start
+				line_width = width
+				count = 1
+			} else {
+				if count == 0 { line_start = word_start }
+				line_width += gap + width
+				count += 1
+			}
+			line_end = index
+		}
+		word_start = index + 1
+	}
+	if count > 0 { append(&lines, text[line_start:line_end]) }
+	return lines
+}
+
+// draw_gui_label_wrapped draws a bottom-aligned label, wrapping long names into
+// extra lines above the last one.
+draw_gui_label_wrapped :: proc(font_name, style_name, text: string, rectangle: rl.Rectangle, scale: f32) {
+	if text == "" { return }
+	size := f32(gui_font_size(font_name)) * scale
+	if size < 1 { return }
+	spacing := max(f32(1), size / 20)
+	line_height := size + spacing * 2
+	lines := gui_text_lines(font_name, text, f32(rectangle.width) - 8 * scale, scale)
+	defer delete(lines)
+	_, outline := gui_text_colors(style_name)
+	fill, _ := gui_text_colors(style_name)
+	for line, index in lines {
+		width := rl.MeasureTextEx(rl.GetFontDefault(), strings.clone_to_cstring(line, context.temp_allocator), size, spacing).x
+		x := math.round(rectangle.x + (rectangle.width - width) / 2)
+		y := math.round(rectangle.y + rectangle.height - f32(len(lines) - index) * line_height)
+		draw_gui_text_outline(line, x, y, size, spacing, outline)
+		rl.DrawTextEx(rl.GetFontDefault(), strings.clone_to_cstring(line, context.temp_allocator), rl.Vector2{x, y}, size, spacing, fill)
+	}
+}
+
 gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, scale: f32, offset: rl.Vector2, vertical := Gui_Text_Vertical.Centre) -> (x, y, size, spacing: f32) {
 	size = f32(gui_font_size(font_name, gui_font_is_headline(font_name) ? GUI_TITLE_TEXT_SIZE : GUI_DEFAULT_TEXT_SIZE)) * scale
 	if size < 1 { return }
@@ -797,6 +854,10 @@ gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, sca
 		top += (f32(rectangle.height) - ink) / 2 - ink_padding
 	}
 	y = top + offset.y * scale
+	// Rows sit at fractional offsets (pitch/3); snapping to whole pixels keeps every
+	// glyph rasterised identically instead of some rows looking bolder or taller.
+	x = math.round(x)
+	y = math.round(y)
 	return
 }
 
@@ -1227,7 +1288,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 	// The Map Info field carries the selected map's name under the parchment.
 	if len(field.args) > 0 && entry_name_equal(field.args[0], "Map Info") {
 		if row, has_row := gui_selected_scenario(view); has_row {
-			draw_gui_text(gui_control_font_name(field), GUI_LISTBOX_FONT_STYLE, gui_display_text(row.name), rectangle, scale, rl.Vector2{}, Gui_Text_Vertical.Bottom)
+			draw_gui_label_wrapped(gui_control_font_name(field), GUI_LISTBOX_FONT_STYLE, gui_display_text(row.name), rectangle, scale)
 		}
 	}
 	// The runtime text fields (briefing caption, scenario tooltip) are filled by
