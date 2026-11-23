@@ -50,6 +50,7 @@ Map_View :: struct {
 	pattern_indices: []int,
 	atlases: [dynamic]Map_Atlas,
 	textures: [dynamic]Map_Texture,
+	batch_vertices: int,
 	texture_index: map[Map_Texture_Key]int,
 	// Names of visual libraries that are not installed, so a missing library is not
 	// re-searched in the archive for every sprite that references it.
@@ -582,9 +583,20 @@ draw_terrain_triangle :: proc(view: ^Map_View, assets: ^Render_Assets, pattern: 
 		current_texture^ = atlas.texture.id
 		batch_open^ = true
 	}
-	// Keep a complete GL_TRIANGLES primitive in one raylib batch. The default
-	// per-vertex overflow check can otherwise flush between vertices of a cell.
-	_ = rlgl.CheckRenderBatchLimit(3)
+	// Keep every primitive inside one batch and never let raylib flush on its own: an
+	// internal flush while our manual batch is open loses the texture binding, which
+	// showed up as bands of foreign atlas art on large windows.
+	if view.batch_vertices + 3 > TERRAIN_BATCH_VERTICES {
+		if batch_open^ { rlgl.End(); batch_open^ = false }
+		view.batch_vertices = 0
+		if !batch_open^ || current_texture^ != atlas.texture.id {
+			rlgl.Begin(rlgl.TRIANGLES)
+			rlgl.SetTexture(atlas.texture.id)
+			current_texture^ = atlas.texture.id
+			batch_open^ = true
+		}
+	}
+	view.batch_vertices += 3
 	for i in 0 ..< 3 {
 		brightness := map_light(view, vertices[i], pattern)
 		emit_map_vertex(positions[i], triangle.points[i], &atlas.texture, brightness)
@@ -630,7 +642,17 @@ draw_terrain_transition_fan :: proc(view: ^Map_View, assets: ^Render_Assets, def
 		}
 		center_value = sum / 3
 	}
-	_ = rlgl.CheckRenderBatchLimit(3)
+	if view.batch_vertices + 3 > TERRAIN_BATCH_VERTICES {
+		if batch_open^ { rlgl.End(); batch_open^ = false }
+		view.batch_vertices = 0
+		if !batch_open^ || current_texture^ != atlas.texture.id {
+			rlgl.Begin(rlgl.TRIANGLES)
+			rlgl.SetTexture(atlas.texture.id)
+			current_texture^ = atlas.texture.id
+			batch_open^ = true
+		}
+	}
+	view.batch_vertices += 3
 	for i in 0 ..< 3 {
 		source := sources[i]
 		brightness := map_gouraud_light_value(center_value, definition.gouraud != 0)
@@ -685,6 +707,7 @@ draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_C
 	// cell grid, so the visible rows and columns are a small range with a margin for
 	// elevation offsets and transition strips.
 	row_min, row_max, column_min, column_max := visible_cell_range(camera, columns, rows)
+	view.batch_vertices = 0
 	for row in row_min ..< row_max {
 		offset := row % 2
 		for column in column_min ..< column_max {
@@ -811,6 +834,10 @@ WORLD_BAND_MARGIN_COLUMNS :: 10
 
 // Slack cells around the visible grid: elevation offsets and transition strips.
 TERRAIN_CELL_MARGIN :: 8
+
+// Vertices per terrain batch: comfortably below raylib's internal batch size so the
+// renderer never flushes while our manual batch is open.
+TERRAIN_BATCH_VERTICES :: 4096
 
 // visible_cell_range is the half-open cell range the camera can see, clipped to the
 // map grid.
