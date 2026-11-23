@@ -203,6 +203,13 @@ covering 71,318 lines.
 
 Direct frame indices are arithmetic candidates `BobOffset + Bob` and
 `ShadowBobOffset + Bob`. Strict `validate_animation()` rejects out-of-range supplied libraries.
+
+Declared velocities in the installed animation table are only **6** (12
+animations) and **12** (865 animations). The sprite inspector reads the value as
+hundredths of a second per frame (60 ms and 120 ms), prints the declared value
+next to the frame count, and pins its clock for smoke captures; the original
+cadence has not been measured against a capture, so an alternative reading
+(frames per second, or multiples of a game tick) is not ruled out.
 The optional installation audit parses all 877 animations and 37,460 frames. Only 782 declarations
 have direct in-range packed/shadow indices. The audit separately reports 95 unresolved original
 references: 64 packed references involving `Base_Character_2_packed`, including several unused

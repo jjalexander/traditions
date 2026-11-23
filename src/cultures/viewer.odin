@@ -350,7 +350,10 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				rl.DrawText("No supported official map was found.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)
 			}
 		case .Sprites:
-			draw_sprite_view(&viewer.sprites, &viewer.assets, rl.GetTime())
+			// Smoke captures pin the animation clock so the recorded frame is
+			// reproducible; interactive mode follows elapsed time.
+			sprite_time := smoke == .None ? rl.GetTime() : 0
+			draw_sprite_view(&viewer.sprites, &viewer.assets, sprite_time)
 		case .GUI:
 			draw_gui_view(&viewer.gui, &viewer.assets)
 		}

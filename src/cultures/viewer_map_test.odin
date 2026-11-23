@@ -138,3 +138,19 @@ landscape_frames_advance_on_the_animation_clock :: proc(t: ^testing.T) {
 	// No declared frames leaves the first bob unchanged.
 	testing.expect_value(t, landscape_frame(9, 12, 0), 12)
 }
+
+@(test)
+sprite_animation_frames_follow_the_declared_speed :: proc(t: ^testing.T) {
+	// Installed animations declare speed 6 or 12, read as hundredths of a
+	// second per frame.
+	testing.expect_value(t, sprite_animation_period_ms(6), 60)
+	testing.expect_value(t, sprite_animation_period_ms(12), 120)
+	testing.expect_value(t, sprite_animation_period_ms(0), 100)
+	testing.expect_value(t, sprite_animation_frame(0, 6, 5), 0)
+	testing.expect_value(t, sprite_animation_frame(-1, 6, 5), 0)
+	testing.expect_value(t, sprite_animation_frame(0.059, 6, 5), 0)
+	testing.expect_value(t, sprite_animation_frame(0.060, 6, 5), 1)
+	testing.expect_value(t, sprite_animation_frame(0.300, 6, 5), 0)
+	testing.expect_value(t, sprite_animation_frame(0.120, 12, 4), 1)
+	testing.expect_value(t, sprite_animation_frame(1, 12, 0), 0)
+}

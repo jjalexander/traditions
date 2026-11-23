@@ -114,6 +114,23 @@ sprite_change_remap :: proc(view: ^Sprite_View, assets: ^Render_Assets, delta: i
 	reload_sprite_textures(view, assets)
 }
 
+// sprite_animation_period_ms converts the declared animation speed to a frame
+// period. The installed animation table only declares 6 and 12, and the viewer
+// reads them as hundredths of a second per frame (60 ms and 120 ms). The
+// original cadence has not been measured against a capture, so the inspector
+// prints the declared value next to the frame count.
+sprite_animation_period_ms :: proc(speed: int) -> int {
+	period := speed * 10
+	return period > 0 ? period : 100
+}
+
+sprite_animation_frame :: proc(time: f64, speed, frames: int) -> int {
+	if frames <= 0 { return 0 }
+	if time <= 0 { return 0 }
+	period := sprite_animation_period_ms(speed)
+	return int(time * 1000) / period % frames
+}
+
 draw_sprite_view :: proc(view: ^Sprite_View, assets: ^Render_Assets, time: f64) {
 	rl.DrawText("SPRITE INSPECTOR  [<-/-> animation]  [R remap]  [-/+ scale]", 24, 86, HUD_TEXT_SIZE, rl.RAYWHITE)
 	if view.error != .None {
@@ -130,9 +147,7 @@ draw_sprite_view :: proc(view: ^Sprite_View, assets: ^Render_Assets, time: f64) 
 		rl.DrawText(fmt.ctprintf("UNRESOLVED ORIGINAL REFERENCE: %v at frame %d", view.reference.error, view.reference.frame), 24, 228, HUD_TEXT_SIZE, rl.ORANGE)
 	}
 	if len(animation.bobs) == 0 { return }
-	period_ms := animation.speed * 10
-	if period_ms <= 0 { period_ms = 100 }
-	frame_index := int(time * 1000) / period_ms % len(animation.bobs)
+	frame_index := sprite_animation_frame(time, animation.speed, len(animation.bobs))
 	frame := animation.bob_offset + animation.bobs[frame_index]
 	position := rl.Vector2{f32(rl.GetScreenWidth()) / 2, f32(rl.GetScreenHeight()) / 2 + 110}
 	if view.has_shadow {

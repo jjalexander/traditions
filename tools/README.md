@@ -27,6 +27,15 @@ python tools/compare_captures.py test-tmp/gui-network-original-800.png \
 Pillow is required (`pip install pillow`). The tool reads only files the caller
 already produced.
 
+## Reference implementations (Python, superseded)
+
+`cultures_archive.py`, `cultures_graphics.py`, `cultures_map.py`,
+`cultures_animation.py`, `cultures_ui.py`, and `cultures_footprints.py` are the
+original exploratory readers, with `test_cultures_*.py` alongside them. They are
+kept as reference evidence for the format documents; the supported
+implementation is the strict Odin reader in `src/cultures` and the Python
+scripts are not invoked by the build, the tests, or the executable.
+
 ## Reference material
 
 `test-tmp/` holds local captures and probe output and is ignored by git. The
