@@ -351,6 +351,33 @@ original glyph faces with raylib's built-in default font.
 | Single Highscore | background, Viking, title plaque, highscore field/controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
 | Single Tutorial | background, Viking, title plaque, tutorial list controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
 
+### Per-region numbers
+
+Regions are the same on every screen so the values stay comparable: title
+`250,0,374,76`; shield `0,380,230,220`; board `167,0,545,479`; list
+`220,120,420,350`; header panel `0,0,219,196`.
+
+| Screen | Overall | Changed > 24 | Title | Shield | Board | List | Header |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Singleplayer | 7.55 | 5.59% | 29.93 | 7.14 | 9.08 | 9.08 | 2.67 |
+| Select Campaign | 9.32 | 7.72% | 31.81 | 7.53 | 12.57 | 9.04 | 5.17 |
+| Beginner Scenarios | 12.48 | 11.99% | 36.45 | 5.98 | 14.33 | 14.86 | 32.99 |
+
+Two residuals are structural rather than placement errors. The title region is
+worst on every screen because raylib's face is thicker and brighter than the
+original outlined face, and because the reference is a downscaled capture whose
+text peaks near 181 rather than 255 (the reference list region holds one pixel
+above the tool's brightness threshold while the native capture holds thousands).
+The Beginner Scenarios header panel is worst on that screen because the reference
+shows the selected scenario's engraved map inside the parchment; that image is
+runtime map data and stays out of this pass.
+
+The plaque palette was checked rather than assumed: rendering
+`gui_rahmen_packed.bmd` sprite 16 through the palettes reachable from the screen
+gives `Shield_Top` (the declared style) as the closest to the reference crop
+(mean absolute difference 40.26, against 50.47 for `Arrow`, 69.97 for `Campaign`,
+77.02 for `Default Grey80`, 87.18 for `MapBox` and 101.64 for `Default White`).
+
 Label positions were checked against the captures directly: menu button rows sit
 at the same y as the reference rows (button top + 23), the Beginner Scenarios
 rows keep the reference 30 px pitch, and the plaque headings start at the same y
