@@ -127,6 +127,8 @@ Gui_View :: struct {
 	// window starts the mission, a single click only selects it.
 	last_click_row:  int,
 	last_click_time: f64,
+	// Diagnostic: when the last start request was made, to report load time.
+	pending_start_timer: f64,
 	graphics: [dynamic]Gui_Graphic,
 	error: Render_Error,
 	unresolved: int,

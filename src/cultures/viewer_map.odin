@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:strings"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 
@@ -41,8 +42,15 @@ Map_View :: struct {
 	patterns_b: []u8,
 	pattern_indices: []int,
 	atlases: [dynamic]Map_Atlas,
-	libraries: [dynamic]Named_Bmd,
 	textures: [dynamic]Map_Texture,
+	// Names of visual libraries that are not installed, so a missing library is not
+	// re-searched in the archive for every sprite that references it.
+	missing_libraries: [dynamic]string,
+	// Per-name landscape element lookup and per-element shadow sprite counts, both
+	// built once: the drawing loop used to re-scan the landscape set and the visual
+	// archive for every placement.
+	element_for_name: []int,
+	shadow_counts:    []int,
 	order: [dynamic]int,
 	world_draws: [dynamic]World_Draw,
 	// Mission script placements (`data_m/<map>_a.cif`). Houses are drawn from
@@ -149,7 +157,6 @@ load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context
 	for definition in view.terrain.transition_definitions {
 		map_atlas(&view, assets, definition.set_id)
 	}
-	view.libraries = make([dynamic]Named_Bmd, allocator)
 	view.textures = make([dynamic]Map_Texture, allocator)
 	view.order = make([dynamic]int, len(view.placements.placements), allocator)
 	for _, i in view.order { view.order[i] = i }
@@ -160,6 +167,18 @@ load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context
 	view.mission_creature_draws = make([dynamic]Mission_Creature_Draw, allocator)
 	load_map_mission(&view, assets, allocator)
 	load_map_creatures(&view, assets, allocator)
+	view.element_for_name = make([]int, len(view.placements.names), allocator)
+	for name, i in view.placements.names {
+		view.element_for_name[i] = -1
+		for &element, index in view.landscape.elements {
+			if entry_name_equal(element.name, name) {
+				view.element_for_name[i] = index
+				break
+			}
+		}
+	}
+	view.shadow_counts = make([]int, len(view.landscape.elements), allocator)
+	for &count in view.shadow_counts { count = -1 }
 	prepare_world_order(&view)
 	return view
 }
@@ -240,8 +259,6 @@ destroy_map_view :: proc(view: ^Map_View) {
 	delete(view.mission_houses)
 	for &entry in view.textures { unload_texture(&entry.texture) }
 	delete(view.textures)
-	for &named in view.libraries { destroy_bmd(&named.library) }
-	delete(view.libraries)
 	for &atlas in view.atlases { unload_texture(&atlas.texture) }
 	delete(view.atlases)
 	delete(view.order)
@@ -385,6 +402,20 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 
 // map_cell_world mirrors landscape_position for a single cell coordinate, so
 // mission placements and landscape placements share one projection.
+// map_find_animation_library wraps the shared lookup with a negative cache: the
+// search walks every archive entry when a library is absent, which used to happen
+// once per drawn creature.
+map_find_animation_library :: proc(view: ^Map_View, assets: ^Render_Assets, reference: string) -> (int, bool, Graphics_Error) {
+	for missing in view.missing_libraries {
+		if animation_library_name_equal(missing, reference) { return 0, false, .None }
+	}
+	index, found, decode_error := find_animation_library(&assets.visuals, &assets.animation_libraries, reference)
+	if !found && decode_error == .None {
+		append(&view.missing_libraries, strings.clone(reference))
+	}
+	return index, found, decode_error
+}
+
 map_cell_world :: proc(view: ^Map_View, x, y: int) -> Terrain_Point {
 	columns := int(view.parsed.width) / 2
 	vertex := (y / 2) * columns + x / 2
@@ -656,13 +687,13 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 	element := &view.landscape.elements[element_index]
 	reference := element.packed_library
 	if shadow { reference = element.masked_library }
-	library_index, found, decode_error := find_animation_library(&assets.visuals, &view.libraries, reference)
-	if decode_error != .None || !found || frame < 0 || frame >= len(view.libraries[library_index].library.sprites) {
+	library_index, found, decode_error := map_find_animation_library(view, assets, reference)
+	if decode_error != .None || !found || frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
 		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
 		view.unresolved_frames += 1
 		return len(view.textures) - 1, false
 	}
-	sprite := &view.libraries[library_index].library.sprites[frame]
+	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
 	texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
 	entry := Map_Texture{
 		element = element_index, frame = frame, shadow = shadow, texture = texture,
@@ -676,12 +707,22 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 // A shadow is drawn only when the masked library actually holds sprites. An
 // empty masked library means the element has no shadow artwork, while a small
 // non-empty library keeps its declared range so overflows stay diagnostic.
-landscape_shadow_sprites :: proc(view: ^Map_View, assets: ^Render_Assets, element: ^Landscape_Element) -> int {
+landscape_shadow_sprites :: proc(view: ^Map_View, assets: ^Render_Assets, element_index: int) -> int {
+	if element_index < 0 || element_index >= len(view.landscape.elements) { return 0 }
+	element := &view.landscape.elements[element_index]
 	if element.masked_library == "" { return 0 }
-	library_index, found, decode_error := find_animation_library(&assets.visuals, &view.libraries, element.masked_library)
-	if decode_error != .None || !found { return 0 }
-	if library_index < 0 || library_index >= len(view.libraries) { return 0 }
-	return len(view.libraries[library_index].library.sprites)
+	// Cache per element: a missing library would otherwise re-scan the visual archive
+	// for every placement that uses the element.
+	if element_index < len(view.shadow_counts) && view.shadow_counts[element_index] >= 0 {
+		return view.shadow_counts[element_index]
+	}
+	count := 0
+	library_index, found, decode_error := map_find_animation_library(view, assets, element.masked_library)
+	if decode_error == .None && found && library_index >= 0 && library_index < len(assets.animation_libraries) {
+		count = len(assets.animation_libraries[library_index].library.sprites)
+	}
+	if element_index < len(view.shadow_counts) { view.shadow_counts[element_index] = count }
+	return count
 }
 
 landscape_position :: proc(view: ^Map_View, placement: ^Landscape_Placement, camera: ^Map_Camera) -> rl.Vector2 {
@@ -726,9 +767,9 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 
 draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index, frame_clock: int) {
 	placement := &view.placements.placements[index]
-	if int(placement.name_id) >= len(view.placements.names) { return }
-	element_index, found := find_landscape(&view.landscape, view.placements.names[placement.name_id])
-	if !found {
+	if int(placement.name_id) >= len(view.element_for_name) { return }
+	element_index := view.element_for_name[placement.name_id]
+	if element_index < 0 {
 		view.unresolved_names += 1
 		return
 	}
@@ -741,7 +782,7 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	}
 	frame := landscape_frame(frame_clock, element.first_bob, element.elements)
 	shadow_frame := landscape_frame(frame_clock, element.first_shadow_bob, element.elements)
-	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, element)) {
+	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, element_index)) {
 		cached_shadow, shadow_ok := landscape_texture(view, assets, element_index, shadow_frame, true)
 		if shadow_ok {
 			entry := &view.textures[cached_shadow]
@@ -778,7 +819,7 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	   position.y < -500 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 500 * camera.zoom {
 		return
 	}
-	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, element)) {
+	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, house.element)) {
 		shadow_index, shadow_ok := landscape_texture(view, assets, house.element, element.first_shadow_bob, true)
 		if shadow_ok {
 			draw_sprite_entry(&view.textures[shadow_index], position, camera.zoom, rl.WHITE)
@@ -819,13 +860,13 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 	animation := &view.animations.animations[draw.animation]
 	library_name := animation.bob_library
 	if shadow { library_name = animation.shadow_bob_library }
-	library_index, found, decode_error := find_animation_library(&assets.visuals, &view.libraries, library_name)
-	if decode_error != .None || !found || frame < 0 || frame >= len(view.libraries[library_index].library.sprites) {
+	library_index, found, decode_error := map_find_animation_library(view, assets, library_name)
+	if decode_error != .None || !found || frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
 		append(&view.textures, Map_Texture{element = key, frame = frame, shadow = shadow})
 		view.unresolved_frames += 1
 		return len(view.textures) - 1, false
 	}
-	sprite := &view.libraries[library_index].library.sprites[frame]
+	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
 	texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
 	append(&view.textures, Map_Texture{
 		element = key,

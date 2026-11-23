@@ -38,6 +38,10 @@ Viewer :: struct {
 	// Minimal game session: the mission started from the menus, its declared map
 	// path and the last notice shown over it.
 	quit_requested: bool,
+	// A started mission parses its creature animations in small batches so the window
+	// keeps drawing a progress line instead of freezing for the whole load.
+	loading:       bool,
+	loading_index: int,
 	game_layer: rl.RenderTexture,
 	game_map: string,
 	game_notice: string,
@@ -154,6 +158,40 @@ viewer_path_key :: proc(path: string, allocator := context.temp_allocator) -> st
 	return string(buffer[:])
 }
 
+// viewer_load_creature_batch parses a few creature animations and enters the session
+// once every creature sprite is ready.
+viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
+	total := len(viewer.map_view.mission_creature_draws)
+	for _ in 0 ..< batch {
+		if viewer.loading_index >= total {
+			viewer.loading = false
+			viewer.mode = .Game
+			return
+		}
+		index := viewer.loading_index
+		draw := viewer.map_view.mission_creature_draws[index]
+		// Only the first creature of an animation pays the library parse; the others
+		// reuse the parsed library and its textures.
+		already_loaded := false
+		for earlier in 0 ..< index {
+			if viewer.map_view.mission_creature_draws[earlier].animation == draw.animation {
+				already_loaded = true
+				break
+			}
+		}
+		if !already_loaded {
+			_, _ = creature_texture(&viewer.map_view, &viewer.assets, index, draw.frame, true)
+			_, _ = creature_texture(&viewer.map_view, &viewer.assets, index, draw.frame, false)
+		}
+		viewer.loading_index += 1
+	}
+}
+
+// viewer_finish_loading drains the loading batches (used by deterministic runs).
+viewer_finish_loading :: proc(viewer: ^Viewer) {
+	for viewer.loading { viewer_load_creature_batch(viewer, 64) }
+}
+
 // viewer_map_index resolves a declared map path to the loaded map list.
 viewer_map_index :: proc(viewer: ^Viewer, map_name: string) -> int {
 	wanted := viewer_path_key(map_name)
@@ -179,7 +217,8 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 	// The session keeps these strings beyond the caller's temporary allocations.
 	delete(viewer.game_map)
 	viewer.game_map = strings.clone(map_name)
-	viewer.mode = .Game
+	viewer.loading = true
+	viewer.loading_index = 0
 	return true
 }
 
@@ -660,8 +699,17 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer.gui.filter = .Tutorial
 				gui_select_scenario_row(&viewer.gui, 0)
 			case 1:
+				start_time := rl.GetTime()
 				viewer.gui.menu_start_requested = true
+				viewer.gui.pending_start_timer = start_time
 			case 2:
+				// The first mission parses its creature animations in batches; report the
+				// batch cost so the loading behaviour stays measurable.
+				batch_start := rl.GetTime()
+				batch_before := viewer.loading_index
+				viewer_load_creature_batch(&viewer, 2)
+				fmt.printfln("SMOKE GAME loading batch %d->%d of %d in %.2fs (still loading=%v)", batch_before, viewer.loading_index, len(viewer.map_view.mission_creature_draws), rl.GetTime() - batch_start, viewer.loading)
+				viewer_finish_loading(&viewer)
 				if viewer.mode != .Game {
 					fmt.eprintfln("SMOKE GAME menu start did not enter the session")
 					rl.CloseWindow()
@@ -669,7 +717,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				}
 				os.make_directory_all("test-tmp")
 				rl.TakeScreenshot("test-tmp/game-start.png")
-				fmt.printfln("SMOKE GAME map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
+				fmt.printfln("SMOKE GAME map=%s houses=%d creatures=%d start_seconds=%.2f", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws), rl.GetTime() - viewer.gui.pending_start_timer)
 				// Back to the Tutorial list for the click checks.
 				viewer_set_mode(&viewer, .GUI)
 				if !gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN) { rl.CloseWindow(); os.exit(2) }
@@ -698,6 +746,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				fmt.printfln("SMOKE GAME single click start=%v double click start=%v (expected false true)", single, double)
 				if single || !double { rl.CloseWindow(); os.exit(2) }
 			case 4:
+				fmt.printfln("SMOKE GAME double click start_seconds=%.2f", rl.GetTime() - viewer.gui.pending_start_timer)
+				viewer_finish_loading(&viewer)
 				if viewer.mode != .Game {
 					fmt.eprintfln("SMOKE GAME double click did not start the mission")
 					rl.CloseWindow()
@@ -712,6 +762,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					rl.CloseWindow()
 					os.exit(2)
 				}
+				viewer_finish_loading(&viewer)
 				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				viewer_set_mode(&viewer, .GUI)
 			case 5:
@@ -722,6 +773,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					rl.CloseWindow()
 					os.exit(2)
 				}
+				viewer_finish_loading(&viewer)
 				fmt.printfln("SMOKE GAME freeplay start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				viewer_set_mode(&viewer, .GUI)
 			case 6:
@@ -766,13 +818,17 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			zoom := focus.zoom > 0 ? focus.zoom : viewer.camera.zoom
 			viewer.camera = map_focus_camera(focus.world, zoom, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
 		}
+		if viewer.loading { viewer_load_creature_batch(&viewer) }
 		delta := min(rl.GetFrameTime(), f32(0.1))
 		viewer_update(&viewer, delta)
 		rl.BeginDrawing()
 		rl.ClearBackground(rl.Color{17, 22, 27, 255})
 		switch viewer.mode {
 		case .Game:
-			if viewer.map_loaded {
+			if viewer.loading {
+				total := max(1, len(viewer.map_view.mission_creature_draws))
+				rl.DrawText(fmt.ctprintf("Loading %s  %d/%d", viewer.game_map, min(viewer.loading_index, total), total), 24, rl.GetScreenHeight() / 2, HUD_TEXT_SIZE, rl.RAYWHITE)
+			} else if viewer.map_loaded {
 				// The session renders the declared 800x600 view and the window blits it
 				// aspect-fitted, so bars appear only when the window is not 4:3.
 				view_width, view_height := game_view_size(&viewer)

@@ -25,6 +25,9 @@ Render_Assets :: struct {
 	maps: Archive,
 	remaps: Cdf_Remaps,
 	identity_palette: [256]Rgb,
+	// Parsed visual libraries are shared by every map load: decoding a library is
+	// the expensive part of drawing its first sprite.
+	animation_libraries: [dynamic]Named_Bmd,
 }
 
 load_render_assets :: proc(installation: ^Installation, allocator := context.allocator) -> (Render_Assets, Render_Error) {
@@ -33,6 +36,7 @@ load_render_assets :: proc(installation: ^Installation, allocator := context.all
 	defer if !success {
 		destroy_render_assets(&assets)
 	}
+	assets.animation_libraries = make([dynamic]Named_Bmd, allocator)
 	error: Archive_Error
 	assets.data, error = load_archive(installation.archive_paths[0], allocator)
 	if error != .None {
@@ -66,6 +70,8 @@ load_render_assets :: proc(installation: ^Installation, allocator := context.all
 }
 
 destroy_render_assets :: proc(assets: ^Render_Assets) {
+	for &named in assets.animation_libraries { destroy_bmd(&named.library) }
+	delete(assets.animation_libraries)
 	destroy_cdf_remaps(&assets.remaps)
 	destroy_archive(&assets.maps)
 	destroy_archive(&assets.visuals)
