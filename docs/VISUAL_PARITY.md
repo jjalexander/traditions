@@ -340,28 +340,24 @@ original glyph faces with raylib's built-in default font.
   the palette its segment buttons declare (`Campaign`), so the authored parchment
   is no longer recoloured by the field's own `Default` style.
 
-### Recorded comparisons (campaign menu)
+### In-scope screen checklist
 
-```sh
-./bin/traditions.exe --game <path> --smoke-test gui --gui-screen "Singleplayer"
-./bin/traditions.exe --game <path> --smoke-test gui --gui-screen "Select Campaign"
-./bin/traditions.exe --game <path> --smoke-test gui --gui-screen "Select Easy Map"
-python tools/compare_captures.py test-tmp/ref-singleplayer-800.png test-tmp/gui-singleplayer-current.png
-```
-
-| Screen | Overall mean abs diff | Changed > 24 | Title region | Notes |
-| --- | --- | --- | --- | --- |
-| Singleplayer | 7.55 | 5.59% | 29.93 | rows, ornaments and title align; glyph shapes differ |
-| Select Campaign | 9.55 | 7.92% | 31.81 | board, plaque, Viking; board frame still differs |
-| Beginner Scenarios | 12.48 | 11.99% | 36.45 | rows and order match; text is wider than the original face |
+| Screen | Declared content rendered | Comparison | Status |
+| --- | --- | --- | --- |
+| Singleplayer | background, Viking, title plaque, six menu buttons with hover/pressed artwork, shield ornaments, tooltip field | measured against the supplied capture (7.55 / 5.59%, title 29.93) | layout and artwork match; text shapes differ by design |
+| Select Campaign | title plaque, parchment board, one declared segment painting, campaign icon field, six menu buttons, shield ornaments, back arrow | measured (9.55 / 7.92%, title 31.81) | layout, board artwork and palette match; the runtime segment marker and briefing caption are open |
+| Beginner Scenarios / Select Easy Map | title plaque, parchment header panel, five installed beginner rows, selected-row highlight, listbox scrollbar, tooltip field, menu buttons | measured (12.48 / 11.99%, title 36.45) | rows, order, colours and pitch match; substituted glyphs are wider than the original face |
+| Load Game | background, Viking, title plaque, save-slot controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
+| Single Highscore | background, Viking, title plaque, highscore field/controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
+| Single Tutorial | background, Viking, title plaque, tutorial list controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
 
 Label positions were checked against the captures directly: menu button rows sit
 at the same y as the reference rows (button top + 23), the Beginner Scenarios
-rows keep the reference 30 px pitch, and the plaque headings start at the same
-y as the reference heading (both ink bands begin at y 19-20) while their ink is
-shorter because of the substituted face. The plaque title region still scores worst because
-raylib's default face is thicker than the original outlined face; that is the
-documented font substitution, not a placement error.
+rows keep the reference 30 px pitch, and the plaque headings start at the same y
+as the reference heading (both ink bands begin at y 19-20) while their ink is
+shorter because of the substituted face. The plaque title region still scores
+worst because raylib's default face is thicker than the original outlined face;
+that is the documented font substitution, not a placement error.
 
 The listbox scrollbar is not a declared control. The original list routine draws
 it from the shared GUI library, whose vertical track (`gui_rahmen_packed.bmd`
@@ -375,10 +371,10 @@ matching artwork geometry and is recorded as such rather than claimed exact.
 The tooltip/briefing field is filled at runtime by the original: it shows the
 description of the hovered scenario row. The viewer follows that rule (hover the
 pointer over a row to see its description), and captures without the pointer over
-the list show no tooltip text, matching the reference. The campaign screen's
-own briefing caption is still open: the caption in the supplied Select Mission
+the list show no tooltip text, matching the reference. The campaign screen's own
+briefing caption is still open: the caption in the supplied Select Mission
 capture ("Greenland. Before the ship can put to sea...") does not appear in any
-installed `data_m\c1_txt\c1_fhll	ext_*.txt` briefing body, so its selection is
+installed `data_m/c1_txt/c1_fhll/text_*.txt` briefing body, so its selection is
 campaign runtime state that has not been derived yet.
 
 The parchment header panel at the top-left of the Beginner Scenarios screen is
@@ -386,15 +382,41 @@ drawn from its declared artwork (`gui_rahmen_packed.bmd` sprite 22 through the
 `MapBox` palette); the engraved map inside it is runtime map imagery of the
 selected scenario, which belongs to map rendering and stays out of this pass.
 
-`Load Game Screen`, `Single Highscore Screen` and `Single Tutorial Screen` render
-from their declared controls, layouts and text with zero unresolved references in
-the 36-screen GUI smoke, but no original capture of those three screens was
-supplied, so they are recorded as uncompared rather than as passing.
+Known deltas still open in this pass: the campaign board's runtime segment marker
+and briefing caption, and the shield ornament art at the left edge of the board.
+They stay in the campaign-menu-content task and are not claimed as matched yet.
 
-Known deltas still open in this pass: the campaign board's outer wooden frame
-and chains, the shield ornament art at the left of the board and the campaign
-briefing caption. They stay in the
-campaign-menu-content task and are not claimed as matched yet.
+### Build and verification commands (this pass)
+
+```sh
+odin test src/cultures
+odin build src -collection:traditions=src -out:bin/traditions.exe -o:speed
+./bin/traditions.exe --game <path> --check
+./bin/traditions.exe --game <path> --smoke-test map
+./bin/traditions.exe --game <path> --smoke-test sprites
+./bin/traditions.exe --game <path> --smoke-test gui
+./bin/traditions.exe --game <path> --smoke-test gui --gui-screen "Select Campaign"
+```
+
+Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):
+
+| Check | Result |
+| --- | --- |
+| `odin test src/cultures` | 93 tests pass |
+| optimised build | succeeds (Windows and Linux) |
+| `--check` | exits 0; GUI 36 screens/565 controls/25 layouts/60 sprite parts/208 palette references; maps 51 supported, 8 unsupported, 0 corrupt; missions 29 scripts, 0 unresolved houses/creatures |
+| `--smoke-test map` | exits 0; transitions drawn/matched 260/2890, unmatched 74171, ambiguous 159, unsupported 0 |
+| `--smoke-test sprites` | exits 0 |
+| `--smoke-test gui` | exits 0; all 36 screens report `unresolved=0` |
+| missing `--game` | exits 2 |
+| invalid `--game` path | exits 1 with a diagnostic |
+| malformed `--map-center`, `--gui-state`, `--gui-pointer` | exit 2 |
+
+macOS: there is still no local macOS environment and the pinned `macos-latest` CI
+job has never run, because publishing the repository has not been approved. This
+is an open item: it needs either an approved repository push to run the CI job, a
+macOS run by the user, or an explicit user-approved exception. No macOS claim is
+made until one of those exists.
 
 ## Review rule
 
