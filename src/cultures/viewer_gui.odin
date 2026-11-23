@@ -776,7 +776,9 @@ Gui_Text_Vertical :: enum {
 gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, scale: f32, offset: rl.Vector2, vertical := Gui_Text_Vertical.Centre) -> (x, y, size, spacing: f32) {
 	size = f32(gui_font_size(font_name, gui_font_is_headline(font_name) ? GUI_TITLE_TEXT_SIZE : GUI_DEFAULT_TEXT_SIZE)) * scale
 	if size < 1 { return }
-	spacing = size / 10
+	// The reference's script face has tight tracking; raylib's default face at
+	// size/10 spacing runs wider than the original rows.
+	spacing = max(f32(1), size / 20)
 	measured := rl.MeasureTextEx(rl.GetFontDefault(), strings.clone_to_cstring(text, context.temp_allocator), size, spacing)
 	x = f32(rectangle.x) + (f32(rectangle.width) - measured.x) / 2 + offset.x * scale
 	// Controls centre their label inside the declared rectangle: the original
@@ -810,7 +812,9 @@ draw_gui_text :: proc(font_name, style_name: string, text: string, rectangle: rl
 }
 
 draw_gui_text_outline :: proc(text: string, x, y, size, spacing: f32, outline: rl.Color) {
-	thickness := max(f32(1), size / 12)
+	// One pixel is what the reference outline measures; scaling it with the font made
+	// the substituted face look bolder than the original's script face.
+	thickness := f32(1)
 	for dy in ([3]f32{-thickness, 0, thickness}) {
 		for dx in ([3]f32{-thickness, 0, thickness}) {
 			if dx == 0 && dy == 0 { continue }
