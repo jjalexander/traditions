@@ -80,6 +80,8 @@ def main() -> int:
     parser.add_argument("current")
     parser.add_argument("--original-crop", type=parse_box, default=None)
     parser.add_argument("--current-crop", type=parse_box, default=None)
+    parser.add_argument("--current-offset", default=None,
+                        help="dx,dy where the current image sits inside the original (skips resizing)")
     parser.add_argument("--region", type=parse_region, action="append", default=[],
                         help="named region inside the compared area; repeatable")
     parser.add_argument("--threshold", type=int, default=24,
@@ -89,10 +91,25 @@ def main() -> int:
     parser.add_argument("--out", default=None, help="write a side-by-side plus difference image")
     options = parser.parse_args()
 
-    original = load(options.original, options.original_crop)
-    current = load(options.current, options.current_crop).resize(original.size, Image.NEAREST)
+    if options.current_offset:
+        dx_text, _, dy_text = options.current_offset.partition(",")
+        try:
+            dx, dy = int(dx_text), int(dy_text)
+        except ValueError:
+            sys.exit("--current-offset expects dx,dy")
+        current = load(options.current, options.current_crop)
+        full = load(options.original, None)
+        if dx < 0 or dy < 0 or dx + current.width > full.width or dy + current.height > full.height:
+            sys.exit("--current-offset places the current image outside the original")
+        original = full.crop((dx, dy, dx + current.width, dy + current.height))
+    else:
+        original = load(options.original, options.original_crop)
+        current = load(options.current, options.current_crop).resize(original.size, Image.NEAREST)
     print(f"original {options.original}: {original.width}x{original.height}")
-    print(f"current  {options.current}: resized to {current.width}x{current.height}")
+    if options.current_offset:
+        print(f"current  {options.current}: placed at {options.current_offset} inside the original")
+    else:
+        print(f"current  {options.current}: resized to {current.width}x{current.height}")
     print(f"mean_abs_difference {mean_abs_difference(original, current):.2f}")
     print(f"changed_above_{options.threshold} {changed_fraction(original, current, options.threshold) * 100:.2f}%")
 

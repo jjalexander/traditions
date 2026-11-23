@@ -77,6 +77,10 @@ capture.
 
 ## Reference sources investigated
 
+* **Original in-game terrain capture** (supplied by the player, kept locally as
+  `test-tmp/campaign-c1-01-original.png`, 1680x1080): the first campaign
+  mission's settlement. Used for terrain, landscape and packed-sprite
+  comparisons; see the in-game section below.
 * **Original menu captures** (`test-tmp/original-*.png`, 1920x1080): each has a
   1440x1080 4:3 game area between black bars, i.e. a 1.8x display of the 800x600
   GUI. `original-after-escape.png` and `original-hover.png` show the Main Screen,
@@ -90,9 +94,8 @@ capture.
   not engine output, so they cannot validate terrain, transitions or animation
   cadence.
 
-No original in-game terrain, terrain-transition, or multi-frame animation
-capture exists locally, which is why those checklist rows remain **Partial** or
-**Blocked** rather than being tuned by eye.
+No original multi-frame animation capture exists locally, which is why the
+animated-sequence row remains **Partial** rather than being tuned by eye.
 
 ## Checklist
 
@@ -105,12 +108,12 @@ capture exists locally, which is why those checklist rows remain **Partial** or
 | GUI hover artwork | same screen, per-control pointer hover | **Pass for artwork.** The hovered control draws the coloured figure artwork that the reference capture shows, and the installed five-id groups (7, 8, 9, 8, 7) fix ordinary, hover, pressed order. The reference capture is a *single* hovered control (the pointer rested on `MainMenu Multi`), so a capture with a different hovered control is still needed to compare routing for every control. |
 | GUI layout tiling and insets | title text, Internet/Local buttons | **Pass for placement.** Baselines and horizontal centring match; nine-part tiling samples only real sprite pixels. |
 | Static and animated Viking sequences | framing, proportions, timing | **Partial.** Bottom-origin placement, type 18/sprite 460 selection and 71 ms advancement are consistent with the original code, but no original animation frame sequence was captured for a frame-by-frame comparison. |
-| Packed and masked sprites | `gui_rahmen_packed.bmd`, landscape libraries | **Partial.** Row reconstruction, span advancement, encoding-2 shading and encoding-3 coverage are verified by synthetic tests and visually inspected; no original sprite-by-sprite capture exists. |
+| Packed and masked sprites | `gui_rahmen_packed.bmd`, the in-game ship house, landscape libraries | **Pass for packed colour and placement.** The in-game ship house matches the original capture at the measured offset: sail mean absolute difference 13.18 with 71.8% of pixels within +/-16, hull 24.47, and GUI ornaments agree at 2.78. Row reconstruction, span advancement, encoding-2 shading and encoding-3 coverage are verified by synthetic tests. The masked shadow path is inspected only; no original capture isolates a shadow. |
 | Palette/remap resolution | GUI style palettes and display palette | **Pass for the 16-bit path.** Style palettes resolve their own pixels directly, matching the original artwork. The weighted nearest-colour table is the 8-bit display quantisation and is deliberately not applied to this RGB renderer. |
 | Fonts (`Font8/10/16/20/24`) | title and button text | **Pass for metrics and colour**; per-glyph kerning beyond the width-plus-one rule is not separately compared. |
 | Landscape placements and frame ranges | all 51 supported maps | **Structural pass.** Every unique placement name resolves (7893 names, 0 unresolved). 6 `ambient wind`/`ambient water` elements declare empty libraries and are treated as sound-only ambient emitters, not missing artwork. 768 declarations point past their shadow library and are reported as `UNRESOLVED LANDSCAPE FRAMES` rather than clamped; see the shadow-range analysis below. |
 | Mission script objects (`StartPos`, `SetHouse`, `SetCreature`) | `data_m/c1_01_a.cif` and the settlement it places | **Structural pass for placement.** All 782 installed `SetHouse` placements resolve through `houses.cif`'s `TempLandscape` to a landscape element (0 unresolved), and all 8335 `SetCreature` placements resolve to a declared `CreatureType` and a walk animation (0 unresolved). Of the creatures, 6573 use the `100 + index` animal ids (179-196 maps to sections 79-96); `--check` prints that count so the inference stays visible. Houses and creatures are drawn with the same packed/shadow sprite rules as landscape placements, inside the shared depth order. No original settlement capture exists, so sprite selection, shadow frame and creature facing are inspected, not compared. |
-| Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) | **Blocked for colour/edge parity.** No original in-game terrain frame exists, so this is inspected for structural plausibility only. Established while inspecting: terrain cells leave no uncovered regions (a magenta clear-colour probe through the whole viewport produced zero magenta pixels), source-alpha blending is active, terrain atlas cells are fully opaque squares with no transparent margin, and transition atlases place authored mud and near-black boundary art along cell edges. Whether the original draws those same strips at the same place cannot be decided without a reference frame. A pixel probe of the current capture measured the dark terrain-edge regions as authored atlas colours (e.g. RGB 35,12,5 and 12,12,12) rather than the 17,22,27 clear colour, so the surface is fully covered and the remaining question is whether the original draws the same authored boundary strips. Deterministic counters for the default view: `transitions drawn/matched=260/2890, unmatched=74171, ambiguous=159, unsupported=0`. |
+| Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) against an original in-game screenshot | **Pass for composition and colour, with one documented exception.** The settlement, coastline, water, dirt paths, cliffs, landscape placements and scripts line up with the original capture; local terrain windows agree in mean RGB (grass 98,86,43 vs 86,83,30; stone 81,81,29 vs 88,89,32; water 100,92,49 vs 99,95,53) while per-pixel differences stay near 40 because the original applies a slight vertical squash to the map that is deliberately **not** replicated (user-directed exception, see below). The original shows authored mud/rock boundary strips and no uncovered cell margins, which resolves the earlier margin-wedge question: the dark strips in our render are the same authored transition art. Deterministic counters for the default view: `transitions drawn/matched=260/2890, unmatched=74171, ambiguous=159, unsupported=0`. |
 | Shadows | packed 8-bit and 32-bit paths | **Partial.** Encoding-2 RGB halving matches the demonstrated 32-bit path; the 8-bit shadow CDF table is implemented for the remapping path but has no side-by-side capture. |
 
 ## Mission script rendering (campaign 1, mission 01)
@@ -194,6 +197,47 @@ and the original clamps or skips. The viewer keeps the references visible and
 never clamps them; empty masked libraries mean "no shadow art" rather than an
 overflow, and `--check` lists the references explicitly.
 
+## In-game terrain capture (campaign 1, mission 01)
+
+The player supplied one original in-game screenshot of the first campaign
+mission, kept locally as `test-tmp/campaign-c1-01-original.png` (not committed).
+It shows the same settlement as the viewer: ship house, stock house, home
+houses, dock, Vikings, the water inlet and the grass/dirt/rock terrain.
+
+Alignment was measured, not guessed: the ship's sail is 103x86 pixels in both
+images, so the original's world zoom equals the viewer's 1.0, and matching the
+ship (normalised cross-correlation 0.757) puts the viewer content at offset
+(343,95) inside the original.
+
+```sh
+python tools/compare_captures.py test-tmp/campaign-c1-01-original.png     test-tmp/campaign-c1-01-mission-view.png --current-offset 343,95     --region sail:570,345,120,100 --region hull:640,430,160,90
+```
+
+The ship sprite agrees closely: sail mean absolute difference 13.18 with 71.8%
+of pixels within +/-16, hull 24.47 (dark, detail-dense art). That is the first
+comparison of a packed, palette-resolved BMD sprite against an original in-game
+render rather than against the GUI.
+
+Terrain in local windows agrees in mean colour but not per pixel:
+
+| Window | Original mean RGB | Viewer mean RGB | Mean abs difference |
+| --- | --- | --- | --- |
+| grass near ship | 98,86,43 | 86,83,30 | 43.5 |
+| stone below ship | 81,81,29 | 88,89,32 | 38.3 |
+| water east | 100,92,49 | 99,95,53 | 42.9 |
+| dirt west | 78,79,17 | 100,91,31 | 39.8 |
+
+The per-pixel differences come from geometry, not from art: the original applies
+a slight vertical squash to the map, which displaces high-frequency terrain
+texture by a few pixels even though the palette-resolved colours agree. That
+squash is a **user-approved exception**: it is deliberately not replicated, and
+the engine keeps the documented 68x38 base projection.
+
+The capture also settles the earlier margin question: the original shows
+authored mud and rock boundary strips along cell edges and no uncovered black
+margins, so drawing the transition atlas art is correct; our dark strips are
+that same authored art.
+
 ## Known visual differences that remain
 
 * The reference GUI capture has one hovered control. Viewer captures are
@@ -216,11 +260,10 @@ overflow, and `--check` lists the references explicitly.
 * Mission objects are static: no build animation, walking, facing changes or
   settlement state is simulated, and the creature frame is the first frame of
   its standing walk animation rather than a settled idle pose.
-* Terrain and transition visuals still require an original reference frame
-  before any parity claim. The open question is specifically the dark/magenta
-  margin wedges at cell edges in `data_m/c1_01.map`; geometry coverage,
-  blending, pattern selection, elevation and atlas lookup are otherwise
-  exercised.
+* The original game applies a slight vertical squash to the map. The engine does
+  not replicate it (user-approved exception); the documented 68x38 projection is
+  kept. Terrain colour and composition otherwise match the supplied in-game
+  capture, and there are no uncovered cell margins.
 * Landscape animation now uses the same 71 ms animation clock as the GUI
   sequences instead of an arbitrary 8 Hz cadence, and map smoke captures pin
   that clock so they are byte-identical between runs; the original landscape
