@@ -166,9 +166,14 @@ while the pointer is inside the control, and the pressed frame while a pointer
 button is held inside it. Forcing a state with the inspection key still works
 and deterministic captures keep the ordinary frame.
 
-Mapping the repeated per-style palette records to those states is still
-unverified: every control currently resolves pixels through the first record of
-its style.
+The repeated per-style palette records are the per-state palettes, in the same
+order. `Campaign` declares `Palette_Campaign.pcx`,
+`Palette_Campaign_MouseOver.pcx`, `Palette_Campaign_Pressed.pcx`,
+`Palette_Campaign.pcx`, `Palette_Campaign.pcx`; styles whose records repeat one
+file (`MainDisplay`, `Shield_Top`, `Arrow`, `Box`, `MapBox`, the `Font` styles)
+have no per-state colour variation. The viewer resolves a control's pixels
+through the record for the state it draws (`gui_style_path_at`) and falls back
+to the first record for states without their own entry.
 
 ## Remaining unknowns
 

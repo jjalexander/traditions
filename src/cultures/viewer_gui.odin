@@ -21,6 +21,11 @@ Gui_Graphic :: struct {
 	library: string,
 	sprite: int,
 	style: string,
+	// Palette record chosen for the drawn state. Installed styles list one
+	// record per state (Campaign: Campaign, Campaign_MouseOver,
+	// Campaign_Pressed, Campaign, Campaign), so hover and pressed artwork
+	// resolve through their own authored palette instead of the ordinary one.
+	state: int,
 	texture: rl.Texture,
 	hotspot: Terrain_Point,
 	width, height: int,
@@ -156,8 +161,32 @@ gui_style_path :: proc(gui: ^Gui, name: string) -> (string, bool, bool) {
 	return "", false, false
 }
 
-gui_cached_palette :: proc(view: ^Gui_View, assets: ^Render_Assets, style: string) -> (int, bool) {
-	path, remapped, found := gui_style_path(&view.gui, style)
+// gui_style_path_at returns the palette record declared for one control state.
+// Styles whose records repeat the same file (MainDisplay, Shield_Top, Arrow,
+// Box) have no per-state colour variation; styles such as Campaign declare
+// distinct MouseOver and Pressed palettes.
+gui_style_path_at :: proc(gui: ^Gui, name: string, state: int) -> (path: string, remapped: bool, found: bool) {
+	selected := ""
+	for &section in gui.definition.sections {
+		if section.kind != "REMAPTABLESET" && section.kind != "PALETTESET" { continue }
+		section_name_value, ok := section_name(&section)
+		if !ok || !entry_name_equal(section_name_value, name) { continue }
+		key := "REMAPTABLE"
+		if section.kind == "PALETTESET" { key = "PALETTE" }
+		record := 0
+		for field in section.fields {
+			if field.key != key || len(field.args) != 1 { continue }
+			if record == 0 { selected = field.args[0] }
+			if record == state { return field.args[0], section.kind == "REMAPTABLESET", true }
+			record += 1
+		}
+		if selected != "" { return selected, section.kind == "REMAPTABLESET", true }
+	}
+	return "", false, false
+}
+
+gui_cached_palette :: proc(view: ^Gui_View, assets: ^Render_Assets, style: string, state := 0) -> (int, bool) {
+	path, remapped, found := gui_style_path_at(&view.gui, style, state)
 	if !found { return 0, false }
 	for palette, i in view.palettes {
 		if palette.has_remap == remapped && entry_name_equal(palette.path, path) {
@@ -234,14 +263,14 @@ gui_named_library :: proc(view: ^Gui_View, path: string) -> (^Bmd_File, bool) {
 	return nil, false
 }
 
-gui_graphic :: proc(view: ^Gui_View, assets: ^Render_Assets, library: string, sprite: int, style: string) -> (int, bool) {
+gui_graphic :: proc(view: ^Gui_View, assets: ^Render_Assets, library: string, sprite: int, style: string, state := 0) -> (int, bool) {
 	for graphic, i in view.graphics {
-		if graphic.sprite == sprite && entry_name_equal(graphic.library, library) && entry_name_equal(graphic.style, style) {
+		if graphic.sprite == sprite && graphic.state == state && entry_name_equal(graphic.library, library) && entry_name_equal(graphic.style, style) {
 			if graphic.texture.id == 0 { view.unresolved += 1 }
 			return i, graphic.texture.id != 0
 		}
 	}
-	entry := Gui_Graphic{library = library, sprite = sprite, style = style}
+	entry := Gui_Graphic{library = library, sprite = sprite, style = style, state = state}
 	append(&view.graphics, entry)
 	result := len(view.graphics) - 1
 	bmd, exists := gui_named_library(view, library)
@@ -251,7 +280,7 @@ gui_graphic :: proc(view: ^Gui_View, assets: ^Render_Assets, library: string, sp
 		bmd, _ = gui_named_library(view, library)
 	}
 	if sprite < 0 || sprite >= len(bmd.sprites) { view.unresolved += 1; return result, false }
-	palette_index, palette_found := gui_cached_palette(view, assets, style)
+	palette_index, palette_found := gui_cached_palette(view, assets, style, state)
 	if !palette_found { view.unresolved += 1; return result, false }
 	sprite_ptr := &bmd.sprites[sprite]
 	texture := upload_palette_pixels(sprite_ptr.width, sprite_ptr.height, sprite_ptr.pixels, &view.palettes[palette_index])
@@ -491,7 +520,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 						}
 					}
 				}
-				index, loaded := gui_graphic(view, assets, library, sprite, graphics_style)
+				index, loaded := gui_graphic(view, assets, library, sprite, graphics_style, state)
 				if loaded { draw_gui_graphic(&view.graphics[index], rectangle.x, rectangle.y, scale) }
 			}
 		}

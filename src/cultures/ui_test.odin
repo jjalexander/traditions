@@ -464,3 +464,44 @@ gui_cursor_hotspot_controls_do_not_paint_menu_artwork :: proc(t: ^testing.T) {
 	button := Definition_Field{key = "GUI_BITMAPBUTTON", args = button_args}
 	testing.expect(t, !gui_control_is_cursor_hotspot(&button))
 }
+
+@(test)
+gui_style_palettes_select_the_record_for_the_control_state :: proc(t: ^testing.T) {
+	// Installed styles list one record per state: Campaign declares Campaign,
+	// Campaign_MouseOver, Campaign_Pressed, Campaign, Campaign. Styles whose
+	// records repeat one file have no per-state colour variation.
+	lines := make([dynamic]Cif_Line, context.allocator)
+	defer delete(lines)
+	append(&lines,
+		Cif_Line{kind = 1, text = "REMAPTABLESET"},
+		Cif_Line{kind = 2, text = "NAME Campaign"},
+		Cif_Line{kind = 2, text = "REMAPTABLE \"palettes/ordinary.pcx\""},
+		Cif_Line{kind = 2, text = "REMAPTABLE \"palettes/mouseover.pcx\""},
+		Cif_Line{kind = 2, text = "REMAPTABLE \"palettes/pressed.pcx\""},
+	)
+	base := valid_gui_text_lines()
+	defer delete(base)
+	for line in base { append(&lines, line) }
+	layout_lines := valid_layout_text_lines()
+	defer delete(layout_lines)
+	gui, error, gui_data, layout_data := parse_test_gui(lines[:], layout_lines[:])
+	defer destroy_gui(&gui)
+	defer delete(gui_data)
+	defer delete(layout_data)
+	testing.expect_value(t, error, Gui_Error.None)
+
+	path, remapped, found := gui_style_path_at(&gui, "Campaign", 0)
+	testing.expect(t, found)
+	testing.expect(t, remapped)
+	testing.expect_value(t, path, "palettes/ordinary.pcx")
+	path, _, _ = gui_style_path_at(&gui, "Campaign", 1)
+	testing.expect_value(t, path, "palettes/mouseover.pcx")
+	path, _, _ = gui_style_path_at(&gui, "Campaign", 2)
+	testing.expect_value(t, path, "palettes/pressed.pcx")
+	// States without their own record fall back to the first record.
+	path, _, _ = gui_style_path_at(&gui, "Campaign", 3)
+	testing.expect_value(t, path, "palettes/ordinary.pcx")
+	// Unknown styles are reported, never silently mapped to a table.
+	_, _, found = gui_style_path_at(&gui, "Missing", 0)
+	testing.expect(t, !found)
+}

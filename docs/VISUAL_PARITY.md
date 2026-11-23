@@ -145,8 +145,10 @@ overflow, and `--check` lists the references explicitly.
 * The reference GUI capture has one hovered control. Viewer captures are
   ordinary-state unless a pointer rests on a control (interactive) or an
   inspection state is forced with the `S` key.
-* Mapping the repeated per-style palette records to control states is not
-  established; every control currently uses the first record of its style.
+* Style palette records are now selected per control state (Campaign declares
+  distinct ordinary, mouse-over and pressed palettes; MainDisplay, Shield_Top,
+  Arrow, Box and the Font styles repeat one file). The hovered control's
+  palette has not been compared against an original hover capture.
 * The `MoorH` custom field is a compiled cursor hotspot, not menu artwork: the
   executable maps that resource name to `data_l\MouseMH.cur` and feeds the
   resolved figure into the cursor object. No original menu capture shows a
