@@ -1,0 +1,3 @@
+name: "Heirs of Vinland"
+map: "data_m/f_005.map"
+preview: "data_m/F_005.pcx"

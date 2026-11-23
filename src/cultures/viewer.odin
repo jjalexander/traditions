@@ -37,6 +37,7 @@ Viewer :: struct {
 	gui_focus: Gui_Focus,
 	// Minimal game session: the mission started from the menus, its declared map
 	// path and the last notice shown over it.
+	quit_requested: bool,
 	game_layer: rl.RenderTexture,
 	game_map: string,
 	game_notice: string,
@@ -400,7 +401,11 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		}
 		if viewer.gui.focused {
 			step, next := gui_menu_update(&viewer.gui)
-			if step == .Moved { _ = gui_select_screen_name(&viewer.gui, next) }
+			switch step {
+			case .Moved: _ = gui_select_screen_name(&viewer.gui, next)
+			case .Quit: viewer.quit_requested = true
+			case .Ignored, .None:
+			}
 		}
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && viewer.gui.focused &&
@@ -593,7 +598,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	initial_animation := viewer.sprites.selected
 	initial_remap := viewer.sprites.remap_index
 
-	for !rl.WindowShouldClose() {
+	for !rl.WindowShouldClose() && !viewer.quit_requested {
 		// Deterministic smoke navigation exercises lazy loading and destruction.
 		// Normal interactive behavior remains entirely input-driven.
 		if smoke == .Map {
@@ -646,8 +651,45 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						fmt.printfln("SMOKE GAME beginner=%d label=%q map=%q preview=%q", index, gui_display_text(row.name), row.map_path, row.preview_path)
 					}
 				}
+				// Free scenarios use the same folder mechanism.
+				viewer.gui.filter = .Freeplay
+				for index in 0 ..< 12 {
+					gui_select_scenario_row(&viewer.gui, index)
+					if row, has_row := gui_selected_scenario(&viewer.gui); has_row && index < 2 {
+						fmt.printfln("SMOKE GAME freeplay=%d label=%q map=%q preview=%q", index, gui_display_text(row.name), row.map_path, row.preview_path)
+					}
+				}
+				gui_select_scenario_row(&viewer.gui, 0)
+				if !viewer_start_selected_map(&viewer) || !entry_name_equal(viewer.game_map, "data_m/f_001.map") {
+					fmt.eprintfln("SMOKE GAME freeplay start reached %q", viewer.game_map)
+					rl.CloseWindow()
+					os.exit(2)
+				}
+				fmt.printfln("SMOKE GAME freeplay start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
+				viewer_set_mode(&viewer, .GUI)
 				viewer.gui.filter = .Tutorial
 				gui_select_scenario_row(&viewer.gui, 0)
+				// The Main Menu's exit control is a real action; press it without
+				// acting on the result so the smoke can prove the routing.
+				if gui_select_screen_name(&viewer.gui, MENU_MAIN_SCREEN) {
+					if point, has_point := gui_menu_control_center(&viewer.gui, MENU_ID_MAIN_EXIT); has_point {
+						viewer.gui.pointer = point
+						viewer.gui.pointer_fixed = true
+						_, _ = gui_menu_input(&viewer.gui, true, false, false)
+						exit_step, _ := gui_menu_input(&viewer.gui, false, true, false)
+						fmt.printfln("SMOKE GAME exit action=%v (expected Quit)", exit_step)
+						if exit_step != .Quit {
+							rl.CloseWindow()
+							os.exit(2)
+						}
+					}
+				}
+				if !gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN) {
+					rl.CloseWindow()
+					os.exit(2)
+				}
+				gui_select_scenario_row(&viewer.gui, 0)
+				viewer.gui.pointer = rl.Vector2{-1, -1}
 			}
 			if frame == 1 {
 				viewer.gui.menu_start_requested = true

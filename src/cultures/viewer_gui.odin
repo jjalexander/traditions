@@ -202,8 +202,13 @@ load_gui_view :: proc(assets: ^Render_Assets, allocator := context.allocator) ->
 	}
 	for screen in view.all_screens { append(&view.screens, screen) }
 	view.scenarios = load_gui_scenarios(assets, allocator)
-	for family in ([2][2]string{{MVP_TUTORIALS_DIR, "tutorial"}, {MVP_SCENARIOS_DIR, "scenario"}}) {
-		mvp_rows := load_mvp_rows(family[0], family[1] == "tutorial" ? .Tutorial : .Beginner, allocator)
+	for family in ([3][2]string{
+		{MVP_TUTORIALS_DIR, "tutorial"},
+		{MVP_SCENARIOS_DIR, "scenario"},
+		{MVP_FREEPLAY_DIR, "freeplay"},
+	}) {
+		kind := family[1] == "tutorial" ? Gui_Row_Family.Tutorial : (family[1] == "scenario" ? Gui_Row_Family.Beginner : Gui_Row_Family.Freeplay)
+		mvp_rows := load_mvp_rows(family[0], kind, allocator)
 		for row in mvp_rows { append(&view.scenarios, row) }
 		delete(mvp_rows)
 	}
@@ -261,7 +266,13 @@ scenario_row_from_definition :: proc(definition: ^Definition) -> (name, descript
 // list order is the original entry order, which keeps the viewer stable.
 // The focused menu mode presents exactly these declared screens. The names come
 // from the GUI declaration (`NAME "..."`), not from a compiled screen order.
-GUI_FOCUSED_SCREEN_NAMES :: [4]string{"Main Screen", "Singleplayer Screen", "Single Tutorial Screen", "Select Easy Map Screen"}
+GUI_FOCUSED_SCREEN_NAMES :: [5]string{
+	"Main Screen",
+	"Singleplayer Screen",
+	"Single Tutorial Screen",
+	"Select Easy Map Screen",
+	"Select Map Screen",
+}
 
 // gui_focused_screen_indices resolves the focused menu set from the declared
 // sections. A missing screen is reported instead of being silently dropped.
@@ -339,18 +350,21 @@ Gui_Row_Family :: enum {
 	Installed,
 	Tutorial,
 	Beginner,
+	Freeplay,
 }
 
 Gui_Row_Filter :: enum {
 	All,
 	Beginner,
 	Tutorial,
+	Freeplay,
 }
 
 gui_screen_row_filter :: proc(name: string) -> Gui_Row_Filter {
 	low := strings.to_lower(name, context.temp_allocator)
 	if strings.contains(low, "easy map") { return .Beginner }
 	if strings.contains(low, "tutorial") { return .Tutorial }
+	if strings.contains(low, "select map") { return .Freeplay }
 	return .All
 }
 
@@ -1054,6 +1068,8 @@ gui_visible_scenarios :: proc(view: ^Gui_View, filter: Gui_Row_Filter, allocator
 			if row.family != .Beginner { continue }
 		case .Tutorial:
 			if row.family != .Tutorial { continue }
+		case .Freeplay:
+			if row.family != .Freeplay { continue }
 		case .All:
 		}
 		append(&rows, index)
@@ -1450,13 +1466,15 @@ gui_menu_input :: proc(view: ^Gui_View, press, release, escape: bool) -> (Menu_S
 	if !menu_screen_is(pressed_screen, screen) { return .None, "" }
 	action := menu_action_for(screen, pressed_id)
 	switch action {
+	case .Quit:
+		return .Quit, screen
 	case .Ignored:
 		view.menu_notice = fmt.aprintf("%s is not part of this build", control_name)
 		view.menu_notice_until = rl.GetTime() + 2.5
 		return .Ignored, screen
 	case .None:
 		return .None, screen
-	case .Go_Singleplayer, .Go_Tutorial, .Go_Beginner, .Go_Main, .Back:
+	case .Go_Singleplayer, .Go_Tutorial, .Go_Beginner, .Go_New_Scenario, .Go_Main, .Back:
 		step, next := menu_flow_apply(&view.menu_flow, action)
 		if step == .Moved { view.menu_notice = "" }
 		return step, next

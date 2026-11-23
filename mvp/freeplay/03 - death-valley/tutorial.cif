@@ -1,0 +1,3 @@
+name: "Death Valley"
+map: "data_m/f_003.map"
+preview: "data_m/F_003.pcx"

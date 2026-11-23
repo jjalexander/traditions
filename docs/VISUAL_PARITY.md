@@ -523,6 +523,16 @@ difference between Tutorial 1 and Tutorial 4, and the hover capture shows the ho
 row's outline in the red font tone (`Palette_Font_Red` entry 60 = 126,0,0) over the
 white fill).
 
+### New Scenario (Select Map)
+
+The Singleplayer menu's "New Scenario" control (id 109) opens the declared Select Map
+screen in the game presentation, listing the twelve free scenarios declared in
+`mvp/freeplay/` (Ragnarok - The Last Stand, Between the Lines, Death Valley, The Last
+Bastion, Heirs of Vinland, Thieves in snow, Lokis Revenge, Invasion, Ice Age, Bone
+Valley, Niagara, Unlimited Expansion), each with its installed map (`f_001`..`f_012`)
+and preview. Starting the first row loads `f_001` (32 houses, 119 creatures). No
+supplied capture covers this screen, so it is inspected rather than compared.
+
 ### Beginner Scenarios (screenshot 40)
 
 The Beginner Scenarios screen is now part of the game presentation: the

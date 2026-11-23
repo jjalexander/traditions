@@ -1,0 +1,3 @@
+name: "Ragnarok - The Last Stand"
+map: "data_m/f_001.map"
+preview: "data_m/F_001.pcx"

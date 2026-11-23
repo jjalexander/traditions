@@ -1,0 +1,3 @@
+name: "Niagara"
+map: "data_m/f_011.map"
+preview: "data_m/F_011.pcx"

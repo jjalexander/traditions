@@ -1,0 +1,3 @@
+name: "Invasion"
+map: "data_m/f_008.map"
+preview: "data_m/F_008.pcx"

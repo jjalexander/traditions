@@ -1,0 +1,3 @@
+name: "Unlimited Expansion"
+map: "data_m/f_012.map"
+preview: "data_m/F_012.pcx"

@@ -1,0 +1,3 @@
+name: "Lokis Revenge"
+map: "data_m/f_007.map"
+preview: "data_m/F_007.pcx"

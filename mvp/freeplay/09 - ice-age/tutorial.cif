@@ -1,0 +1,3 @@
+name: "Ice Age"
+map: "data_m/f_009.map"
+preview: "data_m/F_009.pcx"

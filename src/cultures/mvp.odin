@@ -17,6 +17,7 @@ import "core:strings"
 
 MVP_TUTORIALS_DIR :: "mvp/tutorials"
 MVP_SCENARIOS_DIR :: "mvp/scenarios"
+MVP_FREEPLAY_DIR :: "mvp/freeplay"
 MVP_TUTORIAL_FILE :: "tutorial.cif"
 
 Mvp_Error :: enum {

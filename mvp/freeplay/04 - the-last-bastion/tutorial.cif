@@ -1,0 +1,3 @@
+name: "The Last Bastion"
+map: "data_m/f_004.map"
+preview: "data_m/F_004.pcx"

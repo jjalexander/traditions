@@ -9,6 +9,7 @@ MENU_MAIN_SCREEN :: "Main Screen"
 MENU_SINGLEPLAYER_SCREEN :: "Singleplayer Screen"
 MENU_TUTORIAL_SCREEN :: "Single Tutorial Screen"
 MENU_BEGINNER_SCREEN :: "Select Easy Map Screen"
+MENU_NEW_SCENARIO_SCREEN :: "Select Map Screen"
 
 // Declared action ids, as seen in gui.cif for the three screens.
 MENU_ID_MAIN_SINGLE :: 101
@@ -32,8 +33,10 @@ Menu_Action :: enum {
 	Go_Singleplayer,
 	Go_Tutorial,
 	Go_Beginner,
+	Go_New_Scenario,
 	Go_Main,
 	Back,
+	Quit,
 	Ignored,
 }
 
@@ -41,6 +44,7 @@ Menu_Step :: enum {
 	None,
 	Moved,
 	Ignored,
+	Quit,
 }
 
 // Menu_Flow is the navigation state of the focused menu mode: the current screen
@@ -79,7 +83,9 @@ menu_action_for :: proc(screen: string, control_id: int) -> Menu_Action {
 		switch control_id {
 		case MENU_ID_MAIN_SINGLE:
 			return .Go_Singleplayer
-		case MENU_ID_MAIN_MULTI, MENU_ID_MAIN_OPTIONS, MENU_ID_MAIN_REPLAY, MENU_ID_MAIN_CREDITS, MENU_ID_MAIN_EXIT:
+		case MENU_ID_MAIN_EXIT:
+			return .Quit
+		case MENU_ID_MAIN_MULTI, MENU_ID_MAIN_OPTIONS, MENU_ID_MAIN_REPLAY, MENU_ID_MAIN_CREDITS:
 			return .Ignored
 		}
 	case menu_screen_is(screen, MENU_SINGLEPLAYER_SCREEN):
@@ -88,11 +94,20 @@ menu_action_for :: proc(screen: string, control_id: int) -> Menu_Action {
 			return .Go_Tutorial
 		case MENU_ID_SINGLE_EASY_MAPS:
 			return .Go_Beginner
+		case MENU_ID_SINGLE_NEW_SCENARIO:
+			return .Go_New_Scenario
 		case MENU_ID_BACK:
 			return .Back
 		case MENU_ID_MAIN_SINGLE, MENU_ID_MAIN_MULTI, MENU_ID_MAIN_OPTIONS, MENU_ID_MAIN_REPLAY, MENU_ID_MAIN_CREDITS,
-		     MENU_ID_SINGLE_NEW_SCENARIO, MENU_ID_SINGLE_NEW_CAMPAIGN,
+		     MENU_ID_SINGLE_NEW_CAMPAIGN,
 		     MENU_ID_SINGLE_CONTINUE, MENU_ID_SINGLE_LOAD:
+			return .Ignored
+		}
+	case menu_screen_is(screen, MENU_NEW_SCENARIO_SCREEN):
+		switch control_id {
+		case MENU_ID_BACK:
+			return .Back
+		case MENU_ID_MAIN_SINGLE, MENU_ID_MAIN_MULTI, MENU_ID_MAIN_OPTIONS, MENU_ID_MAIN_REPLAY, MENU_ID_MAIN_CREDITS:
 			return .Ignored
 		}
 	case menu_screen_is(screen, MENU_BEGINNER_SCREEN):
@@ -129,6 +144,10 @@ menu_flow_apply :: proc(flow: ^Menu_Flow, action: Menu_Action) -> (Menu_Step, st
 		menu_flow_push(flow, flow.current)
 		flow.current = MENU_BEGINNER_SCREEN
 		return .Moved, flow.current
+	case .Go_New_Scenario:
+		menu_flow_push(flow, flow.current)
+		flow.current = MENU_NEW_SCENARIO_SCREEN
+		return .Moved, flow.current
 	case .Go_Main:
 		menu_flow_push(flow, flow.current)
 		flow.current = MENU_MAIN_SCREEN
@@ -140,6 +159,8 @@ menu_flow_apply :: proc(flow: ^Menu_Flow, action: Menu_Action) -> (Menu_Step, st
 			return .Moved, flow.current
 		}
 		return .None, flow.current
+	case .Quit:
+		return .Quit, flow.current
 	case .Ignored:
 		return .Ignored, flow.current
 	case .None:

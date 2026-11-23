@@ -1,0 +1,3 @@
+name: "Thieves in snow"
+map: "data_m/f_006.map"
+preview: "data_m/F_006.pcx"

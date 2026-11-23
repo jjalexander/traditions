@@ -1,0 +1,3 @@
+name: "Bone Valley"
+map: "data_m/f_010.map"
+preview: "data_m/F_010.pcx"
