@@ -109,10 +109,12 @@ Gui_View :: struct {
 	menu_notice_until: f64,
 	// The row the listbox currently shows as selected (click or keyboard).
 	listbox_selected: int,
+	// Declared RESOLUTION of the screen being drawn; the game session renders at it.
+	screen_width:  int,
+	screen_height: int,
 	// Set when the user asks to start the selected mission (Enter or clicking the
 	// already-selected row); the viewer acts on it before the next frame.
 	menu_start_requested: bool,
-	menu_screen_is_tutorial: bool,
 	graphics: [dynamic]Gui_Graphic,
 	error: Render_Error,
 	unresolved: int,
@@ -1477,7 +1479,8 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 	}
 	filter := gui_screen_row_filter(name)
 	view.filter = filter
-	view.menu_screen_is_tutorial = strings.contains(strings.to_lower(name, context.temp_allocator), "tutorial")
+	view.screen_width = width
+	view.screen_height = height
 	palette_ordinal := 0
 	for &field in section.fields {
 		if gui_custom_field_is_board(view, assets, &field) { continue }

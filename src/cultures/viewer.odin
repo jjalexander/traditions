@@ -104,6 +104,15 @@ aspect_fit_rect :: proc(window_width, window_height, content_width, content_heig
 	return rl.Rectangle{(f32(window_width) - width) / 2, (f32(window_height) - height) / 2, width, height}
 }
 
+// game_view_size is the declared game resolution from the GUI data, with the
+// startup default only until the declaration is loaded.
+game_view_size :: proc(viewer: ^Viewer) -> (width, height: int) {
+	if viewer.gui_loaded && viewer.gui.screen_width > 0 && viewer.gui.screen_height > 0 {
+		return int(viewer.gui.screen_width), int(viewer.gui.screen_height)
+	}
+	return GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT
+}
+
 // viewer_center_map centres the camera for the current window (inspector modes).
 viewer_center_map :: proc(viewer: ^Viewer) {
 	viewer_center_map_viewport(viewer, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
@@ -119,7 +128,7 @@ viewer_center_map_viewport :: proc(viewer: ^Viewer, viewport_width, viewport_hei
 		start := map_cell_world(&viewer.map_view, viewer.map_view.mission.start_x, viewer.map_view.mission.start_y)
 		viewer.camera.zoom = 1.0
 		viewer.camera.x = f32(viewport_width) / 2 - f32(start.x) * viewer.camera.zoom
-		viewer.camera.y = f32(viewport_height) / 2 - f32(start.y) * viewer.camera.zoom - 74
+		viewer.camera.y = f32(viewport_height) / 2 - f32(start.y) * viewer.camera.zoom
 		return
 	}
 	// The map has width/2 and depth/2 diamond cells. Original default cell
@@ -163,7 +172,8 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 	}
 	viewer.map_index = index
 	viewer_reload_map(viewer)
-	viewer_center_map_viewport(viewer, GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT)
+	view_width, view_height := game_view_size(viewer)
+	viewer_center_map_viewport(viewer, view_width, view_height)
 	viewer.game_map = map_name
 	viewer.mode = .Game
 	return true
@@ -393,14 +403,9 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 	if viewer.mode == .GUI && viewer.gui_loaded && viewer.gui.focused &&
 	   (rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.KP_ENTER) || viewer.gui.menu_start_requested) {
 		viewer.gui.menu_start_requested = false
-		if viewer.gui.menu_screen_is_tutorial {
-			if !viewer_start_selected_map(viewer) {
-				// The notice is drawn over the menu instead of leaving the view.
-			}
-		} else {
-			viewer.gui.menu_notice = "Start a tutorial to enter a mission"
-			viewer.gui.menu_notice_until = rl.GetTime() + 2.5
-		}
+		// Any listbox row starts the mission its text file points at; the notice is
+		// set by the starter when the row has no map.
+		_ = viewer_start_selected_map(viewer)
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.V) {
 		select_gui_viking_sequence(&viewer.gui, gui_next_viking_sequence(viewer.gui.viking_kind))
@@ -650,8 +655,10 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			if viewer.map_loaded {
 				// The session renders the declared 800x600 view and the window blits it
 				// aspect-fitted, so bars appear only when the window is not 4:3.
-				if viewer.game_layer.id == 0 {
-					viewer.game_layer = rl.LoadRenderTexture(GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT)
+				view_width, view_height := game_view_size(&viewer)
+				if viewer.game_layer.id == 0 || viewer.game_layer.texture.width != i32(view_width) || viewer.game_layer.texture.height != i32(view_height) {
+					if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
+					viewer.game_layer = rl.LoadRenderTexture(i32(view_width), i32(view_height))
 					rl.SetTextureFilter(viewer.game_layer.texture, .BILINEAR)
 				}
 				rl.BeginTextureMode(viewer.game_layer)
@@ -660,8 +667,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
 				rl.EndTextureMode()
-				fit := aspect_fit_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT)
-				source := rl.Rectangle{0, 0, GAME_VIEW_WIDTH, -GAME_VIEW_HEIGHT}
+				fit := aspect_fit_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
+				source := rl.Rectangle{0, 0, f32(view_width), -f32(view_height)}
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
 			} else {
 				rl.DrawText("No mission map is loaded.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)

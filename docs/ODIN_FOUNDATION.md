@@ -95,8 +95,8 @@ at 1:1; the map and sprite inspectors are reachable with F1/F2, and
 map view. `--smoke-test map|sprites` likewise selects those modes.
 
 Minimal game session: on the Tutorial screen, selecting a row and then clicking it
-again (or pressing Enter) starts that mission. The session loads
-`data_m/<row>.map`, renders terrain, transitions, landscape, mission houses and
+again (or pressing Enter) starts that mission. The session renders at the screen's declared `RESOLUTION` (800x600 in this
+installation) and loads `data_m/<row>.map`, renders terrain, transitions, landscape, mission houses and
 creatures with no on-screen text at all, and responds to `WASD`/right-drag pan,
 wheel zoom and `Home`; `Esc` returns to the menus. Mission scripts resolve as `<map>_a.cif` first and fall back
 to `<map>.cif`, because tutorial missions ship without the `_a` suffix. A tutorial
