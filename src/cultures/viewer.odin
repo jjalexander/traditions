@@ -638,9 +638,34 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					fmt.printfln("SMOKE GAME click row=3 label=%q map=%q preview=%q", gui_display_text(row.name), row.map_path, row.preview_path)
 				}
 				gui_select_scenario_row(&viewer.gui, 0)
+				// The beginner scenarios use the same folder mechanism.
+				viewer.gui.filter = .Beginner
+				for index in 0 ..< 5 {
+					gui_select_scenario_row(&viewer.gui, index)
+					if row, has_row := gui_selected_scenario(&viewer.gui); has_row {
+						fmt.printfln("SMOKE GAME beginner=%d label=%q map=%q preview=%q", index, gui_display_text(row.name), row.map_path, row.preview_path)
+					}
+				}
+				viewer.gui.filter = .Tutorial
+				gui_select_scenario_row(&viewer.gui, 0)
 			}
 			if frame == 1 {
 				viewer.gui.menu_start_requested = true
+			}
+			if frame == 2 {
+				// A beginner scenario starts the same way from its MVP declaration.
+				viewer.gui.filter = .Beginner
+				gui_select_scenario_row(&viewer.gui, 0)
+				if !viewer_start_selected_map(&viewer) || !entry_name_equal(viewer.game_map, "data_m/f_010.map") {
+					fmt.eprintfln("SMOKE GAME beginner start reached %q", viewer.game_map)
+					rl.CloseWindow()
+					os.exit(2)
+				}
+				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
+				viewer_set_mode(&viewer, .GUI)
+				viewer.gui.filter = .Tutorial
+				gui_select_scenario_row(&viewer.gui, 0)
+				_ = viewer_start_selected_map(&viewer)
 			}
 			if frame == 3 {
 				if viewer.mode != .Game {

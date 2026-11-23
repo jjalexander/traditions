@@ -1,0 +1,4 @@
+name: "Heirs of Vinland (for beginners)"
+description: "Set up a trading post in Vinland. There are four foreign tribes living nearby. Two of these, a Mayan tribe and an Indian tribe, are hostile towards you."
+map: "data_m/f_005.map"
+preview: "data_m/F_005.pcx"

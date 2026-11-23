@@ -1,0 +1,4 @@
+name: "The Vikings are coming!(for beginners)"
+description: "Expand your settlement!"
+map: "data_m/f_008.map"
+preview: "data_m/F_008.pcx"

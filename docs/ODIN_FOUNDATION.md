@@ -95,8 +95,8 @@ at 1:1; the map and sprite inspectors are reachable with F1/F2, and
 map view. `--smoke-test map|sprites` likewise selects those modes.
 
 MVP content layout: the tutorial list belongs to this repository, not to the
-installation. Each tutorial is a directory under `mvp/tutorials/`, read in sorted
-order, with a plain-text `tutorial.cif` of `key: value` lines: `name`, `description`,
+installation. Tutorials are directories under `mvp/tutorials/` and beginner scenarios under
+`mvp/scenarios/`, both read in sorted order, with a plain-text `tutorial.cif` of `key: value` lines: `name`, `description`,
 `map` (an installed map path) and optionally `preview` (`#` starts a comment). The
 format is parsed strictly — unknown keys, malformed lines and a missing `name`/`map`
 are reported for that directory and it is skipped, never guessed at. The menu structure itself is hardcoded: the focused screens (Main,

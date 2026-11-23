@@ -58,7 +58,7 @@ Gui_Scenario_Row :: struct {
 	// rows read from the installation resolve them from the mission script.
 	map_path:     string,
 	preview_path: string,
-	is_tutorial:  bool,
+	family:       Gui_Row_Family,
 }
 
 GUI_ANIMATION_FRAME_SECONDS :: ANIMATION_FRAME_SECONDS
@@ -202,9 +202,11 @@ load_gui_view :: proc(assets: ^Render_Assets, allocator := context.allocator) ->
 	}
 	for screen in view.all_screens { append(&view.screens, screen) }
 	view.scenarios = load_gui_scenarios(assets, allocator)
-	mvp_tutorials := load_mvp_tutorials(allocator)
-	for row in mvp_tutorials { append(&view.scenarios, row) }
-	delete(mvp_tutorials)
+	for family in ([2][2]string{{MVP_TUTORIALS_DIR, "tutorial"}, {MVP_SCENARIOS_DIR, "scenario"}}) {
+		mvp_rows := load_mvp_rows(family[0], family[1] == "tutorial" ? .Tutorial : .Beginner, allocator)
+		for row in mvp_rows { append(&view.scenarios, row) }
+		delete(mvp_rows)
+	}
 	return view
 }
 
@@ -259,7 +261,7 @@ scenario_row_from_definition :: proc(definition: ^Definition) -> (name, descript
 // list order is the original entry order, which keeps the viewer stable.
 // The focused menu mode presents exactly these declared screens. The names come
 // from the GUI declaration (`NAME "..."`), not from a compiled screen order.
-GUI_FOCUSED_SCREEN_NAMES :: [3]string{"Main Screen", "Singleplayer Screen", "Single Tutorial Screen"}
+GUI_FOCUSED_SCREEN_NAMES :: [4]string{"Main Screen", "Singleplayer Screen", "Single Tutorial Screen", "Select Easy Map Screen"}
 
 // gui_focused_screen_indices resolves the focused menu set from the declared
 // sections. A missing screen is reported instead of being silently dropped.
@@ -333,6 +335,12 @@ gui_screen_lists_beginner_scenarios :: proc(name: string) -> bool {
 // lists the beginner texts, the single-player Tutorial screen lists the tutorial
 // texts (`data_m\i_*_txt.cif`), and other listboxes fall back to every installed
 // scenario text.
+Gui_Row_Family :: enum {
+	Installed,
+	Tutorial,
+	Beginner,
+}
+
 Gui_Row_Filter :: enum {
 	All,
 	Beginner,
@@ -347,13 +355,11 @@ gui_screen_row_filter :: proc(name: string) -> Gui_Row_Filter {
 }
 
 scenario_row_is_tutorial :: proc(row: Gui_Scenario_Row) -> bool {
-	return row.is_tutorial
+	return row.family == .Tutorial
 }
 
 scenario_row_is_beginner :: proc(row: Gui_Scenario_Row) -> bool {
-	if row.name == "" { return false }
-	low := strings.to_lower(row.name, context.temp_allocator)
-	return strings.contains(low, SCENARIO_BEGINNER_MARKER)
+	return row.family == .Beginner
 }
 
 load_gui_scenarios :: proc(assets: ^Render_Assets, allocator := context.allocator) -> [dynamic]Gui_Scenario_Row {
@@ -997,7 +1003,9 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 	if value, ok := definition_integer(field.args[10]); ok && value > 0 { row_spacing = value }
 	row_height := f32(row_spacing) * scale
 	if row_height <= 0 { return }
-	first_offset := f32(row_spacing) * scale / 3
+	// The reference's first row starts at the top of the declared list rectangle,
+	// not a third of a row down.
+	first_offset := f32(3) * scale
 	visible := int(rectangle.height / row_height)
 	if visible <= 0 { return }
 	row_font := gui_control_font_name(field)
@@ -1030,7 +1038,7 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 		} else if hovered, hovered_ok := gui_listbox_row_at_pointer(view); hovered_ok && hovered == first_row + i {
 			outline = GUI_HOVER_OUTLINE
 		}
-		draw_gui_text(row_font, style, gui_display_text(row.name), row_rectangle, scale, rl.Vector2{}, Gui_Text_Vertical.Centre, outline)
+		draw_gui_text(row_font, style, gui_display_text(row.name), row_rectangle, scale, rl.Vector2{}, Gui_Text_Vertical.Top, outline)
 	}
 	draw_gui_listbox_scrollbar(view, assets, rectangle, scale, len(visible_rows), visible, first_row)
 }
@@ -1043,9 +1051,9 @@ gui_visible_scenarios :: proc(view: ^Gui_View, filter: Gui_Row_Filter, allocator
 	for row, index in view.scenarios {
 		switch filter {
 		case .Beginner:
-			if !scenario_row_is_beginner(row) { continue }
+			if row.family != .Beginner { continue }
 		case .Tutorial:
-			if !scenario_row_is_tutorial(row) { continue }
+			if row.family != .Tutorial { continue }
 		case .All:
 		}
 		append(&rows, index)
@@ -1448,7 +1456,7 @@ gui_menu_input :: proc(view: ^Gui_View, press, release, escape: bool) -> (Menu_S
 		return .Ignored, screen
 	case .None:
 		return .None, screen
-	case .Go_Singleplayer, .Go_Tutorial, .Go_Main, .Back:
+	case .Go_Singleplayer, .Go_Tutorial, .Go_Beginner, .Go_Main, .Back:
 		step, next := menu_flow_apply(&view.menu_flow, action)
 		if step == .Moved { view.menu_notice = "" }
 		return step, next

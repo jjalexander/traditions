@@ -1,0 +1,4 @@
+name: "Niagara (for beginners)"
+description: "This mission has no specific goals. Play as long as you like."
+map: "data_m/f_011.map"
+preview: "data_m/F_011.pcx"

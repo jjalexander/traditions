@@ -375,9 +375,9 @@ Regions are the same on every screen so the values stay comparable: title
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Singleplayer | 6.95 | 5.07% | - | - | - | - | - |
 | Select Campaign | inspector only since the game pivot | | | | | | |
-| Beginner Scenarios | inspector only since the game pivot | | | | | | |
+| Beginner Scenarios | 9.14 | 7.05% | - | - | - | - | - |
 | Main Menu | 6.37 | 4.77% | - | - | - | - | - |
-| Tutorial | 6.09 | 4.47% | - | - | - | - | - |
+| Tutorial | 5.97 | 4.27% | - | - | - | - | - |
 
 Two residuals are structural rather than placement errors. The title region is
 worst on every screen because raylib's face is thicker and brighter than the
@@ -522,6 +522,17 @@ and the preview and name follow it (preview region changes by 57.26 mean absolut
 difference between Tutorial 1 and Tutorial 4, and the hover capture shows the hovered
 row's outline in the red font tone (`Palette_Font_Red` entry 60 = 126,0,0) over the
 white fill).
+
+### Beginner Scenarios (screenshot 40)
+
+The Beginner Scenarios screen is now part of the game presentation: the
+Singleplayer menu's "For beginners" control (id 111) opens it, it renders without
+inspector chrome at 800x600, and its five rows come from `mvp/scenarios/` (Bone
+Valley, Death Valley, Heirs of Vinland, Niagara, The Vikings are coming!), each
+declaring the installed map (`f_010`, `f_003`, `f_005`, `f_011`, `f_008`) and its own
+preview. Row text starts at the declared list top and the selected row's ink lands at
+y 123-142 against the reference's 124-141; starting a row loads its map (Bone Valley:
+60 houses, 637 creatures).
 
 ### Tutorial previews (screenshots 59-65)
 

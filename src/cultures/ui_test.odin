@@ -615,9 +615,9 @@ listbox_rows_come_from_the_screen_s_map_family :: proc(t: ^testing.T) {
 	testing.expect_value(t, gui_screen_row_filter("Select Easy Map Screen"), Gui_Row_Filter.Beginner)
 	testing.expect_value(t, gui_screen_row_filter("Single Tutorial Screen"), Gui_Row_Filter.Tutorial)
 	testing.expect_value(t, gui_screen_row_filter("Select Campaign Screen"), Gui_Row_Filter.All)
-	tutorial := Gui_Scenario_Row{name = "Tutorial 1", source = "data_m\\i_001_txt.cif"}
+	tutorial := Gui_Scenario_Row{name = "Tutorial 1", family = .Tutorial}
 	testing.expect(t, scenario_row_is_tutorial(tutorial))
-	freeplay := Gui_Scenario_Row{name = "The clan lords", source = "data_m\f_001txt.cif"}
+	freeplay := Gui_Scenario_Row{name = "The clan lords", family = .Installed}
 	testing.expect(t, !scenario_row_is_tutorial(freeplay))
 }
 

@@ -1,0 +1,4 @@
+name: "Bone Valley (for beginners)"
+description: "This mission has no specific goals. Play as long as you like."
+map: "data_m/f_010.map"
+preview: "data_m/F_010.pcx"

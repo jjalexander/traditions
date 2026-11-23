@@ -1,0 +1,4 @@
+name: "Death Valley (for beginners)"
+description: "Prospecting for gold in dangerous, inhospitable territory. You are fortunate enough to find allies who can give you vital raw materials."
+map: "data_m/f_003.map"
+preview: "data_m/F_003.pcx"

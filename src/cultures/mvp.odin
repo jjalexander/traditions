@@ -16,6 +16,7 @@ import "core:strings"
 // missing required keys are reported for that directory instead of being guessed.
 
 MVP_TUTORIALS_DIR :: "mvp/tutorials"
+MVP_SCENARIOS_DIR :: "mvp/scenarios"
 MVP_TUTORIAL_FILE :: "tutorial.cif"
 
 Mvp_Error :: enum {
@@ -71,15 +72,15 @@ parse_mvp_tutorial :: proc(bytes: []u8, allocator := context.allocator) -> (row:
 	}
 	if row.name == "" { return {}, .Missing_Name }
 	if row.map_path == "" { return {}, .Missing_Map }
-	row.is_tutorial = true
 	return row, .None
 }
 
-// load_mvp_tutorials reads mvp/tutorials in sorted directory order. A directory that
-// fails to parse is reported and skipped; the rest of the list still loads.
-load_mvp_tutorials :: proc(allocator := context.allocator) -> [dynamic]Gui_Scenario_Row {
+// load_mvp_rows reads one MVP content directory (mvp/tutorials, mvp/scenarios) in
+// sorted directory order. A directory that fails to parse is reported and skipped;
+// the rest of the list still loads.
+load_mvp_rows :: proc(directory: string, family: Gui_Row_Family, allocator := context.allocator) -> [dynamic]Gui_Scenario_Row {
 	rows := make([dynamic]Gui_Scenario_Row, 0, 8, allocator)
-	entries, directory_error := os.read_all_directory_by_path(MVP_TUTORIALS_DIR, context.temp_allocator)
+	entries, directory_error := os.read_all_directory_by_path(directory, context.temp_allocator)
 	if directory_error != nil { return rows }
 
 	directories := make([dynamic]string, 0, len(entries), context.temp_allocator)
@@ -89,8 +90,8 @@ load_mvp_tutorials :: proc(allocator := context.allocator) -> [dynamic]Gui_Scena
 	}
 	slice.sort(directories[:])
 
-	for directory in directories {
-		path := fmt.aprintf("%s/%s", MVP_TUTORIALS_DIR, directory)
+	for name in directories {
+		path := fmt.aprintf("%s/%s", directory, name)
 		file := fmt.aprintf("%s/%s", path, MVP_TUTORIAL_FILE)
 		bytes, read_error := os.read_entire_file(file, context.temp_allocator)
 		if read_error != nil {
@@ -98,6 +99,7 @@ load_mvp_tutorials :: proc(allocator := context.allocator) -> [dynamic]Gui_Scena
 			continue
 		}
 		row, parse_error := parse_mvp_tutorial(bytes, allocator)
+		row.family = family
 		if parse_error != .None {
 			fmt.eprintfln("MVP: %s rejected: %s", file, mvp_error_text(parse_error))
 			continue
@@ -108,7 +110,7 @@ load_mvp_tutorials :: proc(allocator := context.allocator) -> [dynamic]Gui_Scena
 	return rows
 }
 
-destroy_mvp_tutorials :: proc(rows: ^[dynamic]Gui_Scenario_Row) {
+destroy_mvp_rows :: proc(rows: ^[dynamic]Gui_Scenario_Row) {
 	for &row in rows {
 		delete(row.name)
 		delete(row.description)
