@@ -167,6 +167,7 @@ viewer_map_index :: proc(viewer: ^Viewer, map_name: string) -> int {
 viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 	index := viewer_map_index(viewer, map_name)
 	if index < 0 {
+		delete(viewer.game_notice)
 		viewer.game_notice = fmt.aprintf("Map %s is not installed", map_name)
 		viewer.game_notice_until = rl.GetTime() + 3
 		return false
@@ -175,7 +176,9 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 	viewer_reload_map(viewer)
 	view_width, view_height := game_view_size(viewer)
 	viewer_center_map_viewport(viewer, view_width, view_height)
-	viewer.game_map = map_name
+	// The session keeps these strings beyond the caller's temporary allocations.
+	delete(viewer.game_map)
+	viewer.game_map = strings.clone(map_name)
 	viewer.mode = .Game
 	return true
 }
@@ -184,7 +187,8 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 viewer_start_selected_map :: proc(viewer: ^Viewer) -> bool {
 	row, has_row := gui_selected_scenario(&viewer.gui)
 	if !has_row {
-		viewer.game_notice = "No scenario row is selected"
+		delete(viewer.game_notice)
+		viewer.game_notice = strings.clone("No scenario row is selected")
 		viewer.game_notice_until = rl.GetTime() + 3
 		return false
 	}
@@ -193,6 +197,7 @@ viewer_start_selected_map :: proc(viewer: ^Viewer) -> bool {
 	}
 	stem, has_stem := gui_preview_stem(row.source)
 	if !has_stem {
+		delete(viewer.game_notice)
 		viewer.game_notice = fmt.aprintf("%s has no map", row.name)
 		viewer.game_notice_until = rl.GetTime() + 3
 		return false
@@ -557,6 +562,10 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
 	defer if viewer.map_loaded { destroy_map_view(&viewer.map_view) }
 	defer if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
+	defer {
+		delete(viewer.game_map)
+		delete(viewer.game_notice)
+	}
 	defer destroy_render_assets(&viewer.assets)
 
 	render_assets, asset_error := load_render_assets(installation)
@@ -667,11 +676,13 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer.gui.filter = .Tutorial
 				gui_select_scenario_row(&viewer.gui, 3)
 				viewer.gui.pointer = rl.Vector2{-1, -1}
+				_ = 0
 			case 3:
 				// The listbox geometry is recorded while drawing, so the clicks happen a
 				// frame after the screen was drawn.
 				if point, has_point := gui_menu_control_center(&viewer.gui, 0); has_point { _ = point }
-				viewer.gui.pointer = rl.Vector2{430, 254}
+				// Tutorial 1 is the row the crash report used.
+				viewer.gui.pointer = rl.Vector2{430, 140}
 				viewer.gui.pointer_fixed = true
 				// Smoke runs start with hover disabled; the click checks need the pointer.
 				viewer.gui.pointer_enabled = true
@@ -681,11 +692,18 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				_, _ = gui_menu_input(&viewer.gui, true, false, false)
 				_, _ = gui_menu_input(&viewer.gui, false, true, false)
 				double := viewer.gui.menu_start_requested
-				viewer.gui.menu_start_requested = false
+				// Leave the request set: the next viewer_update must start the mission
+				// exactly as a real double-click does.
 				viewer.gui.pointer = rl.Vector2{-1, -1}
 				fmt.printfln("SMOKE GAME single click start=%v double click start=%v (expected false true)", single, double)
 				if single || !double { rl.CloseWindow(); os.exit(2) }
 			case 4:
+				if viewer.mode != .Game {
+					fmt.eprintfln("SMOKE GAME double click did not start the mission")
+					rl.CloseWindow()
+					os.exit(2)
+				}
+				fmt.printfln("SMOKE GAME double click started map=%s", viewer.game_map)
 				// Both other content families start from their declarations.
 				viewer.gui.filter = .Beginner
 				gui_select_scenario_row(&viewer.gui, 0)
