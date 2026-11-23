@@ -24,6 +24,21 @@ diagnostic captures referenced below live under `test-tmp/`, which git ignores.
   LANCZOS to 800x600; the current capture is cropped with NEAREST from the
   840x770 window. Normalised comparisons are diagnostic aids, and are never a
   reason to tune metrics, colours, state selection, or layout by eye.
+* Comparisons can be repeated with `python tools/compare_captures.py`, which
+  prints the mean absolute channel difference and the changed-pixel fraction
+  overall and for named regions, and writes an `original | current | difference`
+  strip. It reads only captures the caller produced; see `tools/README.md`.
+
+### Recorded comparison (GUI `MP Network Screen`)
+
+```sh
+python tools/compare_captures.py test-tmp/gui-network-original-800.png     test-tmp/gui-network-hotspot.png     --region title:240,10,320,40 --region text:286,30,360,40     --region ornaments:60,60,680,120
+```
+
+Overall: mean absolute difference 5.59, 3.80% of pixels changed above 24.
+Title plaque 10.89 (bright coverage 1477 original vs 1487 current), label text
+10.41 (1225 vs 1236), ornaments 2.78 (20 vs 16). The residual is concentrated in
+resampled edges and text antialiasing, not in colour or placement.
 
 ## Checklist
 
