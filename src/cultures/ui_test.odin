@@ -709,3 +709,18 @@ the_app_opens_on_the_focused_menus_by_default :: proc(t: ^testing.T) {
 	focused := Map_Focus{has = true}
 	testing.expect_value(t, initial_viewer_mode(.None, focused), Viewer_Mode.Map)
 }
+
+@(test)
+list_rows_use_a_white_fill_with_grey_or_red_outlines_and_an_orange_selection :: proc(t: ^testing.T) {
+	normal_fill, normal_outline := gui_text_colors(GUI_LISTBOX_FONT_STYLE)
+	testing.expect(t, normal_fill.r > 200 && normal_fill.g > 200 && normal_fill.b > 200)
+	testing.expect(t, normal_outline.r > normal_outline.b && normal_outline.r < 200)
+	// Hover keeps the white fill and only the outline turns red.
+	hover_fill, _ := gui_text_colors(GUI_LISTBOX_HOVER_FONT_STYLE)
+	testing.expect(t, hover_fill.r > 200 && hover_fill.g > 200 && hover_fill.b > 200)
+	testing.expect(t, GUI_LISTBOX_HOVER_OUTLINE.r > GUI_LISTBOX_HOVER_OUTLINE.g + 80)
+	testing.expect(t, GUI_LISTBOX_HOVER_OUTLINE.r > GUI_LISTBOX_HOVER_OUTLINE.b + 80)
+	// The selected row is orange, not white.
+	selected_fill, _ := gui_text_colors(GUI_LISTBOX_SELECTED_FONT_STYLE)
+	testing.expect(t, selected_fill.r > selected_fill.b + 120 && selected_fill.g > selected_fill.b + 60)
+}

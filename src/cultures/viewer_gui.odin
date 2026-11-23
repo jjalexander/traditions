@@ -100,6 +100,8 @@ Gui_View :: struct {
 	press_screen:      string,
 	menu_notice:       string,
 	menu_notice_until: f64,
+	// The row the listbox currently shows as selected (click or keyboard).
+	listbox_selected: int,
 	graphics: [dynamic]Gui_Graphic,
 	error: Render_Error,
 	unresolved: int,
@@ -282,6 +284,10 @@ GUI_SCROLLBAR_TRACK_SPRITE :: 39
 GUI_SCROLLBAR_THUMB_SPRITE :: 40
 GUI_SCROLLBAR_GAP :: 17
 GUI_LISTBOX_SELECTED_FONT_STYLE :: "Font Orange"
+GUI_LISTBOX_HOVER_FONT_STYLE :: "Font White"
+// The hovered row keeps the white fill and changes only its outline to the red
+// tone of the red font palette (Palette_Font_Red entry 60 = 126,0,0).
+GUI_LISTBOX_HOVER_OUTLINE :: rl.Color{126, 0, 0, 255}
 
 // Every GUI control declares its font name as its second argument.
 gui_control_font_name :: proc(field: ^Definition_Field) -> string {
@@ -663,6 +669,9 @@ gui_text_colors :: proc(style: string) -> (fill, outline: rl.Color) {
 	switch {
 	case strings.contains(low, "orange"):
 		return rl.Color{196, 134, 32, 255}, rl.Color{58, 38, 10, 255}
+	case strings.contains(low, "red"):
+		// Hovered list rows use the red ramp in the reference captures.
+		return rl.Color{196, 64, 52, 255}, rl.Color{58, 16, 12, 255}
 	case strings.contains(low, "grey"), strings.contains(low, "gray"):
 		return rl.Color{205, 205, 205, 255}, rl.Color{70, 70, 70, 255}
 	case strings.contains(low, "black"):
@@ -702,11 +711,12 @@ gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, sca
 	return
 }
 
-draw_gui_text :: proc(font_name, style_name: string, text: string, rectangle: rl.Rectangle, scale: f32, offset := rl.Vector2{}, vertical := Gui_Text_Vertical.Centre) {
+draw_gui_text :: proc(font_name, style_name: string, text: string, rectangle: rl.Rectangle, scale: f32, offset := rl.Vector2{}, vertical := Gui_Text_Vertical.Centre, outline_override := rl.Color{}) {
 	if text == "" { return }
 	x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, vertical)
 	if size < 1 { return }
 	_, outline := gui_text_colors(style_name)
+	if outline_override.a != 0 { outline = outline_override }
 	draw_gui_text_outline(text, x, y, size, spacing, outline)
 	fill, _ := gui_text_colors(style_name)
 	rl.DrawTextEx(rl.GetFontDefault(), strings.clone_to_cstring(text, context.temp_allocator), rl.Vector2{x, y}, size, spacing, fill)
@@ -848,7 +858,8 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 	copy(view.listbox_rows[:], visible_rows[:])
 	// The selection is an index into the rows this screen shows, so it is clamped
 	// to the filtered list; scrolling then keeps it visible.
-	selected := clamp(view.scenario_selected, 0, max(0, len(visible_rows) - 1))
+	selected := clamp(view.listbox_selected, 0, max(0, len(visible_rows) - 1))
+	view.scenario_selected = selected
 	first_row := gui_listbox_first_row(selected, visible)
 	for i in 0 ..< min(visible, len(visible_rows) - first_row) {
 		row := &view.scenarios[visible_rows[first_row + i]]
@@ -861,8 +872,13 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 		// The selected row uses the orange ramp; every other row uses the white
 		// fill with a grey outline, matching the reference list.
 		style := GUI_LISTBOX_FONT_STYLE
-		if first_row + i == selected { style = GUI_LISTBOX_SELECTED_FONT_STYLE }
-		draw_gui_text(row_font, style, gui_display_text(row.name), row_rectangle, scale)
+		outline := rl.Color{}
+		if first_row + i == selected {
+			style = GUI_LISTBOX_SELECTED_FONT_STYLE
+		} else if hovered, hovered_ok := gui_listbox_row_at_pointer(view); hovered_ok && hovered == first_row + i {
+			outline = GUI_LISTBOX_HOVER_OUTLINE
+		}
+		draw_gui_text(row_font, style, gui_display_text(row.name), row_rectangle, scale, rl.Vector2{}, Gui_Text_Vertical.Centre, outline)
 	}
 	draw_gui_listbox_scrollbar(view, assets, rectangle, scale, len(visible_rows), visible, first_row)
 }
@@ -892,6 +908,12 @@ gui_scenario_text :: proc(text: string) -> string {
 		if text[index] >= 0x20 && text[index] != 0x7f { return text[index:] }
 	}
 	return ""
+}
+
+// gui_select_scenario_row sets the listbox selection from the keyboard or a flag.
+gui_select_scenario_row :: proc(view: ^Gui_View, index: int) {
+	view.scenario_selected = index
+	view.listbox_selected = index
 }
 
 // gui_selected_scenario is the row the current screen has highlighted, clamped to
@@ -1232,6 +1254,15 @@ gui_menu_input :: proc(view: ^Gui_View, press, release, escape: bool) -> (Menu_S
 	if escape {
 		step, next := menu_flow_apply(&view.menu_flow, .Back)
 		return step, next
+	}
+	// A click inside the listbox selects the row under the pointer; the preview and
+	// name follow the selection on the next frame.
+	if release {
+		if row, ok := gui_listbox_row_at_pointer(view); ok {
+			view.scenario_selected = row
+			view.listbox_selected = row
+			return .None, screen
+		}
 	}
 	control_id, control_name, over_control := gui_menu_control_at(view)
 	if press && over_control {

@@ -499,7 +499,26 @@ Singleplayer and then Main (captured in `test-tmp/flow-live-*.png`). Hover artwo
 was confirmed live (pointer over the Credits ornament changed only that rectangle),
 and the pressed artwork is confirmed by the deterministic state captures
 (`--gui-state 1` vs `--gui-state 2` differ by 33.91 mean absolute difference inside
-the ornament rectangle) plus the unit test for the pressed state.
+the ornament rectangle, and 13.59 inside the Tutorial screen's Back arrow) plus the
+unit test for `gui_control_state_for_pointer(..., pressed = true)`. The flow smoke
+also leaves an idle/pressed capture pair (`menu-tutorial-idle.png`/`menu-press.png`),
+but raylib's screenshot reads the previously presented frame, so those files are
+inspection aids rather than an automated assertion.
+
+### List hover and selection (screenshots 64 and 65)
+
+Screenshot 64 shows the pointer hovering "Tutorial 4" while "Tutorial 1" is
+selected: the hovered row keeps the white fill but its outline turns red, the
+selected row is orange, the rest keep the grey outline.
+Screenshot 65 shows the same screen after clicking "Tutorial 4": the orange
+selection moves to Tutorial 4 and the parchment panel shows Tutorial 4's own map
+preview. The viewer now matches both states: rows resolve through the white/grey, white/red-outline and orange ramps
+(`GUI_LISTBOX_FONT_STYLE`, `GUI_LISTBOX_HOVER_FONT_STYLE` + `GUI_LISTBOX_HOVER_OUTLINE`,
+`GUI_LISTBOX_SELECTED_FONT_STYLE`), a click inside the listbox moves the selection,
+and the preview and name follow it (preview region changes by 57.26 mean absolute
+difference between Tutorial 1 and Tutorial 4, and the hover capture shows the hovered
+row's outline in the red font tone (`Palette_Font_Red` entry 60 = 126,0,0) over the
+white fill).
 
 ### Artwork-state and hover evidence
 

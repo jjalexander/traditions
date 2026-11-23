@@ -310,7 +310,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		viewer.gui.campaign_segment = min(viewer.gui_focus.campaign_segment, viewer.gui.campaign_button_count - 1)
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && viewer.gui_focus.scenario_row >= 0 && len(viewer.gui.scenarios) > 0 {
-		viewer.gui.scenario_selected = min(viewer.gui_focus.scenario_row, len(viewer.gui.scenarios) - 1)
+		gui_select_scenario_row(&viewer.gui, min(viewer.gui_focus.scenario_row, len(viewer.gui.scenarios) - 1))
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.TAB) {
 		// Inspection state: the board paints one declared campaign segment.
@@ -319,10 +319,10 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		}
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.DOWN) {
-		if len(viewer.gui.scenarios) > 0 { viewer.gui.scenario_selected = min(viewer.gui.scenario_selected + 1, len(viewer.gui.scenarios) - 1) }
+		if len(viewer.gui.scenarios) > 0 { gui_select_scenario_row(&viewer.gui, min(viewer.gui.scenario_selected + 1, len(viewer.gui.scenarios) - 1)) }
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.UP) {
-		if viewer.gui.scenario_selected > 0 { viewer.gui.scenario_selected -= 1 }
+		if viewer.gui.scenario_selected > 0 { gui_select_scenario_row(&viewer.gui, viewer.gui.scenario_selected - 1) }
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.S) {
 		// Inspection-only: the original hover/press state comes from pointer
@@ -386,9 +386,12 @@ run_menu_flow_step :: proc(viewer: ^Viewer, frame: int) -> bool {
 	script := MENU_FLOW_SCRIPT
 	action := frame / 2
 	if frame % 2 == 1 {
+		// Mirror a held button so the pressed artwork is part of this frame.
+		viewer.gui.pointer_down = true
 		_, _ = gui_menu_input(&viewer.gui, true, false, false)
 		return true
 	}
+	viewer.gui.pointer_down = false
 	if action > 0 && action <= len(script) {
 		step, next := gui_menu_input(&viewer.gui, false, true, false)
 		if step != .Moved {
@@ -559,6 +562,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				os.make_directory_all("test-tmp")
 				rl.TakeScreenshot(fmt.ctprintf("test-tmp/menu-flow-%d.png", (frame + 1) / 2))
 			}
+			// Screenshots read the framebuffer that was presented one frame earlier, so
+			// the capture at frame 5 holds the hovered frame and the capture at frame 6
+			// holds the frame where the Back control was pressed.
+			if frame == 5 { rl.TakeScreenshot("test-tmp/menu-tutorial-idle.png") }
+			if frame == 6 { rl.TakeScreenshot("test-tmp/menu-press.png") }
 			if frame == len(MENU_FLOW_SCRIPT) * 2 + 2 {
 				fmt.printfln("SMOKE MENUS ok transitions=%d", len(MENU_FLOW_SCRIPT))
 			}
