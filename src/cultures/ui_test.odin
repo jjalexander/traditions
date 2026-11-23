@@ -586,3 +586,13 @@ beginner_scenario_rows_carry_the_beginner_marker :: proc(t: ^testing.T) {
 	testing.expect(t, gui_screen_lists_beginner_scenarios("Select Easy Map Screen"))
 	testing.expect(t, !gui_screen_lists_beginner_scenarios("Select Campaign Screen"))
 }
+
+@(test)
+scenario_text_skips_leading_control_bytes_and_titles_use_the_headline_size :: proc(t: ^testing.T) {
+	testing.expect_value(t, gui_scenario_text("\x02\x01Prospecting for gold"), "Prospecting for gold")
+	testing.expect_value(t, gui_scenario_text("Bone Valley"), "Bone Valley")
+	testing.expect_value(t, gui_scenario_text("\x00\x00"), "")
+	testing.expect(t, gui_font_is_headline("Headline"))
+	testing.expect(t, !gui_font_is_headline("Papyrus16_NoBackground"))
+	testing.expect_value(t, gui_font_size("Headline", GUI_TITLE_TEXT_SIZE), 30)
+}

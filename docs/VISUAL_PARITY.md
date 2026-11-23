@@ -316,10 +316,15 @@ original glyph faces with raylib's built-in default font.
   20), sizes stay on multiples of ten like the viewer chrome (`Papyrus8` -> 10,
   `Papyrus16` -> 20, the `Headline` plaque face -> 30), and labels are centred
   vertically inside their declared control rectangle (a 60 px-high menu button
-  puts its label top at +23, matching the reference rows). Glyph shapes, letter
-  spacing and the original faces' baked shading are therefore not reproduced,
-  and text-shape differences in the comparisons below are expected rather than
-  defects.
+  puts its label top at +23, matching the reference rows; the title plaque's
+  heading starts at the same y as the reference heading). Centring uses the
+  glyph ink rather than raylib's padded text box, because centring the box
+  leaves the plaque heading visibly low. The layout's common text origin (the
+  sprite-less `BOB_UP_LEFT` inset) encoded the original FNT ascent and is not
+  added, since raylib's font supplies its own vertical metrics. Glyph shapes,
+  letter spacing and the original faces' baked shading are therefore not
+  reproduced, and text-shape differences in the comparisons below are expected
+  rather than defects.
 * Text colour follows the reference artwork: white fill with a grey outline for
   ordinary labels and list rows, the orange ramp for the selected row, and the
   declared `Font Outline` pass drawn as an outline colour under the fill. The
@@ -346,22 +351,40 @@ python tools/compare_captures.py test-tmp/ref-singleplayer-800.png test-tmp/gui-
 
 | Screen | Overall mean abs diff | Changed > 24 | Title region | Notes |
 | --- | --- | --- | --- | --- |
-| Singleplayer | 7.56 | 5.65% | 31.82 | rows, ornaments and title align; glyph shapes differ |
-| Select Campaign | 9.69 | 7.98% | 34.07 | board, plaque, Viking; board frame still differs |
-| Beginner Scenarios | 12.59 | 12.00% | 39.09 | rows and order match; text is wider than the original face |
+| Singleplayer | 7.55 | 5.59% | 29.93 | rows, ornaments and title align; glyph shapes differ |
+| Select Campaign | 9.55 | 7.92% | 31.81 | board, plaque, Viking; board frame still differs |
+| Beginner Scenarios | 12.48 | 11.99% | 36.45 | rows and order match; text is wider than the original face |
 
 Label positions were checked against the captures directly: menu button rows sit
 at the same y as the reference rows (button top + 23), the Beginner Scenarios
-rows keep the reference 30 px pitch, and the plaque headings are centred in the
-76 px-high title rectangle. The plaque title region still scores worst because
+rows keep the reference 30 px pitch, and the plaque headings start at the same
+y as the reference heading (both ink bands begin at y 19-20) while their ink is
+shorter because of the substituted face. The plaque title region still scores worst because
 raylib's default face is thicker than the original outlined face; that is the
 documented font substitution, not a placement error.
 
+The listbox scrollbar is not a declared control. The original list routine draws
+it from the shared GUI library, whose vertical track (`gui_rahmen_packed.bmd`
+sprite 39, 7x319) and thumb (sprite 40, 6x150) match the line and grip visible
+beside the installed list; the viewer draws those sprites 17 px right of the
+declared list rectangle with the thumb length following the visible fraction.
+Because the reference captures are downscaled from the game's 1440-wide output,
+a 1-2 px scrollbar cannot be measured there; this placement is inferred from the
+matching artwork geometry and is recorded as such rather than claimed exact.
+
+The tooltip/briefing field is filled at runtime by the original: it shows the
+description of the hovered scenario row. The viewer follows that rule (hover the
+pointer over a row to see its description), and captures without the pointer over
+the list show no tooltip text, matching the reference. The campaign screen's
+own briefing caption is still open: the caption in the supplied Select Mission
+capture ("Greenland. Before the ship can put to sea...") does not appear in any
+installed `data_m\c1_txt\c1_fhll	ext_*.txt` briefing body, so its selection is
+campaign runtime state that has not been derived yet.
+
 Known deltas still open in this pass: the campaign board's outer wooden frame
 and chains, the parchment header panel at the top-left of the Beginner
-Scenarios screen, the campaign briefing caption (runtime text) and the scenario
-scrollbar. They are being worked in the campaign-menu-content task; none of them
-is claimed as matched yet.
+Scenarios screen and the campaign briefing caption. They stay in the
+campaign-menu-content task and are not claimed as matched yet.
 
 ## Review rule
 

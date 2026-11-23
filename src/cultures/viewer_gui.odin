@@ -86,6 +86,12 @@ Gui_View :: struct {
 	campaign_button_count: int,
 	scenarios: [dynamic]Gui_Scenario_Row,
 	scenario_selected: int,
+	// Geometry of the listbox drawn this frame, so the runtime tooltip field can
+	// resolve which row the pointer is over.
+	listbox_rect: rl.Rectangle,
+	listbox_row_height: f32,
+	listbox_first_offset: f32,
+	listbox_rows: [dynamic]int,
 	pointer_enabled: bool,
 	pointer: rl.Vector2,
 	pointer_down: bool,
@@ -191,6 +197,15 @@ scenario_row_from_definition :: proc(definition: ^Definition) -> (name, descript
 // declared section name.
 SCENARIO_BEGINNER_MARKER :: "(for beginners)"
 GUI_LISTBOX_FONT_STYLE :: "Font White"
+// The listbox scrollbar is not a declared control: the original list routine
+// draws it from the shared GUI library, whose vertical track (sprite 39,
+// 7x319) and thumb (sprite 40, 6x150) match the line and grip visible beside
+// the installed list. Placement follows that measured geometry.
+GUI_SCROLLBAR_LIBRARY :: "GUI\\Graphics\\gui_rahmen_packed.bmd"
+GUI_SCROLLBAR_STYLE :: "Default"
+GUI_SCROLLBAR_TRACK_SPRITE :: 39
+GUI_SCROLLBAR_THUMB_SPRITE :: 40
+GUI_SCROLLBAR_GAP :: 17
 GUI_LISTBOX_SELECTED_FONT_STYLE :: "Font Orange"
 
 // Every GUI control declares its font name as its second argument.
@@ -502,13 +517,20 @@ gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, sca
 	size = f32(gui_font_size(font_name, gui_font_is_headline(font_name) ? GUI_TITLE_TEXT_SIZE : GUI_DEFAULT_TEXT_SIZE)) * scale
 	if size < 1 { return }
 	spacing = size / 10
-	measured := rl.MeasureTextEx(rl.GetFontDefault(), strings.unsafe_string_to_cstring(text), size, spacing)
+	measured := rl.MeasureTextEx(rl.GetFontDefault(), strings.clone_to_cstring(text, context.temp_allocator), size, spacing)
 	x = f32(rectangle.x) + (f32(rectangle.width) - measured.x) / 2 + offset.x * scale
 	// Controls centre their label inside the declared rectangle: the original
 	// menu rows sit 23 px below a 60 px-high button rect, which is exactly the
 	// centred position (measured against the supplied captures).
 	top := f32(rectangle.y)
-	if center_vertical { top += (f32(rectangle.height) - measured.y) / 2 }
+	if center_vertical {
+		// Centre the glyph ink, not the font's padded box: raylib reports a box
+		// taller than the drawn capitals, so centring the box leaves the text
+		// visibly low on the title plaque.
+		ink := size * 0.7
+		ink_padding := size * 0.37
+		top += (f32(rectangle.height) - ink) / 2 - ink_padding
+	}
 	y = top + offset.y * scale
 	return
 }
@@ -520,7 +542,7 @@ draw_gui_text :: proc(font_name, style_name: string, text: string, rectangle: rl
 	_, outline := gui_text_colors(style_name)
 	draw_gui_text_outline(text, x, y, size, spacing, outline)
 	fill, _ := gui_text_colors(style_name)
-	rl.DrawTextEx(rl.GetFontDefault(), strings.unsafe_string_to_cstring(text), rl.Vector2{x, y}, size, spacing, fill)
+	rl.DrawTextEx(rl.GetFontDefault(), strings.clone_to_cstring(text, context.temp_allocator), rl.Vector2{x, y}, size, spacing, fill)
 }
 
 draw_gui_text_outline :: proc(text: string, x, y, size, spacing: f32, outline: rl.Color) {
@@ -528,7 +550,7 @@ draw_gui_text_outline :: proc(text: string, x, y, size, spacing: f32, outline: r
 	for dy in ([3]f32{-thickness, 0, thickness}) {
 		for dx in ([3]f32{-thickness, 0, thickness}) {
 			if dx == 0 && dy == 0 { continue }
-			rl.DrawTextEx(rl.GetFontDefault(), strings.unsafe_string_to_cstring(text), rl.Vector2{x + dx, y + dy}, size, spacing, outline)
+			rl.DrawTextEx(rl.GetFontDefault(), strings.clone_to_cstring(text, context.temp_allocator), rl.Vector2{x + dx, y + dy}, size, spacing, outline)
 		}
 	}
 }
@@ -650,11 +672,13 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 	visible := int(rectangle.height / row_height)
 	if visible <= 0 { return }
 	row_font := gui_control_font_name(field)
-	visible_rows := make([dynamic]int, 0, len(view.scenarios), context.temp_allocator)
-	for row, index in view.scenarios {
-		if beginner_only && !scenario_row_is_beginner(row) { continue }
-		append(&visible_rows, index)
-	}
+	visible_rows := gui_visible_scenarios(view, beginner_only)
+	view.listbox_rect = rectangle
+	view.listbox_row_height = row_height
+	view.listbox_first_offset = first_offset
+	delete(view.listbox_rows)
+	view.listbox_rows = make([dynamic]int, len(visible_rows), context.allocator)
+	copy(view.listbox_rows[:], visible_rows[:])
 	for i in 0 ..< min(visible, len(visible_rows)) {
 		row := &view.scenarios[visible_rows[i]]
 		row_rectangle := rl.Rectangle{
@@ -669,6 +693,135 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 		if i == view.scenario_selected { style = GUI_LISTBOX_SELECTED_FONT_STYLE }
 		draw_gui_text(row_font, style, row.name, row_rectangle, scale)
 	}
+	draw_gui_listbox_scrollbar(view, assets, rectangle, scale, len(visible_rows), visible)
+}
+
+// gui_visible_scenarios lists the installed rows a listbox shows, in order. The
+// Beginner Scenarios screen filters to the installed beginner texts; every other
+// screen shows the installed texts as they are.
+gui_visible_scenarios :: proc(view: ^Gui_View, beginner_only: bool, allocator := context.temp_allocator) -> [dynamic]int {
+	rows := make([dynamic]int, 0, len(view.scenarios), allocator)
+	for row, index in view.scenarios {
+		if beginner_only && !scenario_row_is_beginner(row) { continue }
+		append(&rows, index)
+	}
+	return rows
+}
+
+// gui_scenario_text drops the leading control bytes some installed text files
+// carry before the first printable character.
+gui_scenario_text :: proc(text: string) -> string {
+	for index in 0 ..< len(text) {
+		if text[index] >= 0x20 && text[index] != 0x7f { return text[index:] }
+	}
+	return ""
+}
+
+// gui_listbox_row_at_pointer resolves the hovered list row from the geometry the
+// listbox drew this frame. The original fills the tooltip field for the hovered
+// scenario, so captures without the pointer over a row show no tooltip text.
+gui_listbox_row_at_pointer :: proc(view: ^Gui_View) -> (int, bool) {
+	if len(view.listbox_rows) == 0 || view.listbox_row_height <= 0 { return 0, false }
+	pointer := view.pointer
+	if !view.pointer_enabled { return 0, false }
+	box := view.listbox_rect
+	if pointer.x < box.x || pointer.x >= box.x + box.width { return 0, false }
+	offset := pointer.y - box.y - view.listbox_first_offset
+	if offset < 0 { return 0, false }
+	index := int(offset / view.listbox_row_height)
+	if index < 0 || index >= len(view.listbox_rows) { return 0, false }
+	return index, true
+}
+
+// draw_gui_wrapped_text fills the runtime text fields (the briefing caption and
+// the scenario tooltip) with wrapping, since their content comes from data
+// rather than the declaration.
+draw_gui_wrapped_text :: proc(field: ^Definition_Field, text: string, rectangle: rl.Rectangle, scale: f32) {
+	if text == "" { return }
+	font_name := gui_control_font_name(field)
+	size := f32(gui_font_size(font_name)) * scale
+	if size < 1 { return }
+	spacing := size / 10
+	line_height := size + spacing * 2
+	max_lines := max(1, int((rectangle.height - 8 * scale) / line_height))
+	left := f32(rectangle.x) + 6 * scale
+	max_width := f32(rectangle.width) - 12 * scale
+	if max_width <= 0 { return }
+
+	words := make([dynamic][2]int, 0, 32, context.temp_allocator)
+	word_start := 0
+	for index := 0; index <= len(text); index += 1 {
+		if index < len(text) && text[index] != ' ' { continue }
+		if index > word_start { append(&words, [2]int{word_start, index}) }
+		word_start = index + 1
+	}
+
+	line_starts := make([dynamic]int, 0, 8, context.temp_allocator)
+	line_ends := make([dynamic]int, 0, 8, context.temp_allocator)
+	line_first := 0
+	line_last := 0
+	line_width := f32(0)
+	count := 0
+	for word in words {
+		width := rl.MeasureTextEx(rl.GetFontDefault(), strings.clone_to_cstring(text[word[0]:word[1]], context.temp_allocator), size, spacing).x
+		gap := count > 0 ? spacing * 2 : f32(0)
+		if count > 0 && line_width + gap + width > max_width {
+			append(&line_starts, line_first)
+			append(&line_ends, line_last)
+			line_first = word[0]
+			line_width = width
+			count = 1
+		} else {
+			if count == 0 { line_first = word[0] }
+			line_width += gap + width
+			count += 1
+		}
+		line_last = word[1]
+	}
+	if count > 0 {
+		append(&line_starts, line_first)
+		append(&line_ends, line_last)
+	}
+
+	y := f32(rectangle.y) + 4 * scale
+	_, outline := gui_text_colors(GUI_LISTBOX_FONT_STYLE)
+	fill, _ := gui_text_colors(GUI_LISTBOX_FONT_STYLE)
+	for line, i in line_starts {
+		if i >= max_lines { break }
+		if line_ends[i] <= line { continue }
+		segment := text[line:line_ends[i]]
+		x := left
+		draw_gui_text_outline(segment, x, y, size, spacing, outline)
+		rl.DrawTextEx(rl.GetFontDefault(), strings.clone_to_cstring(segment, context.temp_allocator), rl.Vector2{x, y}, size, spacing, fill)
+		y += line_height
+	}
+}
+
+// draw_gui_listbox_scrollbar draws the track and thumb that the original list
+// draws beside the rows, with the thumb length following the visible fraction.
+draw_gui_listbox_scrollbar :: proc(view: ^Gui_View, assets: ^Render_Assets, rectangle: rl.Rectangle, scale: f32, rows, visible: int) {
+	track_index, track_ok := gui_graphic(view, assets, GUI_SCROLLBAR_LIBRARY, GUI_SCROLLBAR_TRACK_SPRITE, GUI_SCROLLBAR_STYLE)
+	if !track_ok { return }
+	track := &view.graphics[track_index]
+	x := rectangle.x + rectangle.width + f32(GUI_SCROLLBAR_GAP) * scale
+	y := rectangle.y
+	draw_gui_graphic(track, x, y, scale)
+	thumb_index, thumb_ok := gui_graphic(view, assets, GUI_SCROLLBAR_LIBRARY, GUI_SCROLLBAR_THUMB_SPRITE, GUI_SCROLLBAR_STYLE)
+	if !thumb_ok { return }
+	thumb := &view.graphics[thumb_index]
+	// The thumb never exceeds the track and never shrinks below the grip art.
+	length := f32(thumb.height)
+	if rows > visible && visible > 0 {
+		length = max(f32(thumb.height) * f32(visible) / f32(rows), 8 * scale)
+	}
+	rl.DrawTexturePro(
+		thumb.texture,
+		rl.Rectangle{0, 0, f32(thumb.texture.width), f32(thumb.texture.height)},
+		rl.Rectangle{x, y, f32(thumb.texture.width) * scale, length},
+		rl.Vector2{},
+		0,
+		rl.WHITE,
+	)
 }
 
 draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Definition_Field, origin: rl.Vector2, scale: f32, palette_ordinal: int, style_override := "", beginner_only := false) {
@@ -734,6 +887,15 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 			}
 		}
 	}
+	// The runtime text fields (briefing caption, scenario tooltip) are filled by
+	// the original from campaign/scenario data. The viewer has no campaign
+	// progress, so it shows the selected installed scenario description.
+	if len(view.scenarios) > 0 && len(field.args) > 0 && entry_name_equal(field.args[0], "Tooltip") {
+		if index, ok := gui_listbox_row_at_pointer(view); ok {
+			row := &view.scenarios[view.listbox_rows[index]]
+			draw_gui_wrapped_text(field, gui_scenario_text(row.description), rectangle, scale)
+		}
+	}
 	text_id, has_text := gui_display_text_id(field)
 	if has_text && len(field.args) > 1 {
 		text, text_found := language_table_entry(&view.language, text_id)
@@ -745,16 +907,21 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 		if layout, found := find_gui_layout(&view.gui, field.args[1]); found {
 			text_inset = gui_layout_text_inset(layout)
 		}
-		offset := rl.Vector2{0, f32(text_inset)}
+		// Control labels are centred in their declared rectangle. The layout's
+		// common text origin (a sprite-less BOB_UP_LEFT inset) encoded the original
+		// FNT ascent, which raylib's font supplies differently, so it is not added.
+		offset := rl.Vector2{}
+		centred := true
+		_ = text_inset
 		font_name := gui_control_font_name(field)
 		if outline, enabled := gui_text_outline_style(field); enabled {
-			x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, true)
+			x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, centred)
 			if size >= 1 {
 				_, outline_color := gui_text_colors(outline)
 				draw_gui_text_outline(text, x, y, size, spacing, outline_color)
 			}
 		}
-		draw_gui_text(font_name, font_style, text, rectangle, scale, offset, true)
+		draw_gui_text(font_name, font_style, text, rectangle, scale, offset, centred)
 	}
 }
 
