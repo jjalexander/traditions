@@ -853,7 +853,15 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 			if ok {
 				index, loaded := gui_graphic(view, assets, field.args[10], sprite, graphics_style)
 				if loaded {
-					draw_gui_graphic_fitted(&view.graphics[index], rectangle, scale)
+					// The full-board artwork is anchored at the declared origin (the
+					// reference board sits at 167, not the 2 px-centre 169.5); smaller
+					// custom fields centre their artwork in the rect.
+					graphic := &view.graphics[index]
+					if graphic.width >= 400 && graphic.height >= 300 {
+						draw_gui_graphic(graphic, rectangle.x, rectangle.y, scale)
+					} else {
+						draw_gui_graphic_fitted(graphic, rectangle, scale)
+					}
 				}
 			}
 		}

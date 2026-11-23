@@ -338,14 +338,20 @@ original glyph faces with raylib's built-in default font.
   shield ornaments now match the reference plaque positions.
 * The campaign board is drawn from `Gui_Campaign1_packed.bmd` sprite 1 through
   the palette its segment buttons declare (`Campaign`), so the authored parchment
-  is no longer recoloured by the field's own `Default` style.
+  is no longer recoloured by the field's own `Default` style. Full-board artwork
+  is anchored at the declared origin rather than centred in its rectangle:
+  template matching put the reference board at 167 (the declared x) and the
+  centred version 3 px right, and anchoring at the origin moved the board region
+  from 12.57 to 6.85 (matching ncc 0.922 at offset 0,0). Smaller custom fields
+  keep centring their artwork in the rectangle, and template matching confirms
+  the title plaque, list and header panel land at zero offset on both screens.
 
 ### In-scope screen checklist
 
 | Screen | Declared content rendered | Comparison | Status |
 | --- | --- | --- | --- |
 | Singleplayer | background, Viking, title plaque, six menu buttons with hover/pressed artwork, shield ornaments, tooltip field | measured against the supplied capture (7.55 / 5.59%, title 29.93) | layout and artwork match; text shapes differ by design |
-| Select Campaign | title plaque, parchment board, one declared segment painting, six menu buttons, shield ornaments, back arrow | measured (9.32 / 7.72%) | layout, board artwork and palette match; the runtime segment marker and briefing caption are open |
+| Select Campaign | title plaque, parchment board, one declared segment painting, six menu buttons, shield ornaments, back arrow | measured (6.20 / 4.21%, board 6.85) | layout, board artwork and palette match; the runtime segment marker and briefing caption are open |
 | Beginner Scenarios / Select Easy Map | title plaque, parchment header panel, five installed beginner rows, selected-row highlight, listbox scrollbar, tooltip field, menu buttons | measured (12.48 / 11.99%, title 36.45) | rows, order, colours and pitch match; substituted glyphs are wider than the original face |
 | Load Game | background, Viking, title plaque, save-slot controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
 | Single Highscore | background, Viking, title plaque, highscore field/controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
@@ -360,7 +366,7 @@ Regions are the same on every screen so the values stay comparable: title
 | Screen | Overall | Changed > 24 | Title | Shield | Board | List | Header |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Singleplayer | 7.55 | 5.59% | 29.93 | 7.14 | 9.08 | 9.08 | 2.67 |
-| Select Campaign | 9.32 | 7.72% | 31.81 | 7.53 | 12.57 | 9.04 | 5.17 |
+| Select Campaign | 6.20 | 4.21% | 31.76 | 6.06 | 6.85 | 3.97 | 3.06 |
 | Beginner Scenarios | 12.48 | 11.99% | 36.45 | 5.98 | 14.33 | 14.86 | 32.99 |
 
 Two residuals are structural rather than placement errors. The title region is
