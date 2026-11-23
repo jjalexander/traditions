@@ -404,6 +404,16 @@ Known deltas still open in this pass: the campaign board's runtime segment marke
 and briefing caption.
 They stay in the campaign-menu-content task and are not claimed as matched yet.
 
+### Artwork-state and hover evidence
+
+`--gui-state 0..4` on the Singleplayer screen writes five distinct captures, which
+exercise the per-state artwork and palette tables end to end. A fixed pointer over
+a bitmap button (`MP Network`, pointer 75,435) changes the capture, so hover
+selection resolves the hover sprite and its `MouseOver` palette. The Singleplayer
+screen's text buttons do not change with the pointer: their artwork is text only
+(style `Default` -> `Font Multi`), and no supplied capture shows how the original
+recolours a hovered text button, so no hover colour is invented for them.
+
 ### Build and verification commands (this pass)
 
 ```sh
