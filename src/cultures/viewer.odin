@@ -581,6 +581,18 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 	}
 }
 
+// draw_fps_hud shows the frame rate in the top-right corner of the window. It is
+// drawn only in interactive runs so deterministic captures stay clean.
+draw_fps_hud :: proc() {
+	label := fmt.ctprintf("FPS %d", rl.GetFPS())
+	width := rl.MeasureText(label, HUD_TEXT_SIZE)
+	padding: i32 = 8
+	x := rl.GetScreenWidth() - width - padding * 3
+	y: i32 = padding
+	rl.DrawRectangle(x - padding, y - padding / 2, width + padding * 2, HUD_TEXT_SIZE + padding, rl.Color{0, 0, 0, 140})
+	rl.DrawText(label, x, y, HUD_TEXT_SIZE, rl.RAYWHITE)
+}
+
 draw_viewer_chrome :: proc(viewer: ^Viewer) {
 	rl.DrawRectangle(0, 0, rl.GetScreenWidth(), 76, rl.Color{25, 31, 37, 255})
 	rl.DrawText("TRADITIONS - Cultures (2000) inspector", 24, 12, HUD_TITLE_SIZE, rl.RAYWHITE)
@@ -1052,10 +1064,12 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			draw_gui_view(&viewer.gui, &viewer.assets)
 		}
 		// Viewer chrome belongs to the inspection modes; the game presentation
-		// (menus and mission) is drawn without any overlay text.
+		// (menus and mission) is drawn without any overlay text. The frame-rate HUD is
+		// the only always-on readout and never appears in captures.
 		if smoke == .None {
 			inspector := viewer.mode == .Map || viewer.mode == .Sprites || (viewer.mode == .GUI && !viewer.gui.focused)
 			if inspector { draw_viewer_chrome(&viewer) }
+			if !viewer.extracting && !viewer.loading { draw_fps_hud() }
 		}
 		rl.EndDrawing()
 		if smoke == .Map || smoke == .Sprites {
