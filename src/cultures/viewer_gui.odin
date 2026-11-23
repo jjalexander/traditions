@@ -93,6 +93,13 @@ Gui_View :: struct {
 	// Row filter of the screen being drawn, so the map preview resolves the same
 	// selection the listbox does regardless of control order.
 	filter: Gui_Row_Filter,
+	// Focused menu flow: current screen history, the control the mouse went down
+	// on, and the last ignored-action notice.
+	menu_flow:         Menu_Flow,
+	press_id:          int,
+	press_screen:      string,
+	menu_notice:       string,
+	menu_notice_until: f64,
 	graphics: [dynamic]Gui_Graphic,
 	error: Render_Error,
 	unresolved: int,
@@ -1070,7 +1077,9 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 		if len(field.args) >= 11 {
 			pointer := view.pointer
 			if !view.pointer_enabled { pointer = rl.Vector2{-1, -1} }
-			state := gui_control_state_for_pointer(rectangle.x, rectangle.y, rectangle.width, rectangle.height, pointer.x, pointer.y, view.control_state, view.pointer_down)
+			control_id, _ := gui_control_action_id(field)
+			pressed_here := view.pointer_down && (view.press_id == 0 || view.press_id == control_id)
+			state := gui_control_state_for_pointer(rectangle.x, rectangle.y, rectangle.width, rectangle.height, pointer.x, pointer.y, view.control_state, pressed_here)
 			sprite, ok := gui_bitmap_button_sprite(field, state)
 			if !ok { sprite, ok = definition_integer(field.args[10]) }
 			if ok {
@@ -1147,6 +1156,111 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 	}
 }
 
+// gui_current_screen_name is the declared name of the screen the viewer shows.
+gui_current_screen_name :: proc(view: ^Gui_View) -> (string, bool) {
+	if view.selected < 0 || view.selected >= len(view.screens) { return "", false }
+	return section_name(&view.gui.definition.sections[view.screens[view.selected]])
+}
+
+// gui_select_screen_name selects an active screen by declared name.
+gui_select_screen_name :: proc(view: ^Gui_View, wanted: string) -> bool {
+	for screen, index in view.screens {
+		if screen < 0 || screen >= len(view.gui.definition.sections) { continue }
+		name, found := section_name(&view.gui.definition.sections[screen])
+		if !found { continue }
+		if gui_name_key(name) == gui_name_key(wanted) {
+			view.selected = index
+			return true
+		}
+	}
+	return false
+}
+
+// gui_menu_control_at is the topmost clickable control under the pointer, using the
+// rectangles the controls declare.
+gui_menu_control_at :: proc(view: ^Gui_View) -> (id: int, name: string, ok: bool) {
+	if view.selected < 0 || view.selected >= len(view.screens) { return 0, "", false }
+	section := &view.gui.definition.sections[view.screens[view.selected]]
+	for index := len(section.fields) - 1; index >= 0; index -= 1 {
+		field := &section.fields[index]
+		if len(field.args) < 12 { continue }
+		control_id, has_id := gui_control_action_id(field)
+		if !has_id { continue }
+		x, x_ok := definition_integer(field.args[2])
+		y, y_ok := definition_integer(field.args[3])
+		w, w_ok := definition_integer(field.args[4])
+		h, h_ok := definition_integer(field.args[5])
+		if !x_ok || !y_ok || !w_ok || !h_ok { continue }
+		if view.pointer.x < f32(x) || view.pointer.x >= f32(x + w) { continue }
+		if view.pointer.y < f32(y) || view.pointer.y >= f32(y + h) { continue }
+		return control_id, field.args[0], true
+	}
+	return 0, "", false
+}
+
+// gui_menu_control_center is the declared centre of the control with an action id,
+// used to place the pointer for scripted flow runs.
+gui_menu_control_center :: proc(view: ^Gui_View, id: int) -> (rl.Vector2, bool) {
+	if view.selected < 0 || view.selected >= len(view.screens) { return {}, false }
+	section := &view.gui.definition.sections[view.screens[view.selected]]
+	for index := len(section.fields) - 1; index >= 0; index -= 1 {
+		field := &section.fields[index]
+		if len(field.args) < 12 { continue }
+		control_id, has_id := gui_control_action_id(field)
+		if !has_id || control_id != id { continue }
+		x, x_ok := definition_integer(field.args[2])
+		y, y_ok := definition_integer(field.args[3])
+		w, w_ok := definition_integer(field.args[4])
+		h, h_ok := definition_integer(field.args[5])
+		if !x_ok || !y_ok || !w_ok || !h_ok { continue }
+		return rl.Vector2{f32(x) + f32(w) / 2, f32(y) + f32(h) / 2}, true
+	}
+	return {}, false
+}
+
+// gui_menu_update turns live mouse presses and Escape into menu transitions.
+gui_menu_update :: proc(view: ^Gui_View) -> (Menu_Step, string) {
+	return gui_menu_input(view, rl.IsMouseButtonPressed(.LEFT), rl.IsMouseButtonReleased(.LEFT), rl.IsKeyPressed(.ESCAPE))
+}
+
+// gui_menu_input is the deterministic core of the flow: the action fires on
+// release inside the control that was pressed, like the original menus. A press
+// that started on one control and is released on another does nothing.
+gui_menu_input :: proc(view: ^Gui_View, press, release, escape: bool) -> (Menu_Step, string) {
+	screen, has_screen := gui_current_screen_name(view)
+	if !has_screen { return .None, "" }
+	if escape {
+		step, next := menu_flow_apply(&view.menu_flow, .Back)
+		return step, next
+	}
+	control_id, control_name, over_control := gui_menu_control_at(view)
+	if press && over_control {
+		view.press_id = control_id
+		view.press_screen = screen
+	}
+	if !release { return .None, "" }
+	pressed_id := view.press_id
+	pressed_screen := view.press_screen
+	view.press_id = 0
+	view.press_screen = ""
+	if pressed_id == 0 || !over_control || control_id != pressed_id { return .None, "" }
+	if !menu_screen_is(pressed_screen, screen) { return .None, "" }
+	action := menu_action_for(screen, pressed_id)
+	switch action {
+	case .Ignored:
+		view.menu_notice = fmt.aprintf("%s is not part of this build", control_name)
+		view.menu_notice_until = rl.GetTime() + 2.5
+		return .Ignored, screen
+	case .None:
+		return .None, screen
+	case .Go_Singleplayer, .Go_Tutorial, .Go_Main, .Back:
+		step, next := menu_flow_apply(&view.menu_flow, action)
+		if step == .Moved { view.menu_notice = "" }
+		return step, next
+	}
+	return .None, screen
+}
+
 draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 	rl.DrawText(view.focused ? "CAMPAIGN MENUS  [<-/-> menu, Tab segment, Up/Down row, F1/F2 inspectors, --gui-all-screens]" : "GUI INSPECTOR  [<-/-> screen, V Viking, S button state]", 24, 86, HUD_TEXT_SIZE, rl.RAYWHITE)
 	if view.error != .None {
@@ -1165,6 +1279,9 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 	}
 	mode := view.focused ? "focused" : "all screens"
 	rl.DrawText(fmt.ctprintf("%d/%d  %s  [%s]  %dx%d  button state %d (%s)", view.selected + 1, len(view.screens), name, mode, width, height, view.control_state, gui_bitmap_state_name(view.control_state)), 24, 116, HUD_TEXT_SIZE, rl.RAYWHITE)
+	if view.menu_notice != "" && rl.GetTime() < view.menu_notice_until {
+		rl.DrawText(fmt.ctprintf("%s", view.menu_notice), 24, 136, HUD_TEXT_SIZE, rl.ORANGE)
+	}
 	if view.focused && len(view.screens) < len(GUI_FOCUSED_SCREEN_NAMES) {
 		rl.DrawText(fmt.ctprintf("Focused menus incomplete: %d of %d declared screens resolved", len(view.screens), len(GUI_FOCUSED_SCREEN_NAMES)), 24, 136, HUD_TEXT_SIZE, rl.ORANGE)
 	}

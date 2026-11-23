@@ -11,7 +11,7 @@ HUD_TEXT_SIZE :: 20
 HUD_TITLE_SIZE :: 30
 
 Viewer_Mode :: enum { Map, Sprites, GUI }
-Viewer_Smoke_Mode :: enum { None, Map, Sprites, GUI }
+Viewer_Smoke_Mode :: enum { None, Map, Sprites, GUI, Menus }
 
 Viewer :: struct {
 	assets: Render_Assets,
@@ -223,6 +223,7 @@ viewer_set_mode :: proc(viewer: ^Viewer, mode: Viewer_Mode) {
 					_ = gui_apply_screen_set(&viewer.gui, false)
 				}
 			}
+			menu_flow_reset(&viewer.gui.menu_flow, MENU_MAIN_SCREEN)
 		}
 		// Deterministic smoke captures keep every control in its normal state
 		// unless a fixed pointer position was requested.
@@ -290,6 +291,17 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		if rl.IsKeyPressed(.EQUAL) || rl.IsKeyPressed(.KP_ADD) { viewer.sprites.scale = clamp(viewer.sprites.scale + 0.25, 0.5, 4) }
 		if rl.IsKeyPressed(.MINUS) || rl.IsKeyPressed(.KP_SUBTRACT) { viewer.sprites.scale = clamp(viewer.sprites.scale - 0.25, 0.5, 4) }
 	}
+	if viewer.mode == .GUI && viewer.gui_loaded {
+		// Live pointer state drives hover and pressed artwork; fixed captures keep
+		// both pinned so the recorded frame does not depend on the mouse.
+		if !viewer.gui.pointer_fixed {
+			viewer.gui.pointer_down = viewer.gui.pointer_enabled && rl.IsMouseButtonDown(.LEFT)
+		}
+		if viewer.gui.focused {
+			step, next := gui_menu_update(&viewer.gui)
+			if step == .Moved { _ = gui_select_screen_name(&viewer.gui, next) }
+		}
+	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.V) {
 		select_gui_viking_sequence(&viewer.gui, gui_next_viking_sequence(viewer.gui.viking_kind))
 	}
@@ -350,11 +362,59 @@ initial_viewer_mode :: proc(smoke: Viewer_Smoke_Mode, focus: Map_Focus) -> Viewe
 	switch smoke {
 	case .Map: return .Map
 	case .Sprites: return .Sprites
-	case .GUI: return .GUI
+	case .GUI, .Menus: return .GUI
 	case .None:
 	}
 	if focus.has { return .Map }
 	return .GUI
+}
+
+// The scripted flow presses the declared controls the menu flow connects:
+// Main "Single Player" -> Singleplayer "Tutorial" -> Back -> Back.
+MENU_FLOW_SCRIPT :: [4]int{MENU_ID_MAIN_SINGLE, MENU_ID_SINGLE_TUTORIAL, MENU_ID_BACK, MENU_ID_BACK}
+MENU_FLOW_EXPECTED :: [4]string{
+	MENU_SINGLEPLAYER_SCREEN,
+	MENU_TUTORIAL_SCREEN,
+	MENU_SINGLEPLAYER_SCREEN,
+	MENU_MAIN_SCREEN,
+}
+
+// run_menu_flow_step drives one frame of the scripted flow: an even frame releases
+// the previous press and points at the next control, an odd frame presses it.
+run_menu_flow_step :: proc(viewer: ^Viewer, frame: int) -> bool {
+	expected := MENU_FLOW_EXPECTED
+	script := MENU_FLOW_SCRIPT
+	action := frame / 2
+	if frame % 2 == 1 {
+		_, _ = gui_menu_input(&viewer.gui, true, false, false)
+		return true
+	}
+	if action > 0 && action <= len(script) {
+		step, next := gui_menu_input(&viewer.gui, false, true, false)
+		if step != .Moved {
+			fmt.eprintfln("MENU FLOW: step %d did not move (expected %s)", action, expected[action - 1])
+			return false
+		}
+		if !menu_screen_is(next, expected[action - 1]) {
+			fmt.eprintfln("MENU FLOW: step %d reached %s, expected %s", action, next, expected[action - 1])
+			return false
+		}
+		if !gui_select_screen_name(&viewer.gui, next) {
+			fmt.eprintfln("MENU FLOW: screen %s is not in the focused set", next)
+			return false
+		}
+		fmt.printfln("MENU FLOW %d/%d -> %s", action, len(MENU_FLOW_SCRIPT), next)
+	}
+	if action < len(MENU_FLOW_SCRIPT) {
+		if point, ok := gui_menu_control_center(&viewer.gui, script[action]); ok {
+			viewer.gui.pointer = point
+			viewer.gui.pointer_fixed = true
+		} else {
+			fmt.eprintfln("MENU FLOW: control id %d is not declared on this screen", script[action])
+			return false
+		}
+	}
+	return true
 }
 
 run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}, gui_focus := Gui_Focus{forced_state = -1}) {
@@ -427,6 +487,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer.sprites.remap_index = initial_remap
 				reload_sprite_textures(&viewer.sprites, &viewer.assets)
 			}
+		} else if smoke == .Menus {
+			if !run_menu_flow_step(&viewer, frame) {
+				rl.CloseWindow()
+				os.exit(2)
+			}
 		} else if smoke == .GUI && !gui_screen_focused && len(viewer.gui.screens) > 0 {
 			screen := frame / 2
 			viewer.gui.selected = screen < len(viewer.gui.screens) ? screen : 0
@@ -487,6 +552,16 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					fmt.printfln("SMOKE MAP transitions drawn/matched=%d/%d unmatched=%d ambiguous=%d unsupported=%d", viewer.map_view.transitions_drawn, viewer.map_view.transition_matches, viewer.map_view.transition_unmatched, viewer.map_view.transition_ambiguous, viewer.map_view.transition_unsupported)
 				}
 			}
+		} else if smoke == .Menus {
+			// Odd frames are drawn with the state the previous release produced, so
+			// the first capture shows a fully drawn frame instead of the empty one.
+			if frame % 2 == 1 && (frame + 1) / 2 <= len(MENU_FLOW_SCRIPT) + 1 {
+				os.make_directory_all("test-tmp")
+				rl.TakeScreenshot(fmt.ctprintf("test-tmp/menu-flow-%d.png", (frame + 1) / 2))
+			}
+			if frame == len(MENU_FLOW_SCRIPT) * 2 + 2 {
+				fmt.printfln("SMOKE MENUS ok transitions=%d", len(MENU_FLOW_SCRIPT))
+			}
 		} else if smoke == .GUI && gui_screen_focused {
 			os.make_directory_all("test-tmp")
 			// Capture after the presentation boundary so the recorded frame is
@@ -511,6 +586,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		frame += 1
 		if (smoke == .Map || smoke == .Sprites) && frame >= 5 { return }
 		if smoke == .GUI && gui_screen_focused && frame >= 6 { return }
+		if smoke == .Menus && frame >= len(MENU_FLOW_SCRIPT) * 2 + 3 { return }
 		if smoke == .GUI && frame >= len(viewer.gui.screens) * 2 + 3 { return }
 	}
 }

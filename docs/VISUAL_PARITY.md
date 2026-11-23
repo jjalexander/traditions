@@ -488,6 +488,19 @@ thumb are drawn) and the substituted glyph shapes. The parchment preview picture
 and the map names now match the captures (header regions 9.21 and 10.85; screens
 6.62 and 10.34).
 
+### Connected menu flow
+
+`--smoke-test menus` drives Main -> Singleplayer -> Tutorial -> back -> back through
+the declared action ids and writes `test-tmp/menu-flow-1..5.png` (Main, Singleplayer,
+Tutorial, Singleplayer, Main); repeated runs are byte-identical. With the real mouse
+on the running app, clicking "Single Player" reached `2/3 Singleplayer Screen`,
+"Tutorial" reached `3/3 Single Tutorial Screen`, and two Back clicks returned to
+Singleplayer and then Main (captured in `test-tmp/flow-live-*.png`). Hover artwork
+was confirmed live (pointer over the Credits ornament changed only that rectangle),
+and the pressed artwork is confirmed by the deterministic state captures
+(`--gui-state 1` vs `--gui-state 2` differ by 33.91 mean absolute difference inside
+the ornament rectangle) plus the unit test for the pressed state.
+
 ### Artwork-state and hover evidence
 
 `--gui-state 0..4` on the Singleplayer screen writes five distinct captures, which

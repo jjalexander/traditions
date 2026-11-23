@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui|menus] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -60,8 +60,9 @@ main :: proc() {
 			case "map": smoke = .Map
 			case "sprites": smoke = .Sprites
 			case "gui": smoke = .GUI
+			case "menus": smoke = .Menus
 			case:
-				fmt.eprintln("--smoke-test expects map, sprites, or gui")
+				fmt.eprintln("--smoke-test expects map, sprites, gui, or menus")
 				os.exit(2)
 			}
 		case "--map-center":

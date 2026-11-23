@@ -94,6 +94,16 @@ at 1:1; the map and sprite inspectors are reachable with F1/F2, and
 `--map-center`/`--map-zoom` still open the map inspector because they ask for a
 map view. `--smoke-test map|sprites` likewise selects those modes.
 
+The focused mode is a working menu flow: clicks act through the action ids the
+controls declare (Main `101` -> Singleplayer; Singleplayer `108` -> Tutorial and
+`106` -> back; Tutorial `106` -> back). Pressing shows the pressed artwork, releasing
+inside performs the transition, Escape pops one screen, and ids that belong to
+screens outside this build (multiplayer, options, credits, new scenario/campaign,
+load/continue, easy maps, exit) change nothing and name themselves in an on-screen
+notice. The flow keeps a bounded four-screen history, so Back never wraps around.
+`--smoke-test menus` drives the same router without a human, prints
+`MENU FLOW n/4 -> <screen>` per step and `SMOKE MENUS ok transitions=4`.
+
 The GUI viewer defaults to a focused menu mode that presents exactly three
 declared screens: `Main Screen`, `Singleplayer Screen` and `Single Tutorial
 Screen` (`GUI_FOCUSED_SCREEN_NAMES`, resolved from each section's `NAME`, never
