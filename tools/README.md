@@ -27,6 +27,14 @@ python tools/compare_captures.py test-tmp/gui-network-original-800.png \
 Pillow is required (`pip install pillow`). The tool reads only files the caller
 already produced.
 
+## `extract_manual_images.py` — manual/PDF images
+
+Extracts embedded images (and optionally whole pages) from the shipped manual so
+it can be inspected for original captures. PyMuPDF is required
+(`pip install pymupdf`). The Cultures manual contains painted art and house
+renders but no in-game terrain frames; the tool is kept so the check can be
+repeated.
+
 ## Reference implementations (Python, superseded)
 
 `cultures_archive.py`, `cultures_graphics.py`, `cultures_map.py`,

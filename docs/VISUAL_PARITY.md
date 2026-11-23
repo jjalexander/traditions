@@ -40,6 +40,18 @@ Title plaque 10.89 (bright coverage 1477 original vs 1487 current), label text
 10.41 (1225 vs 1236), ornaments 2.78 (20 vs 16). The residual is concentrated in
 resampled edges and text antialiasing, not in colour or placement.
 
+### Recorded comparison (Main Screen)
+
+```sh
+./bin/traditions.exe --game "$GAME" --smoke-test gui     --gui-screen "Main Screen" --gui-pointer 400,300
+python tools/compare_captures.py test-tmp/original-main-800.png     test-tmp/gui-main-current.png --region title:240,10,320,40     --region viking:0,180,180,420 --out test-tmp/gui-main-comparison.png
+```
+
+Overall mean absolute difference 5.51, 3.58% of pixels changed above 24; title
+plaque 10.45 (bright coverage 910 reference vs 923 current), Viking region 6.80
+(2290 vs 2880). The reference is `test-tmp/original-after-escape.png` cropped to
+its 1440x1080 game area and LANCZOS-scaled to 800x600.
+
 ### Recorded comparison (hovered control)
 
 ```sh
@@ -62,6 +74,25 @@ and the Credits region rises from 46 to 77. Hover routing is therefore
 per-control; the original reference capture only ever shows `Multi` hovered, so
 other controls' hover artwork is verified by routing, not by an original
 capture.
+
+## Reference sources investigated
+
+* **Original menu captures** (`test-tmp/original-*.png`, 1920x1080): each has a
+  1440x1080 4:3 game area between black bars, i.e. a 1.8x display of the 800x600
+  GUI. `original-after-escape.png` and `original-hover.png` show the Main Screen,
+  `original-single-player*.png` the MP Network Screen, and `original-menu*.png`
+  the intro/splash. These are the only original captures available locally.
+* **Shipped `Manual.pdf`** (80 pages): character paintings, cover art, a
+  map-like painted vignette, and high-resolution house cut-outs, but no in-game
+  terrain or animation frames. `tools/extract_manual_images.py` repeats the
+  extraction for another edition or language.
+* **Shipped FMVs** (`data_fmv/intro.bik`, `extro.bik`): pre-rendered cinematics,
+  not engine output, so they cannot validate terrain, transitions or animation
+  cadence.
+
+No original in-game terrain, terrain-transition, or multi-frame animation
+capture exists locally, which is why those checklist rows remain **Partial** or
+**Blocked** rather than being tuned by eye.
 
 ## Checklist
 
