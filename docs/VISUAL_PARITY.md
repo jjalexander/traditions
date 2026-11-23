@@ -529,8 +529,11 @@ Every tutorial row shows the tutorial family's preview picture
 (`data_m/i_001.pcx`): the installed data contains only that one preview for the
 family, tutorials 2 and 4 reuse the maps of 1 and 3 (`i_002.cif -> I_001.map`,
 `i_004.cif -> I_003.map`), and screenshot 65 (Tutorial 4 selected) shows the same
-two-island parchment as Tutorial 1. The viewer therefore resolves tutorial rows to
-`data_m/i_001.pcx` and other families to their own `<map>.pcx`.
+two-island parchment as Tutorial 1. The viewer therefore reads each row's mission script
+(`<row>_txt.cif` -> `<row>.cif`) and uses its declared `MapPicture`, so the tutorial
+rows all resolve to `data_m/I_001.pcx` and other families to their own declared
+picture (`f_010_e.cif` -> `data_m/F_010.pcx`); rows whose script has no
+`MapPicture` fall back to `<map>.pcx`.
 
 ### Minimal game session
 

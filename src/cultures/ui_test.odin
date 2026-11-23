@@ -1,5 +1,6 @@
 package cultures
 
+import "core:fmt"
 import "core:testing"
 
 valid_gui_text_lines :: proc(allocator := context.allocator) -> [dynamic]Cif_Line {
@@ -723,4 +724,22 @@ list_rows_use_a_white_fill_with_grey_or_red_outlines_and_an_orange_selection :: 
 	// The selected row is orange, not white.
 	selected_fill, _ := gui_text_colors(GUI_LISTBOX_SELECTED_FONT_STYLE)
 	testing.expect(t, selected_fill.r > selected_fill.b + 120 && selected_fill.g > selected_fill.b + 60)
+}
+
+@(test)
+row_text_files_resolve_to_their_mission_scripts_and_picture_paths :: proc(t: ^testing.T) {
+	bs := u8(92)
+	for pair in ([4][2]string{
+		{fmt.aprintf("data_m%ci_001_txt.cif", bs), fmt.aprintf("data_m%ci_001.cif", bs)},
+		{fmt.aprintf("data_m%cf_010_etxt.cif", bs), fmt.aprintf("data_m%cf_010_e.cif", bs)},
+		{fmt.aprintf("data_m%cm_001_atxt.cif", bs), fmt.aprintf("data_m%cm_001_a.cif", bs)},
+		{fmt.aprintf("data_m%cc1_01_a_txt.cif", bs), fmt.aprintf("data_m%cc1_01_a.cif", bs)},
+	}) {
+		script, ok := gui_script_path(pair[0])
+		testing.expect(t, ok)
+		testing.expect_value(t, script, pair[1])
+	}
+	_, ok := gui_script_path("data_m/i_001.map")
+	testing.expect(t, !ok)
+	testing.expect_value(t, preview_archive_path(fmt.aprintf("data_m%cF_010.pcx", bs)), "data_m/F_010.pcx")
 }

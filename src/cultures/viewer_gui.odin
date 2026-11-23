@@ -18,6 +18,12 @@ Gui_Background :: struct {
 	texture: rl.Texture,
 }
 
+// A resolved preview path per row source, so the mission script is parsed once.
+Gui_Preview_Path :: struct {
+	source: string,
+	path:   string,
+}
+
 // A per-map preview picture (`data_m\<map>.pcx`, 175x130) shown in the
 // parchment panel's Map Pic rectangle.
 Gui_Preview :: struct {
@@ -90,6 +96,7 @@ Gui_View :: struct {
 	has_active_palette: bool,
 	backgrounds: [dynamic]Gui_Background,
 	previews: [dynamic]Gui_Preview,
+	preview_paths: [dynamic]Gui_Preview_Path,
 	// Row filter of the screen being drawn, so the map preview resolves the same
 	// selection the listbox does regardless of control order.
 	filter: Gui_Row_Filter,
@@ -162,6 +169,7 @@ load_gui_view :: proc(assets: ^Render_Assets, allocator := context.allocator) ->
 	view.palettes = make([dynamic]Gui_Palette, allocator)
 	view.backgrounds = make([dynamic]Gui_Background, allocator)
 	view.previews = make([dynamic]Gui_Preview, allocator)
+	view.preview_paths = make([dynamic]Gui_Preview_Path, allocator)
 	view.graphics = make([dynamic]Gui_Graphic, allocator)
 	palette_bytes, palette_found := render_asset_bytes(assets, GUI_SYSTEM_PALETTE_PATH)
 	if !palette_found { view.error = .Missing_Asset; return view }
@@ -197,6 +205,11 @@ destroy_gui_view :: proc(view: ^Gui_View) {
 	}
 	for &preview in view.previews { unload_texture(&preview.texture) }
 	delete(view.previews)
+	for &cached in view.preview_paths {
+		delete(cached.source)
+		delete(cached.path)
+	}
+	delete(view.preview_paths)
 	for &graphic in view.graphics { unload_texture(&graphic.texture) }
 	delete(view.graphics)
 	for &font in view.fonts { destroy_fnt(&font.font) }
@@ -559,15 +572,63 @@ gui_preview_stem :: proc(source: string, allocator := context.temp_allocator) ->
 	return name, true
 }
 
-// gui_preview_path resolves the preview picture for a row source. The tutorial
-// family ships a single preview (`data_m/i_001.pcx`) that every tutorial row shows,
-// which is what the supplied captures of Tutorial 1..4 show; other families keep one
-// picture per map.
-gui_preview_path :: proc(source: string) -> (string, bool) {
-	stem, has_stem := gui_preview_stem(source)
-	if !has_stem { return "", false }
-	if strings.has_prefix(stem, "i_") { return "data_m/i_001.pcx", true }
-	return fmt.aprintf("data_m/%s.pcx", stem), true
+// gui_script_path maps a row source to the mission script beside it
+// (data_m/f_010_etxt.cif -> data_m/f_010_e.cif).
+gui_script_path :: proc(source: string, allocator := context.temp_allocator) -> (string, bool) {
+	low := strings.to_lower(source, allocator)
+	if !strings.has_suffix(low, "txt.cif") { return "", false }
+	stem := source[:len(source) - len("txt.cif")]
+	// The text file is <script>_txt.cif, so the script keeps the stem minus the
+	// separator underscore (i_001_txt.cif -> i_001.cif, f_010_etxt.cif -> f_010_e.cif).
+	if len(stem) > 0 && stem[len(stem) - 1] == '_' { stem = stem[:len(stem) - 1] }
+	if stem == "" { return "", false }
+	return fmt.aprintf("%s.cif", stem), true
+}
+
+// preview_archive_path makes a declared picture path safe for the archive reader
+// (data_m\F_010.pcx -> data_m/F_010.pcx).
+preview_archive_path :: proc(path: string, allocator := context.temp_allocator) -> string {
+	buffer := make([dynamic]u8, 0, len(path), allocator)
+	for index in 0 ..< len(path) {
+		value := path[index]
+		if value == u8(92) { value = u8(47) }
+		append(&buffer, value)
+	}
+	return string(buffer[:])
+}
+
+// gui_preview_path resolves the preview picture a row shows. The mission script
+// declares it (`MapPicture data_m\I_001.pcx`), which is why every tutorial row shows
+// the same picture; rows whose script has no MapPicture fall back to <map>.pcx.
+gui_preview_path :: proc(view: ^Gui_View, assets: ^Render_Assets, source: string) -> (string, bool) {
+	for cached in view.preview_paths {
+		if entry_name_equal(cached.source, source) { return cached.path, cached.path != "" }
+	}
+	path := ""
+	if script, has_script := gui_script_path(source); has_script {
+		if bytes, found := archive_read(&assets.maps, script); found {
+			if definition, parse_error := parse_definition(bytes); parse_error == .None {
+				for &section in definition.sections {
+					for &field in section.fields {
+						if len(field.args) >= 1 && entry_name_equal(field.key, "MapPicture") {
+							path = preview_archive_path(field.args[0])
+						}
+					}
+				}
+				destroy_definition(&definition)
+			}
+		}
+	}
+	if path == "" {
+		if stem, has_stem := gui_preview_stem(source); has_stem {
+			path = fmt.aprintf("data_m/%s.pcx", stem)
+		}
+	}
+	append(&view.preview_paths, Gui_Preview_Path{
+		source = strings.clone(source, context.allocator),
+		path = strings.clone(path, context.allocator),
+	})
+	return view.preview_paths[len(view.preview_paths) - 1].path, path != ""
 }
 
 // gui_map_preview loads the selected map's preview picture from the map archive.
@@ -1140,7 +1201,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 	// draws `data_m\<map>.pcx` (175x130) into the Map Pic rectangle.
 	if len(field.args) > 0 && entry_name_equal(field.args[0], "Map Pic") {
 		if row, has_row := gui_selected_scenario(view); has_row {
-			if path, path_ok := gui_preview_path(row.source); path_ok {
+			if path, path_ok := gui_preview_path(view, assets, row.source); path_ok {
 				if index, loaded := gui_map_preview(view, assets, path); loaded {
 					preview := &view.previews[index]
 					rl.DrawTextureEx(preview.texture, rl.Vector2{rectangle.x, rectangle.y}, 0, scale, rl.WHITE)
