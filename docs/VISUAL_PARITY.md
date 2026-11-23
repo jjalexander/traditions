@@ -439,6 +439,14 @@ Known deltas still open in this pass: the campaign board's runtime segment marke
 and briefing caption.
 They stay in the campaign-menu-content task and are not claimed as matched yet.
 
+### Row-selection evidence
+
+`--scenario-row 0..4` selects each of the five installed beginner rows and writes
+different captures; indices beyond the filtered list (20, 68) clamp to the last
+visible row instead of scrolling past it, and `gui_listbox_first_row` is covered
+by a synthetic test so a list longer than the visible rows scrolls the selection
+into view.
+
 ### Artwork-state and hover evidence
 
 `--gui-state 0..4` on the Singleplayer screen writes five distinct captures, which
@@ -473,7 +481,7 @@ Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):
 | `--smoke-test gui` | exits 0; all 36 screens report `unresolved=0` |
 | missing `--game` | exits 2 |
 | invalid `--game` path | exits 1 with a diagnostic |
-| malformed `--map-center`, `--gui-state`, `--gui-pointer`, `--campaign-segment` | exit 2 |
+| malformed `--map-center`, `--gui-state`, `--gui-pointer`, `--campaign-segment`, `--scenario-row` | exit 2 |
 
 macOS: there is still no local macOS environment and the pinned `macos-latest` CI
 job has never run, because publishing the repository has not been approved. This

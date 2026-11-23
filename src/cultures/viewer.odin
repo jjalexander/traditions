@@ -263,6 +263,9 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		// A requested segment pins the board for deterministic captures.
 		viewer.gui.campaign_segment = min(viewer.gui_focus.campaign_segment, viewer.gui.campaign_button_count - 1)
 	}
+	if viewer.mode == .GUI && viewer.gui_loaded && viewer.gui_focus.scenario_row >= 0 && len(viewer.gui.scenarios) > 0 {
+		viewer.gui.scenario_selected = min(viewer.gui_focus.scenario_row, len(viewer.gui.scenarios) - 1)
+	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.TAB) {
 		// Inspection state: the board paints one declared campaign segment.
 		if viewer.gui.campaign_button_count > 0 {
@@ -299,7 +302,7 @@ draw_viewer_chrome :: proc(viewer: ^Viewer) {
 	} else if viewer.mode == .Sprites {
 		rl.DrawText("R/S remap   +/- scale", rl.GetScreenWidth() - 290, rl.GetScreenHeight() - 34, HUD_TEXT_SIZE, rl.LIGHTGRAY)
 	} else if viewer.mode == .GUI {
-		rl.DrawText("V Viking   S button state", rl.GetScreenWidth() - 260, rl.GetScreenHeight() - 34, HUD_TEXT_SIZE, rl.LIGHTGRAY)
+		rl.DrawText("Tab segment   Up/Down row   V Viking   S state", rl.GetScreenWidth() - 470, rl.GetScreenHeight() - 34, HUD_TEXT_SIZE, rl.LIGHTGRAY)
 	}
 	if rl.GetTime() < viewer.screenshot_message_until {
 		rl.DrawText("Capture saved under test-tmp/", rl.GetScreenWidth() - 280, 45, HUD_TEXT_SIZE, rl.LIME)

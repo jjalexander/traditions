@@ -596,3 +596,15 @@ scenario_text_skips_leading_control_bytes_and_titles_use_the_headline_size :: pr
 	testing.expect(t, !gui_font_is_headline("Papyrus16_NoBackground"))
 	testing.expect_value(t, gui_font_size("Headline", GUI_TITLE_TEXT_SIZE), 30)
 }
+
+@(test)
+listbox_scroll_keeps_the_selected_row_visible :: proc(t: ^testing.T) {
+	// Five rows fit: the first four selections stay at the top.
+	testing.expect_value(t, gui_listbox_first_row(0, 5), 0)
+	testing.expect_value(t, gui_listbox_first_row(4, 5), 0)
+	// The fifth selection scrolls by one row, and later selections follow it.
+	testing.expect_value(t, gui_listbox_first_row(5, 5), 1)
+	testing.expect_value(t, gui_listbox_first_row(12, 5), 8)
+	// Degenerate geometry does not divide or scroll.
+	testing.expect_value(t, gui_listbox_first_row(3, 0), 0)
+}

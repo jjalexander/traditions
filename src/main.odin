@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -40,7 +40,7 @@ main :: proc() {
 	check := false
 	smoke := cultures.Viewer_Smoke_Mode.None
 	focus := cultures.Map_Focus{}
-	gui_focus := cultures.Gui_Focus{forced_state = -1, campaign_segment = -1}
+	gui_focus := cultures.Gui_Focus{forced_state = -1, campaign_segment = -1, scenario_row = -1}
 
 	args := os.args[1:]
 	index := 0
@@ -107,6 +107,18 @@ main :: proc() {
 				os.exit(2)
 			}
 			gui_focus.campaign_segment = segment
+		case "--scenario-row":
+			index += 1
+			if index >= len(args) {
+				fmt.eprintln("--scenario-row expects a row index")
+				os.exit(2)
+			}
+			row, row_ok := strconv.parse_int(args[index])
+			if !row_ok || row < 0 || row > 4096 {
+				fmt.eprintln("--scenario-row expects a row index from 0 to 4096")
+				os.exit(2)
+			}
+			gui_focus.scenario_row = row
 		case "--map-zoom":
 			index += 1
 			if index >= len(args) {

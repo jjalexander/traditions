@@ -57,6 +57,8 @@ Gui_Focus :: struct {
 	// Inspection-only campaign board segment; negative keeps the first declared
 	// segment so captures and startup stay deterministic.
 	campaign_segment: int,
+	// Inspection-only scenario row; negative keeps the first row.
+	scenario_row: int,
 	screen:       string,
 }
 
@@ -682,8 +684,12 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 	delete(view.listbox_rows)
 	view.listbox_rows = make([dynamic]int, len(visible_rows), context.allocator)
 	copy(view.listbox_rows[:], visible_rows[:])
-	for i in 0 ..< min(visible, len(visible_rows)) {
-		row := &view.scenarios[visible_rows[i]]
+	// The selection is an index into the rows this screen shows, so it is clamped
+	// to the filtered list; scrolling then keeps it visible.
+	selected := clamp(view.scenario_selected, 0, max(0, len(visible_rows) - 1))
+	first_row := gui_listbox_first_row(selected, visible)
+	for i in 0 ..< min(visible, len(visible_rows) - first_row) {
+		row := &view.scenarios[visible_rows[first_row + i]]
 		row_rectangle := rl.Rectangle{
 			x = rectangle.x,
 			y = rectangle.y + first_offset + f32(i) * row_height,
@@ -693,10 +699,10 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 		// The selected row uses the orange ramp; every other row uses the white
 		// fill with a grey outline, matching the reference list.
 		style := GUI_LISTBOX_FONT_STYLE
-		if i == view.scenario_selected { style = GUI_LISTBOX_SELECTED_FONT_STYLE }
+		if first_row + i == selected { style = GUI_LISTBOX_SELECTED_FONT_STYLE }
 		draw_gui_text(row_font, style, row.name, row_rectangle, scale)
 	}
-	draw_gui_listbox_scrollbar(view, assets, rectangle, scale, len(visible_rows), visible)
+	draw_gui_listbox_scrollbar(view, assets, rectangle, scale, len(visible_rows), visible, first_row)
 }
 
 // gui_visible_scenarios lists the installed rows a listbox shows, in order. The
@@ -718,6 +724,12 @@ gui_scenario_text :: proc(text: string) -> string {
 		if text[index] >= 0x20 && text[index] != 0x7f { return text[index:] }
 	}
 	return ""
+}
+
+// gui_listbox_first_row is the scroll offset that keeps the selected row visible.
+gui_listbox_first_row :: proc(selected, visible: int) -> int {
+	if visible <= 0 || selected < visible { return 0 }
+	return selected - visible + 1
 }
 
 // gui_listbox_row_at_pointer resolves the hovered list row from the geometry the
@@ -802,7 +814,7 @@ draw_gui_wrapped_text :: proc(field: ^Definition_Field, text: string, rectangle:
 
 // draw_gui_listbox_scrollbar draws the track and thumb that the original list
 // draws beside the rows, with the thumb length following the visible fraction.
-draw_gui_listbox_scrollbar :: proc(view: ^Gui_View, assets: ^Render_Assets, rectangle: rl.Rectangle, scale: f32, rows, visible: int) {
+draw_gui_listbox_scrollbar :: proc(view: ^Gui_View, assets: ^Render_Assets, rectangle: rl.Rectangle, scale: f32, rows, visible, first_row: int) {
 	track_index, track_ok := gui_graphic(view, assets, GUI_SCROLLBAR_LIBRARY, GUI_SCROLLBAR_TRACK_SPRITE, GUI_SCROLLBAR_STYLE)
 	if !track_ok { return }
 	track := &view.graphics[track_index]
@@ -812,11 +824,16 @@ draw_gui_listbox_scrollbar :: proc(view: ^Gui_View, assets: ^Render_Assets, rect
 	thumb_index, thumb_ok := gui_graphic(view, assets, GUI_SCROLLBAR_LIBRARY, GUI_SCROLLBAR_THUMB_SPRITE, GUI_SCROLLBAR_STYLE)
 	if !thumb_ok { return }
 	thumb := &view.graphics[thumb_index]
-	// The thumb never exceeds the track and never shrinks below the grip art.
+	// The thumb never exceeds the track and never shrinks below the grip art; it
+	// travels with the first visible row.
 	length := f32(thumb.height)
+	travel := f32(0)
 	if rows > visible && visible > 0 {
 		length = max(f32(thumb.height) * f32(visible) / f32(rows), 8 * scale)
+		track_length := f32(track.height) * scale - length
+		travel = track_length * f32(first_row) / f32(max(1, rows - visible))
 	}
+	y += travel
 	rl.DrawTexturePro(
 		thumb.texture,
 		rl.Rectangle{0, 0, f32(thumb.texture.width), f32(thumb.texture.height)},
