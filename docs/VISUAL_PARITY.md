@@ -116,7 +116,7 @@ animated-sequence row remains **Partial** rather than being tuned by eye.
 | Landscape placements and frame ranges | all 51 supported maps | **Structural pass.** Every unique placement name resolves (7893 names, 0 unresolved). 6 `ambient wind`/`ambient water` elements declare empty libraries and are treated as sound-only ambient emitters, not missing artwork. 768 declarations point past their shadow library and are reported as `UNRESOLVED LANDSCAPE FRAMES` rather than clamped; see the shadow-range analysis below. |
 | Mission script objects (`StartPos`, `SetHouse`, `SetCreature`) | `data_m/c1_01_a.cif` and the settlement it places | **Structural pass for placement.** All 782 installed `SetHouse` placements resolve through `houses.cif`'s `TempLandscape` to a landscape element (0 unresolved), and all 8335 `SetCreature` placements resolve to a declared `CreatureType` and a walk animation (0 unresolved). Of the creatures, 6573 use the `100 + index` animal ids (179-196 maps to sections 79-96); `--check` prints that count so the inference stays visible. Houses and creatures are drawn with the same packed/shadow sprite rules as landscape placements, inside the shared depth order. No original settlement capture exists, so sprite selection, shadow frame and creature facing are inspected, not compared. |
 | Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) against an original in-game screenshot | **Pass for composition and colour, with one documented exception.** The settlement, coastline, water, dirt paths, cliffs, landscape placements and scripts line up with the original capture; local terrain windows agree in mean RGB (grass 98,86,43 vs 86,83,30; stone 81,81,29 vs 88,89,32; water 100,92,49 vs 99,95,53) while per-pixel differences stay near 40 because the original applies a slight vertical squash to the map that is deliberately **not** replicated (user-directed exception, see below). The original shows authored mud/rock boundary strips and no uncovered cell margins, which resolves the earlier margin-wedge question: the dark strips in our render are the same authored transition art. Deterministic counters for the default view: `transitions drawn/matched=260/2890, unmatched=74171, ambiguous=159, unsupported=0`. |
-| List, palette-button and board content | `Beginner Scenarios`, campaign `Select Mission` | **Partial by design.** Screen chrome, background, parchment frame, title and Viking match (title 14.30 / 13.75). Scenario names, the scrollbar, the parchment map thumbnail, the campaign map painting and its wrapped briefing caption come from scenario/campaign data, not from declared control artwork, and are not reproduced. |
+| List, palette-button and board content | `Beginner Scenarios`, campaign `Select Mission` | **Superseded by the campaign-menu pass below.** That entry described the engine before the singleplayer campaign menu pass. The Beginner Scenarios rows (installed `(for beginners)` texts in reference order), their highlight and the listbox scrollbar now render, and the campaign board paints a declared segment; the parchment map thumbnail, the runtime campaign marker and the campaign briefing caption remain runtime map/campaign data. See `In-scope screen checklist` for the measured state. |
 | Shadows | packed 8-bit and 32-bit paths | **Partial.** Encoding-2 RGB halving matches the demonstrated 32-bit path; the 8-bit shadow CDF table is implemented for the remapping path but has no side-by-side capture. |
 
 ## Mission script rendering (campaign 1, mission 01)
@@ -213,12 +213,12 @@ python tools/compare_captures.py test-tmp/gui-easy-map-original-800.png     test
 python tools/compare_captures.py test-tmp/gui-campaign-original-800.png     test-tmp/gui-campaign-current.png --region title:250,0,374,76     --region board:167,0,545,479
 ```
 
-`Beginner Scenarios`: overall mean absolute difference 15.58; the title plaque
-matches (14.30, bright coverage 2269 reference vs 2259 current) and so does the
-rock background, parchment frame and Viking. The list region differs (10.60) only
-because the original draws five scenario names, a scrollbar arrow and a map
-thumbnail inside the parchment; those are scenario data, not declared control
-artwork, and the viewer does not draw them.
+`Beginner Scenarios`: this was the engine state before the campaign-menu pass
+(overall 15.58; title 14.30, bright 2269 vs 2259). The list region differed then
+(10.60) because no rows, scrollbar or map thumbnail were drawn. The campaign-menu
+pass below now draws the installed beginner rows, the selected-row highlight and
+the listbox scrollbar (overall 12.39), and only the engraved map thumbnail inside
+the parchment stays runtime map imagery.
 
 `Select Mission`: overall 48.27; the title matches (13.75, bright 1937 vs 1935),
 while the board region differs (62.70, bright 11190 vs 1976) because the original
@@ -353,7 +353,7 @@ original glyph faces with raylib's built-in default font.
 | Screen | Declared content rendered | Comparison | Status |
 | --- | --- | --- | --- |
 | Singleplayer | background, Viking, title plaque, six menu buttons with hover/pressed artwork, shield ornaments, tooltip field | measured against the supplied capture (7.47 / 5.52%, title 29.93) | layout and artwork match; text shapes differ by design |
-| Select Campaign | title plaque, parchment board, one declared segment painting, six menu buttons, shield ornaments, back arrow | measured (6.12 / 4.14%, board 6.85) | layout, board artwork and palette match; the runtime segment marker and briefing caption are open |
+| Select Campaign | title plaque, parchment board, one declared segment painting, six menu buttons, shield ornaments, back arrow | measured (6.12 / 4.14%, board 6.85) | layout, board artwork and palette match; the runtime marker and briefing caption are recorded as runtime state, not drawn |
 | Beginner Scenarios / Select Easy Map | title plaque, parchment header panel, five installed beginner rows, selected-row highlight, listbox scrollbar, tooltip field, menu buttons | measured (12.39 / 11.92%, title 36.45) | rows, order, colours and pitch match; substituted glyphs are wider than the original face |
 | Load Game | background, Viking, title plaque, save-slot controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
 | Single Highscore | background, Viking, title plaque, highscore field/controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
@@ -481,7 +481,7 @@ Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):
 
 | Check | Result |
 | --- | --- |
-| `odin test src/cultures` | 93 tests pass |
+| `odin test src/cultures` | 94 tests pass |
 | optimised build | succeeds (Windows and Linux) |
 | `--check` | exits 0; GUI 36 screens/565 controls/25 layouts/60 sprite parts/208 palette references; maps 51 supported, 8 unsupported, 0 corrupt; missions 29 scripts, 0 unresolved houses/creatures |
 | `--smoke-test map` | exits 0; transitions drawn/matched 260/2890, unmatched 74171, ambiguous 159, unsupported 0 |
@@ -489,7 +489,8 @@ Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):
 | `--smoke-test gui` | exits 0; all 36 screens report `unresolved=0` |
 | missing `--game` | exits 2 |
 | invalid `--game` path | exits 1 with a diagnostic |
-| malformed `--map-center`, `--gui-state`, `--gui-pointer`, `--campaign-segment`, `--scenario-row` | exit 2 |
+| malformed `--map-center`, `--map-zoom`, `--gui-state`, `--gui-pointer`, `--campaign-segment`, `--scenario-row` | exit 2 (each checked individually) |
+| `--campaign-segment 0..12`, `--scenario-row 0..4` | distinct captures; larger row indices clamp to the last visible row |
 
 macOS is out of scope for this pass at the user's direction: no macOS host is
 available, the pinned `macos-latest` CI job has never run because publishing the
