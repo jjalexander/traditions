@@ -517,7 +517,7 @@ Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):
 
 | Check | Result |
 | --- | --- |
-| `odin test src/cultures` | 95 tests pass |
+| `odin test src/cultures` | 98 tests pass |
 | optimised build | succeeds (Windows and Linux) |
 | `--check` | exits 0; GUI 36 screens/565 controls/25 layouts/60 sprite parts/208 palette references; maps 51 supported, 8 unsupported, 0 corrupt; missions 29 scripts, 0 unresolved houses/creatures |
 | `--smoke-test map` | exits 0; transitions drawn/matched 260/2890, unmatched 74171, ambiguous 159, unsupported 0 |
@@ -539,7 +539,7 @@ claims macOS parity or macOS build success.
 | Criterion | Evidence | Status |
 | --- | --- | --- |
 | Screenshots 53-65 (Main Menu, Singleplayer, Tutorial) | measured 6.89 / 7.47 / 9.09 with the tutorial list at 4.60; tutorial rows 169/204/239 (35 px) | met |
-| Native builds and tests on the host, Linux build plus `--check` reproduce the counters | `odin test src/cultures` 95 tests pass; optimised Windows build; WSL Linux build; both `--check` runs print the same GUI/map/mission counters | met |
+| Native builds and tests on the host, Linux build plus `--check` reproduce the counters | `odin test src/cultures` 98 tests pass; optimised Windows build; WSL Linux build; both `--check` runs print the same GUI/map/mission counters | met |
 | Readers keep strict synthetic tests and corpus diagnostics | tests cover archive, PCX, BMP, packed/masked BMD, FNT, GUI/layout CIF, language tables, maps, animations, remaps, terrain; `--check` reports supported, unsupported and corrupt counts | met |
 | Interactive viewer shows the in-scope screens, navigates, cycles segments, moves rows with listbox scrolling | Left/Right screens, Tab segment, Up/Down row; `--campaign-segment 0..12` and `--scenario-row 0..4` write distinct clamped captures; `gui_listbox_first_row` is unit-tested | met |
 | Draws from installation palettes/remaps, layout artwork, background and Viking; all text from raylib's default font | per-state palettes and hover sprites verified by capture; no FNT glyphs are drawn for menu text | met |
@@ -548,6 +548,7 @@ claims macOS parity or macOS build success.
 | Parity checklist with measured overall and per-region results, substitution stated, runtime content stated | per-screen and per-region tables above; raylib-font substitution documented; board segments, marker and caption labelled runtime state | met |
 | Every listed difference carries an explicit reason | title/list residuals: substituted face and downscaled reference; header panel: runtime map image; marker and caption: runtime state; none is claimed as parity | met |
 | macOS | dropped at the user's direction for this pass | out of scope |
+| Focused menu mode | default set resolves Main Screen, Singleplayer Screen and Single Tutorial Screen from declared names; `--gui-all-screens` restores 36/36 screens; separators ignored in `--gui-screen` filters | met |
 
 Runtime-state items, recorded rather than guessed, as the objective allows:
 
