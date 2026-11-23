@@ -719,16 +719,17 @@ run_menu_flow_step :: proc(viewer: ^Viewer, frame: int) -> bool {
 	return true
 }
 
-// render_vsync_disabled is set by --no-vsync for benchmarking builds and runs.
-render_vsync_disabled: bool
+// render_vsync_enabled is set by --vsync, which presents in step with the display.
+render_vsync_enabled: bool
 
 run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}, gui_focus := Gui_Focus{forced_state = -1}) {
 	start_mode := initial_viewer_mode(smoke, focus)
-	// Interactive runs present in step with the display: without VSync a maximised window
-	// shows several frames per refresh and the visible result tears into bands of older
-	// art. Deterministic runs keep it off so the timing lines measure real cost.
+	// VSync stays off: the frame-rate HUD reports the real cost of a frame and the loop
+	// is elapsed-time based, so running faster than the display changes nothing about
+	// animation or input. --vsync opts into presentation in step with the display for
+	// players who prefer it.
 	flags := rl.ConfigFlags{.WINDOW_RESIZABLE}
-	if smoke == .None && !render_vsync_disabled { flags += {.VSYNC_HINT} }
+	if render_vsync_enabled && smoke == .None { flags += {.VSYNC_HINT} }
 	rl.SetConfigFlags(flags)
 	// GUI smoke captures use a window whose derived scale is exactly 1.0, so the
 	// recorded 800x600 viewport is pixel-exact instead of a 1.216x resample.
