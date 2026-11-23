@@ -133,6 +133,7 @@ viewer_center_map :: proc(viewer: ^Viewer) {
 	viewer_center_map_viewport(viewer, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
 }
 
+
 // viewer_center_map_viewport centres the camera for an explicit viewport, so the
 // game session can render into its own 800x600 target regardless of window size.
 viewer_center_map_viewport :: proc(viewer: ^Viewer, viewport_width, viewport_height: int) {

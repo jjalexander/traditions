@@ -479,6 +479,13 @@ map_cell_world :: proc(view: ^Map_View, x, y: int) -> Terrain_Point {
 	}
 }
 
+map_atlas_exists :: proc(view: ^Map_View, set_id: int) -> bool {
+	for atlas in view.atlases {
+		if atlas.set_id == set_id { return true }
+	}
+	return false
+}
+
 map_atlas :: proc(view: ^Map_View, assets: ^Render_Assets, set_id: int) -> (int, bool) {
 	for atlas, i in view.atlases {
 		if atlas.set_id == set_id { return i, atlas.texture.id != 0 }
@@ -573,6 +580,13 @@ map_triangle_visible :: proc(points: [3]rl.Vector2) -> bool {
 
 draw_terrain_triangle :: proc(view: ^Map_View, assets: ^Render_Assets, pattern: ^Pattern_Definition, triangle: Terrain_Triangle, positions: [3]rl.Vector2, vertices: [3]int, current_texture: ^u32, batch_open: ^bool) {
 	if !map_triangle_visible(positions) { return }
+	// Uploading an atlas texture must never happen between rlgl.Begin/End: it loses the
+	// batch state, which showed up as bands of foreign art on large windows.
+	if batch_open^ && !map_atlas_exists(view, pattern.set_id) {
+		rlgl.End()
+		batch_open^ = false
+		current_texture^ = 0
+	}
 	atlas_index, ok := map_atlas(view, assets, pattern.set_id)
 	if !ok { return }
 	atlas := &view.atlases[atlas_index]
@@ -612,6 +626,13 @@ map_pattern :: proc(view: ^Map_View, layer: []u8, cell: int) -> (^Pattern_Defini
 	return &view.terrain.patterns[index], true
 }
 
+// map_neighbour_cell resolves a neighbour that must be physically adjacent; it
+// reports false at the map border instead of wrapping to the opposite edge.
+map_neighbour_cell :: proc(columns, rows, column, row: int) -> (int, bool) {
+	if column < 0 || column >= columns || row < 0 || row >= rows { return -1, false }
+	return row * columns + column, true
+}
+
 map_wrapped_cell :: proc(columns, rows, column, row: int) -> int {
 	if columns <= 0 || rows <= 0 { return -1 }
 	wrapped_column := (column % columns + columns) % columns
@@ -624,6 +645,11 @@ draw_terrain_transition_fan :: proc(view: ^Map_View, assets: ^Render_Assets, def
 	if !ok { return false }
 	positions := map_screen_triangle(fan, camera)
 	if !map_triangle_visible(positions) { return false }
+	if batch_open^ && !map_atlas_exists(view, definition.set_id) {
+		rlgl.End()
+		batch_open^ = false
+		current_texture^ = 0
+	}
 	atlas_index, atlas_ok := map_atlas(view, assets, definition.set_id)
 	if !atlas_ok { return false }
 	atlas := &view.atlases[atlas_index]
@@ -708,6 +734,10 @@ draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_C
 	// elevation offsets and transition strips.
 	row_min, row_max, column_min, column_max := visible_cell_range(camera, columns, rows)
 	view.batch_vertices = 0
+	for pattern_index in view.pattern_indices {
+		if pattern_index < 0 || pattern_index >= len(view.terrain.patterns) { continue }
+		_, _ = map_atlas(view, assets, view.terrain.patterns[pattern_index].set_id)
+	}
 	for row in row_min ..< row_max {
 		offset := row % 2
 		for column in column_min ..< column_max {
@@ -738,15 +768,18 @@ draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_C
 			}
 			// The executable's six directed lookups are not interchangeable:
 			// A blends same-cell/below/left B; B blends above/right/same-cell A.
-			below_b := map_wrapped_cell(columns, rows, column + offset - 1, row + 1)
-			left_b := map_wrapped_cell(columns, rows, column - 1, row)
-			above_a := map_wrapped_cell(columns, rows, column + offset, row - 1)
-			right_a := map_wrapped_cell(columns, rows, column + 1, row)
+			// Neighbours are only taken when they are actually adjacent: wrapping a
+			// lookup at the map border builds a fan between opposite edges, which was
+			// drawing stretched bands of atlas art across the whole view.
+			below_b, has_below := map_neighbour_cell(columns, rows, column + offset - 1, row + 1)
+			left_b, has_left := map_neighbour_cell(columns, rows, column - 1, row)
+			above_a, has_above := map_neighbour_cell(columns, rows, column + offset, row - 1)
+			right_a, has_right := map_neighbour_cell(columns, rows, column + 1, row)
 			draw_directed_terrain_transition(view, assets, view.patterns_a, cell, view.patterns_b, cell, .A, 0, outer_a, vertices_a, camera, &current_texture, &batch_open)
-			draw_directed_terrain_transition(view, assets, view.patterns_a, cell, view.patterns_b, below_b, .A, 1, outer_a, vertices_a, camera, &current_texture, &batch_open)
-			draw_directed_terrain_transition(view, assets, view.patterns_a, cell, view.patterns_b, left_b, .A, 2, outer_a, vertices_a, camera, &current_texture, &batch_open)
-			draw_directed_terrain_transition(view, assets, view.patterns_b, cell, view.patterns_a, above_a, .B, 0, outer_b, vertices_b, camera, &current_texture, &batch_open)
-			draw_directed_terrain_transition(view, assets, view.patterns_b, cell, view.patterns_a, right_a, .B, 1, outer_b, vertices_b, camera, &current_texture, &batch_open)
+			if has_below { draw_directed_terrain_transition(view, assets, view.patterns_a, cell, view.patterns_b, below_b, .A, 1, outer_a, vertices_a, camera, &current_texture, &batch_open) }
+			if has_left { draw_directed_terrain_transition(view, assets, view.patterns_a, cell, view.patterns_b, left_b, .A, 2, outer_a, vertices_a, camera, &current_texture, &batch_open) }
+			if has_above { draw_directed_terrain_transition(view, assets, view.patterns_b, cell, view.patterns_a, above_a, .B, 0, outer_b, vertices_b, camera, &current_texture, &batch_open) }
+			if has_right { draw_directed_terrain_transition(view, assets, view.patterns_b, cell, view.patterns_a, right_a, .B, 1, outer_b, vertices_b, camera, &current_texture, &batch_open) }
 			draw_directed_terrain_transition(view, assets, view.patterns_b, cell, view.patterns_a, cell, .B, 2, outer_b, vertices_b, camera, &current_texture, &batch_open)
 		}
 	}
@@ -772,6 +805,9 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 		return len(view.textures) - 1, false
 	}
 	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
+	// Creating a texture while raylib has geometry queued leaves the batch with the
+	// wrong binding, which painted bands of foreign art during interactive panning.
+	rlgl.DrawRenderBatchActive()
 	texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
 	entry := Map_Texture{
 		element = element_index, frame = frame, shadow = shadow, texture = texture,
@@ -1055,6 +1091,7 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 		return len(view.textures) - 1, false
 	}
 	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
+	rlgl.DrawRenderBatchActive()
 	texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
 	append(&view.textures, Map_Texture{
 		element = cache_key.element,
