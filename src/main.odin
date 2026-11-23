@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -40,7 +40,7 @@ main :: proc() {
 	check := false
 	smoke := cultures.Viewer_Smoke_Mode.None
 	focus := cultures.Map_Focus{}
-	gui_focus := cultures.Gui_Focus{forced_state = -1}
+	gui_focus := cultures.Gui_Focus{forced_state = -1, campaign_segment = -1}
 
 	args := os.args[1:]
 	index := 0
@@ -95,6 +95,18 @@ main :: proc() {
 				os.exit(2)
 			}
 			gui_focus.forced_state = state
+		case "--campaign-segment":
+			index += 1
+			if index >= len(args) {
+				fmt.eprintln("--campaign-segment expects the declared segment index")
+				os.exit(2)
+			}
+			segment, segment_ok := strconv.parse_int(args[index])
+			if !segment_ok || segment < 0 || segment > 64 {
+				fmt.eprintln("--campaign-segment expects a segment index from 0 to 64")
+				os.exit(2)
+			}
+			gui_focus.campaign_segment = segment
 		case "--map-zoom":
 			index += 1
 			if index >= len(args) {

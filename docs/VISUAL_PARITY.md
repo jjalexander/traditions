@@ -377,6 +377,13 @@ capture ("Greenland. Before the ship can put to sea...") does not appear in any
 installed `data_m/c1_txt/c1_fhll/text_*.txt` briefing body, so its selection is
 campaign runtime state that has not been derived yet.
 
+Each declared campaign segment paints its own board fragment:
+`--campaign-segment 0..12` writes a distinct capture for every segment (checked by
+digest), all with `unresolved=0`. The original accumulates the fragments that
+campaign progress has revealed, so the supplied capture shows more of the map
+than a fresh campaign; the viewer therefore paints exactly one declared segment
+as inspection state and never infers which segments are unlocked.
+
 The parchment header panel at the top-left of the Beginner Scenarios screen is
 drawn from its declared artwork (`gui_rahmen_packed.bmd` sprite 22 through the
 `MapBox` palette); the engraved map inside it is runtime map imagery of the
@@ -410,7 +417,7 @@ Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):
 | `--smoke-test gui` | exits 0; all 36 screens report `unresolved=0` |
 | missing `--game` | exits 2 |
 | invalid `--game` path | exits 1 with a diagnostic |
-| malformed `--map-center`, `--gui-state`, `--gui-pointer` | exit 2 |
+| malformed `--map-center`, `--gui-state`, `--gui-pointer`, `--campaign-segment` | exit 2 |
 
 macOS: there is still no local macOS environment and the pinned `macos-latest` CI
 job has never run, because publishing the repository has not been approved. This

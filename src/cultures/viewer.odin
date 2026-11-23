@@ -259,6 +259,10 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.V) {
 		select_gui_viking_sequence(&viewer.gui, gui_next_viking_sequence(viewer.gui.viking_kind))
 	}
+	if viewer.mode == .GUI && viewer.gui_loaded && viewer.gui_focus.campaign_segment >= 0 && viewer.gui.campaign_button_count > 0 {
+		// A requested segment pins the board for deterministic captures.
+		viewer.gui.campaign_segment = min(viewer.gui_focus.campaign_segment, viewer.gui.campaign_button_count - 1)
+	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.TAB) {
 		// Inspection state: the board paints one declared campaign segment.
 		if viewer.gui.campaign_button_count > 0 {

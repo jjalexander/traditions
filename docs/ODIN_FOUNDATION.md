@@ -83,10 +83,12 @@ The viewer has three modes and a deterministic capture path:
 
 `--smoke-test map|sprites|gui` renders settled frames, writes captures, and
 exits with destructors run; GUI mode also prints `unresolved=<n>` per screen.
-Three options make GUI parity captures reproducible without a live pointer:
+Four options make GUI parity captures reproducible without a live pointer:
 `--gui-screen NAME` selects one screen by name substring, `--gui-pointer X,Y`
 fixes the pointer at viewport coordinates so per-control hover artwork is
-recorded deterministically, and `--gui-state 0-4` forces one artwork state.
+recorded deterministically, `--gui-state 0-4` forces one artwork state, and
+`--campaign-segment N` pins the Select Campaign board to one declared segment
+(the 13 segment paintings each produce a distinct capture).
 A focused run writes `test-tmp/viewer-gui-focus.png` and prints
 `SMOKE GUI FOCUS <screen> state=<n> pointer=<x,y> unresolved=<n>`; malformed
 values exit with status 2.

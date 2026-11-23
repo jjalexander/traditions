@@ -54,6 +54,9 @@ Gui_Focus :: struct {
 	has_pointer:  bool,
 	pointer:      rl.Vector2,
 	forced_state: int,
+	// Inspection-only campaign board segment; negative keeps the first declared
+	// segment so captures and startup stay deterministic.
+	campaign_segment: int,
 	screen:       string,
 }
 
@@ -855,6 +858,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 		// segment is viewer inspection state, so only that painting is drawn.
 		if palette_ordinal == view.campaign_segment {
 			if library, sprite, ok := gui_palette_button(field); ok {
+				fmt.printfln("SEGMENT ordinal=%d sprite=%d lib=%s", palette_ordinal, sprite, library)
 				index, loaded := gui_graphic(view, assets, library, sprite, graphics_style)
 				// Segment fragments are positioned on the board by their signed
 				// hotspot, exactly like the custom-field title/board sprites.
