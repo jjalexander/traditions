@@ -15,6 +15,13 @@ MAP_LANDSCAPE_PATH :: "data_v/ve_graphics/landscape/landscapedefs.cif"
 MAP_HALF_WIDTH :: f32(TERRAIN_HALF_WIDTH)
 MAP_HALF_HEIGHT :: f32(TERRAIN_HALF_HEIGHT)
 
+// Texture cache key: one GPU texture per element/creature, frame and shadow variant.
+Map_Texture_Key :: struct {
+	element: int,
+	frame:   int,
+	shadow:  bool,
+}
+
 Map_Texture :: struct {
 	element: int,
 	frame: int,
@@ -43,6 +50,7 @@ Map_View :: struct {
 	pattern_indices: []int,
 	atlases: [dynamic]Map_Atlas,
 	textures: [dynamic]Map_Texture,
+	texture_index: map[Map_Texture_Key]int,
 	// Names of visual libraries that are not installed, so a missing library is not
 	// re-searched in the archive for every sprite that references it.
 	missing_libraries: [dynamic]string,
@@ -286,6 +294,7 @@ destroy_map_view :: proc(view: ^Map_View) {
 	delete(view.mission_houses)
 	for &entry in view.textures { unload_texture(&entry.texture) }
 	delete(view.textures)
+	delete(view.texture_index)
 	for &atlas in view.atlases { unload_texture(&atlas.texture) }
 	delete(view.atlases)
 	delete(view.order)
@@ -721,10 +730,9 @@ draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_C
 }
 
 landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index, frame: int, shadow: bool) -> (int, bool) {
-	for cached, i in view.textures {
-		if cached.element == element_index && cached.frame == frame && cached.shadow == shadow {
-			return i, cached.texture.id != 0
-		}
+	key := Map_Texture_Key{element = element_index, frame = frame, shadow = shadow}
+	if cached, found := view.texture_index[key]; found {
+		return cached, view.textures[cached].texture.id != 0
 	}
 	element := &view.landscape.elements[element_index]
 	reference := element.packed_library
@@ -732,6 +740,7 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 	library_index, found, decode_error := map_find_animation_library(view, assets, reference)
 	if decode_error != .None || !found || frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
 		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
+		view.texture_index[key] = len(view.textures) - 1
 		view.unresolved_frames += 1
 		return len(view.textures) - 1, false
 	}
@@ -743,6 +752,7 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 		width = sprite.width, height = sprite.height,
 	}
 	append(&view.textures, entry)
+	view.texture_index[key] = len(view.textures) - 1
 	return len(view.textures) - 1, texture.id != 0
 }
 
@@ -972,11 +982,9 @@ draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: 
 // animation, with the creature type's default remap. This is presentation only:
 // positions, facing and animation state are not simulated.
 creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, frame: int, shadow: bool) -> (int, bool) {
-	key := CREATURE_TEXTURE_BASE + draw_index
-	for cached, i in view.textures {
-		if cached.element == key && cached.frame == frame && cached.shadow == shadow {
-			return i, cached.texture.id != 0
-		}
+	cache_key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = frame, shadow = shadow}
+	if cached, found := view.texture_index[cache_key]; found {
+		return cached, view.textures[cached].texture.id != 0
 	}
 	draw := &view.mission_creature_draws[draw_index]
 	animation := &view.animations.animations[draw.animation]
@@ -984,14 +992,15 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 	if shadow { library_name = animation.shadow_bob_library }
 	library_index, found, decode_error := map_find_animation_library(view, assets, library_name)
 	if decode_error != .None || !found || frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
-		append(&view.textures, Map_Texture{element = key, frame = frame, shadow = shadow})
+		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
+		view.texture_index[cache_key] = len(view.textures) - 1
 		view.unresolved_frames += 1
 		return len(view.textures) - 1, false
 	}
 	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
 	texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
 	append(&view.textures, Map_Texture{
-		element = key,
+		element = cache_key.element,
 		frame = frame,
 		shadow = shadow,
 		texture = texture,
@@ -999,6 +1008,7 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 		width = sprite.width,
 		height = sprite.height,
 	})
+	view.texture_index[cache_key] = len(view.textures) - 1
 	return len(view.textures) - 1, texture.id != 0
 }
 

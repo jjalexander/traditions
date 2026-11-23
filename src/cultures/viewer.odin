@@ -259,9 +259,18 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 			index := viewer.map_view.used_elements[viewer.loading_element]
 			element := &viewer.map_view.landscape.elements[index]
 			if element.has_graphics {
-				_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_bob, false)
+				// Every animation frame is uploaded here: uploading them lazily made the
+				// first frame after each 71 ms tick pay for dozens of textures at once,
+				// which is what dropped the frame rate during play.
+				frames := clamp(element.elements, 1, 32)
+				for frame in 0 ..< frames {
+					_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_bob + frame, false)
+				}
 				if landscape_shadow_sprites(&viewer.map_view, &viewer.assets, index) > 0 {
-					_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_shadow_bob, true)
+					shadow_frames := clamp(element.elements, 1, 32)
+					for frame in 0 ..< shadow_frames {
+						_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_shadow_bob + frame, true)
+					}
 				}
 			}
 			viewer.loading_element += 1
