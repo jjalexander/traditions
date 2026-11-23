@@ -115,9 +115,12 @@ any time.
 
 The window runs without VSync and without a frame-rate cap (`SetTargetFPS(0)`), so the
 frame-rate HUD shows the real render cost; the loop is elapsed-time based, so running
-faster than the display does not change animation or input behaviour. Rendering faster
-than the display means a maximised window can show bands of earlier frames (plain
-tearing, not corrupt art); `--vsync` opts into presenting in step with the display for
+faster than the display does not change animation or input behaviour.
+
+Each frame is composed into a window-sized `frame_layer` render texture and reaches the
+display through one blit (`frame_begin`/`frame_present`). Composing off-screen keeps a
+long frame from being presented half-finished, which is what made a maximised window show
+bands of earlier frames. `--vsync` additionally presents in step with the display for
 players who prefer a tear-free picture over the true frame cost.
 
 The frame rate is shown in a small top-right HUD during interactive runs (menus,
