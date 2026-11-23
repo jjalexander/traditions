@@ -419,6 +419,10 @@ gui_bitmap_buttons_select_declared_per_state_artwork :: proc(t: ^testing.T) {
 gui_button_state_follows_pointer_and_forced_inspection :: proc(t: ^testing.T) {
 	// Inside 100,200 60x40: hover; outside or on the far edge: normal.
 	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 130, 220, 0), 1)
+	// A held pointer button selects the pressed artwork, and leaving the control
+	// drops back to the ordinary frame even while the button is held.
+	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 130, 220, 0, true), 2)
+	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 90, 220, 0, true), 0)
 	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 99, 220, 0), 0)
 	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 160, 220, 0), 0)
 	testing.expect_value(t, gui_control_state_for_pointer(100, 200, 60, 40, 130, 240, 0), 0)

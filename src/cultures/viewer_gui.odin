@@ -64,6 +64,7 @@ Gui_View :: struct {
 	control_state: int,
 	pointer_enabled: bool,
 	pointer: rl.Vector2,
+	pointer_down: bool,
 	// The GUI is composed at its declared resolution and then blitted to the
 	// window, matching the original 800x600 display path: fractional window
 	// scales filter the finished screen instead of re-rasterising every glyph
@@ -478,7 +479,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 		if len(field.args) >= 11 {
 			pointer := view.pointer
 			if !view.pointer_enabled { pointer = rl.Vector2{-1, -1} }
-			state := gui_control_state_for_pointer(rectangle.x, rectangle.y, rectangle.width, rectangle.height, pointer.x, pointer.y, view.control_state)
+			state := gui_control_state_for_pointer(rectangle.x, rectangle.y, rectangle.width, rectangle.height, pointer.x, pointer.y, view.control_state, view.pointer_down)
 			sprite, ok := gui_bitmap_button_sprite(field, state)
 			if !ok { sprite, ok = definition_integer(field.args[10]) }
 			if ok {

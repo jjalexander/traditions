@@ -261,10 +261,15 @@ gui_bitmap_button_sprite :: proc(field: ^Definition_Field, state: int) -> (int, 
 // Pointer hover only selects the control's declared hover artwork. A forced
 // inspection state takes precedence, and a disabled pointer (negative
 // coordinates) keeps deterministic captures on the normal state.
-gui_control_state_for_pointer :: proc(x, y, width, height, pointer_x, pointer_y: f32, forced: int) -> int {
+// gui_control_state_for_pointer selects the ordinary, hover or pressed artwork.
+// Bitmap buttons declare five sprite ids whose installed pattern is symmetric
+// (for example 7, 8, 9, 8, 7), which fixes the order ordinary, hover, pressed
+// followed by the two return states. `forced` keeps the inspection key and the
+// deterministic captures working; `pressed` is the held pointer button.
+gui_control_state_for_pointer :: proc(x, y, width, height, pointer_x, pointer_y: f32, forced: int, pressed := false) -> int {
 	if forced > 0 { return forced }
 	if width <= 0 || height <= 0 { return 0 }
-	if pointer_x >= x && pointer_x < x + width && pointer_y >= y && pointer_y < y + height { return 1 }
+	if pointer_x >= x && pointer_x < x + width && pointer_y >= y && pointer_y < y + height { return pressed ? 2 : 1 }
 	return 0
 }
 

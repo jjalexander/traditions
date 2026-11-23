@@ -9,7 +9,7 @@ The installation has 56 `.map` entries: 45 in `data_m.lib` and 11 editor macro m
 - 51 maps use the version 11 or 12 chunked format below.
 - All 457 compressed layers in those maps pass decoding, decoded-size and exact-stream-consumption checks.
 - All 48 `nall` chunks parse to 1,445,703 landscape placements with valid name IDs and in-bounds coordinates.
-- Five version 6 legacy editor macro maps (`berg.map`, `berg_ol.map`, `berg_or.map`, `berg_ul.map`, `berg_ur.map`) use another layout. They are deliberately skipped, not misdecoded.
+- Five version 6 legacy editor macro maps (`berg.map`, `berg_ol.map`, `berg_or.map`, `berg_ul.map`, `berg_ur.map`) use another layout. They are deliberately skipped, not misdecoded; `--check` reports each one with its detected version.
 
 ## Header and chunk framing
 

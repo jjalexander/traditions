@@ -687,12 +687,24 @@ landscape_position :: proc(view: ^Map_View, placement: ^Landscape_Placement, cam
 	return rl.Vector2{wx * camera.zoom + camera.x, wy * camera.zoom + camera.y + 74}
 }
 
+// landscape_animation_frame converts elapsed seconds to the landscape animation
+// frame counter. Frames advance on the original 71 ms animation clock.
+landscape_animation_frame :: proc(time: f64) -> int {
+	if time <= 0 { return 0 }
+	return int(time / ANIMATION_FRAME_SECONDS)
+}
+
+// landscape_frame selects the sprite for one element, wrapping modulo the
+// element's declared frame count. Elements without frames keep their first bob.
+landscape_frame :: proc(animation_frame, first_bob, elements: int) -> int {
+	if elements <= 0 { return first_bob }
+	return first_bob + animation_frame % elements
+}
+
 draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, time: f64) {
 	view.unresolved_names = 0
 	view.unresolved_frames = 0
-	// Landscape frames advance on the original animation timer, the same 71 ms
-	// cadence the GUI sequences use.
-	frame_clock := int(time / ANIMATION_FRAME_SECONDS)
+	frame_clock := landscape_animation_frame(time)
 	for draw in view.world_draws {
 		switch draw.kind {
 		case .Landscape:
@@ -720,8 +732,8 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	   position.y < -350 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 350 * camera.zoom {
 		return
 	}
-	frame := element.first_bob + frame_clock % element.elements
-	shadow_frame := element.first_shadow_bob + frame_clock % element.elements
+	frame := landscape_frame(frame_clock, element.first_bob, element.elements)
+	shadow_frame := landscape_frame(frame_clock, element.first_shadow_bob, element.elements)
 	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, element)) {
 		cached_shadow, shadow_ok := landscape_texture(view, assets, element_index, shadow_frame, true)
 		if shadow_ok {

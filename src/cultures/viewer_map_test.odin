@@ -120,3 +120,21 @@ world_draws_sort_by_depth_then_column_keeping_ties_stable :: proc(t: ^testing.T)
 	testing.expect_value(t, draws[2].kind, World_Draw_Kind.Landscape)
 	testing.expect_value(t, draws[4].kind, World_Draw_Kind.Creature)
 }
+
+@(test)
+landscape_frames_advance_on_the_animation_clock :: proc(t: ^testing.T) {
+	testing.expect_value(t, ANIMATION_FRAME_SECONDS, 0.071)
+	testing.expect_value(t, landscape_animation_frame(0), 0)
+	testing.expect_value(t, landscape_animation_frame(-1), 0)
+	testing.expect_value(t, landscape_animation_frame(0.070), 0)
+	testing.expect_value(t, landscape_animation_frame(0.071), 1)
+	testing.expect_value(t, landscape_animation_frame(0.142), 2)
+
+	// Frames wrap inside the element's declared count and keep the base bob.
+	testing.expect_value(t, landscape_frame(0, 12, 4), 12)
+	testing.expect_value(t, landscape_frame(3, 12, 4), 15)
+	testing.expect_value(t, landscape_frame(4, 12, 4), 12)
+	testing.expect_value(t, landscape_frame(9, 12, 4), 13)
+	// No declared frames leaves the first bob unchanged.
+	testing.expect_value(t, landscape_frame(9, 12, 0), 12)
+}

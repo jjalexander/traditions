@@ -164,6 +164,7 @@ viewer_set_mode :: proc(viewer: ^Viewer, mode: Viewer_Mode) {
 		}
 		// Deterministic smoke captures keep every control in its normal state.
 		viewer.gui.pointer_enabled = viewer.gui_hover_enabled
+		viewer.gui.pointer_down = viewer.gui_hover_enabled && rl.IsMouseButtonDown(.LEFT)
 	}
 }
 

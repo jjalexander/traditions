@@ -111,7 +111,13 @@ Map families: 13 campaign missions, 12 free, 17 multiplayer, 2 scenarios, 2 isla
 Maps: 51 supported, 457 compressed layers, 1445703 landscape placements; 8 unsupported; 0 corrupt; 574 entries in other/unexamined formats
 Map landscapes: 7893 resolved names, 0 unresolved names, 768 out-of-range frame references
 Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures (8335 drawable, 6573 using the 100+index animal ids, 0 unmapped, 0 unresolved), 2678 unmodelled script commands
+Other formats: 224 .txt 223 .mp3 102 .wav 22 .sal 2 .dat 1 .exe
 ```
+
+Unsupported entries name their reason, including the legacy map version
+(`unsupported map version 6 requires further analysis` for the five
+`data_v/ve_edit/macromaps` files), and entries without a reader are grouped by
+extension instead of being counted as examined.
 
 `docs/VISUAL_PARITY.md` records which comparisons have actually been made
 against the original game and which remain open.

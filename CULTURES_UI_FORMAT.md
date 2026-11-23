@@ -154,14 +154,30 @@ the region for pointer hover but does not paint the figure. `MoorH` is the only
 installed custom field of this kind and is listed explicitly instead of being
 matched by a geometric heuristic.
 
+## Bitmap-button states
+
+`GUI_BITMAPBUTTON` and `GUI_BITMAPBUTTON_O` controls carry the text and tooltip
+ids followed by five sprite ids (`GUI_BITMAP_SPRITE_ARGUMENT = 10`,
+`GUI_BITMAP_STATE_COUNT = 5`). The installed five-id groups are symmetric, for
+example 7, 8, 9, 8, 7 for `MainMenu Multi` and 1, 2, 3, 2, 1 for the first
+ornament, which fixes the order: ordinary, hovered, pressed, then the two
+return states. The viewer selects the ordinary frame normally, the hovered frame
+while the pointer is inside the control, and the pressed frame while a pointer
+button is held inside it. Forcing a state with the inspection key still works
+and deterministic captures keep the ordinary frame.
+
+Mapping the repeated per-style palette records to those states is still
+unverified: every control currently resolves pixels through the first record of
+its style.
+
 ## Remaining unknowns
 
 - Runtime meaning of every control argument beyond the validated geometry,
   layout, and style references.
 - The short layout part's integer and the signed fifth full-part value.
 - Declared-height composition and hotspot placement.
-- Mapping control states (normal, hover, pressed, disabled) to the repeated
-  per-style palette records.
+- Mapping the repeated per-style palette records to ordinary/hover/pressed
+  states (sprite selection is evidenced, palette selection is not).
 - Nine-part stretching/tiling and original hit-testing or focus behavior.
 - Text-manager indices, localized string loading, and font glyph/color mapping.
 - Exact screen appearance and interaction compared with the original renderer.

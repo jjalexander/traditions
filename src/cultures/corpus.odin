@@ -95,6 +95,30 @@ extension_is :: proc(name, extension: string) -> bool {
 	return true
 }
 
+// corpus_extension returns the lowercase extension including the dot, used to
+// group entries whose formats have no reader yet. It never claims semantics.
+Corpus_Extension_Count :: struct {
+	extension: string,
+	count:     int,
+}
+
+corpus_extension :: proc(name: string) -> string {
+	dot := -1
+	for c, i in name {
+		if c == '.' { dot = i }
+		if c == '/' || c == '\\' { dot = -1 }
+	}
+	if dot < 0 || dot + 1 >= len(name) { return "(no extension)" }
+	extension := name[dot:]
+	buffer := make([]u8, len(extension), context.temp_allocator)
+	for c, i in extension {
+		lower := c
+		if c >= 'A' && c <= 'Z' { lower = c + 32 }
+		buffer[i] = u8(lower)
+	}
+	return string(buffer)
+}
+
 corpus_unsupported :: proc(stats: ^Corpus_Stats, name, reason: string) {
 	stats.unsupported_files += 1
 	fmt.printfln("UNSUPPORTED %s: %s", name, reason)
@@ -107,6 +131,8 @@ corpus_corrupt :: proc(stats: ^Corpus_Stats, name: string, error: $E) {
 
 check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 	stats: Corpus_Stats
+	other_extensions := make(map[string]int)
+	defer delete(other_extensions)
 	for path in installation.archive_paths {
 		archive, archive_error := load_archive(path)
 		if archive_error != .None {
@@ -206,7 +232,11 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 			case extension_is(entry.name, ".map"):
 				parsed, error := parse_map(contents)
 				if error == .Unsupported_Version {
-					corpus_unsupported(&stats, entry.name, "legacy map version requires further analysis")
+					reason := "legacy map version requires further analysis"
+					if len(contents) >= 2 {
+						reason = fmt.tprintf("unsupported map version %d requires further analysis", read_u16(contents, 0))
+					}
+					corpus_unsupported(&stats, entry.name, reason)
 				} else if error != .None {
 					corpus_corrupt(&stats, entry.name, error)
 				} else {
@@ -238,6 +268,7 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 			case:
 				// Do not claim to have examined formats for which no reader exists.
 				stats.other_entries += 1
+				other_extensions[corpus_extension(entry.name)] += 1
 			}
 		}
 	}
@@ -286,5 +317,28 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 		stats.map_files, stats.map_layers, stats.map_placements, stats.unsupported_files,
 		stats.corrupt_files, stats.other_entries,
 	)
+	if len(other_extensions) > 0 {
+		groups := make([dynamic]Corpus_Extension_Count, context.temp_allocator)
+		for extension, count in other_extensions {
+			append(&groups, Corpus_Extension_Count{extension = extension, count = count})
+		}
+		// Largest groups first, then by name so the line is stable.
+		for i in 1 ..< len(groups) {
+			value := groups[i]
+			j := i
+			for j > 0 {
+				a := groups[j - 1]
+				if a.count > value.count || (a.count == value.count && a.extension < value.extension) { break }
+				groups[j] = groups[j - 1]
+				j -= 1
+			}
+			groups[j] = value
+		}
+		fmt.printf("Other formats:")
+		for group in groups {
+			fmt.printf(" %d %s", group.count, group.extension)
+		}
+		fmt.println()
+	}
 	return stats, stats.corrupt_files == 0
 }
