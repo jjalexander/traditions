@@ -55,6 +55,9 @@ main :: proc() {
 					}
 					fmt.printf("]")
 				}
+				if field.key == "GUI_PALETTEBUTTON" || field.key == "GUI_LISTBOX" {
+					fmt.printf(" args=%v", field.args)
+				}
 				if len(field.args) > 5 {
 					x, x_ok := traditions.definition_integer(field.args[2])
 					y, y_ok := traditions.definition_integer(field.args[3])

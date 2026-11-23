@@ -24,7 +24,7 @@ git, so generated images never enter source control.
 | `shadow_ranges.odin` | Lists landscape elements whose declared shadow range exceeds the masked library, together with how many placements are reachable in the installed maps. |
 | `atlas_dump.odin` | Writes terrain/transition atlas PCX files as PPM with palette index zero shown as magenta, exposing authored margins (`[set-id ...]`). |
 | `palette_dump.odin` | Prints a PCX's 256-entry palette and writes its raster as PPM (`--archive` selects the library). |
-| `gui_report.odin` | Parsed GUI declaration: manager singletons, style palette/remap records in declaration order, screens with their controls, sprites, text ids, and the layout part summary. Optional screen-name filter. |
+| `gui_report.odin` | Parsed GUI declaration: manager singletons, style palette/remap records in declaration order, screens with their controls, sprites, text ids, control rectangles, full listbox/palette-button arguments, and the layout part summary. Optional screen-name filter. |
 | `sprite_sheet.odin` | Writes a BMD sprite range as PPM with either a named palette PCX or a grey ramp (`--library`, `--palette`, `--archive`, `first-last`). |
 
 Examples used while establishing the campaign-mission view:
