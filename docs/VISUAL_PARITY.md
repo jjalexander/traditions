@@ -41,7 +41,7 @@ diagnostic captures referenced below live under `test-tmp/`, which git ignores.
 | Fonts (`Font8/10/16/20/24`) | title and button text | **Pass for metrics and colour**; per-glyph kerning beyond the width-plus-one rule is not separately compared. |
 | Landscape placements and frame ranges | all 51 supported maps | **Structural pass.** Every unique placement name resolves (7893 names, 0 unresolved). 6 `ambient wind`/`ambient water` elements declare empty libraries and are treated as sound-only ambient emitters, not missing artwork. 768 declarations point past their shadow library and are reported as `UNRESOLVED LANDSCAPE FRAMES` rather than clamped; see the shadow-range analysis below. |
 | Mission script objects (`StartPos`, `SetHouse`, `SetCreature`) | `data_m/c1_01_a.cif` and the settlement it places | **Structural pass for placement.** All 782 installed `SetHouse` placements resolve through `houses.cif`'s `TempLandscape` to a landscape element (0 unresolved), and all 8335 `SetCreature` placements resolve to a declared `CreatureType` and a walk animation (0 unresolved). Of the creatures, 6573 use the `100 + index` animal ids (179-196 maps to sections 79-96); `--check` prints that count so the inference stays visible. Houses and creatures are drawn with the same packed/shadow sprite rules as landscape placements, inside the shared depth order. No original settlement capture exists, so sprite selection, shadow frame and creature facing are inspected, not compared. |
-| Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) | **Blocked for colour/edge parity.** No original in-game terrain frame exists, so this is inspected for structural plausibility only. Established while inspecting: terrain cells leave no uncovered regions (a magenta clear-colour probe through the whole viewport produced zero magenta pixels), source-alpha blending is active, and the terrain/transition atlases place magenta and near-black margin art inside each 48x48 cell, so cell edges currently show dark margin wedges. Whether the original crops those margins, keys them out, or draws a wider hexagon cannot be decided without a reference frame. Deterministic counters for the default view: `transitions drawn/matched=260/2890, unmatched=74171, ambiguous=159, unsupported=0`. |
+| Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) | **Blocked for colour/edge parity.** No original in-game terrain frame exists, so this is inspected for structural plausibility only. Established while inspecting: terrain cells leave no uncovered regions (a magenta clear-colour probe through the whole viewport produced zero magenta pixels), source-alpha blending is active, terrain atlas cells are fully opaque squares with no transparent margin, and transition atlases place authored mud and near-black boundary art along cell edges. Whether the original draws those same strips at the same place cannot be decided without a reference frame. A pixel probe of the current capture measured the dark terrain-edge regions as authored atlas colours (e.g. RGB 35,12,5 and 12,12,12) rather than the 17,22,27 clear colour, so the surface is fully covered and the remaining question is whether the original draws the same authored boundary strips. Deterministic counters for the default view: `transitions drawn/matched=260/2890, unmatched=74171, ambiguous=159, unsupported=0`. |
 | Shadows | packed 8-bit and 32-bit paths | **Partial.** Encoding-2 RGB halving matches the demonstrated 32-bit path; the 8-bit shadow CDF table is implemented for the remapping path but has no side-by-side capture. |
 
 ## Mission script rendering (campaign 1, mission 01)
@@ -92,10 +92,17 @@ difference honestly; none was kept because it looked better by eye.
 6. **UV inset of 1.5 pixels** — reverted. It did not reduce the difference and
    is not evidenced by the atlas data.
 
-Remaining open question: the atlases contain authored 48x48 cell margin art
-(magenta and near-black wedges), and the viewer draws it. Whether the original
-crops it, keys it, or uses a different sampling region cannot be decided from
-the assets alone; one original in-game terrain frame is required.
+7. **Terrain atlas cells have transparent margins** - false for the terrain
+   atlases themselves: ``text_002.pcx`` cell 0 contains no index-zero pixels at
+   all, and cell 1 contains only a few authored magenta dots. Palette index zero
+   is keyed to alpha on upload, so the transition atlases' index-zero padding is
+   transparent rather than an opaque black wedge.
+
+Remaining open question: transition atlases contain authored near-black and mud
+strips along cell boundaries, and the viewer draws them. A pixel probe shows
+those dark regions are authored art, not uncovered background, so coverage is
+complete; whether the original draws the same strips at the same place cannot be
+decided from the assets alone. One original in-game terrain frame is required.
 
 ## Landscape shadow-range analysis
 
@@ -143,9 +150,12 @@ overflow, and `--check` lists the references explicitly.
   margin wedges at cell edges in `data_m/c1_01.map`; geometry coverage,
   blending, pattern selection, elevation and atlas lookup are otherwise
   exercised.
-* Derived remap tables and the animated landscape frame clock (8 Hz here) have
-  no side-by-side capture; the sprite inspector shows remap results but the
-  original animation cadence is not measured.
+* Landscape animation now uses the same 71 ms animation clock as the GUI
+  sequences instead of an arbitrary 8 Hz cadence, and map smoke captures pin
+  that clock so they are byte-identical between runs; the original landscape
+  cadence has not been measured against a capture.
+* Derived remap tables have no side-by-side capture; the sprite inspector shows
+  remap results but the original derived-remap visuals are not compared.
 
 ## Review rule
 

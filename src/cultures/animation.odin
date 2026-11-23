@@ -1,5 +1,10 @@
 package cultures
 
+// The original animation clock advances one frame per 71 ms for animated
+// sequences. Landscape placements use the same timer, so they are not given an
+// independent cadence.
+ANIMATION_FRAME_SECONDS :: 0.071
+
 Animation_Error :: enum {
 	None,
 	Invalid_Definition,

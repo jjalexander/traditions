@@ -690,7 +690,9 @@ landscape_position :: proc(view: ^Map_View, placement: ^Landscape_Placement, cam
 draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, time: f64) {
 	view.unresolved_names = 0
 	view.unresolved_frames = 0
-	frame_clock := int(time * 8)
+	// Landscape frames advance on the original animation timer, the same 71 ms
+	// cadence the GUI sequences use.
+	frame_clock := int(time / ANIMATION_FRAME_SECONDS)
 	for draw in view.world_draws {
 		switch draw.kind {
 		case .Landscape:

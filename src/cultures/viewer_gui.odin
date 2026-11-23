@@ -34,7 +34,7 @@ Gui_Font_Style :: struct {
 	valid: bool,
 }
 
-GUI_ANIMATION_FRAME_SECONDS :: 0.071
+GUI_ANIMATION_FRAME_SECONDS :: ANIMATION_FRAME_SECONDS
 GUI_SYSTEM_PALETTE_PATH :: "data/system/palette.pcx"
 GUI_MENU_BACKGROUND_PATH :: "GUI\\Graphics\\Background.bmp"
 

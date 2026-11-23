@@ -327,7 +327,10 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		case .Map:
 			if viewer.map_loaded {
 				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
-				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, rl.GetTime())
+				// Smoke captures pin the animation clock so landscape frames are
+				// reproducible; interactive mode follows elapsed time.
+				map_time := smoke == .None ? rl.GetTime() : 0
+				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, map_time)
 				name := ""
 				if viewer.map_index >= 0 && viewer.map_index < len(viewer.maps) { name = viewer.maps[viewer.map_index] }
 				// The map is drawn under the chrome, so the two HUD lines need
