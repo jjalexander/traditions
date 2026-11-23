@@ -418,7 +418,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 
 draw_viewer_chrome :: proc(viewer: ^Viewer) {
 	rl.DrawRectangle(0, 0, rl.GetScreenWidth(), 76, rl.Color{25, 31, 37, 255})
-	rl.DrawText("TRADITIONS - Cultures (2000) asset viewer", 24, 12, HUD_TITLE_SIZE, rl.RAYWHITE)
+	rl.DrawText("TRADITIONS - Cultures (2000) inspector", 24, 12, HUD_TITLE_SIZE, rl.RAYWHITE)
 	rl.DrawText("F1 Map   F2 Sprites   F3 GUI     Left/Right select     F12 capture", 24, 45, HUD_TEXT_SIZE, rl.LIGHTGRAY)
 	if viewer.mode == .Map {
 		rl.DrawText("WASD/right-drag pan   Mouse wheel zoom   Home center", rl.GetScreenWidth() - 440, rl.GetScreenHeight() - 34, HUD_TEXT_SIZE, rl.LIGHTGRAY)
@@ -506,7 +506,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	// declared 800x600 menus appear at their authored size.
 	window_width: i32 = start_mode == .GUI ? 840 : 1280
 	window_height: i32 = start_mode == .GUI ? 770 : 900
-	rl.InitWindow(window_width, window_height, "Traditions - Cultures (2000) asset viewer")
+	rl.InitWindow(window_width, window_height, "Traditions - Cultures (2000)")
 	defer rl.CloseWindow()
 	if !rl.IsWindowReady() {
 		fmt.eprintln("Could not initialize raylib window")
@@ -662,9 +662,12 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		case .GUI:
 			draw_gui_view(&viewer.gui, &viewer.assets)
 		}
-		// Smoke captures record the rendered view only: the chrome band and hint
-		// line would otherwise overlap the composed GUI layer.
-		if smoke == .None { draw_viewer_chrome(&viewer) }
+		// Viewer chrome belongs to the inspection modes; the game presentation
+		// (menus and mission) is drawn without any overlay text.
+		if smoke == .None {
+			inspector := viewer.mode == .Map || viewer.mode == .Sprites || (viewer.mode == .GUI && !viewer.gui.focused)
+			if inspector { draw_viewer_chrome(&viewer) }
+		}
 		rl.EndDrawing()
 		if smoke == .Map || smoke == .Sprites {
 			if frame == 4 {
