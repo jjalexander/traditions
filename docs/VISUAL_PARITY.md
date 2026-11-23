@@ -452,7 +452,12 @@ into view.
 `--gui-state 0..4` on the Singleplayer screen writes five distinct captures, which
 exercise the per-state artwork and palette tables end to end. A fixed pointer over
 a bitmap button (`MP Network`, pointer 75,435) changes the capture, so hover
-selection resolves the hover sprite and its `MouseOver` palette. The Singleplayer
+selection resolves the hover sprite and its `MouseOver` palette. On the
+Singleplayer screen a pointer over the shield ornament (75,439) changes only that
+control's rectangle (17.78 mean difference inside `46,405,59,68`, 0.15 over the
+whole screen), which shows the hover state is routed to the control under the
+pointer instead of repainting the screen. Repeated captures of the same screen are
+byte-identical, so the recorded numbers are reproducible. The Singleplayer
 screen's text buttons do not change with the pointer: their artwork is text only
 (style `Default` -> `Font Multi`), and no supplied capture shows how the original
 recolours a hovered text button, so no hover colour is invented for them.
