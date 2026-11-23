@@ -23,7 +23,6 @@ odin test src/cultures
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --check
 ./bin/traditions.exe --game "D:/GOG Games/Cultures"                   # Main, Singleplayer, Tutorial menus
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --gui-all-screens # full GUI inspector
-./bin/traditions.exe --game "D:/GOG Games/Cultures" --vsync           # tear-free presentation (VSync is off by default)
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --smoke-test menus     # Main -> Singleplayer -> Tutorial -> back
 
 ```
