@@ -53,6 +53,7 @@ Viewer :: struct {
 	loading_element: int,
 	pending_map:   string,
 	game_layer: rl.RenderTexture,
+	frame_layer: rl.RenderTexture,
 	game_map: string,
 	game_notice: string,
 	game_notice_until: f64,
@@ -722,6 +723,30 @@ run_menu_flow_step :: proc(viewer: ^Viewer, frame: int) -> bool {
 // render_vsync_enabled is set by --vsync, which presents in step with the display.
 render_vsync_enabled: bool
 
+// frame_begin targets a window-sized layer so a finished frame reaches the display in a
+// single blit instead of being paced by whatever the driver does with a long frame.
+frame_begin :: proc(viewer: ^Viewer) {
+	width := int(rl.GetScreenWidth())
+	height := int(rl.GetScreenHeight())
+	if viewer.frame_layer.id == 0 || viewer.frame_layer.texture.width != i32(width) || viewer.frame_layer.texture.height != i32(height) {
+		if viewer.frame_layer.id != 0 { rl.UnloadRenderTexture(viewer.frame_layer) }
+		viewer.frame_layer = rl.LoadRenderTexture(i32(width), i32(height))
+		rl.SetTextureFilter(viewer.frame_layer.texture, .POINT)
+	}
+	rl.BeginTextureMode(viewer.frame_layer)
+	rl.ClearBackground(rl.Color{17, 22, 27, 255})
+}
+
+// frame_present copies the finished frame to the window in one draw call and ends it.
+frame_present :: proc(viewer: ^Viewer) {
+	rl.EndTextureMode()
+	width := f32(rl.GetScreenWidth())
+	height := f32(rl.GetScreenHeight())
+	source := rl.Rectangle{0, 0, width, -height}
+	rl.DrawTexturePro(viewer.frame_layer.texture, source, rl.Rectangle{0, 0, width, height}, rl.Vector2{}, 0, rl.WHITE)
+	rl.EndDrawing()
+}
+
 run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}, gui_focus := Gui_Focus{forced_state = -1}) {
 	start_mode := initial_viewer_mode(smoke, focus)
 	// VSync stays off: the frame-rate HUD reports the real cost of a frame and the loop
@@ -755,6 +780,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
 	defer if viewer.map_loaded { destroy_map_view(&viewer.map_view) }
 	defer if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
+	defer if viewer.frame_layer.id != 0 { rl.UnloadRenderTexture(viewer.frame_layer) }
 	defer {
 		delete(viewer.game_map)
 		delete(viewer.game_notice)
@@ -1053,21 +1079,21 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		delta := min(rl.GetFrameTime(), f32(0.1))
 		viewer_update(&viewer, delta)
 		rl.BeginDrawing()
-		rl.ClearBackground(rl.Color{17, 22, 27, 255})
+		frame_begin(&viewer)
 		if viewer.extracting {
 			rl.DrawText(
 				fmt.ctprintf("Extracting game data  %d/%d", viewer.extract_index, len(viewer.extract_entries)),
 				24, rl.GetScreenHeight() / 2, HUD_TEXT_SIZE, rl.RAYWHITE,
 			)
 			frame += 1
-			rl.EndDrawing()
+			frame_present(&viewer)
 			continue
 		}
 		if viewer.loading {
 			draw_loading_screen(&viewer)
 			if smoke == .None { draw_fps_hud() }
 			frame += 1
-			rl.EndDrawing()
+			frame_present(&viewer)
 			continue
 		}
 		switch viewer.mode {
@@ -1133,7 +1159,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			if inspector { draw_viewer_chrome(&viewer) }
 			if !viewer.extracting && !viewer.loading { draw_fps_hud() }
 		}
-		rl.EndDrawing()
+		frame_present(&viewer)
 		if smoke == .Map || smoke == .Sprites {
 			if frame == 4 {
 				os.make_directory_all("test-tmp")
