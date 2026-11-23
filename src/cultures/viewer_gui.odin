@@ -1148,7 +1148,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 }
 
 draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
-	rl.DrawText(view.focused ? "CAMPAIGN MENUS  [<-/-> menu, Tab segment, Up/Down row, --gui-all-screens for the inspector]" : "GUI INSPECTOR  [<-/-> screen, V Viking, S button state]", 24, 86, HUD_TEXT_SIZE, rl.RAYWHITE)
+	rl.DrawText(view.focused ? "CAMPAIGN MENUS  [<-/-> menu, Tab segment, Up/Down row, F1/F2 inspectors, --gui-all-screens]" : "GUI INSPECTOR  [<-/-> screen, V Viking, S button state]", 24, 86, HUD_TEXT_SIZE, rl.RAYWHITE)
 	if view.error != .None {
 		rl.DrawText(fmt.ctprintf("%s", render_error_text(view.error)), 24, 120, HUD_TEXT_SIZE, rl.ORANGE)
 		return
@@ -1163,7 +1163,7 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 			height, _ = definition_integer(field.args[1])
 		}
 	}
-	mode := view.focused ? "focused menus" : "all screens"
+	mode := view.focused ? "focused" : "all screens"
 	rl.DrawText(fmt.ctprintf("%d/%d  %s  [%s]  %dx%d  button state %d (%s)", view.selected + 1, len(view.screens), name, mode, width, height, view.control_state, gui_bitmap_state_name(view.control_state)), 24, 116, HUD_TEXT_SIZE, rl.RAYWHITE)
 	if view.focused && len(view.screens) < len(GUI_FOCUSED_SCREEN_NAMES) {
 		rl.DrawText(fmt.ctprintf("Focused menus incomplete: %d of %d declared screens resolved", len(view.screens), len(GUI_FOCUSED_SCREEN_NAMES)), 24, 136, HUD_TEXT_SIZE, rl.ORANGE)

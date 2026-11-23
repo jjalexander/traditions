@@ -12,8 +12,11 @@ diagnostic captures referenced below live under `test-tmp/`, which git ignores.
 
 ## How comparisons are produced
 
-* The viewer's default set is the three focused menus (Main Menu, Singleplayer,
-  Tutorial); `--gui-all-screens` restores the 36-screen inspector. Both capture
+* The viewer opens directly in the focused three-menu presentation (Main Menu,
+  Singleplayer, Tutorial); this was checked by launching `traditions --game PATH`
+  and capturing its window (`test-tmp/default-launch.png`, title "Main menu",
+  status "1/3 Main Screen [focused menus]"). `--gui-all-screens` restores the
+  36-screen inspector. Both capture
   paths use the same composition, so the numbers below are unaffected by the mode.
 * GUI screens are composed at their declared 800x600 resolution into a raylib
   render target and blitted once, matching the original display path. The GUI
@@ -548,7 +551,7 @@ claims macOS parity or macOS build success.
 | Parity checklist with measured overall and per-region results, substitution stated, runtime content stated | per-screen and per-region tables above; raylib-font substitution documented; board segments, marker and caption labelled runtime state | met |
 | Every listed difference carries an explicit reason | title/list residuals: substituted face and downscaled reference; header panel: runtime map image; marker and caption: runtime state; none is claimed as parity | met |
 | macOS | dropped at the user's direction for this pass | out of scope |
-| Focused menu mode | default set resolves Main Screen, Singleplayer Screen and Single Tutorial Screen from declared names; `--gui-all-screens` restores 36/36 screens; separators ignored in `--gui-screen` filters | met |
+| Focused menu mode | the app opens on the focused menus (verified by launching it and capturing the window: "Main menu", 1/3 Main Screen [focused menus]); `initial_viewer_mode` is unit-tested; `--gui-all-screens` restores 36/36 screens; separators ignored in `--gui-screen` filters | met |
 
 Runtime-state items, recorded rather than guessed, as the objective allows:
 

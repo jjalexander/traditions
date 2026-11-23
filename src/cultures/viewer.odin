@@ -343,12 +343,29 @@ draw_viewer_chrome :: proc(viewer: ^Viewer) {
 	}
 }
 
+// initial_viewer_mode is the presentation the app opens with: the focused GUI
+// menus by default, and the map or sprite inspector only for their smoke modes or
+// when a map view was requested with --map-center/--map-zoom.
+initial_viewer_mode :: proc(smoke: Viewer_Smoke_Mode, focus: Map_Focus) -> Viewer_Mode {
+	switch smoke {
+	case .Map: return .Map
+	case .Sprites: return .Sprites
+	case .GUI: return .GUI
+	case .None:
+	}
+	if focus.has { return .Map }
+	return .GUI
+}
+
 run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}, gui_focus := Gui_Focus{forced_state = -1}) {
+	start_mode := initial_viewer_mode(smoke, focus)
 	rl.SetConfigFlags(rl.ConfigFlags{.WINDOW_RESIZABLE, .VSYNC_HINT})
 	// GUI smoke captures use a window whose derived scale is exactly 1.0, so the
 	// recorded 800x600 viewport is pixel-exact instead of a 1.216x resample.
-	window_width: i32 = smoke == .GUI ? 840 : 1280
-	window_height: i32 = smoke == .GUI ? 770 : 900
+	// GUI presentation uses a window whose derived scale is exactly 1.0 so the
+	// declared 800x600 menus appear at their authored size.
+	window_width: i32 = start_mode == .GUI ? 840 : 1280
+	window_height: i32 = start_mode == .GUI ? 770 : 900
 	rl.InitWindow(window_width, window_height, "Traditions - Cultures (2000) asset viewer")
 	defer rl.CloseWindow()
 	if !rl.IsWindowReady() {
@@ -357,7 +374,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	}
 	rl.SetTargetFPS(60)
 
-	viewer := Viewer{mode = .Map, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus}
+	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus}
 	defer delete(viewer.maps)
 	defer if viewer.sprites_loaded { destroy_sprite_view(&viewer.sprites) }
 	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
@@ -372,8 +389,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	}
 	viewer.map_index = viewer_load_map_index(&viewer)
 	viewer_reload_map(&viewer)
-	if smoke == .Sprites { viewer_set_mode(&viewer, .Sprites) }
-	if smoke == .GUI { viewer_set_mode(&viewer, .GUI) }
+	viewer_set_mode(&viewer, start_mode)
 	gui_screen_focused := false
 	if gui_focus.screen != "" {
 		gui_screen_focused = viewer_select_gui_screen(&viewer, gui_focus.screen)

@@ -88,6 +88,12 @@ Listbox screens draw the selected map's preview picture (`data_m\<map>.pcx`, 175
 inside the parchment panel and its name under it, and collapse runs of whitespace
 in installed row texts so the labels match the original menus.
 
+`traditions --game PATH` opens directly in the focused menu presentation (Main
+Menu, Singleplayer, Tutorial) at a window that renders the declared 800x600 menus
+at 1:1; the map and sprite inspectors are reachable with F1/F2, and
+`--map-center`/`--map-zoom` still open the map inspector because they ask for a
+map view. `--smoke-test map|sprites` likewise selects those modes.
+
 The GUI viewer defaults to a focused menu mode that presents exactly three
 declared screens: `Main Screen`, `Singleplayer Screen` and `Single Tutorial
 Screen` (`GUI_FOCUSED_SCREEN_NAMES`, resolved from each section's `NAME`, never
@@ -95,7 +101,8 @@ from a compiled order). Left/Right moves between those menus, Tab cycles campaig
 segments, Up/Down moves the scenario row, and the status line names the mode.
 `--gui-all-screens` restores the full inspector over every declared screen; the
 focused mode falls back to all screens with a stderr diagnostic when a required
-menu is missing.
+menu is missing. GUI smoke runs use the same focused set, so the default capture
+is 1/3 Main Screen, 2/3 Singleplayer Screen, 3/3 Single Tutorial Screen.
 Four options make GUI parity captures reproducible without a live pointer:
 `--gui-screen NAME` selects one screen by name substring, ignoring case and the
 separators that differ between menu labels and declared names ("Single Player"

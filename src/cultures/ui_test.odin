@@ -698,3 +698,14 @@ gui_screen_filters_ignore_case_and_separators :: proc(t: ^testing.T) {
 	testing.expect(t, !gui_name_matches("Main Screen", "multiplayer"))
 	testing.expect(t, !gui_name_matches("Main Screen", ""))
 }
+
+@(test)
+the_app_opens_on_the_focused_menus_by_default :: proc(t: ^testing.T) {
+	testing.expect_value(t, initial_viewer_mode(.None, Map_Focus{}), Viewer_Mode.GUI)
+	testing.expect_value(t, initial_viewer_mode(.GUI, Map_Focus{}), Viewer_Mode.GUI)
+	testing.expect_value(t, initial_viewer_mode(.Map, Map_Focus{}), Viewer_Mode.Map)
+	testing.expect_value(t, initial_viewer_mode(.Sprites, Map_Focus{}), Viewer_Mode.Sprites)
+	// A requested map view keeps the map inspector.
+	focused := Map_Focus{has = true}
+	testing.expect_value(t, initial_viewer_mode(.None, focused), Viewer_Mode.Map)
+}
