@@ -411,8 +411,11 @@ briefing caption is still open: the caption in the supplied Select Mission
 capture ("Greenland. Before the ship can put to sea...") does not appear in any
 installed `data_m/c1_txt/c1_fhll/text_*.txt` briefing body: every entry of
 `data_l/data.lib`, `data_l/data_m.lib` and `data_l/data_v.lib` was scanned for
-the strings `Greenland` and `efore the ship`, and the executable was scanned for
-`Greenland`, with no match. The caption therefore comes from state the
+the strings `Greenland` and `efore the ship`, the executable was scanned for
+`Greenland`, and the two on-disk state files (`Save/campaign.cif`,
+`Save/save0000.sav`) were scanned for both phrases, all with no match. The
+mission scripts still carry 2678 commands the reader does not model, which is the
+most likely remaining place the caption is set from. The caption therefore comes from state the
 installation does not expose as a readable text file (campaign progress or a
 localised resource not present here), and it is recorded as an open, unresolved
 data source rather than guessed.
