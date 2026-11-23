@@ -370,6 +370,8 @@ Regions are the same on every screen so the values stay comparable: title
 | Singleplayer | 7.47 | 5.52% | 29.93 | 7.14 | 9.08 | 9.08 | 2.67 |
 | Select Campaign | 6.12 | 4.14% | 31.76 | 6.06 | 6.85 | 3.97 | 3.06 |
 | Beginner Scenarios | 12.39 | 11.92% | 36.45 | 5.98 | 14.33 | 14.86 | 32.99 |
+| Main Menu | 6.89 | 5.22% | - | 6.24 | 6.10 | - | - |
+| Tutorial | 9.09 | 8.28% | - | 5.61 | - | 4.60 | 24.06 |
 
 Two residuals are structural rather than placement errors. The title region is
 worst on every screen because raylib's face is thicker and brighter than the
@@ -450,6 +452,31 @@ visible row instead of scrolling past it, and `gui_listbox_first_row` is covered
 by a synthetic test so a list longer than the visible rows scrolls the selection
 into view.
 
+### Screenshots 53-65 (Main Menu, Singleplayer, Tutorial)
+
+The supplied capture set also contains the Main Menu (53-57), the Singleplayer
+submenu (58) and the Tutorial screen (59-65). Cropping the game area
+(240,0-1680,1080) and resizing to 800x600 gives the same comparison basis:
+
+| Screen | Source shots | Overall | Changed > 24 | List region |
+| --- | --- | --- | --- | --- |
+| Main Menu | 53-57 | 6.89 | 5.22% | - |
+| Singleplayer | 58 | 7.47 | 5.52% | 9.08 (buttons area) |
+| Tutorial | 59-65 | 9.09 | 8.28% | 4.60 |
+
+The Tutorial screen was the one screen still drawing the wrong list: its listbox
+now lists the installed tutorial texts (`data_m\i_00N_txt.cif` -> "Tutorial 1" to
+"Tutorial 4"), which took its list region from 12.6 to 4.60 and the screen from
+12.36 to 9.09. Row tops match the reference exactly (169/204/239, 35 px pitch,
+"Tutorial 1" selected in orange). Listbox rows therefore follow the map family the
+screen belongs to: beginner texts for the Easy Map screen, tutorial texts for the
+Tutorial screen, every installed text otherwise.
+
+Remaining differences on these screens: the engraved map inside the parchment
+panel (runtime map imagery), the small arrow caps the original draws at the ends
+of the list scrollbar (no declared artwork matches them; the track and thumb are
+drawn), and the substituted glyph shapes.
+
 ### Artwork-state and hover evidence
 
 `--gui-state 0..4` on the Singleplayer screen writes five distinct captures, which
@@ -481,7 +508,7 @@ Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):
 
 | Check | Result |
 | --- | --- |
-| `odin test src/cultures` | 94 tests pass |
+| `odin test src/cultures` | 95 tests pass |
 | optimised build | succeeds (Windows and Linux) |
 | `--check` | exits 0; GUI 36 screens/565 controls/25 layouts/60 sprite parts/208 palette references; maps 51 supported, 8 unsupported, 0 corrupt; missions 29 scripts, 0 unresolved houses/creatures |
 | `--smoke-test map` | exits 0; transitions drawn/matched 260/2890, unmatched 74171, ambiguous 159, unsupported 0 |

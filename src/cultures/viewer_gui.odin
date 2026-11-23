@@ -224,6 +224,29 @@ gui_screen_lists_beginner_scenarios :: proc(name: string) -> bool {
 	return strings.contains(low, "easy map")
 }
 
+// Which installed rows a screen's listbox shows. The original fills the list at
+// runtime from the map family the screen belongs to: the Beginner Scenarios screen
+// lists the beginner texts, the single-player Tutorial screen lists the tutorial
+// texts (`data_m\i_*_txt.cif`), and other listboxes fall back to every installed
+// scenario text.
+Gui_Row_Filter :: enum {
+	All,
+	Beginner,
+	Tutorial,
+}
+
+gui_screen_row_filter :: proc(name: string) -> Gui_Row_Filter {
+	low := strings.to_lower(name, context.temp_allocator)
+	if strings.contains(low, "easy map") { return .Beginner }
+	if strings.contains(low, "tutorial") { return .Tutorial }
+	return .All
+}
+
+scenario_row_is_tutorial :: proc(row: Gui_Scenario_Row) -> bool {
+	low := strings.to_lower(row.source, context.temp_allocator)
+	return strings.contains(low, "\\i_")
+}
+
 scenario_row_is_beginner :: proc(row: Gui_Scenario_Row) -> bool {
 	if row.name == "" { return false }
 	low := strings.to_lower(row.name, context.temp_allocator)
@@ -665,7 +688,7 @@ draw_gui_viking :: proc(view: ^Gui_View, assets: ^Render_Assets, origin: rl.Vect
 // listbox. Row spacing comes from the control's own declaration (the beginner
 // listbox declares 30) and the selected row uses the Font Orange style, whose
 // palette matches the highlighted row colour in the original capture.
-draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Definition_Field, rectangle: rl.Rectangle, scale: f32, beginner_only := false) {
+draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Definition_Field, rectangle: rl.Rectangle, scale: f32, filter: Gui_Row_Filter) {
 	if len(view.scenarios) == 0 || len(field.args) < 8 { return }
 	// Row spacing comes from the control's own declaration (the beginner listbox
 	// declares 30) and the declared font name supplies the text size.
@@ -677,7 +700,7 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 	visible := int(rectangle.height / row_height)
 	if visible <= 0 { return }
 	row_font := gui_control_font_name(field)
-	visible_rows := gui_visible_scenarios(view, beginner_only)
+	visible_rows := gui_visible_scenarios(view, filter)
 	view.listbox_rect = rectangle
 	view.listbox_row_height = row_height
 	view.listbox_first_offset = first_offset
@@ -708,10 +731,16 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 // gui_visible_scenarios lists the installed rows a listbox shows, in order. The
 // Beginner Scenarios screen filters to the installed beginner texts; every other
 // screen shows the installed texts as they are.
-gui_visible_scenarios :: proc(view: ^Gui_View, beginner_only: bool, allocator := context.temp_allocator) -> [dynamic]int {
+gui_visible_scenarios :: proc(view: ^Gui_View, filter: Gui_Row_Filter, allocator := context.temp_allocator) -> [dynamic]int {
 	rows := make([dynamic]int, 0, len(view.scenarios), allocator)
 	for row, index in view.scenarios {
-		if beginner_only && !scenario_row_is_beginner(row) { continue }
+		switch filter {
+		case .Beginner:
+			if !scenario_row_is_beginner(row) { continue }
+		case .Tutorial:
+			if !scenario_row_is_tutorial(row) { continue }
+		case .All:
+		}
 		append(&rows, index)
 	}
 	return rows
@@ -844,7 +873,7 @@ draw_gui_listbox_scrollbar :: proc(view: ^Gui_View, assets: ^Render_Assets, rect
 	)
 }
 
-draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Definition_Field, origin: rl.Vector2, scale: f32, palette_ordinal: int, style_override := "", beginner_only := false) {
+draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Definition_Field, origin: rl.Vector2, scale: f32, palette_ordinal: int, style_override := "", filter := Gui_Row_Filter.All) {
 	coordinate_at := 2
 	remap_at := 6
 	if field.key == "GUI_SLIDER" { coordinate_at = 1; remap_at = 5 }
@@ -895,7 +924,7 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 			}
 		}
 	} else if field.key == "GUI_LISTBOX" {
-		draw_gui_listbox_rows(view, assets, field, rectangle, scale, beginner_only)
+		draw_gui_listbox_rows(view, assets, field, rectangle, scale, filter)
 	} else if field.key == "GUI_BITMAPBUTTON" || field.key == "GUI_BITMAPBUTTON_O" {
 		if len(field.args) >= 11 {
 			pointer := view.pointer
@@ -1032,7 +1061,7 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 			draw_gui_control(view, assets, &field, rl.Vector2{}, 1, -1, board_style)
 		}
 	}
-	beginner_only := gui_screen_lists_beginner_scenarios(name)
+	filter := gui_screen_row_filter(name)
 	palette_ordinal := 0
 	for &field in section.fields {
 		if gui_custom_field_is_board(view, assets, &field) { continue }
@@ -1041,7 +1070,7 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 			palette_ordinal += 1
 			continue
 		}
-		if is_gui_control(field.key) { draw_gui_control(view, assets, &field, rl.Vector2{}, 1, -1, "", beginner_only) }
+		if is_gui_control(field.key) { draw_gui_control(view, assets, &field, rl.Vector2{}, 1, -1, "", filter) }
 	}
 	view.campaign_button_count = palette_ordinal
 	rl.EndTextureMode()

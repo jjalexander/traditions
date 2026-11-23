@@ -608,3 +608,14 @@ listbox_scroll_keeps_the_selected_row_visible :: proc(t: ^testing.T) {
 	// Degenerate geometry does not divide or scroll.
 	testing.expect_value(t, gui_listbox_first_row(3, 0), 0)
 }
+
+@(test)
+listbox_rows_come_from_the_screen_s_map_family :: proc(t: ^testing.T) {
+	testing.expect_value(t, gui_screen_row_filter("Select Easy Map Screen"), Gui_Row_Filter.Beginner)
+	testing.expect_value(t, gui_screen_row_filter("Single Tutorial Screen"), Gui_Row_Filter.Tutorial)
+	testing.expect_value(t, gui_screen_row_filter("Select Campaign Screen"), Gui_Row_Filter.All)
+	tutorial := Gui_Scenario_Row{name = "Tutorial 1", source = "data_m\\i_001_txt.cif"}
+	testing.expect(t, scenario_row_is_tutorial(tutorial))
+	freeplay := Gui_Scenario_Row{name = "The clan lords", source = "data_m\f_001txt.cif"}
+	testing.expect(t, !scenario_row_is_tutorial(freeplay))
+}
