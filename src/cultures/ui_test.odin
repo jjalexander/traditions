@@ -619,3 +619,72 @@ listbox_rows_come_from_the_screen_s_map_family :: proc(t: ^testing.T) {
 	freeplay := Gui_Scenario_Row{name = "The clan lords", source = "data_m\f_001txt.cif"}
 	testing.expect(t, !scenario_row_is_tutorial(freeplay))
 }
+
+make_named_screen :: proc(name: string) -> Definition_Section {
+	section := Definition_Section{kind = "GUI_SCREEN"}
+	section.fields = make([dynamic]Definition_Field, 1)
+	field := Definition_Field{key = "NAME"}
+	field.args = make([dynamic]string, 1)
+	field.args[0] = name
+	section.fields[0] = field
+	return section
+}
+
+destroy_named_screens :: proc(screens: []Definition_Section) {
+	for &section in screens {
+		for &field in section.fields { delete(field.args) }
+		delete(section.fields)
+	}
+}
+
+@(test)
+focused_menu_set_comes_from_the_declared_screen_names :: proc(t: ^testing.T) {
+	screens := make([]Definition_Section, 4)
+	defer delete(screens)
+	screens[0] = make_named_screen("Options Screen")
+	screens[1] = make_named_screen("Main Screen")
+	screens[2] = make_named_screen("Singleplayer Screen")
+	screens[3] = make_named_screen("Single Tutorial Screen")
+	defer destroy_named_screens(screens)
+
+	rows, missing := gui_focused_screen_indices(screens, context.temp_allocator)
+	testing.expect_value(t, missing, 0)
+	testing.expect_value(t, len(rows), len(GUI_FOCUSED_SCREEN_NAMES))
+	testing.expect_value(t, rows[0], 1)
+	testing.expect_value(t, rows[1], 2)
+	testing.expect_value(t, rows[2], 3)
+
+	// A missing menu is reported, and the resolvable ones keep their order.
+	partial := make([]Definition_Section, 2)
+	defer delete(partial)
+	partial[0] = make_named_screen("main screen")
+	partial[1] = make_named_screen("Singleplayer Screen")
+	defer destroy_named_screens(partial)
+	rows, missing = gui_focused_screen_indices(partial, context.temp_allocator)
+	testing.expect_value(t, missing, 1)
+	testing.expect_value(t, len(rows), 2)
+	testing.expect_value(t, rows[0], 0)
+	testing.expect_value(t, rows[1], 1)
+}
+
+@(test)
+display_text_collapses_whitespace_and_preview_stems_follow_the_map_family :: proc(t: ^testing.T) {
+	testing.expect_value(t, gui_display_text("Bone Valley  (for beginners)"), "Bone Valley (for beginners)")
+	testing.expect_value(t, gui_display_text("  Heirs of Vinland \t (for beginners) "), "Heirs of Vinland (for beginners)")
+	testing.expect_value(t, gui_display_text("Tutorial 1"), "Tutorial 1")
+
+	for pair in ([4][2]string{
+		{"data_m\\i_001_txt.cif", "i_001"},
+		{"data_m\\f_010_etxt.cif", "f_010"},
+		{"data_m\\f_003_etxt.cif", "f_003"},
+		{"data_m\\c1_01_a_txt.cif", "c1_01_a"},
+	}) {
+		source := pair[0]
+		expected := pair[1]
+		stem, ok := gui_preview_stem(source)
+		testing.expect(t, ok)
+		testing.expect_value(t, stem, expected)
+	}
+	_, ok := gui_preview_stem("data_m\\not_a_text.bmd")
+	testing.expect(t, !ok)
+}

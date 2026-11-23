@@ -12,6 +12,9 @@ diagnostic captures referenced below live under `test-tmp/`, which git ignores.
 
 ## How comparisons are produced
 
+* The viewer's default set is the three focused menus (Main Menu, Singleplayer,
+  Tutorial); `--gui-all-screens` restores the 36-screen inspector. Both capture
+  paths use the same composition, so the numbers below are unaffected by the mode.
 * GUI screens are composed at their declared 800x600 resolution into a raylib
   render target and blitted once, matching the original display path. The GUI
   smoke capture uses an 840x770 window so the derived scale is exactly 1.0 and
@@ -217,8 +220,8 @@ python tools/compare_captures.py test-tmp/gui-campaign-original-800.png     test
 (overall 15.58; title 14.30, bright 2269 vs 2259). The list region differed then
 (10.60) because no rows, scrollbar or map thumbnail were drawn. The campaign-menu
 pass below now draws the installed beginner rows, the selected-row highlight and
-the listbox scrollbar (overall 12.39), and only the engraved map thumbnail inside
-the parchment stays runtime map imagery.
+the listbox scrollbar, and the engraved map thumbnail inside the parchment comes
+from that map's own preview picture (`data_m\<map>.pcx`).
 
 `Select Mission`: overall 48.27; the title matches (13.75, bright 1937 vs 1935),
 while the board region differs (62.70, bright 11190 vs 1976) because the original
@@ -354,10 +357,10 @@ original glyph faces with raylib's built-in default font.
 | --- | --- | --- | --- |
 | Singleplayer | background, Viking, title plaque, six menu buttons with hover/pressed artwork, shield ornaments, tooltip field | measured against the supplied capture (7.47 / 5.52%, title 29.93) | layout and artwork match; text shapes differ by design |
 | Select Campaign | title plaque, parchment board, one declared segment painting, six menu buttons, shield ornaments, back arrow | measured (6.12 / 4.14%, board 6.85) | layout, board artwork and palette match; the runtime marker and briefing caption are recorded as runtime state, not drawn |
-| Beginner Scenarios / Select Easy Map | title plaque, parchment header panel, five installed beginner rows, selected-row highlight, listbox scrollbar, tooltip field, menu buttons | measured (12.39 / 11.92%, title 36.45) | rows, order, colours and pitch match; substituted glyphs are wider than the original face |
+| Beginner Scenarios / Select Easy Map | title plaque, parchment header panel with the selected map's preview picture and name, five installed beginner rows, selected-row highlight, listbox scrollbar, tooltip field, menu buttons | measured (10.34 / 8.68%, header 10.85) | rows, order, names, previews, colours and pitch match; substituted glyphs are wider than the original face |
 | Load Game | background, Viking, title plaque, save-slot controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
 | Single Highscore | background, Viking, title plaque, highscore field/controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
-| Single Tutorial | background, Viking, title plaque, tutorial list controls, menu buttons | no supplied capture | renders with zero unresolved references; uncompared |
+| Single Tutorial | background, Viking, title plaque, parchment panel with Tutorial 1's preview and name, four tutorial rows, scrollbar, menu buttons | measured (6.62 / 4.92%, list 4.60, header 9.21) | rows, names, preview and pitch match the supplied captures |
 
 ### Per-region numbers
 
@@ -369,18 +372,18 @@ Regions are the same on every screen so the values stay comparable: title
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Singleplayer | 7.47 | 5.52% | 29.93 | 7.14 | 9.08 | 9.08 | 2.67 |
 | Select Campaign | 6.12 | 4.14% | 31.76 | 6.06 | 6.85 | 3.97 | 3.06 |
-| Beginner Scenarios | 12.39 | 11.92% | 36.45 | 5.98 | 14.33 | 14.86 | 32.99 |
+| Beginner Scenarios | 10.34 | 8.68% | 36.45 | 5.98 | 14.33 | 14.86 | 10.85 |
 | Main Menu | 6.89 | 5.22% | - | 6.24 | 6.10 | - | - |
-| Tutorial | 9.09 | 8.28% | - | 5.61 | - | 4.60 | 24.06 |
+| Tutorial | 6.62 | 4.92% | - | 5.61 | - | 4.60 | 9.21 |
 
 Two residuals are structural rather than placement errors. The title region is
 worst on every screen because raylib's face is thicker and brighter than the
 original outlined face, and because the reference is a downscaled capture whose
 text peaks near 181 rather than 255 (the reference list region holds one pixel
 above the tool's brightness threshold while the native capture holds thousands).
-The Beginner Scenarios header panel is worst on that screen because the reference
-shows the selected scenario's engraved map inside the parchment; that image is
-runtime map data and stays out of this pass.
+The Beginner Scenarios header panel used to be the worst region because the
+engraved map was missing; it now draws that map's own preview picture, which took
+the header region from 32.99 to 10.85 and the screen from 12.39 to 10.34.
 
 The plaque palette was checked rather than assumed: rendering
 `gui_rahmen_packed.bmd` sprite 16 through the palettes reachable from the screen
@@ -429,10 +432,14 @@ campaign progress has revealed, so the supplied capture shows more of the map
 than a fresh campaign; the viewer therefore paints exactly one declared segment
 as inspection state and never infers which segments are unlocked.
 
-The parchment header panel at the top-left of the Beginner Scenarios screen is
-drawn from its declared artwork (`gui_rahmen_packed.bmd` sprite 22 through the
-`MapBox` palette); the engraved map inside it is runtime map imagery of the
-selected scenario, which belongs to map rendering and stays out of this pass.
+The parchment header panel at the top-left of the Beginner Scenarios, Tutorial and
+campaign screens is declared artwork (`gui_rahmen_packed.bmd` sprite 22 through the
+`MapBox` palette). Inside it the viewer draws the selected map's own preview
+picture, `data_m\<map>.pcx` (175x130, exactly the declared Map Pic rectangle), and
+the selected map's name bottom-aligned in the Map Info field, matching the
+supplied captures. Row names are drawn with runs of whitespace collapsed, because
+the installed texts carry doubled spaces ("Bone Valley  (for beginners)") that the
+reference rows show as one.
 
 The campaign marker (`GUI_FIELD_CUSTOM "Campaign Icon"`, sprite 15) is declared
 but not drawn: its rectangle is only an anchor, and the original places the
@@ -462,7 +469,7 @@ submenu (58) and the Tutorial screen (59-65). Cropping the game area
 | --- | --- | --- | --- | --- |
 | Main Menu | 53-57 | 6.89 | 5.22% | - |
 | Singleplayer | 58 | 7.47 | 5.52% | 9.08 (buttons area) |
-| Tutorial | 59-65 | 9.09 | 8.28% | 4.60 |
+| Tutorial | 59-65 | 6.62 | 4.92% | 4.60 |
 
 The Tutorial screen was the one screen still drawing the wrong list: its listbox
 now lists the installed tutorial texts (`data_m\i_00N_txt.cif` -> "Tutorial 1" to
@@ -472,10 +479,11 @@ now lists the installed tutorial texts (`data_m\i_00N_txt.cif` -> "Tutorial 1" t
 screen belongs to: beginner texts for the Easy Map screen, tutorial texts for the
 Tutorial screen, every installed text otherwise.
 
-Remaining differences on these screens: the engraved map inside the parchment
-panel (runtime map imagery), the small arrow caps the original draws at the ends
-of the list scrollbar (no declared artwork matches them; the track and thumb are
-drawn), and the substituted glyph shapes.
+Remaining differences on these screens: the small arrow caps the original draws at
+the ends of the list scrollbar (no declared artwork matches them; the track and
+thumb are drawn) and the substituted glyph shapes. The parchment preview pictures
+and the map names now match the captures (header regions 9.21 and 10.85; screens
+6.62 and 10.34).
 
 ### Artwork-state and hover evidence
 
@@ -502,6 +510,7 @@ odin build src -collection:traditions=src -out:bin/traditions.exe -o:speed
 ./bin/traditions.exe --game <path> --smoke-test sprites
 ./bin/traditions.exe --game <path> --smoke-test gui
 ./bin/traditions.exe --game <path> --smoke-test gui --gui-screen "Select Campaign"
+./bin/traditions.exe --game <path> --smoke-test gui --gui-all-screens
 ```
 
 Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):

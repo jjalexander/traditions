@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -95,6 +95,8 @@ main :: proc() {
 				os.exit(2)
 			}
 			gui_focus.forced_state = state
+		case "--gui-all-screens":
+			gui_focus.all_screens = true
 		case "--campaign-segment":
 			index += 1
 			if index >= len(args) {

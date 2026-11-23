@@ -83,6 +83,19 @@ The viewer has three modes and a deterministic capture path:
 
 `--smoke-test map|sprites|gui` renders settled frames, writes captures, and
 exits with destructors run; GUI mode also prints `unresolved=<n>` per screen.
+
+Listbox screens draw the selected map's preview picture (`data_m\<map>.pcx`, 175x130)
+inside the parchment panel and its name under it, and collapse runs of whitespace
+in installed row texts so the labels match the original menus.
+
+The GUI viewer defaults to a focused menu mode that presents exactly three
+declared screens: `Main Screen`, `Singleplayer Screen` and `Single Tutorial
+Screen` (`GUI_FOCUSED_SCREEN_NAMES`, resolved from each section's `NAME`, never
+from a compiled order). Left/Right moves between those menus, Tab cycles campaign
+segments, Up/Down moves the scenario row, and the status line names the mode.
+`--gui-all-screens` restores the full inspector over every declared screen; the
+focused mode falls back to all screens with a stderr diagnostic when a required
+menu is missing.
 Four options make GUI parity captures reproducible without a live pointer:
 `--gui-screen NAME` selects one screen by name substring, `--gui-pointer X,Y`
 fixes the pointer at viewport coordinates so per-control hover artwork is
@@ -94,7 +107,9 @@ In the interactive viewer Tab cycles campaign segments, Up/Down moves the
 scenario row, and the listbox scrolls to keep the selected row visible.
 A focused run writes `test-tmp/viewer-gui-focus.png` and prints
 `SMOKE GUI FOCUS <screen> state=<n> pointer=<x,y> unresolved=<n>`; malformed
-values exit with status 2.
+values exit with status 2, and `--gui-screen NAME` naming no declared screen also
+exits 2. Without flags, `--smoke-test gui` captures the three focused menus; with
+`--gui-all-screens` it walks all 36 declared screens.
 GUI screens are composed at their declared 800x600 resolution into a render
 target and blitted once to the window, matching the original's display scaling,
 and GUI smoke runs use a window whose derived scale is exactly 1.0 so captures

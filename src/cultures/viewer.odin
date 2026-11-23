@@ -47,6 +47,20 @@ viewer_select_gui_screen :: proc(viewer: ^Viewer, filter: string) -> bool {
 			return true
 		}
 	}
+	// A screen outside the focused set is still reachable by name: switch to the
+	// full inspector and select it there.
+	if viewer.gui.focused {
+		for screen, i in viewer.gui.all_screens {
+			if screen < 0 || screen >= len(viewer.gui.gui.definition.sections) { continue }
+			name, found := section_name(&viewer.gui.gui.definition.sections[screen])
+			if !found { continue }
+			if gui_name_matches(name, filter) {
+				_ = gui_apply_screen_set(&viewer.gui, false)
+				viewer.gui.selected = i
+				return true
+			}
+		}
+	}
 	fmt.eprintfln("No GUI screen name contains %q", filter)
 	return false
 }
@@ -189,6 +203,15 @@ viewer_set_mode :: proc(viewer: ^Viewer, mode: Viewer_Mode) {
 		if !viewer.gui_loaded {
 			viewer.gui = load_gui_view(&viewer.assets)
 			viewer.gui_loaded = true
+			// Default presentation is the focused menus; --gui-all-screens keeps the
+			// full inspector. A partially different installation falls back to every
+			// screen with a diagnostic instead of showing an empty viewer.
+			if !viewer.gui_focus.all_screens {
+				if missing := gui_apply_screen_set(&viewer.gui, true); missing > 0 {
+					fmt.eprintfln("FOCUSED MENUS: %d of %d screens missing; showing all GUI screens", missing, len(GUI_FOCUSED_SCREEN_NAMES))
+					_ = gui_apply_screen_set(&viewer.gui, false)
+				}
+			}
 		}
 		// Deterministic smoke captures keep every control in its normal state
 		// unless a fixed pointer position was requested.
@@ -341,7 +364,15 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	if smoke == .Sprites { viewer_set_mode(&viewer, .Sprites) }
 	if smoke == .GUI { viewer_set_mode(&viewer, .GUI) }
 	gui_screen_focused := false
-	if gui_focus.screen != "" { gui_screen_focused = viewer_select_gui_screen(&viewer, gui_focus.screen) }
+	if gui_focus.screen != "" {
+		gui_screen_focused = viewer_select_gui_screen(&viewer, gui_focus.screen)
+		if !gui_screen_focused {
+			// A requested screen that does not exist is an input error, not a
+			// reason to silently cycle every screen.
+			rl.CloseWindow()
+			os.exit(2)
+		}
+	}
 	frame := 0
 	initial_map := viewer.map_index
 	initial_animation := viewer.sprites.selected

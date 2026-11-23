@@ -18,6 +18,13 @@ Gui_Background :: struct {
 	texture: rl.Texture,
 }
 
+// A per-map preview picture (`data_m\<map>.pcx`, 175x130) shown in the
+// parchment panel's Map Pic rectangle.
+Gui_Preview :: struct {
+	path:    string,
+	texture: rl.Texture,
+}
+
 Gui_Graphic :: struct {
 	library: string,
 	sprite: int,
@@ -59,6 +66,8 @@ Gui_Focus :: struct {
 	campaign_segment: int,
 	// Inspection-only scenario row; negative keeps the first row.
 	scenario_row: int,
+	// all_screens restores the full inspector instead of the focused menus.
+	all_screens: bool,
 	screen:       string,
 }
 
@@ -67,7 +76,12 @@ Gui_View :: struct {
 	language: Language_Table,
 	language_path: string,
 	has_language: bool,
+	// screens is the navigation set the viewer walks; all_screens keeps every
+	// declared GUI screen so the inspector escape hatch can restore it. focused is
+	// true while screens holds the focused menu set.
 	screens: [dynamic]int,
+	all_screens: [dynamic]int,
+	focused: bool,
 	selected: int,
 	libraries: [dynamic]Named_Bmd,
 	fonts: [dynamic]Named_Fnt,
@@ -75,6 +89,10 @@ Gui_View :: struct {
 	active_palette: [256]Rgb,
 	has_active_palette: bool,
 	backgrounds: [dynamic]Gui_Background,
+	previews: [dynamic]Gui_Preview,
+	// Row filter of the screen being drawn, so the map preview resolves the same
+	// selection the listbox does regardless of control order.
+	filter: Gui_Row_Filter,
 	graphics: [dynamic]Gui_Graphic,
 	error: Render_Error,
 	unresolved: int,
@@ -125,10 +143,12 @@ load_gui_view :: proc(assets: ^Render_Assets, allocator := context.allocator) ->
 		return view
 	}
 	view.screens = make([dynamic]int, allocator)
+	view.all_screens = make([dynamic]int, allocator)
 	view.libraries = make([dynamic]Named_Bmd, allocator)
 	view.fonts = make([dynamic]Named_Fnt, allocator)
 	view.palettes = make([dynamic]Gui_Palette, allocator)
 	view.backgrounds = make([dynamic]Gui_Background, allocator)
+	view.previews = make([dynamic]Gui_Preview, allocator)
 	view.graphics = make([dynamic]Gui_Graphic, allocator)
 	palette_bytes, palette_found := render_asset_bytes(assets, GUI_SYSTEM_PALETTE_PATH)
 	if !palette_found { view.error = .Missing_Asset; return view }
@@ -149,8 +169,9 @@ load_gui_view :: proc(assets: ^Render_Assets, allocator := context.allocator) ->
 	view.language_path = language_path
 	view.has_language = true
 	for &section, i in gui.definition.sections {
-		if section.kind == "GUI_SCREEN" { append(&view.screens, i) }
+		if section.kind == "GUI_SCREEN" { append(&view.all_screens, i) }
 	}
+	for screen in view.all_screens { append(&view.screens, screen) }
 	view.scenarios = load_gui_scenarios(assets, allocator)
 	return view
 }
@@ -161,6 +182,8 @@ destroy_gui_view :: proc(view: ^Gui_View) {
 		view.layer = rl.RenderTexture{}
 		view.layer_width, view.layer_height = 0, 0
 	}
+	for &preview in view.previews { unload_texture(&preview.texture) }
+	delete(view.previews)
 	for &graphic in view.graphics { unload_texture(&graphic.texture) }
 	delete(view.graphics)
 	for &font in view.fonts { destroy_fnt(&font.font) }
@@ -171,6 +194,7 @@ destroy_gui_view :: proc(view: ^Gui_View) {
 	delete(view.backgrounds)
 	delete(view.palettes)
 	delete(view.screens)
+	delete(view.all_screens)
 	for &row in view.scenarios {
 		delete(row.name)
 		delete(row.description)
@@ -196,6 +220,45 @@ scenario_row_from_definition :: proc(definition: ^Definition) -> (name, descript
 
 // load_gui_scenarios collects the scenario rows installed under data_m. The
 // list order is the original entry order, which keeps the viewer stable.
+// The focused menu mode presents exactly these declared screens. The names come
+// from the GUI declaration (`NAME "..."`), not from a compiled screen order.
+GUI_FOCUSED_SCREEN_NAMES :: [3]string{"Main Screen", "Singleplayer Screen", "Single Tutorial Screen"}
+
+// gui_focused_screen_indices resolves the focused menu set from the declared
+// sections. A missing screen is reported instead of being silently dropped.
+gui_focused_screen_indices :: proc(sections: []Definition_Section, allocator := context.allocator) -> (rows: [dynamic]int, missing: int) {
+	rows = make([dynamic]int, 0, len(GUI_FOCUSED_SCREEN_NAMES), allocator)
+	for wanted in GUI_FOCUSED_SCREEN_NAMES {
+		found := -1
+		for &section, index in sections {
+			if section.kind != "GUI_SCREEN" { continue }
+			name, ok := section_name(&section)
+			if !ok { continue }
+			if entry_name_equal(name, wanted) { found = index; break }
+		}
+		if found < 0 { missing += 1 } else { append(&rows, found) }
+	}
+	return rows, missing
+}
+
+// gui_apply_screen_set swaps the navigation set between the focused menus and
+// every declared screen, keeping the selection valid.
+gui_apply_screen_set :: proc(view: ^Gui_View, focused: bool) -> (missing: int) {
+	clear(&view.screens)
+	if focused {
+		rows, absent := gui_focused_screen_indices(view.gui.definition.sections[:], context.allocator)
+		defer delete(rows)
+		for row in rows { append(&view.screens, row) }
+		missing = absent
+		view.focused = true
+	} else {
+		for screen in view.all_screens { append(&view.screens, screen) }
+		view.focused = false
+	}
+	view.selected = 0
+	return missing
+}
+
 // The Beginner Scenarios screen lists the installed scenario texts whose declared
 // name carries the beginner marker; the original membership is not compiled into
 // the executable but written into those files. Screen identity comes from the
@@ -439,6 +502,66 @@ gui_graphic :: proc(view: ^Gui_View, assets: ^Render_Assets, library: string, sp
 	return result, texture.id != 0
 }
 
+// gui_display_text collapses runs of whitespace: the installed row texts carry
+// doubled spaces ("Bone Valley  (for beginners)") that the reference list shows as
+// a single space.
+gui_display_text :: proc(text: string, allocator := context.temp_allocator) -> string {
+	buffer := make([dynamic]u8, 0, len(text), allocator)
+	pending_space := false
+	for index in 0 ..< len(text) {
+		value := text[index]
+		if value == u8(32) || value == u8(9) || value == u8(10) || value == u8(13) {
+			pending_space = len(buffer) > 0
+			continue
+		}
+		if pending_space {
+			append(&buffer, u8(32))
+			pending_space = false
+		}
+		append(&buffer, value)
+	}
+	return string(buffer[:])
+}
+
+// gui_preview_stem maps an installed row source (`data_m_010_etxt.cif`) to the
+// map preview picture stem (`f_010`).
+gui_preview_stem :: proc(source: string, allocator := context.temp_allocator) -> (string, bool) {
+	low := strings.to_lower(source, allocator)
+	name := low
+	for index := len(name) - 1; index >= 0; index -= 1 {
+		if name[index] == u8(47) || name[index] == u8(92) {
+			name = name[index + 1:]
+			break
+		}
+	}
+	if !strings.has_suffix(name, "txt.cif") { return "", false }
+	name = name[:len(name) - len("txt.cif")]
+	if strings.has_suffix(name, "_e") { name = name[:len(name) - 2] }
+	if strings.has_suffix(name, "_") { name = name[:len(name) - 1] }
+	if name == "" { return "", false }
+	return name, true
+}
+
+// gui_map_preview loads the selected map's preview picture from the map archive.
+gui_map_preview :: proc(view: ^Gui_View, assets: ^Render_Assets, path: string) -> (int, bool) {
+	for preview, i in view.previews {
+		if entry_name_equal(preview.path, path) { return i, preview.texture.id != 0 }
+	}
+	append(&view.previews, Gui_Preview{path = strings.clone(path, context.allocator)})
+	result := len(view.previews) - 1
+	bytes, found := archive_read(&assets.maps, path)
+	if !found { return result, false }
+	image, error := parse_pcx(bytes, context.temp_allocator)
+	if error != .None { return result, false }
+	defer destroy_pcx(&image, context.temp_allocator)
+	// The preview parchment carries its own palette; palette index zero is the
+	// transparent surround.
+	texture := upload_pcx(&image, true, context.temp_allocator)
+	if texture.id == 0 { return result, false }
+	view.previews[result].texture = texture
+	return result, true
+}
+
 draw_gui_graphic :: proc(graphic: ^Gui_Graphic, x, y: f32, scale: f32, center := false) {
 	if graphic.texture.id == 0 { return }
 	position := rl.Vector2{x, y}
@@ -541,7 +664,13 @@ gui_text_colors :: proc(style: string) -> (fill, outline: rl.Color) {
 	return rl.WHITE, rl.Color{128, 120, 110, 255}
 }
 
-gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, scale: f32, offset: rl.Vector2, center_vertical := false) -> (x, y, size, spacing: f32) {
+Gui_Text_Vertical :: enum {
+	Top,
+	Centre,
+	Bottom,
+}
+
+gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, scale: f32, offset: rl.Vector2, vertical := Gui_Text_Vertical.Centre) -> (x, y, size, spacing: f32) {
 	size = f32(gui_font_size(font_name, gui_font_is_headline(font_name) ? GUI_TITLE_TEXT_SIZE : GUI_DEFAULT_TEXT_SIZE)) * scale
 	if size < 1 { return }
 	spacing = size / 10
@@ -551,7 +680,10 @@ gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, sca
 	// menu rows sit 23 px below a 60 px-high button rect, which is exactly the
 	// centred position (measured against the supplied captures).
 	top := f32(rectangle.y)
-	if center_vertical {
+	if vertical == .Bottom {
+		top += f32(rectangle.height) - size * 1.7
+	}
+	if vertical == .Centre {
 		// Centre the glyph ink, not the font's padded box: raylib reports a box
 		// taller than the drawn capitals, so centring the box leaves the text
 		// visibly low on the title plaque.
@@ -563,9 +695,9 @@ gui_text_placement :: proc(font_name, text: string, rectangle: rl.Rectangle, sca
 	return
 }
 
-draw_gui_text :: proc(font_name, style_name: string, text: string, rectangle: rl.Rectangle, scale: f32, offset := rl.Vector2{}, center_vertical := false) {
+draw_gui_text :: proc(font_name, style_name: string, text: string, rectangle: rl.Rectangle, scale: f32, offset := rl.Vector2{}, vertical := Gui_Text_Vertical.Centre) {
 	if text == "" { return }
-	x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, center_vertical)
+	x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, vertical)
 	if size < 1 { return }
 	_, outline := gui_text_colors(style_name)
 	draw_gui_text_outline(text, x, y, size, spacing, outline)
@@ -723,7 +855,7 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 		// fill with a grey outline, matching the reference list.
 		style := GUI_LISTBOX_FONT_STYLE
 		if first_row + i == selected { style = GUI_LISTBOX_SELECTED_FONT_STYLE }
-		draw_gui_text(row_font, style, row.name, row_rectangle, scale)
+		draw_gui_text(row_font, style, gui_display_text(row.name), row_rectangle, scale)
 	}
 	draw_gui_listbox_scrollbar(view, assets, rectangle, scale, len(visible_rows), visible, first_row)
 }
@@ -753,6 +885,15 @@ gui_scenario_text :: proc(text: string) -> string {
 		if text[index] >= 0x20 && text[index] != 0x7f { return text[index:] }
 	}
 	return ""
+}
+
+// gui_selected_scenario is the row the current screen has highlighted, clamped to
+// the rows that screen lists.
+gui_selected_scenario :: proc(view: ^Gui_View) -> (^Gui_Scenario_Row, bool) {
+	rows := gui_visible_scenarios(view, view.filter)
+	if len(rows) == 0 { return nil, false }
+	index := clamp(view.scenario_selected, 0, len(rows) - 1)
+	return &view.scenarios[rows[index]], true
 }
 
 // gui_listbox_first_row is the scroll offset that keeps the selected row visible.
@@ -949,13 +1090,32 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 			}
 		}
 	}
+	// The parchment panel shows the selected map's preview picture: the original
+	// draws `data_m\<map>.pcx` (175x130) into the Map Pic rectangle.
+	if len(field.args) > 0 && entry_name_equal(field.args[0], "Map Pic") {
+		if row, has_row := gui_selected_scenario(view); has_row {
+			if stem, stem_ok := gui_preview_stem(row.source); stem_ok {
+				path := fmt.tprintf("data_m/%s.pcx", stem)
+				if index, loaded := gui_map_preview(view, assets, path); loaded {
+					preview := &view.previews[index]
+					rl.DrawTextureEx(preview.texture, rl.Vector2{rectangle.x, rectangle.y}, 0, scale, rl.WHITE)
+				}
+			}
+		}
+	}
+	// The Map Info field carries the selected map's name under the parchment.
+	if len(field.args) > 0 && entry_name_equal(field.args[0], "Map Info") {
+		if row, has_row := gui_selected_scenario(view); has_row {
+			draw_gui_text(gui_control_font_name(field), GUI_LISTBOX_FONT_STYLE, gui_display_text(row.name), rectangle, scale, rl.Vector2{}, Gui_Text_Vertical.Bottom)
+		}
+	}
 	// The runtime text fields (briefing caption, scenario tooltip) are filled by
 	// the original from campaign/scenario data. The viewer has no campaign
 	// progress, so it shows the selected installed scenario description.
 	if len(view.scenarios) > 0 && len(field.args) > 0 && entry_name_equal(field.args[0], "Tooltip") {
 		if index, ok := gui_listbox_row_at_pointer(view); ok {
 			row := &view.scenarios[view.listbox_rows[index]]
-			draw_gui_wrapped_text(field, gui_scenario_text(row.description), rectangle, scale)
+			draw_gui_wrapped_text(field, gui_display_text(gui_scenario_text(row.description)), rectangle, scale)
 		}
 	}
 	text_id, has_text := gui_display_text_id(field)
@@ -973,22 +1133,22 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 		// common text origin (a sprite-less BOB_UP_LEFT inset) encoded the original
 		// FNT ascent, which raylib's font supplies differently, so it is not added.
 		offset := rl.Vector2{}
-		centred := true
+		vertical := Gui_Text_Vertical.Centre
 		_ = text_inset
 		font_name := gui_control_font_name(field)
 		if outline, enabled := gui_text_outline_style(field); enabled {
-			x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, centred)
+			x, y, size, spacing := gui_text_placement(font_name, text, rectangle, scale, offset, vertical)
 			if size >= 1 {
 				_, outline_color := gui_text_colors(outline)
 				draw_gui_text_outline(text, x, y, size, spacing, outline_color)
 			}
 		}
-		draw_gui_text(font_name, font_style, text, rectangle, scale, offset, centred)
+		draw_gui_text(font_name, font_style, text, rectangle, scale, offset, vertical)
 	}
 }
 
 draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
-	rl.DrawText("GUI INSPECTOR  [<-/-> screen, V Viking, S button state]", 24, 86, HUD_TEXT_SIZE, rl.RAYWHITE)
+	rl.DrawText(view.focused ? "CAMPAIGN MENUS  [<-/-> menu, Tab segment, Up/Down row, --gui-all-screens for the inspector]" : "GUI INSPECTOR  [<-/-> screen, V Viking, S button state]", 24, 86, HUD_TEXT_SIZE, rl.RAYWHITE)
 	if view.error != .None {
 		rl.DrawText(fmt.ctprintf("%s", render_error_text(view.error)), 24, 120, HUD_TEXT_SIZE, rl.ORANGE)
 		return
@@ -1003,7 +1163,11 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 			height, _ = definition_integer(field.args[1])
 		}
 	}
-	rl.DrawText(fmt.ctprintf("%d/%d  %s  %dx%d  button state %d (%s)", view.selected + 1, len(view.screens), name, width, height, view.control_state, gui_bitmap_state_name(view.control_state)), 24, 116, HUD_TEXT_SIZE, rl.RAYWHITE)
+	mode := view.focused ? "focused menus" : "all screens"
+	rl.DrawText(fmt.ctprintf("%d/%d  %s  [%s]  %dx%d  button state %d (%s)", view.selected + 1, len(view.screens), name, mode, width, height, view.control_state, gui_bitmap_state_name(view.control_state)), 24, 116, HUD_TEXT_SIZE, rl.RAYWHITE)
+	if view.focused && len(view.screens) < len(GUI_FOCUSED_SCREEN_NAMES) {
+		rl.DrawText(fmt.ctprintf("Focused menus incomplete: %d of %d declared screens resolved", len(view.screens), len(GUI_FOCUSED_SCREEN_NAMES)), 24, 136, HUD_TEXT_SIZE, rl.ORANGE)
+	}
 	available_width := rl.GetScreenWidth() - 40
 	available_height := rl.GetScreenHeight() - 170
 	scale := min(f32(available_width) / f32(width), f32(available_height) / f32(height))
@@ -1062,6 +1226,7 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 		}
 	}
 	filter := gui_screen_row_filter(name)
+	view.filter = filter
 	palette_ordinal := 0
 	for &field in section.fields {
 		if gui_custom_field_is_board(view, assets, &field) { continue }
