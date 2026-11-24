@@ -415,3 +415,53 @@ move_order_interpolates_and_reports_ticks :: proc(t: ^testing.T) {
 	testing.expect_value(t, mission_move_ticks(200, speed), int(math.ceil(200 / speed / f32(ANIMATION_FRAME_SECONDS))))
 	testing.expect_value(t, mission_move_ticks(200, 0), 0)
 }
+
+@(test)
+move_cell_runs_from_the_start_to_the_target_cell :: proc(t: ^testing.T) {
+	move := Mission_Move{from_cell_x = 10, from_cell_y = 10, to_cell_x = 6, to_cell_y = 7, duration = 4}
+	x, y := mission_move_cell(&move)
+	testing.expect_value(t, x, 10)
+	testing.expect_value(t, y, 10)
+	move.elapsed = 2
+	x, y = mission_move_cell(&move)
+	testing.expect(t, y == 8 || y == 9, "half way lies between the rows")
+	move.elapsed = 4
+	x, y = mission_move_cell(&move)
+	testing.expect_value(t, x, 6)
+	testing.expect_value(t, y, 7)
+}
+
+@(test)
+walking_creature_is_resorted_into_the_world_order :: proc(t: ^testing.T) {
+	view: Map_View
+	view.world_draws = make([dynamic]World_Draw)
+	defer delete(view.world_draws)
+	append(&view.world_draws,
+		World_Draw{kind = .Creature, index = 0, x = 4, y = 1},
+		World_Draw{kind = .Landscape, index = 0, x = 2, y = 2},
+		World_Draw{kind = .Landscape, index = 1, x = 5, y = 3},
+		World_Draw{kind = .House, index = 0, x = 1, y = 4},
+	)
+	view.row_offsets = make([]int, 7)
+	defer delete(view.row_offsets)
+	rebuild_world_row_offsets(&view)
+	view.visible_valid = true
+
+	// Walking onto the tree's cell sorts him after the tree, so he stands in front of it.
+	testing.expect(t, map_view_move_world_creature(&view, 0, 5, 3))
+	testing.expect_value(t, view.world_draws[2].kind, World_Draw_Kind.Creature)
+	testing.expect_value(t, view.world_draws[1].kind, World_Draw_Kind.Landscape)
+	testing.expect_value(t, view.world_draws[1].index, 1)
+	testing.expect(t, !view.visible_valid, "the visible list is rebuilt")
+	x, y, ok := map_world_creature_cell(&view, 0)
+	testing.expect(t, ok && x == 5 && y == 3)
+	// Row 1 is empty now and row 3 holds the tree and him.
+	testing.expect_value(t, view.row_offsets[1], view.row_offsets[2])
+	testing.expect_value(t, view.row_offsets[3], 1)
+	testing.expect_value(t, view.row_offsets[4], 3)
+	// A row the map has but nothing started on still has a slot; off the map does not.
+	testing.expect(t, map_view_move_world_creature(&view, 0, 0, 5))
+	testing.expect_value(t, view.world_draws[3].kind, World_Draw_Kind.Creature)
+	testing.expect(t, !map_view_move_world_creature(&view, 0, 0, 6))
+	testing.expect(t, !map_view_move_world_creature(&view, 1, 0, 0))
+}

@@ -317,16 +317,58 @@ load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context
 	for &count in view.shadow_counts { count = -1 }
 	prepare_world_order(&view)
 	view.visible_valid = false
-	rows := 0
+	// Every map row gets an offset, not only rows something starts on, so a creature
+	// that walks to an empty row still has a slot.
+	rows := int(view.parsed.depth)
 	for draw in view.world_draws { rows = max(rows, int(draw.y) + 1) }
 	view.row_offsets = make([]int, rows + 1, allocator)
+	rebuild_world_row_offsets(&view)
+	return view
+}
+
+// rebuild_world_row_offsets recomputes where each row starts in the sorted world order.
+rebuild_world_row_offsets :: proc(view: ^Map_View) {
+	rows := len(view.row_offsets) - 1
 	position := 0
 	for row in 0 ..< rows {
 		view.row_offsets[row] = position
 		for position < len(view.world_draws) && int(view.world_draws[position].y) == row { position += 1 }
 	}
-	view.row_offsets[rows] = position
-	return view
+	if rows >= 0 { view.row_offsets[rows] = position }
+}
+
+// map_world_creature_cell is the cell a creature is sorted at in the world order.
+map_world_creature_cell :: proc(view: ^Map_View, draw_index: int) -> (x, y: int, ok: bool) {
+	for draw in view.world_draws {
+		if draw.kind == .Creature && draw.index == draw_index { return int(draw.x), int(draw.y), true }
+	}
+	return 0, 0, false
+}
+
+// map_view_move_world_creature re-sorts one creature into the world order at another cell,
+// after everything already standing on that cell (the order a load gives a creature).
+// Called when a walker crosses into a new cell, so depth order follows him.
+map_view_move_world_creature :: proc(view: ^Map_View, draw_index, cell_x, cell_y: int) -> bool {
+	if cell_x < 0 || cell_y < 0 || cell_y >= len(view.row_offsets) - 1 || cell_x > int(max(u16)) { return false }
+	from := -1
+	for draw, i in view.world_draws {
+		if draw.kind == .Creature && draw.index == draw_index { from = i; break }
+	}
+	if from < 0 { return false }
+	moved := view.world_draws[from]
+	if int(moved.x) == cell_x && int(moved.y) == cell_y { return true }
+	ordered_remove(&view.world_draws, from)
+	moved.x, moved.y = u16(cell_x), u16(cell_y)
+	low, high := 0, len(view.world_draws)
+	for low < high {
+		mid := (low + high) / 2
+		draw := view.world_draws[mid]
+		if int(draw.y) < cell_y || (int(draw.y) == cell_y && int(draw.x) <= cell_x) { low = mid + 1 } else { high = mid }
+	}
+	inject_at(&view.world_draws, low, moved)
+	rebuild_world_row_offsets(view)
+	view.visible_valid = false
+	return true
 }
 
 prepare_landscape_order :: proc(view: ^Map_View) {
@@ -463,8 +505,28 @@ Mission_Move :: struct {
 	stand_frame:      int,
 	to_cell_x:        int,
 	to_cell_y:        int,
+	// The cell the walk starts from and the cell the walker is sorted at in the world
+	// order right now.
+	from_cell_x:      int,
+	from_cell_y:      int,
+	world_cell_x:     int,
+	world_cell_y:     int,
 	ticks:            int,
 	arrived:          bool,
+}
+
+// mission_move_cell is the cell nearest the walker's progress, interpolated in cell space
+// (row, and column in half-cell units, which runs straight across the odd-row shift), so
+// it starts on the from cell and ends on the target without reading terrain height.
+mission_move_cell :: proc(move: ^Mission_Move) -> (x, y: int) {
+	fraction: f32 = 1
+	if move.duration > 0 { fraction = clamp(move.elapsed / move.duration, 0, 1) }
+	from_u := f32(move.from_cell_x + (move.from_cell_y % 2 + 2) % 2)
+	to_u := f32(move.to_cell_x + (move.to_cell_y % 2 + 2) % 2)
+	y = int(math.round(f32(move.from_cell_y) + f32(move.to_cell_y - move.from_cell_y) * fraction))
+	u := int(math.round(from_u + (to_u - from_u) * fraction))
+	x = max(u - (y % 2 + 2) % 2, 0)
+	return
 }
 
 // creature_world_position resolves a draw to world space, including a walk offset.

@@ -190,12 +190,14 @@ installation's 71 ms animation frame clock, with `WALK_SPEED_UNITS_PER_PIXEL` (e
 units) kept as a single named conversion because the unit itself is our reading of the
 authored number. Positions interpolate in world space with a sub-cell offset on the draw, so
 framing and the selection ring follow the creature while it walks; arrival snaps it into the
-target cell and restores the stand animation. Depth order does not follow yet: the world order
-is sorted once at load, so a creature that has walked is still drawn in its starting cell's
-slot, and a long walk followed by a pan can cull it with that cell.
+target cell and restores the stand animation. Depth order follows too: each time the walker
+crosses into another cell (`mission_move_cell`, interpolated in cell space so terrain height
+does not shift it), `map_view_move_world_creature` re-sorts him into the world order after
+whatever stands on that cell and rebuilds the row offsets, which cover every map row. Order
+targets are clamped to the map.
 
 The session runs one order at a time. A new order replaces the running one: the walker it
-interrupts stops where he is in his stand pose, and re-ordering the walker himself keeps the
+interrupts stops where he is in his stand pose, anchored to the cell he is sorted at, and re-ordering the walker himself keeps the
 stand pose he had before his first order. The order goes out when the right button comes up
 within `ORDER_CLICK_SLOP` pixels of where it went down, so a right-drag only pans. Nothing
 behind the technology chart or an open job list takes orders, and another player's settler
@@ -273,8 +275,9 @@ the input wiring itself is covered rather than only its parts. It captures
 steps the move on a fixed 71 ms delta while capturing `test-tmp/game-order-before.png`,
 `game-order-walk.png` and `game-order-after.png`. At the tenth step it orders the walker to
 the same cell again, and it finishes with `SMOKE GAME order landed screen=162,273` and
-`SMOKE GAME order arrived=true steps=40 at=250,211 offset=0.0,0.0 reordered=true stand_restored=true`.
-`stand_restored` compares the arrival pose with the draw as it stood before the first order.
+`SMOKE GAME order arrived=true steps=40 at=250,211 offset=0.0,0.0 reordered=true stand_restored=true depth_cell=250,211`.
+`stand_restored` compares the arrival pose with the draw as it stood before the first order;
+`depth_cell` is the cell the world order sorts him at, which must be the target.
 A run that ends anywhere but the target cell, or in any other pose, exits 2. The smoke then
 leaves an order to walk back unfinished, and the c1_01 start that follows must report
 `walk order dropped=true`. The three captures are the visual

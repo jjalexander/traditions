@@ -876,6 +876,9 @@ viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
 	index := viewer.selected_creature
 	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return false }
 	draw := &viewer.map_view.mission_creature_draws[index]
+	// The target stays on the map, where the world order has a row for it.
+	cell_x := clamp(cell_x, 0, max(int(viewer.map_view.parsed.width) - 1, 0))
+	cell_y := clamp(cell_y, 0, max(int(viewer.map_view.parsed.depth) - 1, 0))
 	from_x, from_y := creature_world_position(&viewer.map_view, draw^)
 	target := map_cell_world(&viewer.map_view, cell_x, cell_y)
 	to_x, to_y := f32(target.x), f32(target.y)
@@ -886,13 +889,20 @@ viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
 	if speed <= 0 { return false }
 	// The session runs one order at a time, so a new order replaces the running one. The
 	// walker it interrupts stops where he is and takes back his stand pose; for the same
-	// creature this also keeps the stand pose below from being a walk frame.
+	// creature this also keeps the stand pose below from being a walk frame. His anchor
+	// moves to the cell he is sorted at, keeping his position, so a creature that is not
+	// walking always stands on the cell the world order has him at.
 	if viewer.move.active {
 		previous := viewer.move.draw_index
 		if previous >= 0 && previous < len(viewer.map_view.mission_creature_draws) {
 			halted := &viewer.map_view.mission_creature_draws[previous]
 			halted.animation = viewer.move.stand_animation
 			halted.frame = viewer.move.stand_frame
+			world_x, world_y := creature_world_position(&viewer.map_view, halted^)
+			halted.x, halted.y = viewer.move.world_cell_x, viewer.move.world_cell_y
+			anchor := map_cell_world(&viewer.map_view, halted.x, halted.y)
+			halted.offset_x = world_x - f32(anchor.x)
+			halted.offset_y = world_y - f32(anchor.y)
 		}
 		viewer.move.active = false
 	}
@@ -908,6 +918,8 @@ viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
 		stand_animation = draw.animation,
 		stand_frame = draw.frame,
 		to_cell_x = cell_x, to_cell_y = cell_y,
+		from_cell_x = draw.x, from_cell_y = draw.y,
+		world_cell_x = draw.x, world_cell_y = draw.y,
 	}
 	if animation_ok {
 		animation := &viewer.map_view.animations.animations[animation_index]
@@ -941,6 +953,13 @@ viewer_update_move :: proc(viewer: ^Viewer, delta: f32) {
 		animation := &viewer.map_view.animations.animations[move.walk_animation]
 		frame_index := int(move.elapsed / f32(ANIMATION_FRAME_SECONDS)) % move.walk_frames
 		draw.frame = move.walk_bob_offset + animation.bobs[frame_index]
+	}
+	// Depth order follows the walker: he is re-sorted each time he crosses into a cell.
+	cell_x, cell_y := mission_move_cell(move)
+	if move.elapsed >= move.duration { cell_x, cell_y = move.to_cell_x, move.to_cell_y }
+	if (cell_x != move.world_cell_x || cell_y != move.world_cell_y) &&
+	   map_view_move_world_creature(&viewer.map_view, index, cell_x, cell_y) {
+		move.world_cell_x, move.world_cell_y = cell_x, cell_y
 	}
 	if move.elapsed >= move.duration {
 		draw.x = move.to_cell_x
@@ -1446,13 +1465,16 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 								// Compared with the draw as it stood before the first order, so a
 								// walk frame saved as the stand pose cannot pass.
 								stand_restored := arrived.animation == ordered.animation && arrived.frame == ordered.frame
+								// Depth order follows the walk: he is sorted at the target cell.
+								sorted_x, sorted_y, sorted_ok := map_world_creature_cell(&viewer.map_view, viewer.selected_creature)
+								depth_follows := sorted_ok && sorted_x == target_x && sorted_y == target_y
 								fmt.printfln(
-									"SMOKE GAME order arrived=%v steps=%d at=%d,%d offset=%.1f,%.1f reordered=%v stand_restored=%v",
+									"SMOKE GAME order arrived=%v steps=%d at=%d,%d offset=%.1f,%.1f reordered=%v stand_restored=%v depth_cell=%d,%d",
 									viewer.move.arrived, steps, arrived.x, arrived.y, arrived.offset_x, arrived.offset_y,
-									reordered, stand_restored,
+									reordered, stand_restored, sorted_x, sorted_y,
 								)
 								capture_mission_layer(&viewer, "test-tmp/game-order-after.png")
-								if !viewer.move.arrived || arrived.x != target_x || arrived.y != target_y || !reordered || !stand_restored {
+								if !viewer.move.arrived || arrived.x != target_x || arrived.y != target_y || !reordered || !stand_restored || !depth_follows {
 									fmt.eprintfln("SMOKE GAME order did not land in the target cell in its stand pose")
 									rl.CloseWindow()
 									os.exit(2)
