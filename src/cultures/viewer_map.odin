@@ -531,7 +531,7 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 	view.walks = walks
 	view.has_walks = true
 	for creature in view.mission.creatures {
-		type_index, type_ok, _ := mission_creature_type_index(creature.creature_type, len(view.creature_set.types))
+		type_index, type_ok := mission_creature_type_index(&view.creature_set, creature.creature_type)
 		creature_type: ^Creature_Type
 		if type_ok { creature_type, type_ok = find_creature_type(&view.creature_set, type_index) }
 		if !type_ok || !creature_type.has_walk_type { view.unresolved_creatures += 1; continue }

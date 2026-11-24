@@ -229,7 +229,7 @@ object kinds share the landscape depth order, so scripted houses and settlers ar
 occluded by whatever the landscape places in front of them. The HUD reports
 `MISSION script objects houses ... creatures ... unmodelled commands ...`.
 See `CULTURES_MISSION_FORMAT.md` for the script fields, the walk-animation table,
-and the `100 + index` animal ids.
+and why a `SetCreature` id is the creature type's `MasterJob` job number.
 
 Installed-data probes under `tools/probes/` (`tools/probes/README.md`) inspect
 missions, terrain composition, landscape references, shadow ranges, atlases,
@@ -243,7 +243,7 @@ family split and mission coverage:
 Map families: 13 campaign missions, 12 free, 17 multiplayer, 2 scenarios, 2 islands
 Maps: 51 supported, 457 compressed layers, 1445703 landscape placements; 8 unsupported; 0 corrupt; 574 entries in other/unexamined formats
 Map landscapes: 7893 resolved names, 0 unresolved names, 768 out-of-range frame references
-Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures (8335 drawable, 6573 using the 100+index animal ids, 0 unmapped, 0 unresolved), 2678 unmodelled script commands
+Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures by job number (8335 drawable, 0 unmapped, 0 unresolved), 2678 unmodelled script commands
 Other formats: 224 .txt 223 .mp3 102 .wav 22 .sal 2 .dat 1 .exe
 ```
 

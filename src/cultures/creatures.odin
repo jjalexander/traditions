@@ -2,18 +2,21 @@ package cultures
 
 import "core:strings"
 
-// Creature descriptions (`z_creature_descriptions.cif`) index creature types by
-// section order. Mission scripts reference those indices in `SetCreature`, so a
-// static map preview needs the type's walk animation and default remap. All
-// other fields describe jobs, inventory and social behaviour and are counted as
-// unmodelled rather than interpreted.
+// Creature descriptions (`z_creature_descriptions.cif`) declare one creature type
+// per job: `MasterJob` is the job's number, unique across the table. Mission
+// scripts name a creature by that number in `SetCreature`, so a static map
+// preview needs the type's job number, walk animation and default remap. The
+// other job fields are read by the job book (`jobs.odin`); everything else here
+// is counted as unmodelled rather than interpreted.
 
 Creature_Type :: struct {
-	name:          string,
-	walk_type:     string,
-	has_walk_type: bool,
-	remap_name:    string,
-	has_remap:     bool,
+	name:           string,
+	master_job:     int,
+	has_master_job: bool,
+	walk_type:      string,
+	has_walk_type:  bool,
+	remap_name:     string,
+	has_remap:      bool,
 }
 
 Creature_Set :: struct {
@@ -68,6 +71,17 @@ parse_creatures :: proc(data: []u8, allocator := context.allocator) -> (Creature
 					creature.remap_name = field.args[0]
 					creature.has_remap = creature.remap_name != ""
 				}
+			case "MasterJob":
+				// One job number per type; a second declaration or a number shared
+				// with another type would make SetCreature ambiguous.
+				if len(field.args) != 1 || creature.has_master_job { return Creature_Set{}, .Invalid_Field }
+				job, job_ok := definition_integer(field.args[0])
+				if !job_ok || job < 0 { return Creature_Set{}, .Invalid_Field }
+				for other in set.types {
+					if other.has_master_job && other.master_job == job { return Creature_Set{}, .Invalid_Field }
+				}
+				creature.master_job = job
+				creature.has_master_job = true
 			case "Name":
 			case:
 				set.unmodelled_fields += 1
@@ -79,20 +93,16 @@ parse_creatures :: proc(data: []u8, allocator := context.allocator) -> (Creature
 	return set, .None
 }
 
-// Mission scripts name an animal by 100 + its CreatureType index: every
-// installed out-of-table id (179..196) lands inside the declared table at
-// id - 100, where the animal block (baby, butterflies, rabbit, fish, sheep,
-// boar, bears) begins. Ids inside the table are used directly. The check
-// reports how many placements used the offset so the inference stays visible.
-MISSION_CREATURE_ID_OFFSET :: 100
-
-mission_creature_type_index :: proc(id: int, declared_types: int) -> (index: int, ok: bool, used_offset: bool) {
-	if id < 0 { return 0, false, false }
-	if id < declared_types { return id, true, false }
-	if id >= MISSION_CREATURE_ID_OFFSET && id - MISSION_CREATURE_ID_OFFSET < declared_types {
-		return id - MISSION_CREATURE_ID_OFFSET, true, true
+// mission_creature_type_index resolves a `SetCreature` id to the creature type
+// whose `MasterJob` it is. Every one of the 19,806 installed placements names a
+// MasterJob, and Tutorial 1's id-55 men are the contractors its texts call them
+// (`constructionworker_trainee`), so the id is a job number, not a section index.
+mission_creature_type_index :: proc(set: ^Creature_Set, id: int) -> (index: int, ok: bool) {
+	if set == nil || id < 0 { return 0, false }
+	for creature, i in set.types {
+		if creature.has_master_job && creature.master_job == id { return i, true }
 	}
-	return 0, false, false
+	return 0, false
 }
 
 // Walk data declares, per walk style, which animation plays in which direction:

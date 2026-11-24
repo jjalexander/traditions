@@ -47,21 +47,20 @@ construction, ownership, or building state is simulated.
 
 ## Creature artwork
 
-`SetCreature`'s numeric field indexes `CreatureType` sections in
-`data_v/ve_graphics/creatures/z_creature_descriptions.cif` (99 declared types).
-Two id ranges are used by the installed corpus:
+`SetCreature`'s numeric field is a job number: it names the `CreatureType` in
+`data_v/ve_graphics/creatures/z_creature_descriptions.cif` (99 declared types)
+whose `MasterJob` it equals, not a section index. `MasterJob` is unique across
+the table, and every one of the 19,806 `SetCreature` lines in the 67 installed
+scripts names one. Tutorial 1 places two id-55 men, which its texts call
+contractors and name Ralf and Sven: `MasterJob 55` is
+`constructionworker_trainee`, while section 55 is `soldier_c`. Animals follow the
+same rule (`180` is `rabbit`, `181` `brownbear`); an earlier reading of them as
+`100 + section` matched only because the animal block is declared in an order
+close to its job numbers.
 
-- ids below the declared count select that section directly
-  (`55` → `soldier_c`),
-- ids from `100` to `100 + declared` select section `id - 100`. Every
-  out-of-table id in the installed missions is in `179…196`, i.e. the animal
-  block (`baby_male` … `icebear`, sections 79…96), and lands contiguously
-  inside the table.
-
-The mapping is implemented as
-`mission_creature_type_index(id, declared_types)`, which reports whether the
-offset was applied; `--check` prints how many placements used it so the
-inference stays visible. Ids outside both ranges are counted as unmapped.
+The mapping is implemented as `mission_creature_type_index(set, id)`; a number
+no type declares is counted as unmapped, and a table declaring a job number
+twice is rejected.
 
 Each `CreatureType` lists `WalkType "<walk name>" <walk id>` entries; the first
 entry is the standing/idle walk style used for a preview. The walk name is
@@ -84,8 +83,8 @@ same named remap path used by the sprite viewer.
 
 ```
 Missions: 29 scripts, 782 placed houses (0 unresolved),
-8335 placed creatures (8335 drawable, 6573 using the 100+index animal ids,
-0 unmapped, 0 unresolved), 2678 unmodelled script commands
+8335 placed creatures by job number (8335 drawable, 0 unmapped, 0 unresolved),
+2678 unmodelled script commands
 ```
 
 Unresolved houses, unresolved creature artwork, and unmapped ids are reported

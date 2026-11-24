@@ -600,14 +600,13 @@ check_mission_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stat
 		stats.mission_files += 1
 		stats.mission_creatures += len(mission.creatures)
 		if has_creatures && has_animations && has_walks {
-			unresolved, unmapped, offset := 0, 0, 0
+			unresolved, unmapped := 0, 0
 			for creature in mission.creatures {
-				type_index, type_ok, used_offset := mission_creature_type_index(creature.creature_type, len(creature_set.types))
+				type_index, type_ok := mission_creature_type_index(&creature_set, creature.creature_type)
 				if !type_ok {
 					unmapped += 1
 					continue
 				}
-				if used_offset { offset += 1 }
 				creature_type, type_found := find_creature_type(&creature_set, type_index)
 				if !type_found || !creature_type.has_walk_type {
 					unresolved += 1
@@ -619,7 +618,6 @@ check_mission_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stat
 			}
 			stats.mission_creatures_drawn += len(mission.creatures) - unresolved - unmapped
 			stats.mission_creatures_unmapped += unmapped
-			stats.mission_creatures_offset += offset
 			if unresolved > 0 {
 				stats.mission_creatures_unresolved += unresolved
 				fmt.printfln("UNRESOLVED MISSION CREATURES %s: %d", mission_path, unresolved)

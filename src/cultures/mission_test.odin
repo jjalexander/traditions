@@ -191,32 +191,70 @@ creature_types_resolve_walk_animation_and_default_remap :: proc(t: ^testing.T) {
 }
 
 @(test)
-mission_creature_ids_use_the_table_directly_and_the_animal_offset :: proc(t: ^testing.T) {
-	index, ok, offset := mission_creature_type_index(55, 99)
-	testing.expect(t, ok)
-	testing.expect_value(t, index, 55)
-	testing.expect(t, !offset)
-
-	// Installed missions name animals as 100 + CreatureType index.
-	for id in ([16]int{179, 180, 181, 182, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196}) {
-		index, ok, offset = mission_creature_type_index(id, 99)
-		testing.expect(t, ok)
-		testing.expect_value(t, index, id - 100)
-		testing.expect(t, offset)
+mission_creature_ids_name_the_type_by_its_master_job :: proc(t: ^testing.T) {
+	// Section order differs from job order, as in the installed table: the id names
+	// the MasterJob, never the section index.
+	lines := []Cif_Line{
+		{kind = 1, text = "view_only"},
+		{kind = 1, text = "CreatureType"},
+		{kind = 2, text = "Name \"civilian\""},
+		{kind = 2, text = "MasterJob 0"},
+		{kind = 1, text = "CreatureType"},
+		{kind = 2, text = "Name \"constructionworker_trainee\""},
+		{kind = 2, text = "MasterJob 55"},
+		{kind = 1, text = "CreatureType"},
+		{kind = 2, text = "Name \"rabbit\""},
+		{kind = 2, text = "MasterJob 180"},
 	}
+	data := make_cif_text_fixture(lines)
+	defer delete(data)
+	set, error := parse_creatures(data[:])
+	defer destroy_creature_set(&set)
+	testing.expect_value(t, error, Definition_Error.None)
 
-	// The offset covers every id in [100, 100 + declared types); ids below the
-	// declared count are direct, so 197 resolves to 97.
-	index, ok, offset = mission_creature_type_index(197, 99)
+	index, ok := mission_creature_type_index(&set, 55)
 	testing.expect(t, ok)
-	testing.expect_value(t, index, 97)
-	testing.expect(t, offset)
+	testing.expect_value(t, index, 1)
+	testing.expect_value(t, set.types[index].name, "constructionworker_trainee")
+	index, ok = mission_creature_type_index(&set, 180)
+	testing.expect(t, ok)
+	testing.expect_value(t, index, 2)
+	index, ok = mission_creature_type_index(&set, 0)
+	testing.expect(t, ok)
+	testing.expect_value(t, index, 0)
 
-	// Anything outside both ranges stays unmapped.
-	_, ok, _ = mission_creature_type_index(199, 99)
+	// A number no type declares, or a negative one, stays unmapped.
+	_, ok = mission_creature_type_index(&set, 2)
 	testing.expect(t, !ok)
-	_, ok, _ = mission_creature_type_index(99, 99)
+	_, ok = mission_creature_type_index(&set, -1)
 	testing.expect(t, !ok)
-	_, ok, _ = mission_creature_type_index(-1, 99)
-	testing.expect(t, !ok)
+}
+
+@(test)
+creature_types_reject_a_job_number_declared_twice :: proc(t: ^testing.T) {
+	shared := []Cif_Line{
+		{kind = 1, text = "CreatureType"},
+		{kind = 2, text = "Name \"a\""},
+		{kind = 2, text = "MasterJob 7"},
+		{kind = 1, text = "CreatureType"},
+		{kind = 2, text = "Name \"b\""},
+		{kind = 2, text = "MasterJob 7"},
+	}
+	data := make_cif_text_fixture(shared)
+	defer delete(data)
+	set, error := parse_creatures(data[:])
+	defer destroy_creature_set(&set)
+	testing.expect_value(t, error, Definition_Error.Invalid_Field)
+
+	twice := []Cif_Line{
+		{kind = 1, text = "CreatureType"},
+		{kind = 2, text = "Name \"a\""},
+		{kind = 2, text = "MasterJob 7"},
+		{kind = 2, text = "MasterJob 8"},
+	}
+	data_twice := make_cif_text_fixture(twice)
+	defer delete(data_twice)
+	set_twice, error_twice := parse_creatures(data_twice[:])
+	defer destroy_creature_set(&set_twice)
+	testing.expect_value(t, error_twice, Definition_Error.Invalid_Field)
 }

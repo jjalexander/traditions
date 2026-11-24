@@ -51,7 +51,6 @@ Corpus_Stats :: struct {
 	mission_houses_unresolved: int,
 	mission_creatures:     int,
 	mission_creatures_drawn: int,
-	mission_creatures_offset: int,
 	mission_creatures_unmapped: int,
 	mission_creatures_unresolved: int,
 	mission_unmodelled_commands: int,
@@ -299,9 +298,9 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 		stats.language_tables, stats.language_strings,
 	)
 	fmt.printfln(
-		"Missions: %d scripts, %d placed houses (%d unresolved), %d placed creatures (%d drawable, %d using the 100+index animal ids, %d unmapped, %d unresolved), %d unmodelled script commands",
+		"Missions: %d scripts, %d placed houses (%d unresolved), %d placed creatures by job number (%d drawable, %d unmapped, %d unresolved), %d unmodelled script commands",
 		stats.mission_files, stats.mission_houses, stats.mission_houses_unresolved,
-		stats.mission_creatures, stats.mission_creatures_drawn, stats.mission_creatures_offset,
+		stats.mission_creatures, stats.mission_creatures_drawn,
 		stats.mission_creatures_unmapped, stats.mission_creatures_unresolved, stats.mission_unmodelled_commands,
 	)
 	fmt.printfln(
