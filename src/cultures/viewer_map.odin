@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:math"
 import "core:strings"
 import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
@@ -631,6 +632,56 @@ map_vertex_world :: proc(view: ^Map_View, vertex: int, x, y: int) -> Terrain_Poi
 
 map_screen_point :: proc(point: Terrain_Point, camera: ^Map_Camera) -> rl.Vector2 {
 	return rl.Vector2{f32(point.x) * camera.zoom + camera.x, f32(point.y) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
+}
+
+// mission_layer_to_world inverts map_screen_point: it turns a point in the mission layer
+// back into world space so picking can name a cell or a creature.
+mission_layer_to_world :: proc(layer: rl.Vector2, camera: ^Map_Camera) -> rl.Vector2 {
+	if camera.zoom <= 0 { return layer }
+	return rl.Vector2{
+		(layer.x - camera.x) / camera.zoom,
+		(layer.y - f32(MAP_VIEW_OFFSET_Y) - camera.y) / camera.zoom,
+	}
+}
+
+// map_cell_at_layer names the map cell under a layer point. Cell rows are half the terrain
+// vertex height and every second row is offset by half a cell width, so the row decides the
+// horizontal phase (the same relation map_cell_world uses).
+map_cell_at_layer :: proc(layer: rl.Vector2, camera: ^Map_Camera) -> (x, y: int) {
+	world := mission_layer_to_world(layer, camera)
+	y = int(math.round(world.y / MAP_HALF_HEIGHT))
+	x = int(math.round(world.x / MAP_HALF_WIDTH)) - (y % 2 + 2) % 2
+	return
+}
+
+// mission_creature_rect is the screen-space footprint of one creature sprite: the sprite is
+// drawn from its hotspot, so the rect starts at position + hotspot and covers the sprite.
+mission_creature_rect :: proc(entry: ^Map_Texture, position: rl.Vector2, zoom: f32) -> rl.Rectangle {
+	origin := rl.Vector2{position.x + f32(entry.hotspot.x) * zoom, position.y + f32(entry.hotspot.y) * zoom}
+	return rl.Rectangle{origin.x, origin.y, f32(entry.width) * zoom, f32(entry.height) * zoom}
+}
+
+// mission_creature_at picks the front-most creature under a layer point. Draws are ordered
+// back to front, so the search runs backwards: the last creature drawn is the one on top.
+mission_creature_at :: proc(view: ^Map_View, layer: rl.Vector2, camera: ^Map_Camera) -> (index: int, ok: bool) {
+	index = -1
+	for draw_index := len(view.mission_creature_draws) - 1; draw_index >= 0; draw_index -= 1 {
+		draw := view.mission_creature_draws[draw_index]
+		key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = draw.frame}
+		texture_index, cached := view.texture_index[key]
+		if !cached || texture_index < 0 || texture_index >= len(view.textures) { continue }
+		entry := &view.textures[texture_index]
+		if entry.width <= 0 || entry.height <= 0 { continue }
+		cell := map_cell_world(view, draw.x, draw.y)
+		position := rl.Vector2{
+			f32(cell.x) * camera.zoom + camera.x,
+			f32(cell.y) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y,
+		}
+		if rl.CheckCollisionPointRec(layer, mission_creature_rect(entry, position, camera.zoom)) {
+			return draw_index, true
+		}
+	}
+	return -1, false
 }
 
 // map_world_size reports the world extent the terrain grid covers, so the camera can be

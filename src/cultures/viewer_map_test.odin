@@ -275,3 +275,74 @@ mission_presentation_covers_the_window :: proc(t: ^testing.T) {
 	testing.expect_value(t, math.round(centre.x), f32(400))
 	testing.expect_value(t, math.round(centre.y), f32(300))
 }
+
+@(test)
+window_pointer_picks_the_cell_under_it :: proc(t: ^testing.T) {
+	// Same cell, two window shapes: the pointer path must land on the same map cell whether
+	// the mission fills a 4:3 window exactly or is cover-scaled into a 16:9 one.
+	camera := Map_Camera{x = 0, y = -f32(MAP_VIEW_OFFSET_Y), zoom = 1}
+	cell_x, cell_y := 10, 21
+	world := map_cell_world(&Map_View{parsed = Cultures_Map{width = 200, depth = 200}}, cell_x, cell_y)
+	layer := rl.Vector2{f32(world.x), f32(world.y)}
+
+	direct := game_pointer_to_layer(layer, 800, 600, 800, 600)
+	picked_x, picked_y := map_cell_at_layer(direct, &camera)
+	testing.expect_value(t, picked_x, cell_x)
+	testing.expect_value(t, picked_y, cell_y)
+
+	cover := aspect_cover_rect(1920, 1032, 800, 600)
+	scale := cover.width / 800
+	window := rl.Vector2{layer.x * scale + cover.x, layer.y * scale + cover.y}
+	mapped := game_pointer_to_layer(window, 1920, 1032, 800, 600)
+	picked_x, picked_y = map_cell_at_layer(mapped, &camera)
+	testing.expect_value(t, picked_x, cell_x)
+	testing.expect_value(t, picked_y, cell_y)
+
+	// Round trip through the camera transform itself is lossless too.
+	restored := mission_layer_to_world(map_screen_point(world, &camera), &camera)
+	testing.expect_value(t, math.round(restored.x), f32(world.x))
+	testing.expect_value(t, math.round(restored.y), f32(world.y))
+}
+
+@(test)
+creature_picking_finds_the_sprite_under_the_pointer :: proc(t: ^testing.T) {
+	view := Map_View{parsed = Cultures_Map{width = 200, depth = 200}}
+	view.mission_creature_draws = make([dynamic]Mission_Creature_Draw, context.temp_allocator)
+	view.textures = make([dynamic]Map_Texture, context.temp_allocator)
+	view.texture_index = make(map[Map_Texture_Key]int, allocator = context.temp_allocator)
+	defer {
+		delete(view.mission_creature_draws)
+		delete(view.textures)
+		delete(view.texture_index)
+	}
+	camera := Map_Camera{x = 0, y = -f32(MAP_VIEW_OFFSET_Y), zoom = 1}
+	cell := map_cell_world(&view, 10, 20)
+	centre := rl.Vector2{f32(cell.x), f32(cell.y)}
+
+	// One creature with a 30x40 sprite drawn from its hotspot.
+	append(&view.mission_creature_draws, Mission_Creature_Draw{frame = 0, x = 10, y = 20})
+	append(&view.textures, Map_Texture{width = 30, height = 40, hotspot = Terrain_Point{-15, -38}})
+	view.texture_index[Map_Texture_Key{element = CREATURE_TEXTURE_BASE, frame = 0}] = 0
+
+	index, ok := mission_creature_at(&view, centre, &camera)
+	testing.expect(t, ok)
+	testing.expect_value(t, index, 0)
+
+	// A point outside the sprite picks nothing.
+	_, miss := mission_creature_at(&view, rl.Vector2{centre.x + 400, centre.y + 400}, &camera)
+	testing.expect(t, !miss)
+
+	// A creature whose frame has no texture yet is skipped, not picked or mis-attributed.
+	append(&view.mission_creature_draws, Mission_Creature_Draw{frame = 7, x = 10, y = 20})
+	index, ok = mission_creature_at(&view, centre, &camera)
+	testing.expect(t, ok)
+	testing.expect_value(t, index, 0)
+
+	// Overlapping creatures: the one drawn last is on top and gets picked.
+	append(&view.mission_creature_draws, Mission_Creature_Draw{frame = 0, x = 10, y = 20})
+	append(&view.textures, Map_Texture{width = 30, height = 40, hotspot = Terrain_Point{-15, -38}})
+	view.texture_index[Map_Texture_Key{element = CREATURE_TEXTURE_BASE + 2, frame = 0}] = 1
+	index, ok = mission_creature_at(&view, centre, &camera)
+	testing.expect(t, ok)
+	testing.expect_value(t, index, 2)
+}
