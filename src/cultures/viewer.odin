@@ -163,6 +163,26 @@ aspect_cover_rect :: proc(window_width, window_height, content_width, content_he
 	return rl.Rectangle{(f32(window_width) - width) / 2, (f32(window_height) - height) / 2, width, height}
 }
 
+// game_visible_layer is the part of the mission layer (content_width x
+// content_height) that the window shows once aspect_cover_rect has scaled the
+// layer to cover it, in layer coordinates.
+game_visible_layer :: proc(window_width, window_height, content_width, content_height: int) -> rl.Rectangle {
+	fit := aspect_cover_rect(window_width, window_height, content_width, content_height)
+	if fit.width <= 0 || fit.height <= 0 { return rl.Rectangle{0, 0, f32(content_width), f32(content_height)} }
+	scale := fit.width / f32(content_width)
+	return rl.Rectangle{-fit.x / scale, -fit.y / scale, f32(window_width) / scale, f32(window_height) / scale}
+}
+
+// viewer_camera_view is the area the camera's view shows, in the coordinates of
+// map_screen_point: the window in the inspector modes, and in the game session
+// the part of the mission layer that the window does not cut off.
+viewer_camera_view :: proc(viewer: ^Viewer) -> rl.Rectangle {
+	width, height := int(rl.GetScreenWidth()), int(rl.GetScreenHeight())
+	if viewer.mode != .Game { return rl.Rectangle{0, 0, f32(width), f32(height)} }
+	view_width, view_height := game_view_size(viewer)
+	return game_visible_layer(width, height, view_width, view_height)
+}
+
 // game_view_size is the declared game resolution from the GUI data, with the
 // startup default only until the declaration is loaded.
 game_view_size :: proc(viewer: ^Viewer) -> (width, height: int) {
@@ -172,8 +192,14 @@ game_view_size :: proc(viewer: ^Viewer) -> (width, height: int) {
 	return GAME_VIEW_WIDTH, GAME_VIEW_HEIGHT
 }
 
-// viewer_center_map centres the camera for the current window (inspector modes).
+// viewer_center_map centres the camera for the current window, or in the game
+// session for its mission layer, which the window shows centred.
 viewer_center_map :: proc(viewer: ^Viewer) {
+	if viewer.mode == .Game {
+		view_width, view_height := game_view_size(viewer)
+		viewer_center_map_viewport(viewer, view_width, view_height)
+		return
+	}
 	viewer_center_map_viewport(viewer, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
 }
 
@@ -630,13 +656,11 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		if wheel != 0 && !over_jobs {
 			// Zoom stays centred on the view: the point in the middle of the screen is the
 			// one that keeps its place, so the camera does not wander with the pointer.
-			view_width := int(rl.GetScreenWidth())
-			view_height := int(rl.GetScreenHeight())
-			if viewer.mode == .Game { view_width, view_height = game_view_size(viewer) }
-			centre := rl.Vector2{f32(view_width) / 2, f32(view_height) / 2 - f32(MAP_VIEW_OFFSET_Y)}
+			view := viewer_camera_view(viewer)
+			centre := rl.Vector2{view.x + view.width / 2, view.y + view.height / 2 - f32(MAP_VIEW_OFFSET_Y)}
 			map_zoom_about(&viewer.camera, wheel, centre)
 			map_width, map_height := map_world_size(&viewer.map_view)
-			map_clamp_camera(&viewer.camera, view_width, view_height, map_width, map_height)
+			map_clamp_camera_to(&viewer.camera, view, map_width, map_height)
 		}
 		if viewer.mode == .Game && viewer.move.active { viewer_update_move(viewer, delta) }
 		// A right-click sends the selection walking and a right-drag only pans: the
@@ -671,11 +695,8 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		if viewer.mode == .Game && rl.IsKeyPressed(.G) { viewer.show_ground = !viewer.show_ground }
 		// Panning and zooming stop at the map edge instead of revealing empty background.
-		clamp_width := int(rl.GetScreenWidth())
-		clamp_height := int(rl.GetScreenHeight())
-		if viewer.mode == .Game { clamp_width, clamp_height = game_view_size(viewer) }
 		map_width, map_height := map_world_size(&viewer.map_view)
-		map_clamp_camera(&viewer.camera, clamp_width, clamp_height, map_width, map_height)
+		map_clamp_camera_to(&viewer.camera, viewer_camera_view(viewer), map_width, map_height)
 	}
 	if viewer.mode == .Sprites && viewer.sprites.loaded {
 		if rl.IsKeyPressed(.R) { sprite_change_remap(&viewer.sprites, &viewer.assets, 1) }

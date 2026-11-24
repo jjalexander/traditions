@@ -1005,24 +1005,30 @@ map_world_size :: proc(view: ^Map_View) -> (width, height: f32) {
 // edge leaves a strip of empty background at the top (or any other side) that reads as
 // missing terrain. A map smaller than the view is centred instead of jammed to one edge.
 map_clamp_camera :: proc(camera: ^Map_Camera, view_width, view_height: int, map_width, map_height: f32) {
-	if camera.zoom <= 0 || map_width <= 0 || map_height <= 0 { return }
+	map_clamp_camera_to(camera, rl.Rectangle{0, 0, f32(view_width), f32(view_height)}, map_width, map_height)
+}
+
+// map_clamp_camera_to keeps the map inside `visible`, the part of the view the
+// player actually sees, in the same coordinates as map_screen_point. In the game
+// session that is less than the whole mission layer: the layer covers the window,
+// so a window wider or taller than 4:3 cuts a strip off two of its sides.
+map_clamp_camera_to :: proc(camera: ^Map_Camera, visible: rl.Rectangle, map_width, map_height: f32) {
+	if camera.zoom <= 0 || map_width <= 0 || map_height <= 0 || visible.width <= 0 || visible.height <= 0 { return }
 	scaled_width := map_width * camera.zoom
 	scaled_height := map_height * camera.zoom
-	view_w := f32(view_width)
-	view_h := f32(view_height)
-	if scaled_width >= view_w {
-		camera.x = clamp(camera.x, view_w - scaled_width, 0)
+	if scaled_width >= visible.width {
+		camera.x = clamp(camera.x, visible.x + visible.width - scaled_width, visible.x)
 	} else {
-		camera.x = (view_w - scaled_width) * 0.5
+		camera.x = visible.x + (visible.width - scaled_width) * 0.5
 	}
 	// map_screen_point adds MAP_VIEW_OFFSET_Y after the camera transform, so world zero
 	// sits at camera.y + offset and the map ends at that plus the scaled height.
-	top_limit := -f32(MAP_VIEW_OFFSET_Y)
-	bottom_limit := view_h - f32(MAP_VIEW_OFFSET_Y) - scaled_height
-	if scaled_height >= view_h {
+	top_limit := visible.y - f32(MAP_VIEW_OFFSET_Y)
+	bottom_limit := visible.y + visible.height - f32(MAP_VIEW_OFFSET_Y) - scaled_height
+	if scaled_height >= visible.height {
 		camera.y = clamp(camera.y, bottom_limit, top_limit)
 	} else {
-		camera.y = (view_h - scaled_height) * 0.5 - f32(MAP_VIEW_OFFSET_Y)
+		camera.y = visible.y + (visible.height - scaled_height) * 0.5 - f32(MAP_VIEW_OFFSET_Y)
 	}
 }
 

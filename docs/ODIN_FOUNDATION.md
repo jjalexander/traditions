@@ -211,6 +211,11 @@ across the top of the map.
 Panning and zooming stop at the map edge (`map_clamp_camera`, `map_world_size`): a view
 that runs past the terrain edge shows the background as an empty strip, which reads as
 missing terrain. A map smaller than the view is centred instead of pinned to one side.
+In the game session the view is the part of the 800x600 mission layer the window shows
+(`game_visible_layer`, `map_clamp_camera_to`): the layer covers the window, so a window
+wider or taller than 4:3 cuts a strip off two sides, and the camera stops at what is shown,
+not at the layer's edge. Otherwise the map's top and bottom rows stay out of reach,
+most of all when zoomed out. Home recentres on the mission start in the layer, too.
 
 Landscape animation uses the 71 ms frame clock plus a per-placement phase
 (`landscape_instance_phase`, derived from the placement's cell and name id): driving every

@@ -254,6 +254,45 @@ camera_clamps_to_the_map_edges :: proc(t: ^testing.T) {
 }
 
 @(test)
+camera_clamps_to_the_part_of_the_layer_the_window_shows :: proc(t: ^testing.T) {
+	// A 1920x1080 window covered by the 800x600 mission layer shows only its
+	// middle 800x450: 75 layer rows are cut off above and below.
+	near :: proc(t: ^testing.T, got, want: f32, loc := #caller_location) {
+		testing.expectf(t, math.abs(got - want) < 0.01, "expected %v, got %v", want, got, loc = loc)
+	}
+	near_rect :: proc(t: ^testing.T, got, want: rl.Rectangle, loc := #caller_location) {
+		near(t, got.x, want.x, loc); near(t, got.y, want.y, loc)
+		near(t, got.width, want.width, loc); near(t, got.height, want.height, loc)
+	}
+	visible := game_visible_layer(1920, 1080, 800, 600)
+	near_rect(t, visible, rl.Rectangle{0, 75, 800, 450})
+	// A 4:3 window shows all of it; a tall one cuts the sides instead.
+	near_rect(t, game_visible_layer(1024, 768, 800, 600), rl.Rectangle{0, 0, 800, 600})
+	near_rect(t, game_visible_layer(600, 900, 800, 600), rl.Rectangle{200, 0, 400, 600})
+	visible = rl.Rectangle{0, 75, 800, 450}
+
+	// Panning up stops when the map's top edge reaches the top of what is shown,
+	// not the top of the layer, so the first rows can be brought into view.
+	camera := Map_Camera{x = 0, y = 10_000, zoom = 1}
+	map_clamp_camera_to(&camera, visible, 1000, 800)
+	near(t, camera.y, 75 - f32(MAP_VIEW_OFFSET_Y))
+	camera.y = -10_000
+	map_clamp_camera_to(&camera, visible, 1000, 800)
+	near(t, camera.y, 75 + 450 - f32(MAP_VIEW_OFFSET_Y) - 800)
+
+	// Fully zoomed out, a map shorter than the layer but taller than what is shown
+	// still pans: 520 rows high, 450 shown. The old clamp centred it in the layer
+	// and hid 35 rows at each edge for good.
+	out := Map_Camera{x = 0, y = 10_000, zoom = 0.5}
+	map_clamp_camera_to(&out, visible, 2000, 1040)
+	near(t, out.y, 75 - f32(MAP_VIEW_OFFSET_Y))
+	// Shorter than what is shown, it is centred in the shown part.
+	short := Map_Camera{x = 0, y = 0, zoom = 0.25}
+	map_clamp_camera_to(&short, visible, 2000, 1040)
+	near(t, short.y, 75 + (450 - 260) * 0.5 - f32(MAP_VIEW_OFFSET_Y))
+}
+
+@(test)
 mission_presentation_covers_the_window :: proc(t: ^testing.T) {
 	// The mission fills the window instead of being letterboxed: cover scales by the larger
 	// ratio and crops the overflow, so no bars appear on either axis.
