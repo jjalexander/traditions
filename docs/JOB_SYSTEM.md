@@ -109,10 +109,11 @@ and the data differ, the data is used: the weaving mill takes 3 [D] where the
 manual says 1. A workshop with an incoming store also takes one carrier, who
 fetches its raw materials and takes its goods away [M 11.10.5.3, 11.11.2,
 appendix 16.3; D `Stock 0`]. The jobs at job level 6 are the carriers (60 and
-its master form 17) [D]. This picks out 18 houses, the workshops, the mill,
-the brewery and the temple, while gatherers' tents, mines and the fruit,
-mushroom and shepherd huts have none; stores and the barracks list carriers as their own inhabitants. One
-carrier per workshop is our reading of the appendix [A].
+its master form 17) [D]. This picks out 18 houses: the 17 the manual's
+building list gives "max. 1" carrier (the workshops, the bakery, the mill, the
+brewery and the temple) and the Maya goldsmith [M 16.3, D]. Gatherers' tents,
+mines and the fruit, mushroom and shepherd huts have none; stores and the
+barracks list carriers as their own inhabitants.
 
 A player may send a settler only to one of his own houses that employs the
 settler's job (or takes him as its carrier) and has room. Scripted assignments

@@ -334,7 +334,7 @@ change_trade :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Jobs
 
 // The carriers (jobs 60 and 17) are the only jobs at this job level [D].
 CARRIER_JOB_LEVEL :: 6
-// A workshop takes one carrier besides its workers [M 11.11.2, appendix 16.3].
+// A workshop takes one carrier besides its workers [M 16.3: "max. 1"].
 CARRIERS_PER_WORKSHOP :: 1
 
 job_is_carrier :: proc(book: ^Job_Book, job: int) -> bool {
@@ -344,11 +344,12 @@ job_is_carrier :: proc(book: ^Job_Book, job: int) -> bool {
 
 // house_takes_carrier: a workplace with an incoming store (a `Stock 0` row) for
 // workers who are not carriers. Carriers fetch a workplace's raw materials and
-// take its goods to a store [M 11.10.5.3]; the houses this picks out are the
-// ones the manual's appendix gives a carrier, the workshops, the mill, the
-// brewery and the temple, while gatherers' tents, mines and the fruit,
-// mushroom and shepherd huts have none [M 16.3, D Stock]. Stores and the
-// barracks list carriers as their own inhabitants instead.
+// take its goods to a store [M 11.10.5.3]. The houses this picks out are the
+// 17 the manual's building list gives "max. 1" carrier (the workshops, the
+// bakery, the mill, the brewery and the temple) plus the Maya goldsmith, while
+// gatherers' tents, mines and the fruit, mushroom and shepherd huts have none
+// [M 16.3, D Stock]. Stores and the barracks list carriers as their own
+// inhabitants instead.
 house_takes_carrier :: proc(book: ^Job_Book, house: ^House_Jobs) -> bool {
 	if !house.has_inputs { return false }
 	for job in house.inhabitants {
