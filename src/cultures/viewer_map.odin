@@ -154,6 +154,9 @@ Map_View :: struct {
 	batch_vertices: int,
 	// Sprite draws and the texture switches among them: a switch is what makes raylib
 	// flush its batch, so this is the honest draw-call count for the world pass.
+	unsupported_frames: int,
+	unsupported_creatures: int,
+	report_absent_art: bool,
 	sprite_draws: int,
 	sprite_texture_switches: int,
 	last_sprite_texture: u32,
@@ -432,10 +435,56 @@ Mission_Creature_Draw :: struct {
 	animation: int,
 	frame:     int,
 	x, y:      int,
+	// Sub-cell world offset, used while a creature walks between cells. Zero means the
+	// creature stands in the middle of its cell.
+	offset_x:  f32,
+	offset_y:  f32,
+	walk_type: string,
 	remap:     string,
 	// source indexes mission.creatures: unresolved placements are skipped, so the
 	// draw index alone does not name the script entry.
 	source:    int,
+}
+
+// Mission_Move is the single straight-line order the session supports. It keeps the stand
+// animation so the creature returns to it on arrival.
+Mission_Move :: struct {
+	active:          bool,
+	draw_index:      int,
+	from_x, from_y:  f32,
+	to_x, to_y:      f32,
+	elapsed:         f32,
+	duration:        f32,
+	speed:           f32,
+	walk_animation:   int,
+	walk_bob_offset:  int,
+	walk_frames:      int,
+	stand_animation:  int,
+	stand_frame:      int,
+	to_cell_x:        int,
+	to_cell_y:        int,
+	ticks:            int,
+	arrived:          bool,
+}
+
+// creature_world_position resolves a draw to world space, including a walk offset.
+creature_world_position :: proc(view: ^Map_View, draw: Mission_Creature_Draw) -> (x, y: f32) {
+	cell := map_cell_world(view, draw.x, draw.y)
+	return f32(cell.x) + draw.offset_x, f32(cell.y) + draw.offset_y
+}
+
+// mission_move_position is the straight-line position at the move's current progress.
+mission_move_position :: proc(move: ^Mission_Move) -> (x, y: f32) {
+	if move.duration <= 0 { return move.to_x, move.to_y }
+	fraction := clamp(move.elapsed / move.duration, 0, 1)
+	return move.from_x + (move.to_x - move.from_x) * fraction, move.from_y + (move.to_y - move.from_y) * fraction
+}
+
+// mission_move_ticks converts a distance and speed into animation ticks, so a deterministic
+// run can report arrival in the same unit the walk animation uses.
+mission_move_ticks :: proc(distance, speed: f32) -> int {
+	if speed <= 0 { return 0 }
+	return int(math.ceil(distance / speed / f32(ANIMATION_FRAME_SECONDS)))
 }
 
 // A mission script sits beside its map: data_m/c1_01.map -> data_m/c1_01_a.cif.
@@ -533,6 +582,9 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 	}
 	view.walks = walks
 	view.has_walks = true
+	// Absent art is rare and always a data gap worth naming, so it is reported on stderr
+	// rather than silently dropped.
+	view.report_absent_art = true
 	for creature, source in view.mission.creatures {
 		type_index, type_ok := mission_creature_type_index(&view.creature_set, creature.creature_type)
 		creature_type: ^Creature_Type
@@ -540,12 +592,26 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 		if !type_ok || !creature_type.has_walk_type { view.unresolved_creatures += 1; continue }
 		animation_index, animation_ok := creature_stand_animation(&view.animations, &view.walks, creature_type.walk_type)
 		if !animation_ok { view.unresolved_creatures += 1; continue }
+		// A declared animation whose frames lie past its library means this installation does
+		// not ship that creature's art (e.g. the Indianer variants reference frame 7144 of a
+		// 5452-sprite library). Such a creature is unsupported, named on stderr, and left out
+		// instead of being added as a draw that can never resolve.
+		if !creature_animation_frames_available(view, assets, animation_index) ||
+		   !creature_walk_animations_available(view, assets, creature_type.walk_type) {
+			view.unsupported_creatures += 1
+			fmt.eprintfln(
+				"UNSUPPORTED CREATURE type=%s animation=%s: frames beyond the installed library",
+				creature_type.name, view.animations.animations[animation_index].name,
+			)
+			continue
+		}
 		animation := &view.animations.animations[animation_index]
 		append(&view.mission_creature_draws, Mission_Creature_Draw{
 			animation = animation_index,
 			frame = animation.bob_offset + animation.bobs[0],
 			x = creature.x,
 			y = creature.y,
+			walk_type = creature_type.walk_type,
 			remap = creature_type.remap_name,
 			source = source,
 		})
@@ -673,8 +739,8 @@ mission_first_drawable_creature :: proc(view: ^Map_View, assets: ^Render_Assets)
 mission_drawable_creature_in_view :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, view_width, view_height: int) -> int {
 	for draw, index in view.mission_creature_draws {
 		if _, ok := creature_texture(view, assets, index, draw.frame, false); !ok { continue }
-		cell := map_cell_world(view, draw.x, draw.y)
-		position := map_screen_point(cell, camera)
+		world_x, world_y := creature_world_position(view, draw)
+		position := rl.Vector2{world_x * camera.zoom + camera.x, world_y * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
 		if position.x < 0 || position.x > f32(view_width) || position.y < 0 || position.y > f32(view_height) { continue }
 		return index
 	}
@@ -699,10 +765,10 @@ mission_creature_at :: proc(view: ^Map_View, layer: rl.Vector2, camera: ^Map_Cam
 		if !cached || texture_index < 0 || texture_index >= len(view.textures) { continue }
 		entry := &view.textures[texture_index]
 		if entry.width <= 0 || entry.height <= 0 { continue }
-		cell := map_cell_world(view, draw.x, draw.y)
+		world_x, world_y := creature_world_position(view, draw)
 		position := rl.Vector2{
-			f32(cell.x) * camera.zoom + camera.x,
-			f32(cell.y) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y,
+			world_x * camera.zoom + camera.x,
+			world_y * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y,
 		}
 		if rl.CheckCollisionPointRec(layer, mission_creature_rect(entry, position, camera.zoom)) {
 			return draw_index, true
@@ -1032,15 +1098,41 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 	reference := element.packed_library
 	if shadow { reference = element.masked_library }
 	library_index, found, decode_error := map_find_animation_library(view, assets, reference)
-	if decode_error != .None || !found || frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
+	if decode_error != .None || !found {
 		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
 		view.texture_index[key] = len(view.textures) - 1
 		view.unresolved_frames += 1
 		return len(view.textures) - 1, false
 	}
+	if frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
+		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
+		view.texture_index[key] = len(view.textures) - 1
+		view.unsupported_frames += 1
+		if view.report_absent_art {
+			fmt.eprintfln(
+				"ABSENT ART element=%s frame=%d library=%s sprites=%d shadow=%v",
+				element.name, frame, reference, len(assets.animation_libraries[library_index].library.sprites), shadow,
+			)
+		}
+		return len(view.textures) - 1, false
+	}
 	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
+	if sprite.width <= 0 || sprite.height <= 0 {
+		// The library ships an empty placeholder for this frame: the element has no sprite (or no
+		// shadow) there by authoring, so it is cached as absent and drawn as nothing. Counting it
+		// would label authored emptiness as a failure.
+		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
+		view.texture_index[key] = len(view.textures) - 1
+		return len(view.textures) - 1, false
+	}
 	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
 	if !pixels_ok {
+		if view.report_absent_art {
+			fmt.eprintfln(
+				"UNRESOLVED SPRITE element=%s frame=%d remap=%q shadow=%v encoding=%d",
+				element.name, frame, element.remap_name, shadow, sprite.encoding,
+			)
+		}
 		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
 		view.texture_index[key] = len(view.textures) - 1
 		view.unresolved_frames += 1
@@ -1277,8 +1369,11 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	}
 	phase := landscape_instance_phase(placement, element.elements)
 	frame := landscape_frame(frame_clock + phase, element.first_bob, element.elements)
+	// Shadows use the element's declared shadow frame range. When that range does not fit the
+	// masked library the element ships no shadow art for those frames, so the shadow is skipped
+	// rather than borrowing a sprite from another element (which painted large misplaced shapes).
 	shadow_frame := landscape_frame(frame_clock + phase, element.first_shadow_bob, element.elements)
-	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, element_index)) {
+	if landscape_shadow_fits(element, landscape_shadow_sprites(view, assets, element_index)) {
 		cached_shadow, shadow_ok := landscape_texture(view, assets, element_index, shadow_frame, true)
 		if shadow_ok {
 			entry := &view.textures[cached_shadow]
@@ -1320,8 +1415,8 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	   position.y < -500 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 500 * camera.zoom {
 		return
 	}
-	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, house.element)) {
-		shadow_index, shadow_ok := landscape_texture(view, assets, house.element, element.first_shadow_bob, true)
+	if landscape_shadow_fits(element, landscape_shadow_sprites(view, assets, house.element)) {
+		shadow_index, shadow_ok := landscape_texture(view, assets, house.element, 0, true)
 		if shadow_ok {
 			draw_sprite_entry(view, &view.textures[shadow_index], position, camera.zoom, rl.WHITE)
 		}
@@ -1334,13 +1429,16 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index: int) {
 	draw := view.mission_creature_draws[index]
 	cell := map_cell_world(view, draw.x, draw.y)
-	position := rl.Vector2{f32(cell.x) * camera.zoom + camera.x, f32(cell.y) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
+	world_x, world_y := creature_world_position(view, draw)
+	position := rl.Vector2{world_x * camera.zoom + camera.x, world_y * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
 	if position.x < -200 * camera.zoom || position.x > f32(rl.GetScreenWidth()) + 200 * camera.zoom ||
 	   position.y < -200 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 200 * camera.zoom {
 		return
 	}
-	if shadow_index, shadow_ok := creature_texture(view, assets, index, draw.frame, true); shadow_ok {
-		draw_sprite_entry(view, &view.textures[shadow_index], position, camera.zoom, rl.WHITE)
+	if creature_shadow_available(view, assets, index) {
+		if shadow_index, shadow_ok := creature_texture(view, assets, index, draw.frame, true); shadow_ok {
+			draw_sprite_entry(view, &view.textures[shadow_index], position, camera.zoom, rl.WHITE)
+		}
 	}
 	if packed_index, packed_ok := creature_texture(view, assets, index, draw.frame, false); packed_ok {
 		draw_sprite_entry(view, &view.textures[packed_index], position, camera.zoom, rl.WHITE)
@@ -1350,6 +1448,68 @@ draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: 
 // Mission creatures are drawn as one static frame of their declared walk
 // animation, with the creature type's default remap. This is presentation only:
 // positions, facing and animation state are not simulated.
+// creature_animation_frames_available reports whether every frame the animation declares
+// exists in its packed library, i.e. whether this installation ships the creature's art.
+creature_animation_frames_available :: proc(view: ^Map_View, assets: ^Render_Assets, animation_index: int) -> bool {
+	if animation_index < 0 || animation_index >= len(view.animations.animations) { return false }
+	animation := &view.animations.animations[animation_index]
+	library_index, found, decode_error := map_find_animation_library(view, assets, animation.bob_library)
+	if decode_error != .None || !found { return false }
+	sprites := len(assets.animation_libraries[library_index].library.sprites)
+	last := animation.bob_offset
+	for bob in animation.bobs {
+		if animation.bob_offset + bob > last { last = animation.bob_offset + bob }
+	}
+	return sprites > 0 && last < sprites
+}
+
+// creature_walk_animations_available validates every direction animation the walk type
+// declares, not just the one a camera happens to ask for: a mission is either fully supported
+// by the installed art or its creature is reported unsupported.
+creature_walk_animations_available :: proc(view: ^Map_View, assets: ^Render_Assets, walk_type: string) -> bool {
+	walk, walk_found := find_walk_type(&view.walks, walk_type)
+	if !walk_found { return false }
+	for name in walk.horizontal {
+		if name == "" { continue }
+		if !animation_by_name_available(view, assets, name) { return false }
+	}
+	for name in walk.vertical {
+		if name == "" { continue }
+		if !animation_by_name_available(view, assets, name) { return false }
+	}
+	return true
+}
+
+animation_by_name_available :: proc(view: ^Map_View, assets: ^Render_Assets, name: string) -> bool {
+	for &animation, index in view.animations.animations {
+		if !strings.equal_fold(animation.name, name) { continue }
+		return creature_animation_frames_available(view, assets, index)
+	}
+	return false
+}
+
+// landscape_shadow_fits reports whether the element's declared shadow frames exist in the masked
+// library. 666 of 766 elements fit directly; 53 would only fit if frames were element-relative and
+// 34 not at all, and drawing those borrowed a sprite authored for another element, so a range that
+// does not fit means the installation ships no shadow art for that element.
+landscape_shadow_fits :: proc(element: ^Landscape_Element, masked_sprites: int) -> bool {
+	if element == nil || masked_sprites <= 0 || element.elements <= 0 { return false }
+	return landscape_frame_range_valid(element.first_shadow_bob, element.elements, masked_sprites)
+}
+
+// creature_shadow_available reports whether the creature's shadow library ships sprites at
+// all. Several masked libraries are stubs in this installation, and asking for a shadow
+// frame there would report unresolved art that was never authored.
+creature_shadow_available :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index: int) -> bool {
+	if draw_index < 0 || draw_index >= len(view.mission_creature_draws) { return false }
+	draw := &view.mission_creature_draws[draw_index]
+	animation := &view.animations.animations[draw.animation]
+	if animation.shadow_bob_library == "" { return false }
+	library_index, found, decode_error := map_find_animation_library(view, assets, animation.shadow_bob_library)
+	if decode_error != .None || !found { return false }
+	return len(assets.animation_libraries[library_index].library.sprites) > 0
+}
+
 creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, frame: int, shadow: bool) -> (int, bool) {
 	cache_key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = frame, shadow = shadow}
 	if cached, found := view.texture_index[cache_key]; found {
@@ -1360,10 +1520,25 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 	library_name := animation.bob_library
 	if shadow { library_name = animation.shadow_bob_library }
 	library_index, found, decode_error := map_find_animation_library(view, assets, library_name)
-	if decode_error != .None || !found || frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
+	if decode_error != .None || !found {
 		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
 		view.texture_index[cache_key] = len(view.textures) - 1
 		view.unresolved_frames += 1
+		return len(view.textures) - 1, false
+	}
+	if frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
+		// The declaration is valid but this installation does not ship the sprite: the
+		// authored frame lies past the library's own directory. That is absent art, counted
+		// separately from a reference we failed to resolve.
+		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
+		view.texture_index[cache_key] = len(view.textures) - 1
+		view.unsupported_frames += 1
+		if view.report_absent_art {
+			fmt.eprintfln(
+				"ABSENT ART animation=%s frame=%d library=%s sprites=%d shadow=%v",
+				animation.name, frame, library_name, len(assets.animation_libraries[library_index].library.sprites), shadow,
+			)
+		}
 		return len(view.textures) - 1, false
 	}
 	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
@@ -1380,6 +1555,11 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 		})
 		view.texture_index[cache_key] = len(view.textures) - 1
 		return len(view.textures) - 1, texture.id != 0
+	}
+	if sprite.width <= 0 || sprite.height <= 0 {
+		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
+		view.texture_index[cache_key] = len(view.textures) - 1
+		return len(view.textures) - 1, false
 	}
 	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
 	if !pixels_ok {

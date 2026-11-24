@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:strings"
 import rl "vendor:raylib"
@@ -60,6 +61,7 @@ Viewer :: struct {
 	selected_creature: int,
 	// The started mission's job session and its panels (viewer_jobs.odin).
 	jobs: Job_View,
+	move: Mission_Move,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -298,10 +300,11 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 				for frame in 0 ..< frames {
 					_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_bob + frame, false)
 				}
-				if landscape_shadow_sprites(&viewer.map_view, &viewer.assets, index) > 0 {
+				shadow_sprites := landscape_shadow_sprites(&viewer.map_view, &viewer.assets, index)
+				if landscape_shadow_fits(element, shadow_sprites) {
 					shadow_frames := clamp(element.elements, 1, 32)
 					for frame in 0 ..< shadow_frames {
-						_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_shadow_bob + frame, true)
+						_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, frame, true)
 					}
 				}
 			}
@@ -334,7 +337,9 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 			}
 		}
 		if !already_loaded {
-			_, _ = creature_texture(&viewer.map_view, &viewer.assets, index, draw.frame, true)
+			if creature_shadow_available(&viewer.map_view, &viewer.assets, index) {
+				_, _ = creature_texture(&viewer.map_view, &viewer.assets, index, draw.frame, true)
+			}
 			_, _ = creature_texture(&viewer.map_view, &viewer.assets, index, draw.frame, false)
 		}
 		viewer.loading_index += 1
@@ -616,19 +621,19 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			map_width, map_height := map_world_size(&viewer.map_view)
 			map_clamp_camera(&viewer.camera, view_width, view_height, map_width, map_height)
 		}
+		if viewer.mode == .Game && viewer.move.active { viewer_update_move(viewer, delta) }
 		if viewer.mode == .Game && rl.IsMouseButtonPressed(.LEFT) {
-			// Selection picks through the mission layer, the same space the zoom anchors on.
+			viewer_mission_click(viewer, rl.GetMousePosition(), int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
+		}
+		if viewer.mode == .Game && rl.IsMouseButtonPressed(.RIGHT) && viewer.selected_creature >= 0 {
 			view_width, view_height := game_view_size(viewer)
 			layer := game_pointer_to_layer(
 				rl.GetMousePosition(),
 				int(rl.GetScreenWidth()), int(rl.GetScreenHeight()),
 				view_width, view_height,
 			)
-			if picked, picked_ok := mission_creature_at(&viewer.map_view, layer, &viewer.camera); picked_ok {
-				viewer.selected_creature = picked
-			} else {
-				viewer.selected_creature = -1
-			}
+			target_x, target_y := map_cell_at_layer(layer, &viewer.camera)
+			_ = viewer_order_move(viewer, target_x, target_y)
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		// Panning and zooming stop at the map edge instead of revealing empty background.
@@ -809,14 +814,132 @@ draw_mission_selection :: proc(viewer: ^Viewer) {
 	index := viewer.selected_creature
 	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return }
 	draw := viewer.map_view.mission_creature_draws[index]
-	cell := map_cell_world(&viewer.map_view, draw.x, draw.y)
-	centre := map_screen_point(cell, &viewer.camera)
+	world_x, world_y := creature_world_position(&viewer.map_view, draw)
+	centre := rl.Vector2{
+		world_x * viewer.camera.zoom + viewer.camera.x,
+		world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y,
+	}
 	zoom := viewer.camera.zoom
 	radius_x := f32(TERRAIN_HALF_WIDTH) * zoom
 	radius_y := f32(TERRAIN_HALF_HEIGHT) * 0.6 * zoom
 	// A dark ring under the light one keeps the marker readable over grass, sand and snow.
 	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x, radius_y, SELECTION_RING_SHADOW)
 	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x - zoom, radius_y - zoom * 0.5, SELECTION_RING_COLOR)
+}
+
+// viewer_mission_click applies a left click at a window pointer: the creature under it is
+// selected, empty ground clears the selection. Input and the smoke share this path, so the
+// deterministic run exercises the same wiring the player uses.
+viewer_mission_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_height: int) -> (picked: int, ok: bool) {
+	view_width, view_height := game_view_size(viewer)
+	layer := game_pointer_to_layer(pointer, window_width, window_height, view_width, view_height)
+	picked, ok = mission_creature_at(&viewer.map_view, layer, &viewer.camera)
+	viewer.selected_creature = ok ? picked : -1
+	return
+}
+
+// viewer_order_move sends the selected creature to a cell in a straight line, using the
+// declared walk speed and the declared animation for the travel direction.
+viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
+	index := viewer.selected_creature
+	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return false }
+	draw := &viewer.map_view.mission_creature_draws[index]
+	from_x, from_y := creature_world_position(&viewer.map_view, draw^)
+	target := map_cell_world(&viewer.map_view, cell_x, cell_y)
+	to_x, to_y := f32(target.x), f32(target.y)
+	distance := math.sqrt((to_x - from_x) * (to_x - from_x) + (to_y - from_y) * (to_y - from_y))
+	if distance < 1 { return false }
+	walk, has_walk := find_walk_type(&viewer.map_view.walks, draw.walk_type)
+	speed := walk_speed_pixels_per_second(has_walk ? walk : nil)
+	if speed <= 0 { return false }
+	animation_index, animation_ok := creature_walk_animation(&viewer.map_view.animations, &viewer.map_view.walks, draw.walk_type, to_x - from_x, to_y - from_y)
+	move := Mission_Move{
+		active = true,
+		draw_index = index,
+		from_x = from_x, from_y = from_y,
+		to_x = to_x, to_y = to_y,
+		speed = speed,
+		duration = distance / speed,
+		ticks = mission_move_ticks(distance, speed),
+		stand_animation = draw.animation,
+		stand_frame = draw.frame,
+		to_cell_x = cell_x, to_cell_y = cell_y,
+	}
+	if animation_ok {
+		animation := &viewer.map_view.animations.animations[animation_index]
+		move.walk_animation = animation_index
+		move.walk_bob_offset = animation.bob_offset
+		move.walk_frames = len(animation.bobs)
+		draw.animation = animation_index
+		draw.frame = animation.bob_offset + animation.bobs[0]
+	}
+	viewer.move = move
+	return true
+}
+
+// viewer_update_move advances the straight-line order and lands the creature in its target
+// cell, restoring the stand animation on arrival.
+viewer_update_move :: proc(viewer: ^Viewer, delta: f32) {
+	move := &viewer.move
+	if !move.active { return }
+	index := move.draw_index
+	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) {
+		move.active = false
+		return
+	}
+	move.elapsed += delta
+	draw := &viewer.map_view.mission_creature_draws[index]
+	world_x, world_y := mission_move_position(move)
+	anchor := map_cell_world(&viewer.map_view, draw.x, draw.y)
+	draw.offset_x = world_x - f32(anchor.x)
+	draw.offset_y = world_y - f32(anchor.y)
+	if move.walk_frames > 0 {
+		animation := &viewer.map_view.animations.animations[move.walk_animation]
+		frame_index := int(move.elapsed / f32(ANIMATION_FRAME_SECONDS)) % move.walk_frames
+		draw.frame = move.walk_bob_offset + animation.bobs[frame_index]
+	}
+	if move.elapsed >= move.duration {
+		draw.x = move.to_cell_x
+		draw.y = move.to_cell_y
+		draw.offset_x = 0
+		draw.offset_y = 0
+		draw.animation = move.stand_animation
+		draw.frame = move.stand_frame
+		move.active = false
+		move.arrived = true
+	}
+}
+
+// smoke_require_supported_content fails the run when a mission carries content this build
+// cannot draw: an unresolved reference or art the installation does not ship. The mission
+// smoke loads several maps, so each start is checked instead of only the measured one.
+smoke_require_supported_content :: proc(view: ^Map_View, label: string) {
+	if view.unresolved_creatures == 0 && view.unresolved_frames == 0 && view.unsupported_frames == 0 && view.unsupported_creatures == 0 {
+		return
+	}
+	fmt.eprintfln(
+		"SMOKE GAME %s content not fully supported: unresolved_creatures=%d unresolved_frames=%d unsupported_creatures=%d unsupported_frames=%d",
+		label, view.unresolved_creatures, view.unresolved_frames, view.unsupported_creatures, view.unsupported_frames,
+	)
+	rl.CloseWindow()
+	os.exit(2)
+}
+
+// smoke_require_known_absent_art accepts a mission whose only gap is creature art the
+// installation does not ship, named on stderr while it loads: nothing may be unresolved, no
+// frame may be unsupported, and exactly `expected` creatures may lack art, so a change in
+// either direction fails the run.
+smoke_require_known_absent_art :: proc(view: ^Map_View, label: string, expected: int) {
+	fmt.printfln(
+		"SMOKE GAME absent art %s unsupported_creatures=%d (expected %d) unresolved_creatures=%d unresolved_frames=%d unsupported_frames=%d",
+		label, view.unsupported_creatures, expected, view.unresolved_creatures, view.unresolved_frames, view.unsupported_frames,
+	)
+	if view.unresolved_creatures == 0 && view.unresolved_frames == 0 && view.unsupported_frames == 0 && view.unsupported_creatures == expected {
+		return
+	}
+	fmt.eprintfln("SMOKE GAME %s absent-art report changed", label)
+	rl.CloseWindow()
+	os.exit(2)
 }
 
 // capture_mission_layer renders the mission exactly as the game does and writes it to disk,
@@ -1117,6 +1240,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					rl.CloseWindow()
 					os.exit(2)
 				}
+				smoke_require_supported_content(&viewer.map_view, "tutorial")
 				fmt.printfln("SMOKE GAME double click started map=%s", viewer.game_map)
 				// Both other content families start from their declarations.
 				viewer.gui.filter = .Beginner
@@ -1127,6 +1251,10 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					os.exit(2)
 				}
 				viewer_finish_loading(&viewer)
+				// Bone Valley places 13 Indian soldiers, spearmen and archers (by job number)
+				// whose walk frames lie past the installed library; everything else must be
+				// fully supported.
+				smoke_require_known_absent_art(&viewer.map_view, "beginner", 13)
 				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				// Capture the scripted woodcutter trainee, run him to his certificate, then
 				// capture the new master with his Change Trade list, and the technology
@@ -1151,6 +1279,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					os.exit(2)
 				}
 				viewer_finish_loading(&viewer)
+				smoke_require_supported_content(&viewer.map_view, "freeplay")
 				fmt.printfln("SMOKE GAME freeplay start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				viewer_set_mode(&viewer, .GUI)
 			case 6:
@@ -1198,10 +1327,104 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						viewer.selected_creature = mission_drawable_creature_in_view(&viewer.map_view, &viewer.assets, &viewer.camera, select_width, select_height)
 						capture_mission_layer(&viewer, "test-tmp/game-select.png")
 						fmt.printfln("SMOKE GAME select creature=%d of %d", viewer.selected_creature, len(viewer.map_view.mission_creature_draws))
+						{
+							// Click the sprite through the cover transform, exactly as a player
+							// would, then click empty ground and confirm the selection clears.
+							clicked := viewer.map_view.mission_creature_draws[viewer.selected_creature]
+							world_x, world_y := creature_world_position(&viewer.map_view, clicked)
+							layer_x := world_x * viewer.camera.zoom + viewer.camera.x
+							layer_y := world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y - 12
+							cover := aspect_cover_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), select_width, select_height)
+							scale := cover.width / f32(select_width)
+							window_pointer := rl.Vector2{layer_x * scale + cover.x, layer_y * scale + cover.y}
+							picked, picked_ok := viewer_mission_click(&viewer, window_pointer, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
+							_, ground_ok := viewer_mission_click(&viewer, rl.Vector2{cover.x + 2, cover.y + 2}, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
+							// Keep the clicked creature selected for the order that follows.
+							viewer.selected_creature = picked
+							fmt.printfln(
+								"SMOKE GAME click picked=%d ok=%v ground_cleared=%v",
+								picked, picked_ok, !ground_ok,
+							)
+							if !picked_ok || ground_ok {
+								fmt.eprintln("SMOKE GAME click did not select the creature and clear on ground")
+								rl.CloseWindow()
+								os.exit(2)
+							}
+						}
+						if viewer.selected_creature >= 0 {
+							// The order runs on the same update path the game uses, stepped with
+							// a fixed delta so the result does not depend on wall-clock time.
+							capture_mission_layer(&viewer, "test-tmp/game-order-before.png")
+							ordered := viewer.map_view.mission_creature_draws[viewer.selected_creature]
+							// Walk away from the settlement so the order is visible against open ground.
+							target_x, target_y := ordered.x - 4, ordered.y - 3
+							if viewer_order_move(&viewer, target_x, target_y) {
+								fmt.printfln(
+									"SMOKE GAME order creature=%d from=%d,%d target=%d,%d speed=%.1f ticks=%d frames=%d animation=%s",
+									viewer.selected_creature, ordered.x, ordered.y, target_x, target_y,
+									viewer.move.speed, viewer.move.ticks, viewer.move.walk_frames,
+									viewer.map_view.animations.animations[viewer.move.walk_animation].name,
+								)
+								step := f32(ANIMATION_FRAME_SECONDS)
+								walk_captured := false
+								steps := 0
+								for viewer.move.active && steps < 4000 {
+									viewer_update_move(&viewer, step)
+									steps += 1
+									if !walk_captured && f32(steps) * step >= viewer.move.duration * 0.5 {
+										walking := viewer.map_view.mission_creature_draws[viewer.selected_creature]
+										_, texture_ok := creature_texture(&viewer.map_view, &viewer.assets, viewer.selected_creature, walking.frame, false)
+										world_x, world_y := creature_world_position(&viewer.map_view, walking)
+										fmt.printfln(
+											"SMOKE GAME walk frame=%d bob_offset=%d frames=%d texture_ok=%v unresolved_frames=%d at=%.0f,%.0f screen=%.0f,%.0f",
+											walking.frame, viewer.move.walk_bob_offset, viewer.move.walk_frames, texture_ok,
+											viewer.map_view.unresolved_frames, world_x, world_y,
+											world_x * viewer.camera.zoom + viewer.camera.x,
+											world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y,
+										)
+										capture_mission_layer(&viewer, "test-tmp/game-order-walk.png")
+										walk_captured = true
+									}
+								}
+								arrived := viewer.map_view.mission_creature_draws[viewer.selected_creature]
+								world_x, world_y := creature_world_position(&viewer.map_view, arrived)
+								fmt.printfln(
+									"SMOKE GAME order landed screen=%.0f,%.0f",
+									world_x * viewer.camera.zoom + viewer.camera.x,
+									world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y,
+								)
+								fmt.printfln(
+									"SMOKE GAME order arrived=%v steps=%d at=%d,%d offset=%.1f,%.1f stand_restored=%v",
+									viewer.move.arrived, steps, arrived.x, arrived.y, arrived.offset_x, arrived.offset_y,
+									arrived.animation == viewer.move.stand_animation,
+								)
+								capture_mission_layer(&viewer, "test-tmp/game-order-after.png")
+								if !viewer.move.arrived || arrived.x != target_x || arrived.y != target_y {
+									fmt.eprintfln("SMOKE GAME order did not land in the target cell")
+									rl.CloseWindow()
+									os.exit(2)
+								}
+							} else {
+								fmt.eprintfln("SMOKE GAME could not order creature %d", viewer.selected_creature)
+								rl.CloseWindow()
+								os.exit(2)
+							}
+						}
+						// f_005 places 20 Indian soldiers, spearmen and archers (by job number) whose
+						// art the installation lacks.
+						smoke_require_known_absent_art(&viewer.map_view, "heavy", 20)
+						if viewer.map_view.unresolved_creatures > 0 || viewer.map_view.unresolved_frames > 0 {
+							fmt.eprintfln(
+								"SMOKE GAME unresolved mission content (creatures=%d frames=%d)",
+								viewer.map_view.unresolved_creatures, viewer.map_view.unresolved_frames,
+							)
+							rl.CloseWindow()
+							os.exit(2)
+						}
 						row_min, row_max := visible_row_band(&viewer.camera)
 						first := world_draw_lower_row(viewer.map_view.world_draws[:], row_min)
 						rl.TakeScreenshot("test-tmp/heavy-map.png")
-						fmt.printfln("SMOKE GAME heavy map=%s terrain_ms=%.1f load_s=%.2f elements=%d used=%d textures=%d draws=%d visible=%d sprite_draws=%d tex_switches=%d pages=%d gpu_tex=%d rebuild_iters=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, terrain_seconds * 1000, load_seconds, len(viewer.map_view.landscape.elements), len(viewer.map_view.used_elements), len(viewer.map_view.textures), len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), viewer.map_view.sprite_draws, viewer.map_view.sprite_texture_switches, len(viewer.map_view.sprite_pages), viewer_map_gpu_textures(&viewer.map_view), rebuild_iterations, rebuild_seconds * 1000, steady_seconds * 1000, pan_seconds * 1000)
+						fmt.printfln("SMOKE GAME heavy map=%s terrain_ms=%.1f load_s=%.2f elements=%d used=%d textures=%d draws=%d visible=%d sprite_draws=%d tex_switches=%d pages=%d gpu_tex=%d unresolved_creatures=%d unresolved_frames=%d unsupported_frames=%d unsupported_creatures=%d rebuild_iters=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, terrain_seconds * 1000, load_seconds, len(viewer.map_view.landscape.elements), len(viewer.map_view.used_elements), len(viewer.map_view.textures), len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), viewer.map_view.sprite_draws, viewer.map_view.sprite_texture_switches, len(viewer.map_view.sprite_pages), viewer_map_gpu_textures(&viewer.map_view), viewer.map_view.unresolved_creatures, viewer.map_view.unresolved_frames, viewer.map_view.unsupported_frames, viewer.map_view.unsupported_creatures, rebuild_iterations, rebuild_seconds * 1000, steady_seconds * 1000, pan_seconds * 1000)
 					}
 					viewer_set_mode(&viewer, .GUI)
 				}
@@ -1224,8 +1447,16 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					os.exit(2)
 				}
 			case 9:
-				// The campaign map is the largest world order; measure it too.
+				// Read by job number, c1_01 places no creature without installed art (the
+				// Indianer types it seemed to place came from the old 100 + index reading), so
+				// it must be fully supported; the beginner start shows absent art. The smoke
+				// then measures c1_04, which is fully supported too.
 				if viewer_start_map(&viewer, "data_m/c1_01.map") {
+					viewer_finish_loading(&viewer)
+					smoke_require_supported_content(&viewer.map_view, "campaign c1_01")
+					fmt.printfln("SMOKE GAME campaign c1_01 fully supported map=%s", viewer.game_map)
+				}
+				if viewer_start_map(&viewer, "data_m/c1_04.map") {
 					viewer_finish_loading(&viewer)
 					if viewer.mode == .Game && viewer.map_loaded {
 						start := rl.GetTime()
@@ -1240,7 +1471,17 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						start = rl.GetTime()
 						draw_map_world(&viewer.map_view, &viewer.assets, &panned, 0)
 						pan := rl.GetTime() - start
-						fmt.printfln("SMOKE GAME campaign map=%s draws=%d visible=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), rebuild * 1000, steady * 1000, pan * 1000)
+						if viewer.map_view.unresolved_creatures > 0 || viewer.map_view.unresolved_frames > 0 ||
+						   viewer.map_view.unsupported_frames > 0 || viewer.map_view.unsupported_creatures > 0 {
+							fmt.eprintfln(
+								"SMOKE GAME campaign content not fully supported (creatures=%d frames=%d unsupported_creatures=%d unsupported_frames=%d)",
+								viewer.map_view.unresolved_creatures, viewer.map_view.unresolved_frames,
+								viewer.map_view.unsupported_creatures, viewer.map_view.unsupported_frames,
+							)
+							rl.CloseWindow()
+							os.exit(2)
+						}
+						fmt.printfln("SMOKE GAME campaign map=%s draws=%d visible=%d unresolved_creatures=%d unresolved_frames=%d unsupported_frames=%d unsupported_creatures=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), viewer.map_view.unresolved_creatures, viewer.map_view.unresolved_frames, viewer.map_view.unsupported_frames, viewer.map_view.unsupported_creatures, rebuild * 1000, steady * 1000, pan * 1000)
 					}
 					viewer_set_mode(&viewer, .GUI)
 				}

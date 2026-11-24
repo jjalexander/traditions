@@ -288,34 +288,45 @@ choose_menu_entry :: proc(jobs: ^Job_View) {
 // instead of a hammer. The woodcutter's trainee and master types share walk
 // style and remap, so his certificate leaves the look as it was.
 //
-// Each change drops the old frame's two cache keys but leaves their textures
-// loaded until the mission ends; changes come from player orders and
-// certificates, not every frame.
+// A settler on a walk order keeps his look until he arrives, since the walk
+// restores the stand pose it started from; the change applies on the next
+// frame after that. The new walk style is what his next order walks with.
+//
+// Each change drops the draw's cache keys but leaves their textures loaded
+// until the mission ends; changes come from player orders and certificates,
+// not every frame.
 viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
 	view := &viewer.map_view
 	for &settler, i in jobs.session.settlers {
 		if i >= len(jobs.shown_jobs) || jobs.shown_jobs[i] == settler.jobs.job { continue }
+		draw_index := -1
+		for draw, d in view.mission_creature_draws {
+			if draw.source == settler.source { draw_index = d; break }
+		}
+		if draw_index >= 0 && viewer.move.active && viewer.move.draw_index == draw_index { continue }
 		jobs.shown_jobs[i] = settler.jobs.job
+		if draw_index < 0 { continue }
 		type_index, known := job_type_index(&jobs.session.book, settler.jobs.job)
 		if !known || type_index >= len(view.creature_set.types) { continue }
 		creature_type := &view.creature_set.types[type_index]
 		if !creature_type.has_walk_type { continue }
 		animation, animation_ok := creature_stand_animation(&view.animations, &view.walks, creature_type.walk_type)
 		if !animation_ok { continue }
-		for &draw, draw_index in view.mission_creature_draws {
-			if draw.source != settler.source { continue }
-			// The texture cache is keyed by draw and frame, not by library, so the old
-			// frame's entries are dropped before the draw changes.
-			for shadow in ([2]bool{false, true}) {
-				delete_key(&view.texture_index, Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = draw.frame, shadow = shadow})
-			}
-			entry := &view.animations.animations[animation]
-			draw.animation = animation
-			draw.frame = entry.bob_offset + entry.bobs[0]
-			draw.remap = creature_type.remap_name
-			break
+		draw := &view.mission_creature_draws[draw_index]
+		// The texture cache is keyed by draw and frame, not by library or remap, so
+		// every frame cached for this draw (stand and walk) is dropped first.
+		stale := make([dynamic]Map_Texture_Key)
+		defer delete(stale)
+		for key in view.texture_index {
+			if key.element == CREATURE_TEXTURE_BASE + draw_index { append(&stale, key) }
 		}
+		for key in stale { delete_key(&view.texture_index, key) }
+		entry := &view.animations.animations[animation]
+		draw.animation = animation
+		draw.frame = entry.bob_offset + entry.bobs[0]
+		draw.remap = creature_type.remap_name
+		draw.walk_type = creature_type.walk_type
 	}
 }
 

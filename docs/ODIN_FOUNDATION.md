@@ -128,6 +128,68 @@ bound target, so the GUI and mission layers re-enter the frame layer through
 `resume_frame_target` after ending their own composition; without it their blits went to
 the window and the frame-layer blit covered them with the clear colour.
 
+A mission is playable in the narrowest sense that matters: one creature can be selected and
+sent to a cell. Picking maps the window pointer back into mission-layer space
+(`game_pointer_to_layer`), names the cell under it (`map_cell_at_layer`) and takes the
+front-most sprite at that point (`mission_creature_at`, measured against the sprite's
+hotspot rect). The selection marker is our own shadowed ground ellipse drawn between
+terrain and world, so it never covers the sprite.
+
+The mission path separates two different outcomes instead of lumping them together:
+
+- `unresolved_creatures` / `unresolved_frames` mean a reference we failed to resolve: a walk
+  type, animation or library that should be there is missing or undecodable. The game smoke
+  fails with exit 2 if either is non-zero on the missions it loads.
+- `unsupported_creatures` / `unsupported_frames` mean the declaration is valid but **this
+  installation does not ship the art**. Some Indianer variants declare e.g.
+  `BaseCharacter_walk_Pikeman_Indianer_S` at `BobOffset 7144` in `Base_Charakter_2_packed`,
+  which holds 5452 sprites (verified with the repository's own BMD reader). Such a creature is
+  named on stderr (`UNSUPPORTED CREATURE ... frames beyond the installed library`), counted,
+  and left out instead of being drawn as an invisible draw. Read by job number (see
+  `CULTURES_MISSION_FORMAT.md`), the Indian soldiers, spearmen and archers are the creatures
+  without installed art: f_010 (the beginner start) places 13, the heavy map f_005 places 20,
+  and campaign `c1_03` places 21.
+
+The corpus check names the same gap per mission (`UNSUPPORTED MISSION CREATURE ART
+data_m\c1_03_a.cif: indian soldier ...`) and counts it in the summary: `Missions: ... 0
+unresolved, 21 without installed art`. The game smoke exercises the gap rather than avoiding
+it: the beginner and heavy starts must report exactly their absent art and nothing unresolved
+(`SMOKE GAME absent art beginner unsupported_creatures=13 (expected 13) unresolved_creatures=0
+...`), so a change in either direction fails the run. `c1_01` and `c1_04` (the largest campaign
+order) have no absent art, and all four counters must be zero there.
+
+Validation happens while the mission loads and covers the whole mission, not just what the
+camera requests: every placed creature's stand animation and every direction animation its
+walk type declares are checked against their packed libraries
+(`creature_animation_frames_available`, `creature_walk_animations_available`).
+
+Landscape shadows use the element's declared shadow frame range against its masked library
+(`landscape_shadow_fits`). When that range does not fit — 53 elements would only fit if frames
+were element-relative and 34 not at all — the installation ships no shadow art for those frames,
+so the shadow is skipped. Borrowing a sprite from another element was tried and painted large
+misplaced shapes over the terrain, so absence is left absent. The corpus check counts these as
+`elements without installed shadow art` rather than as unresolved frame references
+(`Map landscapes: 7893 resolved names, 0 unresolved names, 0 out-of-range frame references, 768
+placed elements without installed shadow art`; the last number counts one entry per map that
+places such an element, so it is larger than the 87 distinct element declarations). Empty (0x0) placeholder sprites inside a library mean the
+element has no sprite for that frame by authoring: they are cached, drawn as nothing, and not
+counted as failures.
+
+Creature shadows follow the same rule as landscape shadows: masked libraries that ship no
+sprites at all (`fishes_masked.bmd` is a 32-byte stub) are skipped, so absent shadow art is not
+reported as an unresolved frame. `--check` still names animation libraries whose declared frame
+ranges fall outside their packed data; those declarations are never substituted.
+
+A move order is a straight line: `viewer_order_move` reads the travel direction, resolves the
+matching animation through the walk table's authored order (East, South-East, South-West,
+West, North-West, North-East; vertical is north then south), and takes the speed from the
+same table's `WalkSpeed`. `walk_speed_pixels_per_second` converts that value at the
+installation's 71 ms animation frame clock, with `WALK_SPEED_UNITS_PER_PIXEL` (eighth-pixel
+units) kept as a single named conversion because the unit itself is our reading of the
+authored number. Positions interpolate in world space with a sub-cell offset on the draw, so
+framing, depth order and the selection ring all follow the creature while it walks; arrival
+snaps it into the target cell and restores the stand animation.
+
 Visibility tests are viewport-relative (`map_triangle_visible`, the landscape item cull):
 the `MAP_VIEW_OFFSET_Y` strip belongs to positioning, and testing against it culled every
 triangle and sprite in the top rows of the mission layer, which showed as a blank band
@@ -186,6 +248,24 @@ settlers shows his job panel, the only text over the mission. `B` changes his tr
 `E` assigns a workplace or school, `1`-`4` spend a bonus point, and `F8` shows the
 technology chart. `--smoke-test game` plays these keys in Tutorial 1 and f_010 and
 prints `SMOKE GAME jobs ...` lines.
+
+`--smoke-test game` asserts that every mission it loads is fully supported
+(`smoke_require_supported_content`) and only then exercises the order loop on the heavy beginner
+map. It selects the
+first drawable creature inside the view, then clicks that sprite through the cover transform
+and clicks empty ground, printing `SMOKE GAME click picked=0 ok=true ground_cleared=true`, so
+the input wiring itself is covered rather than only its parts. It captures
+`test-tmp/game-select.png`, sends the creature four cells left and three up, prints
+
+`SMOKE GAME order creature=0 from=254,214 target=250,211 speed=42.3 ticks=40 frames=12 animation=BaseCharacter_walk_Infantry_NW`
+
+steps the move on a fixed 71 ms delta while capturing `test-tmp/game-order-before.png`,
+`game-order-walk.png` and `game-order-after.png`, and finishes with
+`SMOKE GAME order landed screen=162,273` and
+`SMOKE GAME order arrived=true steps=40 at=250,211 offset=0.0,0.0 stand_restored=true`.
+A run that ends anywhere but the target cell exits 2. The three captures are the visual
+evidence: the ring follows the creature, the walk frame differs from the stand frame, and the
+landing frame shows the creature standing in the target cell.
 
 The focused mode is a working menu flow: clicks act through the action ids the
 controls declare (Main `101` -> Singleplayer; Singleplayer `108` -> Tutorial and
@@ -248,8 +328,8 @@ prints the family split, mission coverage and job coverage:
 ```
 Map families: 13 campaign missions, 12 free, 17 multiplayer, 2 scenarios, 2 islands
 Maps: 51 supported, 457 compressed layers, 1445703 landscape placements; 8 unsupported; 0 corrupt; 574 entries in other/unexamined formats
-Map landscapes: 7893 resolved names, 0 unresolved names, 768 out-of-range frame references
-Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures by job number (8335 drawable, 0 unmapped, 0 unresolved), 2678 unmodelled script commands
+Map landscapes: 7893 resolved names, 0 unresolved names, 0 out-of-range frame references, 768 placed elements without installed shadow art
+Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures by job number (8314 drawable, 0 unmapped, 0 unresolved, 21 without installed art), 2678 unmodelled script commands
 Jobs: 99 job types, 10 job levels, 5 tribes, 55 workplaces; 276 job references (0 unresolved), 222 house references (0 unresolved), 0 unresolved job levels
 Job rules: 30 trades with a certificate, 8 open from the start, 32 opened by a job (32 by exactly one, 3 employed by no house); tribe 0 opens 37 of 39 allowed houses once every certificate is held; 82 people's jobs (0 without a look)
 Mission jobs: 45 scripts, 2888 settlers (316 placed as masters), 361 scripted workplaces (347 fit the job, 5 cells unmatched, 0 ambiguous), 84 forbidden jobs, 102 forbidden houses, 8 allowed houses, 47 tribe commands, 0 ignored commands

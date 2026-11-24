@@ -88,12 +88,15 @@ same named remap path used by the sprite viewer.
 
 ```
 Missions: 29 scripts, 782 placed houses (0 unresolved),
-8335 placed creatures by job number (8335 drawable, 0 unmapped, 0 unresolved),
-2678 unmodelled script commands
+8335 placed creatures by job number (8314 drawable, 0 unmapped, 0 unresolved,
+21 without installed art), 2678 unmodelled script commands
 ```
 
 Unresolved houses, unresolved creature artwork, and unmapped ids are reported
-individually and counted; parse failures increment the corrupt-file count.
+individually and counted; parse failures increment the corrupt-file count. The 21
+creatures without installed art are `c1_03`'s Indian soldiers, spearmen and archers,
+whose walk frames lie past the installed library; each mission names them
+(`UNSUPPORTED MISSION CREATURE ART`).
 
 ## Viewer
 
