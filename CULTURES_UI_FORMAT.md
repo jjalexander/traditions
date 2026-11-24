@@ -2,13 +2,13 @@
 
 ## Reader and repeatable checks
 
-`tools/cultures_ui.py` reads the decrypted GUI CIF definitions. Its synthetic
-suite is installation-independent:
+`parse_gui` (`src/cultures/ui.odin`) reads the decrypted GUI CIF definitions. Its synthetic
+tests are installation-independent:
 
 ```text
-python tools/test_cultures_ui.py
-python -I tools/cultures_ui.py --check
-python -I tools/cultures_ui.py --layout Papyrus16_Long
+odin test src/cultures -collection:traditions=src
+./bin/traditions.exe --game "D:/GOG Games/Cultures" --check
+odin run tools/probes/gui_report.odin -file -collection:traditions=src -- --game "D:/GOG Games/Cultures"
 ```
 
 The optional corpus check reads `D:\GOG Games\Cultures` by default and validates
@@ -19,12 +19,12 @@ installation.
 
 ## Source structure
 
-`data/gui/gui.cif` and `data/gui/layout.cif` use the strict CIF framing and text
-handling in `cultures_archive.py`. `parse_sections()` preserves every field,
-argument, and source order using `shlex`; it does not discard arguments whose
-semantics are unknown.
+`data/gui/gui.cif` and `data/gui/layout.cif` use the strict CIF framing of
+`parse_cif`. `parse_definition` (`src/cultures/cif_text.odin`) preserves every field,
+argument, and source order, splitting arguments with POSIX-style quoting; it does
+not discard arguments whose semantics are unknown.
 
-`parse_gui()` accepts the six section kinds found in the installed source:
+`parse_gui` accepts the six section kinds found in the installed source:
 
 | Section | Count | Fields |
 |---|---:|---|

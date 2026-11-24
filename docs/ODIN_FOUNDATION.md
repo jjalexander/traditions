@@ -1,9 +1,9 @@
 # Odin engine foundation
 
-`src/` is the native Odin implementation. The Python scripts in `tools/` are
-format-research references only and are not invoked by the Odin build or
-executable. The earlier Rust/Bevy prototype is no longer in this tree; it remains
-in the git history (see `README.md`).
+`src/` is the native Odin implementation. The two Python scripts in `tools/`
+compare captures and extract manual images; the build and the executable never
+invoke them. The Rust/Bevy prototype this project grew out of lives in
+survival-test (see `README.md`).
 
 ## Build and test
 
@@ -51,7 +51,7 @@ proprietary-data source.
 - Synthetic Odin tests construct all archive/CIF fixtures in memory or temporary
   directories. They never read Cultures files.
 
-The reference evidence in `claudedocs/` (research notes from the Rust prototype)
+The reference evidence in `claudedocs/` (research notes carried over from survival-test)
 and the GUI/format documents remains useful for implementing later
 PCX/BMD/FNT/CDF/map readers. A format is only
 listed as supported after its native reader has strict synthetic tests and an

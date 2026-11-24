@@ -65,7 +65,7 @@ The number 877 also equals the number of textual animation declarations, but
 that correspondence alone does not validate record boundaries, duplicate-name
 handling, frame-array ownership, layering, or fallback behavior. In particular,
 the CDF work does not resolve the 95 direct BMD references reported as
-unresolved by `cultures_animation.py`.
+unresolved by the animation reader (`--check`: `95 unresolved original references`).
 
 ## Landscape CDF observations
 
@@ -134,4 +134,4 @@ Related verified readers and format evidence:
 
 - `CULTURES_GRAPHICS_FORMAT.md` for PCX, BMD, FNT, and textual animations;
 - `CULTURES_UI_FORMAT.md` for GUI/layout declarations;
-- `tools/cultures_archive.py` for the container and strict CIF framing.
+- `src/cultures/archive.odin` and `src/cultures/cif.odin` for the container and strict CIF framing.

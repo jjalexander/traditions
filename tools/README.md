@@ -35,14 +35,6 @@ it can be inspected for original captures. PyMuPDF is required
 renders but no in-game terrain frames; the tool is kept so the check can be
 repeated.
 
-## Reference implementations (Python, superseded)
-
-`cultures_archive.py`, `cultures_graphics.py`, `cultures_map.py`,
-`cultures_animation.py` and `cultures_ui.py` are the original exploratory readers, with `test_cultures_*.py` alongside them. They are
-kept as reference evidence for the format documents; the supported
-implementation is the strict Odin reader in `src/cultures` and the Python
-scripts are not invoked by the build, the tests, or the executable.
-
 ## Reference material
 
 `test-tmp/` holds local captures and probe output and is ignored by git. The

@@ -2,17 +2,17 @@
 
 This document records byte-level findings from the optional installation at
 `D:\GOG Games\Cultures`. It does not authorize asset redistribution. The readers in
-`tools/cultures_graphics.py` inspect archived data in memory; they do not export proprietary
+`src/cultures/graphics.odin` inspect archived data in memory; they do not export proprietary
 images. The engine's build and synthetic tests do not require the installation.
 
 ## Reproduce
 
 ```sh
-python tools/test_cultures_graphics.py
-python -I tools/cultures_graphics.py --check
-python -I tools/cultures_graphics.py data_v/ve_graphics/textures1/sys/text_000.pcx
-python -I tools/cultures_graphics.py data_v/ve_graphics/bobmanager/animal_rabbit_packed.bmd
+odin test src/cultures -collection:traditions=src
+./bin/traditions.exe --game "D:/GOG Games/Cultures" --check
 ```
+
+`tools/probes/sprite_sheet.odin` writes a BMD sprite range as an image for inspection.
 
 The synthetic tests use no original files. The optional corpus check currently validates all
 349 installed PCX images (11,371,462 cropped pixels), all 329 BMD libraries (229,865 sprite
@@ -186,14 +186,14 @@ comparison; glyph coverage alone does not establish text rendering parity.
 
 ## CIF text containers and animation declarations
 
-`cif_lines()` now validates the complete installed CIF framing: signature 65, version 1,
+`parse_cif` (`src/cultures/cif.odin`) validates the complete installed CIF framing: signature 65, version 1,
 matching line counts, tag 10, a four-byte offset per line, a second version-1/tag-10 text block,
 and exact end of file. Offsets must be strictly increasing and in bounds, lines must be
-NUL-terminated, and line kinds must be 1 (section) or 2 (key/value). Index and text blocks use the
-archive module's independently seeded substitution stream. All 178 installed CIF files pass,
+NUL-terminated, and line kinds must be 1 (section) or 2 (key/value). `decrypt_cif_block` decrypts
+the index and text blocks, each with an independently seeded substitution stream. All 178 installed CIF files pass,
 covering 71,318 lines.
 
-`tools/cultures_animation.py` parses the textual `AnimationType` declarations in
+`parse_animations` (`src/cultures/animation.odin`) parses the textual `AnimationType` declarations in
 `data_v/ve_graphics/creatures/z_animation_descriptions.cif`. It preserves:
 
 - Packed and shadow library names and offsets.
@@ -202,7 +202,7 @@ covering 71,318 lines.
 - Source order, including the duplicate name `Woman_00_Wait_02`; names are not unique keys.
 
 Direct frame indices are arithmetic candidates `BobOffset + Bob` and
-`ShadowBobOffset + Bob`. Strict `validate_animation()` rejects out-of-range supplied libraries.
+`ShadowBobOffset + Bob`. Strict `validate_animation` rejects out-of-range supplied libraries.
 
 Declared velocities in the installed animation table are only **6** (12
 animations) and **12** (865 animations). The sprite inspector reads the value as

@@ -45,13 +45,14 @@ they read a `--game` installation at runtime and never bundle original data.
 
 # Project History
 
-The repository began as a Rust/Bevy survival game (the `crates/` workspace and
-its `data/` tables), which served as a reference while the Odin engine was
-built. It was removed from `main` when the Odin project took its place: it
-remains in the git history (`bc76c56` is the last `main` commit that has it) and
-on the `cultures-mechanics` branch. Research notes from that period are kept in
-`claudedocs/`; where they name `survival_sim` or the Bevy HUD, they describe
-that prototype.
+The project grew out of survival-test (`H:\Rust Projects\survival-test`), a
+Rust/Bevy survival game that had begun recreating Cultures. Only its
+language-agnostic Cultures research notes came over, in `claudedocs/`. The Rust
+prototype, its data tables, its Python format readers and their history stay in
+survival-test (branches `main`, `cultures-mechanics`, `feature/two-d-sprites`).
+Where the notes name `survival_sim`, the Bevy HUD or `tools/*.py`, they describe
+that repository. The format findings were first established with those Python
+readers; `--check` reproduces their corpus totals with the Odin readers.
 
 Some earlier work also lives in these locations:
 

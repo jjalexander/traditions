@@ -1,6 +1,6 @@
 # Cultures map format: verified subset
 
-This records only behavior confirmed against the installed game. It is not yet a specification of map gameplay semantics. `tools/cultures_map.py` implements the container and compression described here, with synthetic unit tests and an optional full-installation check.
+This records only behavior confirmed against the installed game. It is not yet a specification of map gameplay semantics. `src/cultures/map.odin` implements the container and compression described here, with synthetic tests and the optional full-installation `--check`.
 
 ## Scope
 
@@ -107,16 +107,14 @@ Names include landscape elements such as trees, waves, snow and buildings. The r
 
 ```bash
 # Synthetic tests; no Cultures installation required.
-python tools/test_cultures_map.py
+odin test src/cultures -collection:traditions=src
 
-# Inspect one archived map.
-python -I tools/cultures_map.py data_m/c1_01.map
+# Validate all supported maps (with the rest of the corpus) against an installation.
+./bin/traditions.exe --game "D:/GOG Games/Cultures" --check
 
-# Validate all supported maps against the default installation.
-python -I tools/cultures_map.py --check
-
-# Use another installation.
-python -I tools/cultures_map.py --game "D:/GOG Games/Cultures" --check
+# Terrain composition of one map.
+odin run tools/probes/terrain_report.odin -file -collection:traditions=src \
+    -- --game "D:/GOG Games/Cultures" c1_01
 ```
 
 ## Next analysis steps
