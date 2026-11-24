@@ -1,6 +1,8 @@
 package cultures
 
+import "core:math"
 import "core:testing"
+import rl "vendor:raylib"
 
 @(test)
 map_border_cells_wrap_in_both_dimensions :: proc(t: ^testing.T) {
@@ -153,4 +155,32 @@ sprite_animation_frames_follow_the_declared_speed :: proc(t: ^testing.T) {
 	testing.expect_value(t, sprite_animation_frame(0.300, 6, 5), 0)
 	testing.expect_value(t, sprite_animation_frame(0.120, 12, 4), 1)
 	testing.expect_value(t, sprite_animation_frame(1, 12, 0), 0)
+}
+
+@(test)
+zoom_anchors_in_mission_layer_space :: proc(t: ^testing.T) {
+	// The game layer is 800x600 and is aspect-fitted into the window, so the pointer must
+	// be mapped back into layer space before it anchors a zoom. Anchoring with the raw
+	// window position moved the camera target instead of holding the point under the
+	// cursor.
+	layer_centre := game_pointer_to_layer(rl.Vector2{960, 516}, 1920, 1032, 800, 600)
+	testing.expect_value(t, math.round(layer_centre.x), f32(400))
+	testing.expect_value(t, math.round(layer_centre.y), f32(300))
+
+	// Same window at the game's own size needs no remapping at all.
+	direct := game_pointer_to_layer(rl.Vector2{200, 150}, 800, 600, 800, 600)
+	testing.expect_value(t, math.round(direct.x), f32(200))
+	testing.expect_value(t, math.round(direct.y), f32(150))
+
+	// Zooming about the layer pointer keeps that world point fixed.
+	camera := Map_Camera{x = -1000, y = -600, zoom = 1}
+	anchor := rl.Vector2{400, 300}
+	before := rl.Vector2{(anchor.x - camera.x) / camera.zoom, (anchor.y - camera.y) / camera.zoom}
+	new_zoom := camera.zoom * 1.1 * 1.1
+	camera.x = anchor.x - (anchor.x - camera.x) * new_zoom / camera.zoom
+	camera.y = anchor.y - (anchor.y - camera.y) * new_zoom / camera.zoom
+	camera.zoom = new_zoom
+	after := rl.Vector2{(anchor.x - camera.x) / camera.zoom, (anchor.y - camera.y) / camera.zoom}
+	testing.expect_value(t, math.round(after.x), math.round(before.x))
+	testing.expect_value(t, math.round(after.y), math.round(before.y))
 }

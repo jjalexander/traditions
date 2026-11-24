@@ -123,6 +123,15 @@ long frame from being presented half-finished, which is what made a maximised wi
 bands of earlier frames. `--vsync` additionally presents in step with the display for
 players who prefer a tear-free picture over the true frame cost.
 
+raylib's `EndTextureMode` always returns to the window rather than to the previously
+bound target, so the GUI and mission layers re-enter the frame layer through
+`resume_frame_target` after ending their own composition; without it their blits went to
+the window and the frame-layer blit covered them with the clear colour.
+
+The mission layer is aspect-fitted into the window, so pointer-anchored input (the wheel
+zoom) is mapped back into layer space first by `game_pointer_to_layer`; anchoring on the
+raw window position used to drag the camera target while zooming in a scaled window.
+
 The frame rate is shown in a small top-right HUD during interactive runs (menus,
 mission and inspectors); it is suppressed while extraction/loading progress is on
 screen and never appears in smoke captures, so parity images stay clean.

@@ -554,6 +554,13 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		wheel := rl.GetMouseWheelMove()
 		if wheel != 0 {
 			mouse := rl.GetMousePosition()
+			// A mission renders into its own 800x600 layer and that layer is fitted into
+			// the window, so the wheel has to anchor in layer space. Using the window
+			// position moved the camera target instead of holding it under the cursor.
+			if viewer.mode == .Game {
+				view_width, view_height := game_view_size(viewer)
+				mouse = game_pointer_to_layer(mouse, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
+			}
 			old_zoom := viewer.camera.zoom
 			new_zoom := clamp(old_zoom * (wheel > 0 ? 1.1 : 1.0 / 1.1), 0.20, 3.0)
 			viewer.camera.x = mouse.x - (mouse.x - viewer.camera.x) * new_zoom / old_zoom
@@ -723,6 +730,29 @@ run_menu_flow_step :: proc(viewer: ^Viewer, frame: int) -> bool {
 // render_vsync_enabled is set by --vsync, which presents in step with the display.
 render_vsync_enabled: bool
 
+// game_pointer_to_layer maps a window pointer into the mission layer's own coordinates.
+// The game renders at its declared size and that layer is aspect-fitted into the window,
+// so anything that anchors to the pointer (zoom, picking) has to undo the fit first.
+game_pointer_to_layer :: proc(pointer: rl.Vector2, window_width, window_height, view_width, view_height: int) -> rl.Vector2 {
+	fit := aspect_fit_rect(window_width, window_height, view_width, view_height)
+	if fit.width <= 0 || fit.height <= 0 { return pointer }
+	scale := fit.width / f32(view_width)
+	return rl.Vector2{
+		clamp((pointer.x - fit.x) / scale, 0, f32(view_width)),
+		clamp((pointer.y - fit.y) / scale, 0, f32(view_height)),
+	}
+}
+
+// raylib's EndTextureMode always returns to the window, so nested targets need the frame
+// layer bound again by hand: the GUI and the mission each compose in their own layer and
+// must blit into the frame layer, not into the window.
+frame_target: rl.RenderTexture
+frame_target_active: bool
+
+resume_frame_target :: proc() {
+	if frame_target_active { rl.BeginTextureMode(frame_target) }
+}
+
 // frame_begin targets a window-sized layer so a finished frame reaches the display in a
 // single blit instead of being paced by whatever the driver does with a long frame.
 frame_begin :: proc(viewer: ^Viewer) {
@@ -734,11 +764,14 @@ frame_begin :: proc(viewer: ^Viewer) {
 		rl.SetTextureFilter(viewer.frame_layer.texture, .POINT)
 	}
 	rl.BeginTextureMode(viewer.frame_layer)
+	frame_target = viewer.frame_layer
+	frame_target_active = true
 	rl.ClearBackground(rl.Color{17, 22, 27, 255})
 }
 
 // frame_present copies the finished frame to the window in one draw call and ends it.
 frame_present :: proc(viewer: ^Viewer) {
+	frame_target_active = false
 	rl.EndTextureMode()
 	width := f32(rl.GetScreenWidth())
 	height := f32(rl.GetScreenHeight())
@@ -1113,6 +1146,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
 				rl.EndTextureMode()
+				resume_frame_target()
 				fit := aspect_fit_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
 				source := rl.Rectangle{0, 0, f32(view_width), -f32(view_height)}
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)

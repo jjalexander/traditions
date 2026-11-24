@@ -1606,6 +1606,7 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 	}
 	view.campaign_button_count = palette_ordinal
 	rl.EndTextureMode()
+	resume_frame_target()
 	// Composed at the declared 800x600 resolution and blitted once, so pixels
 	// land like the original display path instead of being re-rasterised at the
 	// window's fractional scale.
