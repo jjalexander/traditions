@@ -1094,15 +1094,41 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 	reference := element.packed_library
 	if shadow { reference = element.masked_library }
 	library_index, found, decode_error := map_find_animation_library(view, assets, reference)
-	if decode_error != .None || !found || frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
+	if decode_error != .None || !found {
 		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
 		view.texture_index[key] = len(view.textures) - 1
 		view.unresolved_frames += 1
 		return len(view.textures) - 1, false
 	}
+	if frame < 0 || frame >= len(assets.animation_libraries[library_index].library.sprites) {
+		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
+		view.texture_index[key] = len(view.textures) - 1
+		view.unsupported_frames += 1
+		if view.report_absent_art {
+			fmt.eprintfln(
+				"ABSENT ART element=%s frame=%d library=%s sprites=%d shadow=%v",
+				element.name, frame, reference, len(assets.animation_libraries[library_index].library.sprites), shadow,
+			)
+		}
+		return len(view.textures) - 1, false
+	}
 	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
+	if sprite.width <= 0 || sprite.height <= 0 {
+		// The library ships an empty placeholder for this frame: the element has no sprite (or no
+		// shadow) there by authoring, so it is cached as absent and drawn as nothing. Counting it
+		// would label authored emptiness as a failure.
+		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
+		view.texture_index[key] = len(view.textures) - 1
+		return len(view.textures) - 1, false
+	}
 	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
 	if !pixels_ok {
+		if view.report_absent_art {
+			fmt.eprintfln(
+				"UNRESOLVED SPRITE element=%s frame=%d remap=%q shadow=%v encoding=%d",
+				element.name, frame, element.remap_name, shadow, sprite.encoding,
+			)
+		}
 		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
 		view.texture_index[key] = len(view.textures) - 1
 		view.unresolved_frames += 1
@@ -1339,8 +1365,11 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	}
 	phase := landscape_instance_phase(placement, element.elements)
 	frame := landscape_frame(frame_clock + phase, element.first_bob, element.elements)
+	// Shadows use the element's declared shadow frame range. When that range does not fit the
+	// masked library the element ships no shadow art for those frames, so the shadow is skipped
+	// rather than borrowing a sprite from another element (which painted large misplaced shapes).
 	shadow_frame := landscape_frame(frame_clock + phase, element.first_shadow_bob, element.elements)
-	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, element_index)) {
+	if landscape_shadow_fits(element, landscape_shadow_sprites(view, assets, element_index)) {
 		cached_shadow, shadow_ok := landscape_texture(view, assets, element_index, shadow_frame, true)
 		if shadow_ok {
 			entry := &view.textures[cached_shadow]
@@ -1382,8 +1411,8 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	   position.y < -500 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 500 * camera.zoom {
 		return
 	}
-	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, house.element)) {
-		shadow_index, shadow_ok := landscape_texture(view, assets, house.element, element.first_shadow_bob, true)
+	if landscape_shadow_fits(element, landscape_shadow_sprites(view, assets, house.element)) {
+		shadow_index, shadow_ok := landscape_texture(view, assets, house.element, 0, true)
 		if shadow_ok {
 			draw_sprite_entry(view, &view.textures[shadow_index], position, camera.zoom, rl.WHITE)
 		}
@@ -1455,6 +1484,15 @@ animation_by_name_available :: proc(view: ^Map_View, assets: ^Render_Assets, nam
 	return false
 }
 
+// landscape_shadow_fits reports whether the element's declared shadow frames exist in the masked
+// library. 666 of 766 elements fit directly; 53 would only fit if frames were element-relative and
+// 34 not at all, and drawing those borrowed a sprite authored for another element, so a range that
+// does not fit means the installation ships no shadow art for that element.
+landscape_shadow_fits :: proc(element: ^Landscape_Element, masked_sprites: int) -> bool {
+	if element == nil || masked_sprites <= 0 || element.elements <= 0 { return false }
+	return landscape_frame_range_valid(element.first_shadow_bob, element.elements, masked_sprites)
+}
+
 // creature_shadow_available reports whether the creature's shadow library ships sprites at
 // all. Several masked libraries are stubs in this installation, and asking for a shadow
 // frame there would report unresolved art that was never authored.
@@ -1513,6 +1551,11 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 		})
 		view.texture_index[cache_key] = len(view.textures) - 1
 		return len(view.textures) - 1, texture.id != 0
+	}
+	if sprite.width <= 0 || sprite.height <= 0 {
+		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
+		view.texture_index[cache_key] = len(view.textures) - 1
+		return len(view.textures) - 1, false
 	}
 	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
 	if !pixels_ok {

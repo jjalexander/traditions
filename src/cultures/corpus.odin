@@ -54,10 +54,12 @@ Corpus_Stats :: struct {
 	mission_creatures_offset: int,
 	mission_creatures_unmapped: int,
 	mission_creatures_unresolved: int,
+	mission_creatures_unsupported: int,
 	mission_unmodelled_commands: int,
 	map_landscape_names:   int,
 	map_landscape_unresolved: int,
 	map_frame_overflows:   int,
+	map_shadow_unsupported: int,
 	map_campaigns:         int,
 	map_free:              int,
 	map_multiplayer:       int,
@@ -299,14 +301,15 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 		stats.language_tables, stats.language_strings,
 	)
 	fmt.printfln(
-		"Missions: %d scripts, %d placed houses (%d unresolved), %d placed creatures (%d drawable, %d using the 100+index animal ids, %d unmapped, %d unresolved), %d unmodelled script commands",
+		"Missions: %d scripts, %d placed houses (%d unresolved), %d placed creatures (%d drawable, %d using the 100+index animal ids, %d unmapped, %d unresolved, %d without installed art), %d unmodelled script commands",
 		stats.mission_files, stats.mission_houses, stats.mission_houses_unresolved,
 		stats.mission_creatures, stats.mission_creatures_drawn, stats.mission_creatures_offset,
-		stats.mission_creatures_unmapped, stats.mission_creatures_unresolved, stats.mission_unmodelled_commands,
+		stats.mission_creatures_unmapped, stats.mission_creatures_unresolved, stats.mission_creatures_unsupported,
+		stats.mission_unmodelled_commands,
 	)
 	fmt.printfln(
-		"Map landscapes: %d resolved names, %d unresolved names, %d out-of-range frame references",
-		stats.map_landscape_names, stats.map_landscape_unresolved, stats.map_frame_overflows,
+		"Map landscapes: %d resolved names, %d unresolved names, %d out-of-range frame references, %d placed elements without installed shadow art",
+		stats.map_landscape_names, stats.map_landscape_unresolved, stats.map_frame_overflows, stats.map_shadow_unsupported,
 	)
 	fmt.printfln(
 		"Map families: %d campaign missions, %d free, %d multiplayer, %d scenarios, %d islands",

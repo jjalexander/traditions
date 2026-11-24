@@ -296,10 +296,11 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 				for frame in 0 ..< frames {
 					_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_bob + frame, false)
 				}
-				if landscape_shadow_sprites(&viewer.map_view, &viewer.assets, index) > 0 {
+				shadow_sprites := landscape_shadow_sprites(&viewer.map_view, &viewer.assets, index)
+				if landscape_shadow_fits(element, shadow_sprites) {
 					shadow_frames := clamp(element.elements, 1, 32)
 					for frame in 0 ..< shadow_frames {
-						_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, element.first_shadow_bob + frame, true)
+						_, _ = landscape_texture(&viewer.map_view, &viewer.assets, index, frame, true)
 					}
 				}
 			}
@@ -896,6 +897,21 @@ viewer_update_move :: proc(viewer: ^Viewer, delta: f32) {
 	}
 }
 
+// smoke_require_supported_content fails the run when a mission carries content this build
+// cannot draw: an unresolved reference or art the installation does not ship. The mission
+// smoke loads several maps, so each start is checked instead of only the measured one.
+smoke_require_supported_content :: proc(view: ^Map_View, label: string) {
+	if view.unresolved_creatures == 0 && view.unresolved_frames == 0 && view.unsupported_frames == 0 && view.unsupported_creatures == 0 {
+		return
+	}
+	fmt.eprintfln(
+		"SMOKE GAME %s content not fully supported: unresolved_creatures=%d unresolved_frames=%d unsupported_creatures=%d unsupported_frames=%d",
+		label, view.unresolved_creatures, view.unresolved_frames, view.unsupported_creatures, view.unsupported_frames,
+	)
+	rl.CloseWindow()
+	os.exit(2)
+}
+
 // capture_mission_layer renders the mission exactly as the game does and writes it to disk,
 // so deterministic runs can inspect a frame without depending on window presentation.
 capture_mission_layer :: proc(viewer: ^Viewer, path: string) {
@@ -1181,6 +1197,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					rl.CloseWindow()
 					os.exit(2)
 				}
+				smoke_require_supported_content(&viewer.map_view, "tutorial")
 				fmt.printfln("SMOKE GAME double click started map=%s", viewer.game_map)
 				// Both other content families start from their declarations.
 				viewer.gui.filter = .Beginner
@@ -1191,6 +1208,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					os.exit(2)
 				}
 				viewer_finish_loading(&viewer)
+				smoke_require_supported_content(&viewer.map_view, "beginner")
 				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				viewer_set_mode(&viewer, .GUI)
 			case 5:
@@ -1202,6 +1220,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					os.exit(2)
 				}
 				viewer_finish_loading(&viewer)
+				smoke_require_supported_content(&viewer.map_view, "freeplay")
 				fmt.printfln("SMOKE GAME freeplay start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				viewer_set_mode(&viewer, .GUI)
 			case 6:
@@ -1366,8 +1385,24 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					os.exit(2)
 				}
 			case 9:
-				// The campaign map is the largest world order; measure it too.
+				// c1_01 places an Indianer spearman whose sprites this installation does not ship.
+				// The smoke loads it first and shows the gap as named absent art rather than
+				// avoiding the map, then measures c1_04, which is fully supported.
 				if viewer_start_map(&viewer, "data_m/c1_01.map") {
+					viewer_finish_loading(&viewer)
+					fmt.printfln(
+						"SMOKE GAME absent art map=%s unsupported_creatures=%d unresolved_creatures=%d unresolved_frames=%d",
+						viewer.game_map, viewer.map_view.unsupported_creatures,
+						viewer.map_view.unresolved_creatures, viewer.map_view.unresolved_frames,
+					)
+					if viewer.map_view.unresolved_creatures > 0 || viewer.map_view.unresolved_frames > 0 ||
+					   viewer.map_view.unsupported_creatures != 1 {
+						fmt.eprintfln("SMOKE GAME campaign absent-art report changed")
+						rl.CloseWindow()
+						os.exit(2)
+					}
+				}
+				if viewer_start_map(&viewer, "data_m/c1_04.map") {
 					viewer_finish_loading(&viewer)
 					if viewer.mode == .Game && viewer.map_loaded {
 						start := rl.GetTime()
@@ -1382,10 +1417,12 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						start = rl.GetTime()
 						draw_map_world(&viewer.map_view, &viewer.assets, &panned, 0)
 						pan := rl.GetTime() - start
-						if viewer.map_view.unresolved_creatures > 0 || viewer.map_view.unresolved_frames > 0 {
+						if viewer.map_view.unresolved_creatures > 0 || viewer.map_view.unresolved_frames > 0 ||
+						   viewer.map_view.unsupported_frames > 0 || viewer.map_view.unsupported_creatures > 0 {
 							fmt.eprintfln(
-								"SMOKE GAME unresolved mission content (creatures=%d frames=%d)",
+								"SMOKE GAME campaign content not fully supported (creatures=%d frames=%d unsupported_creatures=%d unsupported_frames=%d)",
 								viewer.map_view.unresolved_creatures, viewer.map_view.unresolved_frames,
+								viewer.map_view.unsupported_creatures, viewer.map_view.unsupported_frames,
 							)
 							rl.CloseWindow()
 							os.exit(2)

@@ -34,6 +34,44 @@ animation_library_name_equal :: proc(entry_name, reference: string) -> bool {
 	return entry_name_equal(entry, expected)
 }
 
+// animation_frames_available reports whether every frame an animation declares exists in its
+// installed library. Declarations that point past their library mean this installation does not
+// ship that art (the Indianer variants reference frame 7144 of a 5452-sprite library).
+animation_frames_available :: proc(archive: ^Archive, cache: ^[dynamic]Named_Bmd, animation: ^Animation) -> bool {
+	index, found, error := find_animation_library(archive, cache, animation.bob_library)
+	if error != .None || !found { return false }
+	sprites := len(cache[index].library.sprites)
+	last := animation.bob_offset
+	for bob in animation.bobs {
+		if animation.bob_offset + bob > last { last = animation.bob_offset + bob }
+	}
+	return sprites > 0 && last < sprites
+}
+
+// mission_walk_art_available validates a creature's stand animation and every direction its
+// walk type declares, so a mission is either fully drawable or reported.
+mission_walk_art_available :: proc(animations: ^Animation_Set, walks: ^Walk_Set, archive: ^Archive, cache: ^[dynamic]Named_Bmd, walk_type: string) -> bool {
+	walk, walk_found := find_walk_type(walks, walk_type)
+	if !walk_found { return false }
+	names := [8]string{
+		walk.horizontal[0], walk.horizontal[1], walk.horizontal[2],
+		walk.horizontal[3], walk.horizontal[4], walk.horizontal[5],
+		walk.vertical[0], walk.vertical[1],
+	}
+	for name in names {
+		if name == "" { continue }
+		found := false
+		for &animation in animations.animations {
+			if !strings.equal_fold(animation.name, name) { continue }
+			if !animation_frames_available(archive, cache, &animation) { return false }
+			found = true
+			break
+		}
+		if !found { return false }
+	}
+	return true
+}
+
 find_animation_library :: proc(archive: ^Archive, cache: ^[dynamic]Named_Bmd, reference: string) -> (int, bool, Graphics_Error) {
 	for named, i in cache {
 		if animation_library_name_equal(named.name, reference) {
@@ -515,10 +553,10 @@ check_map_landscape_semantics :: proc(installation: ^Installation, stats: ^Corpu
 				}
 				masked_sprites := len(libraries[masked_index].library.sprites)
 				if !landscape_shadow_available(element.masked_library, masked_sprites) { continue }
+				// A declared shadow range that does not fit the mask means the installation ships no
+				// shadow art for that element; it is skipped, not reported as an unresolved frame.
 				if !landscape_frame_range_valid(element.first_shadow_bob, element.elements, masked_sprites) {
-					stats.map_frame_overflows += 1
-					fmt.printfln("UNRESOLVED LANDSCAPE FRAMES %s: %s shadow first=%d count=%d sprites=%d",
-						entry.name, name, element.first_shadow_bob, element.elements, masked_sprites)
+					stats.map_shadow_unsupported += 1
 				}
 			}
 			destroy_landscape(&placements)
@@ -583,6 +621,11 @@ check_mission_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stat
 	defer destroy_landscape_set(&landscape)
 	if landscape_error != .None { return }
 
+	libraries := make([dynamic]Named_Bmd)
+	defer {
+		for &named in libraries { destroy_bmd(&named.library) }
+		delete(libraries)
+	}
 	maps, maps_error := installation_archive(installation, "data_m.lib")
 	if maps_error != .None { return }
 	defer destroy_archive(&maps)
@@ -600,7 +643,9 @@ check_mission_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stat
 		stats.mission_files += 1
 		stats.mission_creatures += len(mission.creatures)
 		if has_creatures && has_animations && has_walks {
-			unresolved, unmapped, offset := 0, 0, 0
+			unresolved, unmapped, offset, unsupported := 0, 0, 0, 0
+			reported_types := make([dynamic]string, context.temp_allocator)
+			defer delete(reported_types)
 			for creature in mission.creatures {
 				type_index, type_ok, used_offset := mission_creature_type_index(creature.creature_type, len(creature_set.types))
 				if !type_ok {
@@ -613,11 +658,25 @@ check_mission_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stat
 					unresolved += 1
 					continue
 				}
-				if _, animation_ok := creature_stand_animation(&animations, &walks, creature_type.walk_type); !animation_ok {
+				stand_index, animation_ok := creature_stand_animation(&animations, &walks, creature_type.walk_type)
+				if !animation_ok {
 					unresolved += 1
+					continue
+				}
+				// Declared frames must exist in the installed libraries; the Indianer variants
+				// point past theirs, so this installation cannot draw them.
+				if !mission_walk_art_available(&animations, &walks, &visuals, &libraries, creature_type.walk_type) {
+					unsupported += 1
+					already_reported := false
+					for reported in reported_types { if strings.equal_fold(reported, creature_type.name) { already_reported = true; break } }
+					if !already_reported {
+						append(&reported_types, strings.clone(creature_type.name, context.temp_allocator))
+						fmt.printfln("UNSUPPORTED MISSION CREATURE ART %s: %s (walk animation frames beyond the installed library)", mission_path, creature_type.name)
+					}
 				}
 			}
-			stats.mission_creatures_drawn += len(mission.creatures) - unresolved - unmapped
+			stats.mission_creatures_unsupported += unsupported
+			stats.mission_creatures_drawn += len(mission.creatures) - unresolved - unmapped - unsupported
 			stats.mission_creatures_unmapped += unmapped
 			stats.mission_creatures_offset += offset
 			if unresolved > 0 {

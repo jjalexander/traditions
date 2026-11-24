@@ -148,10 +148,29 @@ The mission path separates two different outcomes instead of lumping them togeth
   and left out instead of being drawn as an invisible draw. The heavy beginner map reports
   zero of both; campaign `c1_01` reports `unsupported_creatures=1` for its Indianer spearman.
 
+The corpus check names the same gap per mission (`UNSUPPORTED MISSION CREATURE ART
+data_m\c1_01_a.cif: indian spearman ...`) and counts it in the summary: `Missions: ... 0
+unresolved, 17 without installed art`. The game smoke loads `c1_01` first and prints `SMOKE GAME
+absent art map=data_m\c1_01.map unsupported_creatures=1 unresolved_creatures=0
+unresolved_frames=0`, so the gap is exercised rather than avoided, then measures `c1_04` — the
+largest campaign order with no absent art — and requires all four counters to be zero there.
+
 Validation happens while the mission loads and covers the whole mission, not just what the
 camera requests: every placed creature's stand animation and every direction animation its
 walk type declares are checked against their packed libraries
 (`creature_animation_frames_available`, `creature_walk_animations_available`).
+
+Landscape shadows use the element's declared shadow frame range against its masked library
+(`landscape_shadow_fits`). When that range does not fit — 53 elements would only fit if frames
+were element-relative and 34 not at all — the installation ships no shadow art for those frames,
+so the shadow is skipped. Borrowing a sprite from another element was tried and painted large
+misplaced shapes over the terrain, so absence is left absent. The corpus check counts these as
+`elements without installed shadow art` rather than as unresolved frame references
+(`Map landscapes: 7893 resolved names, 0 unresolved names, 0 out-of-range frame references, 768
+placed elements without installed shadow art`; the last number counts one entry per map that
+places such an element, so it is larger than the 87 distinct element declarations). Empty (0x0) placeholder sprites inside a library mean the
+element has no sprite for that frame by authoring: they are cached, drawn as nothing, and not
+counted as failures.
 
 Creature shadows follow the same rule as landscape shadows: masked libraries that ship no
 sprites at all (`fishes_masked.bmd` is a 32-byte stub) are skipped, so absent shadow art is not
@@ -221,7 +240,9 @@ whose map is not installed (i_002/i_004 here) reports it in a notice instead of
 leaving the menu. `--smoke-test game` walks the real path (Tutorial screen, first
 row, start request, Escape back) and prints the map and object counts.
 
-`--smoke-test game` also exercises the order loop on the heavy beginner map. It selects the
+`--smoke-test game` asserts that every mission it loads is fully supported
+(`smoke_require_supported_content`) and only then exercises the order loop on the heavy beginner
+map. It selects the
 first drawable creature inside the view, then clicks that sprite through the cover transform
 and clicks empty ground, printing `SMOKE GAME click picked=0 ok=true ground_cleared=true`, so
 the input wiring itself is covered rather than only its parts. It captures
