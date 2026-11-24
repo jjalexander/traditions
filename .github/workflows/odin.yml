@@ -11,13 +11,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Windows stays on dev-2026-08: in dev-2026-11a os.args is empty on Windows, so
+          # the test runner fails on os.args[1:] before any test runs.
           - runner: windows-latest
-            asset: odin-windows-amd64-dev-2026-11a.zip
+            release: dev-2026-08
+            asset: odin-windows-amd64-dev-2026-08.zip
             extension: .exe
           - runner: ubuntu-latest
+            release: dev-2026-11a
             asset: odin-linux-amd64-dev-2026-11a.tar.gz
             extension: ""
           - runner: macos-latest
+            release: dev-2026-11a
             asset: odin-macos-arm64-dev-2026-11a.tar.gz
             extension: ""
     runs-on: ${{ matrix.runner }}
@@ -33,7 +38,7 @@ jobs:
         run: |
           set -eu
           mkdir .odin
-          curl -L --fail --retry 3 "https://github.com/odin-lang/Odin/releases/download/dev-2026-11a/${{ matrix.asset }}" -o /tmp/odin-toolchain
+          curl -L --fail --retry 3 "https://github.com/odin-lang/Odin/releases/download/${{ matrix.release }}/${{ matrix.asset }}" -o /tmp/odin-toolchain
           case "${{ matrix.asset }}" in
             *.zip)
               # The Windows archive keeps the toolchain in a folder of its own, which the
