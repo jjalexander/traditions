@@ -135,6 +135,12 @@ front-most sprite at that point (`mission_creature_at`, measured against the spr
 hotspot rect). The selection marker is our own shadowed ground ellipse drawn between
 terrain and world, so it never covers the sprite.
 
+The mission path reports what it could not resolve as `unresolved_creatures` and
+`unresolved_frames`, which the game smoke prints (0 on the maps it uses). `--check` also names
+animation libraries whose declared frame ranges fall outside their packed data
+(`Packed_Out_Of_Bounds`, e.g. some `BaseCharacter_walk_Pikeman_Indianer_*` entries); those are
+unresolved library declarations and are never substituted.
+
 A move order is a straight line: `viewer_order_move` reads the travel direction, resolves the
 matching animation through the walk table's authored order (East, South-East, South-West,
 West, North-West, North-East; vertical is north then south), and takes the speed from the
