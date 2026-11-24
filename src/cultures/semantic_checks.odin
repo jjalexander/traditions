@@ -683,6 +683,13 @@ check_job_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stats) {
 	stats.job_house_references = report.house_references
 	stats.job_unresolved_houses = report.unresolved_houses
 	stats.job_unresolved_levels = report.unresolved_levels
+	rules := job_rules_report(&book, 0, true)
+	stats.job_certificate_trades = rules.certificate_trades
+	stats.job_starting_trades = rules.starting_trades
+	stats.job_learnable_trades = rules.learnable_trades
+	stats.job_single_source_trades = rules.single_source_trades
+	stats.job_allowed_houses = rules.allowed_houses
+	stats.job_reachable_houses = rules.reachable_houses
 }
 
 run_semantic_checks :: proc(installation: ^Installation, stats: ^Corpus_Stats) {

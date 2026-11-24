@@ -63,6 +63,12 @@ Corpus_Stats :: struct {
 	job_house_references:  int,
 	job_unresolved_houses: int,
 	job_unresolved_levels: int,
+	job_certificate_trades: int,
+	job_starting_trades:   int,
+	job_learnable_trades:  int,
+	job_single_source_trades: int,
+	job_allowed_houses:    int,
+	job_reachable_houses:  int,
 	map_landscape_names:   int,
 	map_landscape_unresolved: int,
 	map_frame_overflows:   int,
@@ -317,6 +323,11 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 		stats.job_types, stats.job_levels, stats.job_tribes, stats.job_workplaces,
 		stats.job_references, stats.job_unresolved_jobs, stats.job_house_references, stats.job_unresolved_houses,
 		stats.job_unresolved_levels,
+	)
+	fmt.printfln(
+		"Job rules: %d trades with a certificate, %d open from the start, %d opened by a job (%d by exactly one); tribe 0 opens %d of %d allowed houses once every certificate is held",
+		stats.job_certificate_trades, stats.job_starting_trades, stats.job_learnable_trades, stats.job_single_source_trades,
+		stats.job_reachable_houses, stats.job_allowed_houses,
 	)
 	fmt.printfln(
 		"Map landscapes: %d resolved names, %d unresolved names, %d out-of-range frame references",
