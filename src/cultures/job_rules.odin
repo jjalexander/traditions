@@ -396,8 +396,19 @@ Job_Rules_Report :: struct {
 	starting_trades:      int,
 	learnable_trades:     int,
 	single_source_trades: int,
+	unemployed_trades:    int,
 	allowed_houses:       int,
 	reachable_houses:     int,
+}
+
+// job_employed reports whether some house lists the job as an inhabitant. A
+// trade no house employs can be taken but never practised at a workplace, so
+// it earns no experience here.
+job_employed :: proc(book: ^Job_Book, job: int) -> bool {
+	for &house in book.houses {
+		if contains_job(house.inhabitants[:], job) { return true }
+	}
+	return false
 }
 
 job_rules_report :: proc(book: ^Job_Book, tribe_id: int, print := false) -> Job_Rules_Report {
@@ -420,6 +431,10 @@ job_rules_report :: proc(book: ^Job_Book, tribe_id: int, print := false) -> Job_
 		report.learnable_trades += 1
 		if count == 1 { report.single_source_trades += 1 } else if print {
 			fmt.printfln("JOB RULES trade %d is opened by %d jobs", job, count)
+		}
+		if !job_employed(book, job) {
+			report.unemployed_trades += 1
+			if print { fmt.printfln("JOB RULES no house employs trade %d", job) }
 		}
 	}
 	if tribe, ok := find_tribe(book, tribe_id); ok {

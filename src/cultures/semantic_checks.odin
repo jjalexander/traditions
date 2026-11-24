@@ -688,8 +688,50 @@ check_job_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stats) {
 	stats.job_starting_trades = rules.starting_trades
 	stats.job_learnable_trades = rules.learnable_trades
 	stats.job_single_source_trades = rules.single_source_trades
+	stats.job_unemployed_trades = rules.unemployed_trades
 	stats.job_allowed_houses = rules.allowed_houses
 	stats.job_reachable_houses = rules.reachable_houses
+
+	// Seed a job session from every mission script the viewer can start: the
+	// `<map>_a.cif` beside a map, or `<map>.cif` for the tutorials.
+	maps, maps_error := installation_archive(installation, "data_m.lib")
+	if maps_error != .None { return }
+	defer destroy_archive(&maps)
+	for entry in maps.entries {
+		if !extension_is(entry.name, ".map") { continue }
+		stem := entry.name[:len(entry.name) - 4]
+		script, found := archive_read(&maps, fmt.tprintf("%s_a.cif", stem))
+		if !found { script, found = archive_read(&maps, fmt.tprintf("%s.cif", stem)) }
+		if !found { continue }
+		mission, mission_error := parse_mission(script)
+		if mission_error != .None {
+			destroy_mission(&mission)
+			continue
+		}
+		session: Job_Session
+		session_error := begin_job_session(&session, &mission, &creatures, &houses, bytes[2], bytes[3])
+		if session_error == .None {
+			setup := session.report
+			stats.job_mission_scripts += 1
+			stats.job_settlers += setup.settlers
+			stats.job_masters += setup.masters
+			stats.job_scripted_work += setup.scripted_work
+			stats.job_scripted_fitting += setup.scripted_fitting
+			stats.job_unmatched_cells += setup.unmatched_cells
+			stats.job_ambiguous_cells += setup.ambiguous_cells
+			stats.job_forbidden_jobs += setup.forbidden_jobs
+			stats.job_forbidden_houses += setup.forbidden_houses
+			stats.job_allowed_houses_by_script += setup.allowed_houses
+			stats.job_tribe_commands += setup.tribe_commands
+			stats.job_ignored_commands += setup.ignored_commands
+			if setup.unmatched_cells > 0 || setup.ambiguous_cells > 0 || setup.ignored_commands > 0 {
+				fmt.printfln("UNRESOLVED JOB SCRIPT %s: %d unmatched work cells, %d ambiguous, %d ignored commands",
+					entry.name, setup.unmatched_cells, setup.ambiguous_cells, setup.ignored_commands)
+			}
+		}
+		destroy_job_session(&session)
+		destroy_mission(&mission)
+	}
 }
 
 run_semantic_checks :: proc(installation: ^Installation, stats: ^Corpus_Stats) {

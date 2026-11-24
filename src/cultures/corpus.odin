@@ -67,8 +67,21 @@ Corpus_Stats :: struct {
 	job_starting_trades:   int,
 	job_learnable_trades:  int,
 	job_single_source_trades: int,
+	job_unemployed_trades: int,
 	job_allowed_houses:    int,
 	job_reachable_houses:  int,
+	job_mission_scripts:   int,
+	job_settlers:          int,
+	job_masters:           int,
+	job_scripted_work:     int,
+	job_scripted_fitting:  int,
+	job_unmatched_cells:   int,
+	job_ambiguous_cells:   int,
+	job_forbidden_jobs:    int,
+	job_forbidden_houses:  int,
+	job_allowed_houses_by_script: int,
+	job_tribe_commands:    int,
+	job_ignored_commands:  int,
 	map_landscape_names:   int,
 	map_landscape_unresolved: int,
 	map_frame_overflows:   int,
@@ -325,9 +338,16 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 		stats.job_unresolved_levels,
 	)
 	fmt.printfln(
-		"Job rules: %d trades with a certificate, %d open from the start, %d opened by a job (%d by exactly one); tribe 0 opens %d of %d allowed houses once every certificate is held",
+		"Job rules: %d trades with a certificate, %d open from the start, %d opened by a job (%d by exactly one, %d employed by no house); tribe 0 opens %d of %d allowed houses once every certificate is held",
 		stats.job_certificate_trades, stats.job_starting_trades, stats.job_learnable_trades, stats.job_single_source_trades,
-		stats.job_reachable_houses, stats.job_allowed_houses,
+		stats.job_unemployed_trades, stats.job_reachable_houses, stats.job_allowed_houses,
+	)
+	fmt.printfln(
+		"Mission jobs: %d scripts, %d settlers (%d placed as masters), %d scripted workplaces (%d fit the job, %d cells unmatched, %d ambiguous), %d forbidden jobs, %d forbidden houses, %d allowed houses, %d tribe commands, %d ignored commands",
+		stats.job_mission_scripts, stats.job_settlers, stats.job_masters,
+		stats.job_scripted_work, stats.job_scripted_fitting, stats.job_unmatched_cells, stats.job_ambiguous_cells,
+		stats.job_forbidden_jobs, stats.job_forbidden_houses, stats.job_allowed_houses_by_script,
+		stats.job_tribe_commands, stats.job_ignored_commands,
 	)
 	fmt.printfln(
 		"Map landscapes: %d resolved names, %d unresolved names, %d out-of-range frame references",
