@@ -313,8 +313,34 @@ viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 	}
 }
 
+// Job_Keys are the job keys pressed this frame; the live loop reads them from
+// raylib and the smoke test supplies its own.
+Job_Keys :: struct {
+	trade, workplace, chart: bool,
+	up, down, choose:        bool,
+	bonus:                   [Characteristic]bool,
+}
+
+job_keys_from_raylib :: proc() -> Job_Keys {
+	keys := Job_Keys{
+		trade     = rl.IsKeyPressed(.B),
+		workplace = rl.IsKeyPressed(.E),
+		chart     = rl.IsKeyPressed(.F8),
+		up        = rl.IsKeyPressed(.UP),
+		down      = rl.IsKeyPressed(.DOWN),
+		choose    = rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.KP_ENTER),
+	}
+	bonus_keys := [Characteristic]rl.KeyboardKey{.Strength = .ONE, .Stamina = .TWO, .Rhetoric = .THREE, .Piety = .FOUR}
+	for key, characteristic in bonus_keys { keys.bonus[characteristic] = rl.IsKeyPressed(key) }
+	return keys
+}
+
 // viewer_jobs_frame advances the session by the frame time and reads the job keys.
 viewer_jobs_frame :: proc(viewer: ^Viewer, delta: f32) {
+	viewer_jobs_step(viewer, delta, job_keys_from_raylib())
+}
+
+viewer_jobs_step :: proc(viewer: ^Viewer, delta: f32, keys: Job_Keys) {
 	jobs := &viewer.jobs
 	if viewer.mode != .Game || !jobs.active || viewer.loading {
 		jobs.menu = .None
@@ -335,29 +361,29 @@ viewer_jobs_frame :: proc(viewer: ^Viewer, delta: f32) {
 		}
 	}
 	defer viewer_sync_settler_looks(viewer)
-	if rl.IsKeyPressed(.F8) { jobs.chart = !jobs.chart }
+	if keys.chart { jobs.chart = !jobs.chart }
 	selected := viewer_selected_settler(viewer)
 	if jobs.menu != .None && jobs.settler != selected { jobs.menu = .None }
 	local := selected >= 0 && session.settlers[selected].player == LOCAL_PLAYER
-	if rl.IsKeyPressed(.B) {
+	if keys.trade {
 		if jobs.menu == .Trades { jobs.menu = .None } else if local { open_trade_menu(jobs, selected) }
 	}
-	if rl.IsKeyPressed(.E) {
+	if keys.workplace {
 		if jobs.menu == .Workplaces || jobs.menu == .School_Trades { jobs.menu = .None } else if local && !open_workplace_menu(jobs, selected) {
 			job_notice(jobs, "No workplace here employs a %s", job_name(jobs, session.settlers[selected].jobs.job))
 		}
 	}
 	if jobs.menu != .None {
 		count := jobs.menu == .Workplaces ? len(jobs.places) : len(jobs.options)
-		if rl.IsKeyPressed(.DOWN) { jobs.cursor = (jobs.cursor + 1) % count }
-		if rl.IsKeyPressed(.UP) { jobs.cursor = (jobs.cursor + count - 1) % count }
-		if rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.KP_ENTER) { choose_menu_entry(jobs) }
+		if count == 0 { jobs.menu = .None; return }
+		if keys.down { jobs.cursor = (jobs.cursor + 1) % count }
+		if keys.up { jobs.cursor = (jobs.cursor + count - 1) % count }
+		if keys.choose { choose_menu_entry(jobs) }
 		return
 	}
 	if local {
-		keys := [Characteristic]rl.KeyboardKey{.Strength = .ONE, .Stamina = .TWO, .Rhetoric = .THREE, .Piety = .FOUR}
-		for key, characteristic in keys {
-			if rl.IsKeyPressed(key) { spend_bonus_point(&session.settlers[selected].jobs, characteristic) }
+		for pressed, characteristic in keys.bonus {
+			if pressed { spend_bonus_point(&session.settlers[selected].jobs, characteristic) }
 		}
 	}
 }
@@ -587,18 +613,23 @@ smoke_tutorial_jobs :: proc(viewer: ^Viewer) -> bool {
 	for _, i in session.settlers {
 		if name, named := job_settler_name(jobs, i); named && name == "Sven" { sven = i }
 	}
-	if sven < 0 { fmt.eprintln("SMOKE GAME jobs: Sven is not named"); return false }
+	if sven < 0 || viewer_selected_settler(viewer) != sven { fmt.eprintln("SMOKE GAME jobs: Sven is not named and selected"); return false }
 	start_job := session.settlers[sven].jobs.job
-	job_session_trade_options(session, sven, &jobs.options)
-	huntsman := false
-	for option in jobs.options { if option.job == 56 { huntsman = true } }
-	changed := job_session_change_trade(session, sven, 56)
-	places := make([dynamic]int)
-	defer delete(places)
-	job_session_fitting_workplaces(session, sven, &places)
-	fmt.printfln("SMOKE GAME jobs tutorial settlers=%d sven job=%d (%s) options=%d huntsman offered=%v changed=%v huntsman workplaces=%d forbidden jobs=%d",
-		len(session.settlers), start_job, job_name(jobs, start_job), len(jobs.options), huntsman, changed, len(places), session.report.forbidden_jobs)
-	return start_job == 55 && huntsman && changed && session.settlers[sven].jobs.job == 56
+	// Drive the keys as a player would: B opens Change Trade, Down moves to the
+	// huntsman, Enter chooses; E then finds no workplace for him.
+	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	options := len(jobs.options)
+	huntsman := -1
+	for option, i in jobs.options { if option.job == 56 { huntsman = i } }
+	opened := jobs.menu == .Trades
+	for step := 0; huntsman >= 0 && jobs.cursor != huntsman && step < options; step += 1 { viewer_jobs_step(viewer, 0, Job_Keys{down = true}) }
+	viewer_jobs_step(viewer, 0, Job_Keys{choose = true})
+	viewer_jobs_step(viewer, 0, Job_Keys{workplace = true})
+	notice := string(jobs.notice[:jobs.notice_length])
+	fmt.printfln("SMOKE GAME jobs tutorial settlers=%d sven job=%d (%s) menu=%v options=%d huntsman at=%d now job=%d (%s) workplace menu=%v notice=%q forbidden jobs=%d",
+		len(session.settlers), start_job, job_name(jobs, start_job), opened, options, huntsman,
+		session.settlers[sven].jobs.job, job_name(jobs, session.settlers[sven].jobs.job), jobs.menu, notice, session.report.forbidden_jobs)
+	return start_job == 55 && opened && huntsman >= 0 && session.settlers[sven].jobs.job == 56 && jobs.menu == .None
 }
 
 // smoke_beginner_jobs runs the f_010 woodcutter trainee the script sets to work
@@ -620,9 +651,21 @@ smoke_beginner_jobs :: proc(viewer: ^Viewer) -> bool {
 		seconds += 1
 	}
 	entry := &session.settlers[trainee]
+	certified := entry.jobs.job == 7 && entry.jobs.bonus_points == 1 && job_set_has(tribe.mastered, 7)
 	fmt.printfln("SMOKE GAME jobs beginner trainee job=%d after %ds bonus=%d tribe woodcutter master before=%v after=%v scripted workplaces=%d (%d fit)",
 		entry.jobs.job, seconds, entry.jobs.bonus_points, before, job_set_has(tribe.mastered, 7), session.report.scripted_work, session.report.scripted_fitting)
-	return entry.jobs.job == 7 && entry.jobs.bonus_points == 1 && job_set_has(tribe.mastered, 7)
+	// With him selected, E lists "take away" first: choosing it frees him, and the
+	// next E list's first entry sends him back to the nearest woodcutter's tent.
+	if viewer_selected_settler(viewer) != trainee { fmt.eprintln("SMOKE GAME jobs: f_010 trainee not selected"); return false }
+	viewer_jobs_step(viewer, 0, Job_Keys{workplace = true})
+	release_first := jobs.menu == .Workplaces && len(jobs.places) > 0 && jobs.places[0].kind == .Release
+	viewer_jobs_step(viewer, 0, Job_Keys{choose = true})
+	released := entry.workplace < 0
+	viewer_jobs_step(viewer, 0, Job_Keys{workplace = true})
+	viewer_jobs_step(viewer, 0, Job_Keys{choose = true})
+	fmt.printfln("SMOKE GAME jobs beginner workplace list release first=%v released=%v reassigned=%v notice=%q",
+		release_first, released, entry.workplace >= 0, string(jobs.notice[:jobs.notice_length]))
+	return certified && release_first && released && entry.workplace >= 0
 }
 
 // smoke_select_settler selects the first drawn creature that is one of player
