@@ -14,8 +14,9 @@ import "vendor:raylib/rlgl"
 // Keys, with one of player 0's settlers selected: B change trade and F8
 // technology chart, as in the manual's key table [M 16.1]; E assign a workplace
 // (the manual's A pans the camera in this viewer); 1-4 spend a bonus point on
-// strength, stamina, rhetoric or piety. In a list, Up and Down move, Enter
-// chooses, and the key that opened it closes it.
+// strength, stamina, rhetoric or piety. In a list, Up and Down (or the wheel)
+// move, Enter or a left-click on a row chooses, and the key that opened it
+// closes it. Clicks and the wheel over the panels do not reach the map.
 
 Job_Menu :: enum {
 	None,
@@ -47,6 +48,12 @@ Job_View :: struct {
 	menu:               Job_Menu,
 	chart:              bool,
 	cursor:             int,
+	// The open list's first shown row; -1 centres the next layout on the cursor.
+	first:              int,
+	// Where the pointer was last frame: only a pointer that moves puts the cursor on
+	// the row under it, so a resting one leaves the arrow keys, the wheel and a
+	// list that has just opened alone.
+	last_pointer:       rl.Vector2,
 	settler:            int,
 	school:             int,
 	options:            [dynamic]Trade_Option,
@@ -195,6 +202,12 @@ open_trade_menu :: proc(jobs: ^Job_View, settler: int) {
 	jobs.settler = settler
 	jobs.cursor = 0
 	for option, i in jobs.options { if option.current { jobs.cursor = i } }
+	reset_menu_view(jobs)
+}
+
+@(private = "file")
+reset_menu_view :: proc(jobs: ^Job_View) {
+	jobs.first = -1
 }
 
 @(private = "file")
@@ -225,6 +238,7 @@ open_workplace_menu :: proc(jobs: ^Job_View, settler: int) -> bool {
 	jobs.menu = .Workplaces
 	jobs.settler = settler
 	jobs.cursor = 0
+	reset_menu_view(jobs)
 	return true
 }
 
@@ -244,6 +258,7 @@ open_school_menu :: proc(jobs: ^Job_View, settler: int, school: int) {
 	jobs.menu = .School_Trades
 	jobs.school = school
 	jobs.cursor = 0
+	reset_menu_view(jobs)
 }
 
 @(private = "file")
@@ -435,7 +450,13 @@ viewer_jobs_step :: proc(viewer: ^Viewer, delta: f32, keys: Job_Keys) {
 	if jobs.menu != .None && jobs.settler != selected { jobs.menu = .None }
 	local := selected >= 0 && session.settlers[selected].player == LOCAL_PLAYER
 	if keys.trade {
-		if jobs.menu == .Trades { jobs.menu = .None } else if local { open_trade_menu(jobs, selected) }
+		if jobs.menu == .Trades {
+			jobs.menu = .None
+		} else if local {
+			open_trade_menu(jobs, selected)
+			// Women, children and soldiers take no trade [M 11.9].
+			if jobs.menu != .Trades { job_notice(jobs, "A %s takes no trade", job_name(jobs, session.settlers[selected].jobs.job)) }
+		}
 	}
 	if keys.workplace {
 		if jobs.menu == .Workplaces || jobs.menu == .School_Trades { jobs.menu = .None } else if local && !open_workplace_menu(jobs, selected) {
@@ -455,6 +476,42 @@ viewer_jobs_step :: proc(viewer: ^Viewer, delta: f32, keys: Job_Keys) {
 			if pressed { spend_bonus_point(&session.settlers[selected].jobs, characteristic) }
 		}
 	}
+}
+
+// viewer_jobs_pointer lets the mouse use the job panels, in window coordinates:
+// moving over a row of the open list puts the cursor on it, a left-click on a
+// row chooses it as Enter would, and the wheel over the list moves the cursor.
+// It reports whether the pointer is over a panel (the chart covers the whole
+// window), so the caller keeps that click, wheel or right-click off the map.
+viewer_jobs_pointer :: proc(viewer: ^Viewer, pointer: rl.Vector2, pressed: bool, wheel: f32, screen_width, screen_height: i32) -> (over: bool) {
+	jobs := &viewer.jobs
+	if viewer.mode != .Game || !jobs.active || viewer.loading { return false }
+	pointer_moved := pointer != jobs.last_pointer
+	jobs.last_pointer = pointer
+	if jobs.chart { return true }
+	selected := viewer_selected_settler(viewer)
+	if jobs.menu != .None && jobs.settler != selected { jobs.menu = .None }
+	if selected >= 0 {
+		top := job_panel_top(screen_height)
+		over = rl.CheckCollisionPointRec(pointer, rl.Rectangle{16, f32(top), JOB_PANEL_WIDTH, f32(JOB_PANEL_HEIGHT)})
+	}
+	if jobs.menu == .None { return over }
+	layout := job_menu_layout(jobs, screen_width, job_panel_top(screen_height))
+	if layout.count == 0 { return over }
+	jobs.first = layout.first
+	if !rl.CheckCollisionPointRec(pointer, rl.Rectangle{f32(layout.x), f32(layout.top), JOB_MENU_WIDTH, f32(layout.height)}) { return over }
+	row, on_row := job_menu_row_at(layout, pointer)
+	if on_row && pointer_moved { jobs.cursor = row }
+	if wheel != 0 {
+		// The view follows the cursor on the next layout.
+		step := wheel > 0 ? -1 : 1
+		jobs.cursor = clamp(jobs.cursor + step, 0, layout.count - 1)
+	}
+	if pressed && on_row {
+		jobs.cursor = row
+		choose_menu_entry(jobs)
+	}
+	return true
 }
 
 // draw_job_markers rings the selected settler's workplace, or the workplace the
@@ -497,9 +554,10 @@ needs_text :: proc(buffer: []u8, needs: Needs) -> cstring {
 }
 
 JOB_PANEL_LINES :: 7
+JOB_PANEL_HEIGHT :: JOB_PANEL_LINES * JOB_PANEL_LINE + 34
 
 job_panel_top :: proc(screen_height: i32) -> i32 {
-	return screen_height - (JOB_PANEL_LINES * JOB_PANEL_LINE + 34) - 16
+	return screen_height - JOB_PANEL_HEIGHT - 16
 }
 
 @(private = "file")
@@ -510,7 +568,7 @@ draw_settler_panel :: proc(jobs: ^Job_View, settler: int, screen_height: i32) {
 	book := &session.book
 	buffer: [256]u8
 	x: i32 = 16
-	height: i32 = JOB_PANEL_LINES * JOB_PANEL_LINE + 34
+	height: i32 = JOB_PANEL_HEIGHT
 	top := job_panel_top(screen_height)
 	rl.DrawRectangle(x, top, JOB_PANEL_WIDTH, height, JOB_PANEL_BACK)
 	rl.DrawRectangleLines(x, top, JOB_PANEL_WIDTH, height, JOB_PANEL_EDGE)
@@ -583,31 +641,71 @@ draw_settler_panel :: proc(jobs: ^Job_View, settler: int, screen_height: i32) {
 	c := settler_jobs.characteristics
 	draw_job_line(job_text(buffer[:], "Bonus points %d   strength %d  stamina %d  rhetoric %d  piety %d", settler_jobs.bonus_points, c[.Strength], c[.Stamina], c[.Rhetoric], c[.Piety]), tx, &y, JOB_TEXT)
 	hint: cstring = entry.player == LOCAL_PLAYER ? "B trade   E workplace   1-4 bonus point   F8 chart" : "Another player's settler"
+	if entry.player == LOCAL_PLAYER && !job_takes_trades(book, settler_jobs.job) { hint = "F8 chart" }
 	draw_job_line(hint, tx, &y, JOB_TEXT_DIM)
 }
 
 JOB_MENU_WIDTH :: 420
 JOB_MENU_TOP :: 100
 
-// draw_job_menu draws the open list at the top right, above `bottom` (the
-// settler panel's top edge).
+// Job_Menu_Layout places the open list at the top right, above the settler
+// panel; drawing and the pointer share it, so a click lands on the drawn row.
+Job_Menu_Layout :: struct {
+	x, top, height: i32,
+	rows_top:       i32,
+	first, visible: int,
+	count:          int,
+}
+
+// job_menu_layout fits as many rows as the space above `bottom` (the settler
+// panel's top edge) holds, scrolled so the cursor's row is shown: a list that
+// has just opened is centred on it, otherwise it scrolls only as far as needed.
+job_menu_layout :: proc(jobs: ^Job_View, screen_width, bottom: i32) -> Job_Menu_Layout {
+	count := jobs.menu == .Workplaces ? len(jobs.places) : len(jobs.options)
+	visible := clamp(int((bottom - 8 - JOB_MENU_TOP - 20) / JOB_PANEL_LINE) - 1, 1, max(count, 1))
+	first := jobs.first < 0 ? jobs.cursor - visible / 2 : jobs.first
+	if jobs.cursor < first { first = jobs.cursor }
+	if jobs.cursor >= first + visible { first = jobs.cursor - visible + 1 }
+	first = clamp(first, 0, max(count - visible, 0))
+	return Job_Menu_Layout{
+		x        = max(screen_width - JOB_MENU_WIDTH - 16, 16),
+		top      = JOB_MENU_TOP,
+		height   = i32(visible + 1) * JOB_PANEL_LINE + 20,
+		rows_top = JOB_MENU_TOP + 10 + JOB_PANEL_LINE,
+		first    = first,
+		visible  = min(visible, count),
+		count    = count,
+	}
+}
+
+// job_menu_row_at gives the list row under a window point.
+job_menu_row_at :: proc(layout: Job_Menu_Layout, pointer: rl.Vector2) -> (row: int, ok: bool) {
+	if pointer.x < f32(layout.x) || pointer.x >= f32(layout.x + JOB_MENU_WIDTH) || pointer.y < f32(layout.rows_top) { return -1, false }
+	index := int(pointer.y - f32(layout.rows_top)) / JOB_PANEL_LINE
+	if index >= layout.visible { return -1, false }
+	return layout.first + index, true
+}
+
+// job_menu_row_centre is the window point in the middle of a shown row.
+job_menu_row_centre :: proc(layout: Job_Menu_Layout, row: int) -> rl.Vector2 {
+	return rl.Vector2{f32(layout.x + JOB_MENU_WIDTH / 2), f32(layout.rows_top) + (f32(row - layout.first) + 0.5) * JOB_PANEL_LINE}
+}
+
+// draw_job_menu draws the open list where job_menu_layout places it.
 @(private = "file")
 draw_job_menu :: proc(jobs: ^Job_View, screen_width, bottom: i32) {
 	buffer: [256]u8
-	count := jobs.menu == .Workplaces ? len(jobs.places) : len(jobs.options)
 	title: cstring = "Change trade"
 	if jobs.menu == .Workplaces { title = "Assign workplace" }
 	if jobs.menu == .School_Trades { title = "Learn at school" }
-	visible := clamp(int((bottom - 8 - JOB_MENU_TOP - 20) / JOB_PANEL_LINE) - 1, 1, count)
-	first := clamp(jobs.cursor - visible / 2, 0, max(count - visible, 0))
-	height := i32(visible + 1) * JOB_PANEL_LINE + 20
-	x := max(screen_width - JOB_MENU_WIDTH - 16, 16)
-	top: i32 = JOB_MENU_TOP
+	layout := job_menu_layout(jobs, screen_width, bottom)
+	jobs.first = layout.first
+	x, top, height := layout.x, layout.top, layout.height
 	rl.DrawRectangle(x, top, JOB_MENU_WIDTH, height, JOB_PANEL_BACK)
 	rl.DrawRectangleLines(x, top, JOB_MENU_WIDTH, height, JOB_PANEL_EDGE)
 	y := top + 10
 	draw_job_line(title, x + 12, &y, JOB_TEXT_GOLD)
-	for i in first ..< first + visible {
+	for i in layout.first ..< layout.first + layout.visible {
 		selected := i == jobs.cursor
 		marker := selected ? "> " : "  "
 		color := selected ? JOB_TEXT_GOLD : JOB_TEXT
@@ -750,8 +848,86 @@ smoke_tutorial_jobs :: proc(viewer: ^Viewer) -> bool {
 	chart_blocks := walks_before && jobs.chart && jobs.menu == .None && !viewer_takes_walk_order(viewer)
 	escaped := viewer_jobs_take_escape(viewer) && !jobs.chart && !viewer_jobs_take_escape(viewer)
 	fmt.printfln("SMOKE GAME jobs tutorial current trade kept=%v chart blocks keys=%v escape closes chart=%v", kept, chart_blocks, escaped)
+	clicked := smoke_click_trades(viewer, sven)
 	return start_job == 55 && opened && huntsman >= 0 && session.settlers[sven].jobs.job == 56 && jobs.menu == .None &&
-		animation != start_animation && kept && chart_blocks && escaped
+		animation != start_animation && kept && chart_blocks && escaped && clicked
+}
+
+// smoke_click_trades plays Change Trade with the mouse, as a player would: B
+// opens the list, the wheel brings a row into view and a left-click on the row
+// chooses it. The list is laid out for a short window, two rows high, so the
+// wheel has to scroll it. The settler goes to another trade and back to the one
+// he had, so the captures after this show him as before. Clicks go through
+// viewer_game_pointer, the live loop's path: one on his panel must leave the
+// selection, one on open ground must clear it.
+@(private = "file")
+smoke_click_trades :: proc(viewer: ^Viewer, settler: int) -> bool {
+	SHORT_HEIGHT :: 400
+	jobs := &viewer.jobs
+	session := &jobs.session
+	width, height := rl.GetScreenWidth(), rl.GetScreenHeight()
+	start_job := session.settlers[settler].jobs.job
+	click_trade :: proc(viewer: ^Viewer, job: int, width: i32) -> (wheel_steps: int, chosen: bool) {
+		jobs := &viewer.jobs
+		viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+		row := -1
+		for option, i in jobs.options { if option.job == job { row = i } }
+		if jobs.menu != .Trades || row < 0 { return 0, false }
+		// Wheel over the list's title until the row is shown, then click its middle.
+		layout := job_menu_layout(jobs, width, job_panel_top(SHORT_HEIGHT))
+		title := rl.Vector2{f32(layout.x + 8), f32(layout.top + 4)}
+		for (row < layout.first || row >= layout.first + layout.visible) && wheel_steps < len(jobs.options) {
+			_ = viewer_game_pointer(viewer, title, false, row < layout.first ? 1 : -1, width, SHORT_HEIGHT)
+			layout = job_menu_layout(jobs, width, job_panel_top(SHORT_HEIGHT))
+			jobs.first = layout.first
+			wheel_steps += 1
+		}
+		if row < layout.first || row >= layout.first + layout.visible { return wheel_steps, false }
+		over := viewer_game_pointer(viewer, job_menu_row_centre(layout, row), true, 0, width, SHORT_HEIGHT)
+		return wheel_steps, over && jobs.session.settlers[jobs.settler].jobs.job == job
+	}
+	// A trade far from his own in the list, so that one of the two trips has to
+	// scroll (in Tutorial 1 it is the way back).
+	other := -1
+	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	current_row := jobs.cursor
+	far := -1
+	for option, i in jobs.options {
+		if option.current || option.job == CIVILIAN_JOB { continue }
+		if far < 0 || abs(i - current_row) > abs(far - current_row) { far = i; other = option.job }
+	}
+	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	selected_before := viewer.selected_creature
+	other_steps, other_chosen := click_trade(viewer, other, width)
+	jobs.menu = .None
+	back_steps, back_chosen := click_trade(viewer, start_job, width)
+	jobs.menu = .None
+
+	// A pointer that moves onto a row takes the cursor there; resting there, it
+	// leaves the arrow keys alone.
+	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	layout := job_menu_layout(jobs, width, job_panel_top(height))
+	jobs.first = layout.first
+	rest := job_menu_row_centre(layout, layout.first)
+	_ = viewer_game_pointer(viewer, rest, false, 0, width, height)
+	hovered := jobs.cursor == layout.first
+	viewer_jobs_step(viewer, 0, Job_Keys{down = true})
+	moved_to := jobs.cursor
+	_ = viewer_game_pointer(viewer, rest, false, 0, width, height)
+	rest_kept := moved_to != layout.first && jobs.cursor == moved_to
+	jobs.menu = .None
+
+	panel := rl.Vector2{40, f32(job_panel_top(height) + 20)}
+	panel_taken := viewer_game_pointer(viewer, panel, true, 0, width, height)
+	selection_kept := viewer.selected_creature == selected_before
+	// The window's top-left corner is open ground in this view.
+	ground_taken := viewer_game_pointer(viewer, rl.Vector2{2, 2}, true, 0, width, height)
+	ground_cleared := !ground_taken && viewer.selected_creature != selected_before
+	viewer.selected_creature = selected_before
+	fmt.printfln("SMOKE GAME jobs tutorial mouse: to %s wheel=%d chosen=%v, back to %s wheel=%d chosen=%v, hover=%v rest keeps keys=%v, panel takes click=%v selection kept=%v ground clears=%v",
+		job_name(jobs, other), other_steps, other_chosen, job_name(jobs, start_job), back_steps, back_chosen, hovered, rest_kept, panel_taken, selection_kept, ground_cleared)
+	return other >= 0 && other_steps + back_steps > 0 && other_chosen && back_chosen && session.settlers[settler].jobs.job == start_job &&
+		hovered && rest_kept && panel_taken && selection_kept && ground_cleared
 }
 
 // smoke_beginner_jobs runs the f_010 woodcutter trainee the script sets to work

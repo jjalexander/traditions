@@ -259,8 +259,9 @@ row, start request, Escape back) and prints the map and object counts.
 The session runs the job system (`docs/JOB_SYSTEM.md`): clicking one of player 0's
 settlers shows his job panel, the only text over the mission. `B` changes his trade,
 `E` assigns a workplace or school, `1`-`4` spend a bonus point, and `F8` shows the
-technology chart. `--smoke-test game` plays these keys in Tutorial 1 and f_010 and
-prints `SMOKE GAME jobs ...` lines.
+technology chart. The lists also take the mouse: a left-click on a row chooses it.
+`--smoke-test game` plays these keys and clicks in Tutorial 1 and f_010 and prints
+`SMOKE GAME jobs ...` lines.
 
 `--smoke-test game` asserts that every mission it loads is fully supported
 (`smoke_require_supported_content`) and only then exercises the order loop on the heavy beginner

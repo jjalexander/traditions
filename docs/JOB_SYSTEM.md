@@ -159,6 +159,7 @@ needs and bonus points.
 | B | Change trade [M 16.1]: civilian, mastered trades in master form, then learnable trades, each advanced trade listed under the one it builds on. His current trade is always listed, in gold; choosing it changes nothing and keeps his workplace. |
 | E | Assign a workplace: take away the current one, fitting workplaces with room (nearest first, a workshop's carrier place marked), and schools when the tribe has a trade to teach. The manual's key is A, which pans the camera in this viewer. |
 | Up / Down / Enter | Move and choose in an open list; its opening key closes it. |
+| Mouse | Pointing at a row of an open list moves the cursor to it and a left-click chooses it; the wheel over the list moves the cursor. Clicks, the wheel and right-clicks over the settler panel, an open list or the chart stay there and do not select, zoom or send anyone walking. |
 | 1-4 | Spend a bonus point on strength, stamina, rhetoric or piety. |
 | F8 | Technology chart for player 0's tribe [M 14.2.10]. It lists the trades and houses the mission can still give (its forbids and the tribe's ranges allowing); those open now are lit, the rest dark in brackets. While it is open, the other job keys do nothing and a right-click sends nobody walking, as while a list is open. |
 | Esc | Closes an open list or the chart [A]; with neither open, leaves the mission for the menu it was started from. |
@@ -188,14 +189,16 @@ a carrier at a workshop (f_007's temple) and five come from shared cells. The
 mission numbers were recounted by an independent script over the same files
 and agree.
 
-`--smoke-test game` plays the panels with synthetic key presses:
+`--smoke-test game` plays the panels with synthetic key presses and clicks:
 
 - In Tutorial 1, Sven (a contractor, as the briefing says) is offered huntsman,
   takes it, and is redrawn with the huntsman's spear (the check compares his
   animation before and after). The mission places no huntsman's tent, so no
   workplace takes him. Choosing huntsman again changes nothing, not even the
   notice; with the chart open, B does nothing, and Esc closes the chart before
-  it would leave the mission.
+  it would leave the mission. With the mouse, a click on a row of Change Trade
+  makes him a contractor again and another makes him a huntsman, and a click on
+  his panel leaves the selection as it was.
 - In f_010, the woodcutter trainee the script sets to work earns his
   certificate after 500 s, his tribe gains a woodcutter master, and the
   workplace list takes his tent away and gives it back. Choosing his current

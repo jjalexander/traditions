@@ -24,7 +24,8 @@ chart, takes no order), WASD or right-drag to pan, the wheel to zoom, Home to
 recentre, `G` to show each house's footprint, clear ring and door, and Escape to
 go back a screen. The selection ring, the walk animation and its facing all
 come from the mission layer, not from window coordinates. With one of your
-settlers selected, `B` changes his trade, `E` assigns a workplace or school,
+settlers selected, `B` changes his trade (click a row of the list, or use the
+arrows and Enter), `E` assigns a workplace or school,
 `1`-`4` spend a bonus point and `F8` opens the technology chart; Escape closes
 an open list or the chart first (see `docs/JOB_SYSTEM.md`).
 

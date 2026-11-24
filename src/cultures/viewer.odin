@@ -626,7 +626,8 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			viewer.camera.y += delta_mouse.y
 		}
 		wheel := rl.GetMouseWheelMove()
-		if wheel != 0 {
+		over_jobs := viewer_game_pointer(viewer, rl.GetMousePosition(), rl.IsMouseButtonPressed(.LEFT), wheel, rl.GetScreenWidth(), rl.GetScreenHeight())
+		if wheel != 0 && !over_jobs {
 			// Zoom stays centred on the view: the point in the middle of the screen is the
 			// one that keeps its place, so the camera does not wander with the pointer.
 			view_width := int(rl.GetScreenWidth())
@@ -638,9 +639,6 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			map_clamp_camera(&viewer.camera, view_width, view_height, map_width, map_height)
 		}
 		if viewer.mode == .Game && viewer.move.active { viewer_update_move(viewer, delta) }
-		if viewer.mode == .Game && rl.IsMouseButtonPressed(.LEFT) {
-			viewer_mission_click(viewer, rl.GetMousePosition(), int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
-		}
 		// A right-click sends the selection walking and a right-drag only pans: the
 		// order goes out on release, and only if the pointer stayed where it was
 		// pressed.
@@ -648,7 +646,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			pointer := rl.GetMousePosition()
 			if rl.IsMouseButtonPressed(.RIGHT) {
 				viewer.order_press = pointer
-				viewer.order_pending = true
+				viewer.order_pending = !over_jobs
 			}
 			travel := pointer - viewer.order_press
 			if travel.x * travel.x + travel.y * travel.y > ORDER_CLICK_SLOP * ORDER_CLICK_SLOP {
@@ -861,6 +859,16 @@ draw_mission_selection :: proc(viewer: ^Viewer) {
 	// A dark ring under the light one keeps the marker readable over grass, sand and snow.
 	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x, radius_y, SELECTION_RING_SHADOW)
 	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x - zoom, radius_y - zoom * 0.5, SELECTION_RING_COLOR)
+}
+
+// viewer_game_pointer gives the pointer to the job panels first: a click on a list
+// row chooses it, and nothing over a panel reaches the map. A left-click they do
+// not take selects in the mission layer. It reports whether the panels took the
+// pointer, so the caller also keeps the wheel and right-clicks off the map.
+viewer_game_pointer :: proc(viewer: ^Viewer, pointer: rl.Vector2, pressed: bool, wheel: f32, window_width, window_height: i32) -> (over_jobs: bool) {
+	over_jobs = viewer_jobs_pointer(viewer, pointer, pressed, wheel, window_width, window_height)
+	if viewer.mode == .Game && pressed && !over_jobs { _, _ = viewer_mission_click(viewer, pointer, int(window_width), int(window_height)) }
+	return
 }
 
 // viewer_mission_click applies a left click at a window pointer: the creature under it is
