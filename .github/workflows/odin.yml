@@ -35,10 +35,17 @@ jobs:
           mkdir .odin
           curl -L --fail --retry 3 "https://github.com/odin-lang/Odin/releases/download/dev-2026-11a/${{ matrix.asset }}" -o /tmp/odin-toolchain
           case "${{ matrix.asset }}" in
-            *.zip) unzip -q /tmp/odin-toolchain -d .odin ;;
+            *.zip)
+              # The Windows archive keeps the toolchain in a folder of its own, which the
+              # tarballs' --strip-components=1 drops; lift whatever holds odin.exe.
+              unzip -q /tmp/odin-toolchain -d /tmp/odin-unzipped
+              toolchain=$(dirname "$(find /tmp/odin-unzipped -name odin.exe -print -quit)")
+              cp -R "$toolchain"/. .odin/
+              ;;
             *) tar -xzf /tmp/odin-toolchain -C .odin --strip-components=1 ;;
           esac
-          echo "$PWD/.odin" >> "$GITHUB_PATH"
+          # The runner reads GITHUB_PATH as native paths: Git Bash's /d/... is not one.
+          if command -v cygpath > /dev/null; then cygpath -w "$PWD/.odin"; else echo "$PWD/.odin"; fi >> "$GITHUB_PATH"
           .odin/odin${{ matrix.extension }} version
       - name: Test synthetic readers and build native raylib executable
         run: |
