@@ -83,7 +83,8 @@ simulated.
 usual prerequisite, takes up to `NumberOfWorkers` students (3) [D, M 11.11.4],
 and gives no bonus point [M 11.10.3.2]. Study takes `STUDY_SECONDS` (120 s)
 [A: the manual says "a short time"]. A graduate leaves school, which frees his
-seat for the next student [A].
+seat for the next student [A]. Choosing the course a student is already taking
+keeps his progress.
 
 **The tribe's trades and buildings.** The first master of a job counts for the
 whole tribe [M 11.10.3.1.3, 14.2.10]:
@@ -157,10 +158,11 @@ needs and bonus points.
 | Up / Down / Enter | Move and choose in an open list; its opening key closes it. |
 | 1-4 | Spend a bonus point on strength, stamina, rhetoric or piety. |
 | F8 | Technology chart for player 0's tribe [M 14.2.10]. It lists the trades and houses the mission can still give (its forbids and the tribe's ranges allowing); those open now are lit, the rest dark in brackets. While it is open, the other job keys do nothing. |
-| Esc | Closes an open list or the chart [A]; with neither open, leaves the mission as before. |
+| Esc | Closes an open list or the chart [A]; with neither open, leaves the mission for the menu it was started from. |
 
-Certificates and bonus points earned show as a notice: the settler and trade
-for one, a count when several come in the same frame.
+Certificates and bonus points earned by player 0's settlers show as a notice:
+the settler and trade for one, a count when several come in the same frame.
+Other players' settlers learn the same way, unannounced.
 
 The panels' layout and labels are our own presentation; the original's
 character window and Change Trade list are drawn from GUI art this engine does
@@ -188,11 +190,13 @@ and agree.
 - In Tutorial 1, Sven (a contractor, as the briefing says) is offered huntsman,
   takes it, and is redrawn with the huntsman's spear (the check compares his
   animation before and after). The mission places no huntsman's tent, so no
-  workplace takes him. Choosing huntsman again keeps it; with the chart open,
-  B does nothing, and Esc closes the chart before it would leave the mission.
+  workplace takes him. Choosing huntsman again changes nothing, not even the
+  notice; with the chart open, B does nothing, and Esc closes the chart before
+  it would leave the mission.
 - In f_010, the woodcutter trainee the script sets to work earns his
   certificate after 500 s, his tribe gains a woodcutter master, and the
-  workplace list takes his tent away and gives it back.
+  workplace list takes his tent away and gives it back. Choosing his current
+  trade then keeps the tent and opens no workplace list.
 
 It writes `test-tmp/game-jobs*.png`, including Tutorial 1's chart, where the
 mission's forbids leave three trades and two houses. Synthetic tests in `jobs_test.odin`,

@@ -384,6 +384,8 @@ job_session_enroll :: proc(session: ^Job_Session, settler: int, workplace: int, 
 	tribe := job_session_tribe(session, settler)
 	if !school_teaches(&session.book, tribe, &entry.jobs, trainee) { return .Cannot_Study }
 	seated := entry.workplace == workplace && entry.slot == .Student
+	// Choosing the course he is already taking keeps his progress.
+	if seated && entry.jobs.studying && entry.jobs.study_job == trainee { return .Assigned }
 	if !seated && !workplace_has_room(session, place, .Student) { return .Full }
 	if !seated {
 		release_workplace(session, entry)

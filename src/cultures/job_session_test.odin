@@ -141,6 +141,10 @@ job_session_seats_carriers_students_and_scripted_pairs :: proc(t: ^testing.T) {
 	testing.expect_value(t, session.settlers[0].workplace, 0)
 	testing.expect_value(t, session.settlers[1].workplace, -1)
 	testing.expect_value(t, session.workplaces[0].workers, 1)
+	// Re-choosing his own trade keeps his place.
+	testing.expect(t, job_session_change_trade(&session, 0, 50))
+	testing.expect_value(t, session.settlers[0].workplace, 0)
+	testing.expect_value(t, session.workplaces[0].workers, 1)
 
 	// The joiner's tent takes one carrier besides its worker.
 	testing.expect_value(t, session.settlers[2].slot, Workplace_Slot.Carrier)
@@ -157,7 +161,13 @@ job_session_seats_carriers_students_and_scripted_pairs :: proc(t: ^testing.T) {
 	for settler in 4 ..= 6 { testing.expect_value(t, job_session_enroll(&session, settler, 2, 59), Assign_Result.Assigned) }
 	testing.expect_value(t, job_session_enroll(&session, 7, 2, 59), Assign_Result.Full)
 	testing.expect_value(t, session.workplaces[2].workers, 3)
-	job_session_update(&session, STUDY_SECONDS)
+	job_session_update(&session, STUDY_SECONDS - 1)
+	testing.expect_value(t, len(session.events), 0)
+	// Choosing the course he is already taking keeps his progress.
+	testing.expect_value(t, job_session_enroll(&session, 4, 2, 59), Assign_Result.Assigned)
+	testing.expect_value(t, study_percent(&session.settlers[4].jobs), 99)
+	testing.expect_value(t, session.workplaces[2].workers, 3)
+	job_session_update(&session, 1)
 	testing.expect_value(t, len(session.events), 3)
 	testing.expect_value(t, session.workplaces[2].workers, 0)
 	testing.expect_value(t, session.settlers[4].jobs.job, 16)

@@ -585,9 +585,13 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 	if rl.IsKeyPressed(.LEFT) { viewer_cycle_selection(viewer, -1) }
 	if rl.IsKeyPressed(.PAGE_DOWN) { viewer_cycle_selection(viewer, 10) }
 	if rl.IsKeyPressed(.PAGE_UP) { viewer_cycle_selection(viewer, -10) }
-	// Escape first closes an open job list or the technology chart.
+	// Escape first closes an open job list or the technology chart. A press that
+	// leaves the mission is used up: the menus below must not read it again as
+	// Back in the same frame.
+	left_game := false
 	if viewer.mode == .Game && rl.IsKeyPressed(.ESCAPE) && !viewer_jobs_take_escape(viewer) {
 		viewer_set_mode(viewer, viewer.gui_loaded ? .GUI : .Map)
+		left_game = true
 	}
 	if (viewer.mode == .Map || viewer.mode == .Game) && viewer.map_loaded {
 		speed := f32(420) * delta
@@ -646,7 +650,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		if !viewer.gui.pointer_fixed {
 			viewer.gui.pointer_down = viewer.gui.pointer_enabled && rl.IsMouseButtonDown(.LEFT)
 		}
-		if viewer.gui.focused {
+		if viewer.gui.focused && !left_game {
 			step, next := gui_menu_update(&viewer.gui)
 			switch step {
 			case .Moved: _ = gui_select_screen_name(&viewer.gui, next)

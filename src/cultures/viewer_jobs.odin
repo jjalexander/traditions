@@ -319,31 +319,34 @@ viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 	}
 }
 
-// announce_job_events turns the latest update's education events into one
-// notice: the settler and trade when there is one event, a count otherwise.
+// announce_job_events turns the latest update's education events for player
+// 0's settlers into one notice: the settler and trade when there is one event,
+// a count otherwise. Other players' settlers learn too, unannounced.
 @(private = "file")
 announce_job_events :: proc(jobs: ^Job_View) {
-	events := jobs.session.events[:]
-	if len(events) == 0 { return }
-	if len(events) == 1 {
-		event := events[0]
-		who, named := job_settler_name(jobs, event.settler)
-		if !named { who = "A settler" }
-		switch event.kind {
-		case .None:
-		case .Certificate: job_notice(jobs, "%s has earned the master certificate: %s", who, job_name(jobs, event.job))
-		case .Bonus_Point: job_notice(jobs, "%s has earned a bonus point", who)
-		}
-		return
-	}
-	certificates, bonus_points := 0, 0
+	own, certificates, bonus_points := 0, 0, 0
+	last: Job_Event
 	last_certificate := -1
-	for event in events {
+	for event in jobs.session.events {
+		if jobs.session.settlers[event.settler].player != LOCAL_PLAYER { continue }
+		own += 1
+		last = event
 		switch event.kind {
 		case .None:
 		case .Certificate: certificates += 1; last_certificate = event.job
 		case .Bonus_Point: bonus_points += 1
 		}
+	}
+	if own == 0 { return }
+	if own == 1 {
+		who, named := job_settler_name(jobs, last.settler)
+		if !named { who = "A settler" }
+		switch last.kind {
+		case .None:
+		case .Certificate: job_notice(jobs, "%s has earned the master certificate: %s", who, job_name(jobs, last.job))
+		case .Bonus_Point: job_notice(jobs, "%s has earned a bonus point", who)
+		}
+		return
 	}
 	if certificates > 0 {
 		job_notice(jobs, "%d master certificates (last: %s) and %d other bonus points earned", certificates, job_name(jobs, last_certificate), bonus_points)
@@ -707,10 +710,14 @@ smoke_tutorial_jobs :: proc(viewer: ^Viewer) -> bool {
 	fmt.printfln("SMOKE GAME jobs tutorial settlers=%d sven job=%d (%s) menu=%v options=%d huntsman at=%d now job=%d (%s) look animation %d -> %d workplace menu=%v notice=%q forbidden jobs=%d",
 		len(session.settlers), start_job, job_name(jobs, start_job), opened, options, huntsman,
 		session.settlers[sven].jobs.job, job_name(jobs, session.settlers[sven].jobs.job), start_animation, animation, jobs.menu, notice, session.report.forbidden_jobs)
-	// Re-choosing his current trade leaves everything as it is.
+	// Re-choosing his current trade leaves it, and the notice, as they were (the
+	// f_010 check covers a settler with a workplace).
+	notice_before := jobs.notice
+	notice_length := jobs.notice_length
 	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
 	viewer_jobs_step(viewer, 0, Job_Keys{choose = true})
-	kept := session.settlers[sven].jobs.job == 56 && jobs.menu == .None
+	kept := session.settlers[sven].jobs.job == 56 && jobs.menu == .None &&
+		jobs.notice_length == notice_length && jobs.notice == notice_before
 	// The chart takes Escape first and blocks the job keys while it is open.
 	viewer_jobs_step(viewer, 0, Job_Keys{chart = true})
 	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
@@ -752,9 +759,17 @@ smoke_beginner_jobs :: proc(viewer: ^Viewer) -> bool {
 	released := entry.workplace < 0
 	viewer_jobs_step(viewer, 0, Job_Keys{workplace = true})
 	viewer_jobs_step(viewer, 0, Job_Keys{choose = true})
+	workplace := entry.workplace
 	fmt.printfln("SMOKE GAME jobs beginner workplace list release first=%v released=%v reassigned=%v notice=%q",
-		release_first, released, entry.workplace >= 0, string(jobs.notice[:jobs.notice_length]))
-	return certified && release_first && released && entry.workplace >= 0
+		release_first, released, workplace >= 0, string(jobs.notice[:jobs.notice_length]))
+	// B opens Change Trade on his current trade; choosing it keeps his workplace
+	// and opens no workplace list, which a real change of trade would.
+	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	on_current := jobs.menu == .Trades && jobs.options[jobs.cursor].current
+	viewer_jobs_step(viewer, 0, Job_Keys{choose = true})
+	kept := on_current && entry.jobs.job == 7 && entry.workplace == workplace && jobs.menu == .None
+	fmt.printfln("SMOKE GAME jobs beginner current trade kept workplace=%v", kept)
+	return certified && release_first && released && workplace >= 0 && kept
 }
 
 // smoke_select_settler selects the first drawn creature that is one of player
