@@ -124,4 +124,4 @@ python -I tools/cultures_map.py --game "D:/GOG Games/Cultures" --check
 1. Compare small editor maps whose terrain is visually inspectable in the original editor to associate each layer with geometry and terrain.
 2. Relate `nall` placements to object-layer values without assuming a one-to-one representation.
 3. Determine `tocx`, `cesx`, and footer record boundaries and cross-check them against roads, textures, and mission startup coordinates.
-4. Only then convert decoded values into `survival_sim::Map`; do not assume the original's serialized dimensions map one-to-one onto current vertices.
+4. Only then build further engine map structures from the decoded values; do not assume the original's serialized dimensions map one-to-one onto current vertices.

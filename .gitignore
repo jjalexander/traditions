@@ -1,5 +1,5 @@
-/target
 /bin
 /test-tmp
-**/*.rs.bk
 /.pi
+# Build output of the former Rust prototype, still present in older checkouts.
+/target

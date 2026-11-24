@@ -3,7 +3,7 @@
 This document records byte-level findings from the optional installation at
 `D:\GOG Games\Cultures`. It does not authorize asset redistribution. The readers in
 `tools/cultures_graphics.py` inspect archived data in memory; they do not export proprietary
-images. The Rust build, tests, and runtime do not require the installation.
+images. The engine's build and synthetic tests do not require the installation.
 
 ## Reproduce
 
