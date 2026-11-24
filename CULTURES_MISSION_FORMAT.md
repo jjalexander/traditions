@@ -17,6 +17,11 @@ Every other field is counted, never reinterpreted:
 | `SetCreature` | `<player> <creature id> <x> <y> [more ints]` | yes |
 | `AddHouseStock`, `SetMilestone`, … | — | counted as unmodelled |
 
+The job session (`docs/JOB_SYSTEM.md`) also reads `Tribe`/`TRIBE`, `ForbidJob`,
+`ForbidHouse`, `AllowHouse`, `SetCreatureWork` and `SetCreatureName` from the
+`StartUp` section, by rescanning the kept CIF lines; this reader still counts
+them as unmodelled.
+
 Installed scripts use arity variants that were validated against the corpus
 before they were accepted:
 

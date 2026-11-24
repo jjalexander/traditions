@@ -174,12 +174,18 @@ label follow); a second click on the same row within 0.45 s ï¿½ a double-click ï
 that mission, and Enter starts the selected row as well. The declared list screens
 carry no Start control, so the list itself is the only way to begin a mission. The session renders at the screen's declared `RESOLUTION` (800x600 in this
 installation) and loads `data_m/<row>.map`, renders terrain, transitions, landscape, mission houses and
-creatures with no on-screen text at all, and responds to `WASD`/right-drag pan,
+creatures, and responds to `WASD`/right-drag pan,
 wheel zoom and `Home`; `Esc` returns to the menus. Mission scripts resolve as `<map>_a.cif` first and fall back
 to `<map>.cif`, because tutorial missions ship without the `_a` suffix. A tutorial
 whose map is not installed (i_002/i_004 here) reports it in a notice instead of
 leaving the menu. `--smoke-test game` walks the real path (Tutorial screen, first
 row, start request, Escape back) and prints the map and object counts.
+
+The session runs the job system (`docs/JOB_SYSTEM.md`): clicking one of player 0's
+settlers shows his job panel, the only text over the mission. `B` changes his trade,
+`E` assigns a workplace or school, `1`-`4` spend a bonus point, and `F8` shows the
+technology chart. `--smoke-test game` plays these keys in Tutorial 1 and f_010 and
+prints `SMOKE GAME jobs ...` lines.
 
 The focused mode is a working menu flow: clicks act through the action ids the
 controls declare (Main `101` -> Singleplayer; Singleplayer `108` -> Tutorial and
@@ -236,16 +242,21 @@ missions, terrain composition, landscape references, shadow ranges, atlases,
 palettes, and sprite ranges against a `--game` installation. They are
 diagnostics only and are never invoked by the engine, tests, or `--check`.
 
-`--check` also validates installed maps and mission scripts and prints the
-family split and mission coverage:
+`--check` also validates installed maps, mission scripts and the job tables, and
+prints the family split, mission coverage and job coverage:
 
 ```
 Map families: 13 campaign missions, 12 free, 17 multiplayer, 2 scenarios, 2 islands
 Maps: 51 supported, 457 compressed layers, 1445703 landscape placements; 8 unsupported; 0 corrupt; 574 entries in other/unexamined formats
 Map landscapes: 7893 resolved names, 0 unresolved names, 768 out-of-range frame references
 Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures by job number (8335 drawable, 0 unmapped, 0 unresolved), 2678 unmodelled script commands
+Jobs: 99 job types, 10 job levels, 5 tribes, 55 workplaces; 276 job references (0 unresolved), 222 house references (0 unresolved), 0 unresolved job levels
+Job rules: 30 trades with a certificate, 8 open from the start, 32 opened by a job (32 by exactly one, 3 employed by no house); tribe 0 opens 37 of 39 allowed houses once every certificate is held; 82 people's jobs (0 without a look)
+Mission jobs: 45 scripts, 2888 settlers (316 placed as masters), 361 scripted workplaces (341 fit the job, 5 cells unmatched, 5 ambiguous), 84 forbidden jobs, 102 forbidden houses, 8 allowed houses, 47 tribe commands, 0 ignored commands
 Other formats: 224 .txt 223 .mp3 102 .wav 22 .sal 2 .dat 1 .exe
 ```
+
+The three job lines are explained in `docs/JOB_SYSTEM.md`.
 
 Unsupported entries name their reason, including the legacy map version
 (`unsupported map version 6 requires further analysis` for the five
