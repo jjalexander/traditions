@@ -520,16 +520,16 @@ map_vertex_world :: proc(view: ^Map_View, vertex: int, x, y: int) -> Terrain_Poi
 }
 
 map_screen_point :: proc(point: Terrain_Point, camera: ^Map_Camera) -> rl.Vector2 {
-	return rl.Vector2{f32(point.x) * camera.zoom + camera.x, f32(point.y) * camera.zoom + camera.y + 74}
+	return rl.Vector2{f32(point.x) * camera.zoom + camera.x, f32(point.y) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
 }
 
 // map_focus_camera centres one world point in the viewport at the given zoom.
-// The +74 vertical offset belongs to map_screen_point, so it is subtracted here
+// The vertical viewport offset belongs to map_screen_point, so it is subtracted here
 // to keep the requested point exactly at the screen centre.
 map_focus_camera :: proc(world: Terrain_Point, zoom: f32, screen_width, screen_height: int) -> Map_Camera {
 	camera := Map_Camera{zoom = zoom}
 	camera.x = f32(screen_width) / 2 - f32(world.x) * zoom
-	camera.y = f32(screen_height) / 2 - f32(world.y) * zoom - 74
+	camera.y = f32(screen_height) / 2 - f32(world.y) * zoom - MAP_VIEW_OFFSET_Y
 	return camera
 }
 
@@ -575,7 +575,7 @@ map_triangle_visible :: proc(points: [3]rl.Vector2) -> bool {
 		if point.y < min_y { min_y = point.y }
 		if point.y > max_y { max_y = point.y }
 	}
-	return max_x >= 0 && min_x <= f32(rl.GetScreenWidth()) && max_y >= 74 && min_y <= f32(rl.GetScreenHeight())
+	return max_x >= 0 && min_x <= f32(rl.GetScreenWidth()) && max_y >= MAP_VIEW_OFFSET_Y && min_y <= f32(rl.GetScreenHeight())
 }
 
 // terrain_batch_begin/end separate our direct rlgl geometry from raylib's own queued
@@ -857,7 +857,7 @@ landscape_position :: proc(view: ^Map_View, placement: ^Landscape_Placement, cam
 	if vertex >= 0 && vertex < len(view.heights) { height = int(view.heights[vertex]) }
 	wx := f32(int(placement.x) + int(placement.y) % 2) * MAP_HALF_WIDTH
 	wy := f32(int(placement.y) * TERRAIN_HALF_HEIGHT + terrain_elevation_offset(height))
-	return rl.Vector2{wx * camera.zoom + camera.x, wy * camera.zoom + camera.y + 74}
+	return rl.Vector2{wx * camera.zoom + camera.x, wy * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
 }
 
 // landscape_animation_frame converts elapsed seconds to the landscape animation
@@ -881,6 +881,11 @@ WORLD_BAND_MARGIN_COLUMNS :: 10
 // Slack cells around the visible grid: elevation offsets and transition strips.
 TERRAIN_CELL_MARGIN :: 8
 
+// MAP_VIEW_OFFSET_Y is the vertical offset map_screen_point adds after the camera
+// transform (the original viewport leaves that strip above the terrain). Anything that
+// reasons about screen positions has to account for it.
+MAP_VIEW_OFFSET_Y :: 74
+
 // Vertices per terrain batch: comfortably below raylib's internal batch size so the
 // renderer never flushes while our manual batch is open.
 TERRAIN_BATCH_VERTICES :: 4096
@@ -894,8 +899,8 @@ visible_cell_range :: proc(camera: ^Map_Camera, columns, rows: int) -> (row_min,
 	// Terrain vertex rows advance two half-heights per row
 	// (y = row * 2 * TERRAIN_HALF_HEIGHT), so the row unit is twice the placement unit.
 	row_unit := 2 * f32(TERRAIN_HALF_HEIGHT) * camera.zoom
-	top := (-260 * camera.zoom - camera.y - 74) / row_unit
-	bottom := (f32(rl.GetScreenHeight()) + 300 * camera.zoom - camera.y - 74) / row_unit
+	top := (-260 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / row_unit
+	bottom := (f32(rl.GetScreenHeight()) + 300 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / row_unit
 	// Terrain vertex columns advance two half-widths per column (x = (2*column + row%2)
 	// * TERRAIN_HALF_WIDTH), so the column unit is twice the placement unit.
 	column_unit := 2 * f32(TERRAIN_HALF_WIDTH) * camera.zoom
@@ -912,8 +917,8 @@ visible_cell_range :: proc(camera: ^Map_Camera, columns, rows: int) -> (row_min,
 // margin covers sprite heights and the elevation offset.
 visible_row_band :: proc(camera: ^Map_Camera) -> (row_min, row_max: int) {
 	if camera.zoom <= 0 { return -1 << 30, 1 << 30 }
-	top := (-420 * camera.zoom - camera.y - 74) / (f32(TERRAIN_HALF_HEIGHT) * camera.zoom)
-	bottom := (f32(rl.GetScreenHeight()) + 520 * camera.zoom - camera.y - 74) / (f32(TERRAIN_HALF_HEIGHT) * camera.zoom)
+	top := (-420 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / (f32(TERRAIN_HALF_HEIGHT) * camera.zoom)
+	bottom := (f32(rl.GetScreenHeight()) + 520 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / (f32(TERRAIN_HALF_HEIGHT) * camera.zoom)
 	row_min = int(top) - WORLD_BAND_MARGIN_ROWS
 	row_max = int(bottom) + WORLD_BAND_MARGIN_ROWS
 	return
@@ -949,7 +954,7 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 				rebuild_count += 1
 				if int(draw.x) > column_max { break }
 				cell_x := f32(int(draw.x) + int(draw.y) % 2) * f32(TERRAIN_HALF_WIDTH) * camera.zoom + camera.x
-				cell_y := f32(int(draw.y) * TERRAIN_HALF_HEIGHT) * camera.zoom + camera.y + 74
+				cell_y := f32(int(draw.y) * TERRAIN_HALF_HEIGHT) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y
 				if cell_x < -360 * camera.zoom || cell_x > f32(rl.GetScreenWidth()) + 360 * camera.zoom ||
 				   cell_y < -420 * camera.zoom || cell_y > f32(rl.GetScreenHeight()) + 420 * camera.zoom {
 					continue
@@ -1068,7 +1073,7 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index: int) {
 	draw := view.mission_creature_draws[index]
 	cell := map_cell_world(view, draw.x, draw.y)
-	position := rl.Vector2{f32(cell.x) * camera.zoom + camera.x, f32(cell.y) * camera.zoom + camera.y + 74}
+	position := rl.Vector2{f32(cell.x) * camera.zoom + camera.x, f32(cell.y) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
 	if position.x < -200 * camera.zoom || position.x > f32(rl.GetScreenWidth()) + 200 * camera.zoom ||
 	   position.y < -200 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 200 * camera.zoom {
 		return

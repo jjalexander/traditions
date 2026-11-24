@@ -172,15 +172,24 @@ zoom_anchors_in_mission_layer_space :: proc(t: ^testing.T) {
 	testing.expect_value(t, math.round(direct.x), f32(200))
 	testing.expect_value(t, math.round(direct.y), f32(150))
 
-	// Zooming about the layer pointer keeps that world point fixed.
+	// Zooming keeps the world point at the centre of the view where it is, and does not
+	// follow the pointer: the camera target is the screen centre throughout.
 	camera := Map_Camera{x = -1000, y = -600, zoom = 1}
-	anchor := rl.Vector2{400, 300}
-	before := rl.Vector2{(anchor.x - camera.x) / camera.zoom, (anchor.y - camera.y) / camera.zoom}
-	new_zoom := camera.zoom * 1.1 * 1.1
-	camera.x = anchor.x - (anchor.x - camera.x) * new_zoom / camera.zoom
-	camera.y = anchor.y - (anchor.y - camera.y) * new_zoom / camera.zoom
-	camera.zoom = new_zoom
-	after := rl.Vector2{(anchor.x - camera.x) / camera.zoom, (anchor.y - camera.y) / camera.zoom}
+	centre := rl.Vector2{400, 300 - f32(MAP_VIEW_OFFSET_Y)}
+	world_under :: proc(camera: Map_Camera, screen: rl.Vector2) -> rl.Vector2 {
+		return rl.Vector2{
+			(screen.x - camera.x) / camera.zoom,
+			(screen.y - f32(MAP_VIEW_OFFSET_Y) - camera.y) / camera.zoom,
+		}
+	}
+	before := world_under(camera, rl.Vector2{centre.x, centre.y + f32(MAP_VIEW_OFFSET_Y)})
+	map_zoom_about(&camera, 1, centre)
+	map_zoom_about(&camera, 1, centre)
+	map_zoom_about(&camera, -1, centre)
+	map_zoom_about(&camera, -1, centre)
+	after := world_under(camera, rl.Vector2{centre.x, centre.y + f32(MAP_VIEW_OFFSET_Y)})
 	testing.expect_value(t, math.round(after.x), math.round(before.x))
 	testing.expect_value(t, math.round(after.y), math.round(before.y))
+	// Two notches in and out must return to the starting zoom.
+	testing.expect(t, math.abs(camera.zoom - 1) < 0.0001)
 }

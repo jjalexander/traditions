@@ -128,9 +128,12 @@ bound target, so the GUI and mission layers re-enter the frame layer through
 `resume_frame_target` after ending their own composition; without it their blits went to
 the window and the frame-layer blit covered them with the clear colour.
 
-The mission layer is aspect-fitted into the window, so pointer-anchored input (the wheel
-zoom) is mapped back into layer space first by `game_pointer_to_layer`; anchoring on the
-raw window position used to drag the camera target while zooming in a scaled window.
+The wheel zoom is centred on the view: `map_zoom_about` keeps the world point in the
+middle of the screen where it is, and the camera target never follows the pointer. The
+anchor is expressed in camera space, because `map_screen_point` adds `MAP_VIEW_OFFSET_Y`
+(74 px) after the camera transform; scaling a screen position that still contains that
+offset made the view drift by 74 px per notch. `game_pointer_to_layer` is kept for
+pointer picking, which has to undo the same aspect fit.
 
 The frame rate is shown in a small top-right HUD during interactive runs (menus,
 mission and inspectors); it is suppressed while extraction/loading progress is on

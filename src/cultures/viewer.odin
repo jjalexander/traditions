@@ -553,19 +553,13 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		}
 		wheel := rl.GetMouseWheelMove()
 		if wheel != 0 {
-			mouse := rl.GetMousePosition()
-			// A mission renders into its own 800x600 layer and that layer is fitted into
-			// the window, so the wheel has to anchor in layer space. Using the window
-			// position moved the camera target instead of holding it under the cursor.
-			if viewer.mode == .Game {
-				view_width, view_height := game_view_size(viewer)
-				mouse = game_pointer_to_layer(mouse, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
-			}
-			old_zoom := viewer.camera.zoom
-			new_zoom := clamp(old_zoom * (wheel > 0 ? 1.1 : 1.0 / 1.1), 0.20, 3.0)
-			viewer.camera.x = mouse.x - (mouse.x - viewer.camera.x) * new_zoom / old_zoom
-			viewer.camera.y = mouse.y - (mouse.y - viewer.camera.y) * new_zoom / old_zoom
-			viewer.camera.zoom = new_zoom
+			// Zoom stays centred on the view: the point in the middle of the screen is the
+			// one that keeps its place, so the camera does not wander with the pointer.
+			view_width := int(rl.GetScreenWidth())
+			view_height := int(rl.GetScreenHeight())
+			if viewer.mode == .Game { view_width, view_height = game_view_size(viewer) }
+			centre := rl.Vector2{f32(view_width) / 2, f32(view_height) / 2 - f32(MAP_VIEW_OFFSET_Y)}
+			map_zoom_about(&viewer.camera, wheel, centre)
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 	}
@@ -730,9 +724,23 @@ run_menu_flow_step :: proc(viewer: ^Viewer, frame: int) -> bool {
 // render_vsync_enabled is set by --vsync, which presents in step with the display.
 render_vsync_enabled: bool
 
+// map_zoom_about changes the zoom by one wheel notch while keeping the world point at
+// `centre` where it is. `centre` is in camera space, i.e. a screen position with the
+// map's vertical viewport offset already removed, because that offset is added after the
+// camera transform and would otherwise be scaled by the zoom.
+map_zoom_about :: proc(camera: ^Map_Camera, wheel: f32, centre: rl.Vector2) {
+	old := camera.zoom
+	if old <= 0 || wheel == 0 { return }
+	next := clamp(old * (wheel > 0 ? 1.1 : 1.0 / 1.1), 0.20, 3.0)
+	if next == old { return }
+	camera.x = centre.x - (centre.x - camera.x) * next / old
+	camera.y = centre.y - (centre.y - camera.y) * next / old
+	camera.zoom = next
+}
+
 // game_pointer_to_layer maps a window pointer into the mission layer's own coordinates.
 // The game renders at its declared size and that layer is aspect-fitted into the window,
-// so anything that anchors to the pointer (zoom, picking) has to undo the fit first.
+// so pointer picking has to undo the fit before it can name a cell.
 game_pointer_to_layer :: proc(pointer: rl.Vector2, window_width, window_height, view_width, view_height: int) -> rl.Vector2 {
 	fit := aspect_fit_rect(window_width, window_height, view_width, view_height)
 	if fit.width <= 0 || fit.height <= 0 { return pointer }
