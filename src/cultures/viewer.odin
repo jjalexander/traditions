@@ -1047,7 +1047,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						row_min, row_max := visible_row_band(&viewer.camera)
 						first := world_draw_lower_row(viewer.map_view.world_draws[:], row_min)
 						rl.TakeScreenshot("test-tmp/heavy-map.png")
-						fmt.printfln("SMOKE GAME heavy map=%s terrain_ms=%.1f load_s=%.2f elements=%d used=%d textures=%d draws=%d visible=%d rebuild_iters=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, terrain_seconds * 1000, load_seconds, len(viewer.map_view.landscape.elements), len(viewer.map_view.used_elements), len(viewer.map_view.textures), len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), rebuild_iterations, rebuild_seconds * 1000, steady_seconds * 1000, pan_seconds * 1000)
+						fmt.printfln("SMOKE GAME heavy map=%s terrain_ms=%.1f load_s=%.2f elements=%d used=%d textures=%d draws=%d visible=%d sprite_draws=%d tex_switches=%d rebuild_iters=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, terrain_seconds * 1000, load_seconds, len(viewer.map_view.landscape.elements), len(viewer.map_view.used_elements), len(viewer.map_view.textures), len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), viewer.map_view.sprite_draws, viewer.map_view.sprite_texture_switches, rebuild_iterations, rebuild_seconds * 1000, steady_seconds * 1000, pan_seconds * 1000)
 					}
 					viewer_set_mode(&viewer, .GUI)
 				}

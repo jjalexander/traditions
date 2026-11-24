@@ -51,6 +51,11 @@ Map_View :: struct {
 	atlases: [dynamic]Map_Atlas,
 	textures: [dynamic]Map_Texture,
 	batch_vertices: int,
+	// Sprite draws and the texture switches among them: a switch is what makes raylib
+	// flush its batch, so this is the honest draw-call count for the world pass.
+	sprite_draws: int,
+	sprite_texture_switches: int,
+	last_sprite_texture: u32,
 	texture_index: map[Map_Texture_Key]int,
 	// Names of visual libraries that are not installed, so a missing library is not
 	// re-searched in the archive for every sprite that references it.
@@ -938,6 +943,9 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 	view.unresolved_names = 0
 	view.unresolved_frames = 0
 	frame_clock := landscape_animation_frame(time)
+	view.sprite_draws = 0
+	view.sprite_texture_switches = 0
+	view.last_sprite_texture = 0
 	// Only the rows and columns inside the camera view are walked; the sorted world
 	// order and its row offsets make both bands a binary search.
 	rebuild_count := 0
@@ -1024,7 +1032,7 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 			// Completed landscape sprites use the original 32-bit masked path:
 			// covered RGB channels are halved. ShadingFactor belongs to other
 			// declaration/rendering paths and is not an extra opacity multiplier.
-			draw_sprite_entry(entry, position, camera.zoom, rl.WHITE)
+			draw_sprite_entry(view, entry, position, camera.zoom, rl.WHITE)
 		}
 	}
 	cached, ok := landscape_texture(view, assets, element_index, frame, false)
@@ -1037,7 +1045,7 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 		return
 	}
 	profile_visible += 1
-	draw_sprite_entry(entry, position, camera.zoom, rl.WHITE)
+	draw_sprite_entry(view, entry, position, camera.zoom, rl.WHITE)
 }
 
 profile_visible: int
@@ -1062,12 +1070,12 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, house.element)) {
 		shadow_index, shadow_ok := landscape_texture(view, assets, house.element, element.first_shadow_bob, true)
 		if shadow_ok {
-			draw_sprite_entry(&view.textures[shadow_index], position, camera.zoom, rl.WHITE)
+			draw_sprite_entry(view, &view.textures[shadow_index], position, camera.zoom, rl.WHITE)
 		}
 	}
 	packed_index, packed_ok := landscape_texture(view, assets, house.element, element.first_bob, false)
 	if !packed_ok { return }
-	draw_sprite_entry(&view.textures[packed_index], position, camera.zoom, rl.WHITE)
+	draw_sprite_entry(view, &view.textures[packed_index], position, camera.zoom, rl.WHITE)
 }
 
 draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index: int) {
@@ -1079,10 +1087,10 @@ draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: 
 		return
 	}
 	if shadow_index, shadow_ok := creature_texture(view, assets, index, draw.frame, true); shadow_ok {
-		draw_sprite_entry(&view.textures[shadow_index], position, camera.zoom, rl.WHITE)
+		draw_sprite_entry(view, &view.textures[shadow_index], position, camera.zoom, rl.WHITE)
 	}
 	if packed_index, packed_ok := creature_texture(view, assets, index, draw.frame, false); packed_ok {
-		draw_sprite_entry(&view.textures[packed_index], position, camera.zoom, rl.WHITE)
+		draw_sprite_entry(view, &view.textures[packed_index], position, camera.zoom, rl.WHITE)
 	}
 }
 
@@ -1121,8 +1129,13 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 	return len(view.textures) - 1, texture.id != 0
 }
 
-draw_sprite_entry :: proc(entry: ^Map_Texture, position: rl.Vector2, zoom: f32, tint: rl.Color) {
+draw_sprite_entry :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vector2, zoom: f32, tint: rl.Color) {
 	if entry.texture.id == 0 { return }
+	view.sprite_draws += 1
+	if view.last_sprite_texture != entry.texture.id {
+		view.sprite_texture_switches += 1
+		view.last_sprite_texture = entry.texture.id
+	}
 	// The original common BMD drawer copies the signed directory hotspot into
 	// its destination rectangle, then adds the supplied draw origin before
 	// dispatching to packed or masked encodings (0x48479b, 0x4847b0, 0x48d180).
