@@ -128,6 +128,11 @@ bound target, so the GUI and mission layers re-enter the frame layer through
 `resume_frame_target` after ending their own composition; without it their blits went to
 the window and the frame-layer blit covered them with the clear colour.
 
+Visibility tests are viewport-relative (`map_triangle_visible`, the landscape item cull):
+the `MAP_VIEW_OFFSET_Y` strip belongs to positioning, and testing against it culled every
+triangle and sprite in the top rows of the mission layer, which showed as a blank band
+across the top of the map.
+
 Panning and zooming stop at the map edge (`map_clamp_camera`, `map_world_size`): a view
 that runs past the terrain edge shows the background as an empty strip, which reads as
 missing terrain. A map smaller than the view is centred instead of pinned to one side.

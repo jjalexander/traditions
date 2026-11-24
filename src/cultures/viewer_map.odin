@@ -718,7 +718,10 @@ map_triangle_visible :: proc(points: [3]rl.Vector2) -> bool {
 		if point.y < min_y { min_y = point.y }
 		if point.y > max_y { max_y = point.y }
 	}
-	return max_x >= 0 && min_x <= f32(rl.GetScreenWidth()) && max_y >= MAP_VIEW_OFFSET_Y && min_y <= f32(rl.GetScreenHeight())
+	// Visibility is about the viewport, not the map's placement offset: a mission layer has
+	// no HUD strip, so terrain and sprites in the top rows must still be drawn (the
+	// inspector's own chrome simply covers them).
+	return max_x >= 0 && min_x <= f32(rl.GetScreenWidth()) && max_y >= 0 && min_y <= f32(rl.GetScreenHeight())
 }
 
 // terrain_batch_begin/end separate our direct rlgl geometry from raylib's own queued
@@ -1212,7 +1215,7 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	entry := &view.textures[cached]
 	if position.x + f32(entry.hotspot.x + entry.width) * camera.zoom < 0 ||
 	   position.x + f32(entry.hotspot.x) * camera.zoom > f32(rl.GetScreenWidth()) ||
-	   position.y + f32(entry.hotspot.y + entry.height) * camera.zoom < 74 ||
+	   position.y + f32(entry.hotspot.y + entry.height) * camera.zoom < 0 ||
 	   position.y + f32(entry.hotspot.y) * camera.zoom > f32(rl.GetScreenHeight()) {
 		return
 	}
