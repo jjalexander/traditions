@@ -28,7 +28,7 @@ Evidence tags used below and in the code comments:
 | `data_v/ve_graphics/creatures/z_creature_descriptions.cif` | Per `CreatureType`: `MasterJob` (the job number, unique), `JobLevel`, `EducatesJobType`, `AllowsJobType`, `ForbidsJobType`, `MasterType` flags, `NameText`. |
 | `data_v/vg_logic/jobs/jobdescription.cif` | Per job level (`Job`): `Motivate` (two weights), `Energy`, `Condition`, `JobEducationValue`. |
 | `data_v/vg_logic/tribes/tribes.cif` | Per tribe: `AllowedHouses`, `StartHouses`, `AllowedJobs` ranges, `JobsAllowsHouse <master job> "<house>"`, `HouseNeedsHouses "<house>" "<needed>"...`. |
-| `data_v/ve_graphics/houses/houses.cif` | Per house: `Inhabitant` jobs, `NumberOfWorkers`, `NameText`. |
+| `data_v/ve_graphics/houses/houses.cif` | Per house: `Inhabitant` jobs, `NumberOfWorkers`, `NameText`, and whether a `Stock 0 ...` row gives it an incoming store (`Stock 1` is an outgoing one). |
 | `data_v/gg_text/ongame_creatures_eng.sal`, `ongame_houses_eng.sal` | Trade and house names, by `NameText` row. A leading `[ ` marks a trade's master form. |
 
 Each creature type is one job, and a mission's `SetCreature` id is that job
@@ -57,8 +57,8 @@ have no master form. A man holding a certificate keeps it for life and is
 offered that trade in its master form, never its trainee job again [D, M 14.4.7.6].
 
 **Experience.** A man gains experience only while he works at a workplace whose
-`Inhabitant` list includes his job [M 11.10.3.1, 11.10.2: a worker without a
-workplace does no work; D]. Every work unit of `WORK_UNIT_SECONDS` (10 s) [A]
+`Inhabitant` list includes his job, or as a workshop's carrier (see Workplaces)
+[M 11.10.3.1, 11.10.2: a worker without a workplace does no work; D]. Every work unit of `WORK_UNIT_SECONDS` (10 s) [A]
 adds his job level's `JobEducationValue` [D, our reading: the value is 20, 15
 and 10 for the three trainee tiers and 5 for masters]. At
 `EXPERIENCE_PER_CERTIFICATE` (1000) [A]:
@@ -82,7 +82,8 @@ simulated.
 **School** teaches any trade the tribe already has a master of, without the
 usual prerequisite, takes up to `NumberOfWorkers` students (3) [D, M 11.11.4],
 and gives no bonus point [M 11.10.3.2]. Study takes `STUDY_SECONDS` (120 s)
-[A: the manual says "a short time"].
+[A: the manual says "a short time"]. A graduate leaves school, which frees his
+seat for the next student [A].
 
 **The tribe's trades and buildings.** The first master of a job counts for the
 whole tribe [M 11.10.3.1.3, 14.2.10]:
@@ -104,10 +105,19 @@ forbid a house (this wins over every unlock) or allow one outright.
 **Workplaces** take `NumberOfWorkers` people, or one when the field is absent
 [D; M 16.3: every workshop without a count takes one worker]. Where the manual
 and the data differ, the data is used: the weaving mill takes 3 [D] where the
-manual says 1. A player may send a settler only to one of his own houses that
-employs the settler's job and has room. Scripted assignments are kept as
-written, because scripts send pupils to school and a woman to a fisher's tent;
-only a fitting one earns experience.
+manual says 1. A workshop with an incoming store also takes one carrier, who
+fetches its raw materials and takes its goods away [M 11.10.5.3, 11.11.2,
+appendix 16.3; D `Stock 0`]. The jobs at job level 6 are the carriers (60 and
+its master form 17) [D]. This picks out 18 houses, the workshops, the mill,
+the brewery and the temple, while gatherers' tents, mines and the fruit,
+mushroom and shepherd huts have none; stores and the barracks list carriers as their own inhabitants. One
+carrier per workshop is our reading of the appendix [A].
+
+A player may send a settler only to one of his own houses that employs the
+settler's job (or takes him as its carrier) and has room. Scripted assignments
+are kept as written, because scripts send pupils to school and a woman to a
+fisher's tent. A scripted settler whose job the house does not employ is there
+as a visitor: he takes no place and earns no experience.
 
 **Needs** follow the job level: food and sleep always, conversation when the
 level's second `Motivate` weight is set, religion when the first is [D; M
@@ -115,9 +125,9 @@ appendix requirement rows]. The manual lists no religion for the iron smelter,
 whose level carries it [D]; the data is used.
 
 **Looks.** A settler whose job changes is drawn as the new job's creature type,
-with its own walk style and remap [D]. A trainee and master of one trade share
-both, so earning a certificate does not change the static look. The manual's
-master hat is not in these fields.
+with its own walk style and remap [D]. The woodcutter's trainee and master
+types share both, so his certificate does not change the static look. The
+manual's master hat is not in these fields.
 
 ## Mission setup
 
@@ -128,7 +138,7 @@ master hat is not in these fields.
 | `SetCreature <player> <job> <x> <y>` | A settler in that job. A settler placed as a master holds the certificate, and his tribe counts the job as mastered. |
 | `Tribe <player> <id>` / `TRIBE` | The player's tribe. No script assigns player 0 a tribe; unassigned players use tribe 0, the Vikings [A]. |
 | `ForbidJob`, `ForbidHouse`, `AllowHouse` `<player> ...` | Narrow or widen the player's trades and houses. House names are matched without case. |
-| `SetCreatureWork <cx> <cy> <hx> <hy>` | Sends the settler on one cell to the house on another. A cell holding two people is ambiguous and left unassigned. |
+| `SetCreatureWork <cx> <cy> <hx> <hy>` | Sends the settler on one cell to the house on another. When two people share the cell, the one whose job the house employs is meant; in every installed case exactly one does. Otherwise the cell is ambiguous and left unassigned. |
 | `SetCreatureName <x> <y> <id>` | Names the settler by a row of the mission's text file (`sn <id>` sets a row, each `s` takes the next). |
 
 Player 0 is the human player [A: every `ForbidJob` and `ForbidHouse` in the
@@ -142,11 +152,15 @@ needs and bonus points.
 
 | Key | Action |
 | --- | --- |
-| B | Change trade [M 16.1]: civilian, mastered trades in master form, then learnable trades, each advanced trade listed under the one it builds on. |
-| E | Assign a workplace: take away the current one, fitting workplaces with room (nearest first), and schools when the tribe has a trade to teach. The manual's key is A, which pans the camera in this viewer. |
+| B | Change trade [M 16.1]: civilian, mastered trades in master form, then learnable trades, each advanced trade listed under the one it builds on. His current trade is always listed, in gold; choosing it changes nothing and keeps his workplace. |
+| E | Assign a workplace: take away the current one, fitting workplaces with room (nearest first, a workshop's carrier place marked), and schools when the tribe has a trade to teach. The manual's key is A, which pans the camera in this viewer. |
 | Up / Down / Enter | Move and choose in an open list; its opening key closes it. |
 | 1-4 | Spend a bonus point on strength, stamina, rhetoric or piety. |
-| F8 | Technology chart for player 0's tribe: open trades and houses lit, the rest dark in brackets [M 14.2.10]. |
+| F8 | Technology chart for player 0's tribe [M 14.2.10]. It lists the trades and houses the mission can still give (its forbids and the tribe's ranges allowing); those open now are lit, the rest dark in brackets. While it is open, the other job keys do nothing. |
+| Esc | Closes an open list or the chart [A]; with neither open, leaves the mission as before. |
+
+Certificates and bonus points earned show as a notice: the settler and trade
+for one, a count when several come in the same frame.
 
 The panels' layout and labels are our own presentation; the original's
 character window and Change Trade list are drawn from GUI art this engine does
@@ -159,24 +173,29 @@ not lay out yet.
 ```
 Jobs: 99 job types, 10 job levels, 5 tribes, 55 workplaces; 276 job references (0 unresolved), 222 house references (0 unresolved), 0 unresolved job levels
 Job rules: 30 trades with a certificate, 8 open from the start, 32 opened by a job (32 by exactly one, 3 employed by no house); tribe 0 opens 37 of 39 allowed houses once every certificate is held; 82 people's jobs (0 without a look)
-Mission jobs: 45 scripts, 2888 settlers (316 placed as masters), 361 scripted workplaces (341 fit the job, 5 cells unmatched, 5 ambiguous), 84 forbidden jobs, 102 forbidden houses, 8 allowed houses, 47 tribe commands, 0 ignored commands
+Mission jobs: 45 scripts, 2888 settlers (316 placed as masters), 361 scripted workplaces (347 fit the job, 5 cells unmatched, 0 ambiguous), 84 forbidden jobs, 102 forbidden houses, 8 allowed houses, 47 tribe commands, 0 ignored commands
 ```
 
 It also names what does not resolve: the trades no house employs, the two
-allowed houses no rule opens, and the scripts with unmatched or ambiguous work
-cells (`m_003`, `m_014`, `m_015`, `m_018`). The mission numbers were recounted
-by an independent script over the same files and agree.
+allowed houses no rule opens, and the script with unmatched work cells
+(`m_003`, whose five target cells hold no house). Of the 347 fitting assignments, one is
+a carrier at a workshop (f_007's temple) and five come from shared cells. The
+mission numbers were recounted by an independent script over the same files
+and agree.
 
 `--smoke-test game` plays the panels with synthetic key presses:
 
 - In Tutorial 1, Sven (a contractor, as the briefing says) is offered huntsman,
-  takes it, and is redrawn with the huntsman's spear. The mission places no
-  huntsman's tent, so no workplace takes him.
+  takes it, and is redrawn with the huntsman's spear (the check compares his
+  animation before and after). The mission places no huntsman's tent, so no
+  workplace takes him. Choosing huntsman again keeps it; with the chart open,
+  B does nothing, and Esc closes the chart before it would leave the mission.
 - In f_010, the woodcutter trainee the script sets to work earns his
   certificate after 500 s, his tribe gains a woodcutter master, and the
   workplace list takes his tent away and gives it back.
 
-It writes `test-tmp/game-jobs*.png`. Synthetic tests in `jobs_test.odin`,
+It writes `test-tmp/game-jobs*.png`, including Tutorial 1's chart, where the
+mission's forbids leave three trades and two houses. Synthetic tests in `jobs_test.odin`,
 `job_rules_test.odin`, `job_session_test.odin` and `mission_text_test.odin`
 cover the reader, every rule and the session.
 
@@ -190,9 +209,8 @@ cover the reader, every rule and the session.
   walking, production, stock and needs do not interrupt it.
 - **Thresholds and timings are ours** [A]: `WORK_UNIT_SECONDS`,
   `EXPERIENCE_PER_CERTIFICATE`, `STUDY_SECONDS`.
-- **Carriers at workshops.** The manual gives workshops a carrier slot, but no
-  workshop lists the carrier job as an inhabitant, and no other field names it.
-  Carriers work only at stores, the barracks and the headquarters.
+- **Carriers carry nothing.** A workshop's carrier earns experience like its
+  workers, but goods are not simulated.
 - **`ForbidJob 0 17`** (Tutorial 1) names the carrier's master job. It is
   stored, and has no effect: the carrier trainee job (60) is forbidden too.
 - **The house availability rules have one consumer, the F8 chart**, because

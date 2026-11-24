@@ -252,7 +252,7 @@ Map landscapes: 7893 resolved names, 0 unresolved names, 768 out-of-range frame 
 Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures by job number (8335 drawable, 0 unmapped, 0 unresolved), 2678 unmodelled script commands
 Jobs: 99 job types, 10 job levels, 5 tribes, 55 workplaces; 276 job references (0 unresolved), 222 house references (0 unresolved), 0 unresolved job levels
 Job rules: 30 trades with a certificate, 8 open from the start, 32 opened by a job (32 by exactly one, 3 employed by no house); tribe 0 opens 37 of 39 allowed houses once every certificate is held; 82 people's jobs (0 without a look)
-Mission jobs: 45 scripts, 2888 settlers (316 placed as masters), 361 scripted workplaces (341 fit the job, 5 cells unmatched, 5 ambiguous), 84 forbidden jobs, 102 forbidden houses, 8 allowed houses, 47 tribe commands, 0 ignored commands
+Mission jobs: 45 scripts, 2888 settlers (316 placed as masters), 361 scripted workplaces (347 fit the job, 5 cells unmatched, 0 ambiguous), 84 forbidden jobs, 102 forbidden houses, 8 allowed houses, 47 tribe commands, 0 ignored commands
 Other formats: 224 .txt 223 .mp3 102 .wav 22 .sal 2 .dat 1 .exe
 ```
 

@@ -17,7 +17,8 @@ import "core:fmt"
 //   (`AllowedJobs` ranges), the houses the first master of a job opens
 //   (`JobsAllowsHouse`) and the houses a house needs (`HouseNeedsHouses`).
 // - `houses.cif`: the jobs that work in a house (`Inhabitant`), how many
-//   (`NumberOfWorkers`) and its name row (`NameText`).
+//   (`NumberOfWorkers`), its name row (`NameText`) and whether it has an
+//   incoming store (`Stock 0 ...`).
 //
 // Creature and house job fields are read from the definitions the artwork
 // readers already keep, so the book borrows their strings and must not outlive
@@ -94,6 +95,10 @@ House_Jobs :: struct {
 	has_workers:   bool,
 	name_text:     int,
 	has_name_text: bool,
+	// has_inputs: a `Stock 0 <good> ...` row, an incoming store. Reading the first
+	// number as 0 = in, 1 = out matches every workshop's inputs and outputs in the
+	// building help.
+	has_inputs:    bool,
 }
 
 Job_Book :: struct {
@@ -253,6 +258,14 @@ read_house_jobs :: proc(houses: ^House_Set, list: ^[dynamic]House_Jobs, redeclar
 				if house.has_name_text { redeclared^ += 1 }
 				house.name_text, house.has_name_text = single_job_number(field.args[:])
 				ok = house.has_name_text
+			case "Stock":
+				// Stock <0 in | 1 out> <good type> <capacity> <flag> 0 0
+				ok = len(field.args) == 6
+				for text in field.args {
+					if _, number := definition_integer(text); !number { ok = false }
+				}
+				if ok && (field.args[0] != "0" && field.args[0] != "1") { ok = false }
+				if ok && field.args[0] == "0" { house.has_inputs = true }
 			}
 			if !ok { return .Invalid_Field }
 		}

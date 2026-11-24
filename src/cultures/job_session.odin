@@ -15,8 +15,10 @@ package cultures
 // - `SetCreatureWork <cx> <cy> <hx> <hy>` sends the person standing on one cell
 //   to work in the house placed on another [D]. Scripts place people where
 //   their job does not work (pupils at school, a woman at a fisher's tent), so
-//   scripted assignments are kept as written; only a fitting one earns
-//   experience. A cell holding two people is ambiguous and left unassigned.
+//   scripted assignments are kept as written: a fitting one works, the rest stay
+//   as visitors, who take no worker's place and earn nothing. When two people
+//   share the cell, the one whose job fits the house is meant [D: true of every
+//   installed case]; otherwise the cell is ambiguous and left unassigned.
 //
 // The human plays player 0 [A: every ForbidJob and ForbidHouse in the
 // installed scripts names player 0]. Only player 0's settlers take orders.
@@ -34,19 +36,26 @@ Job_Settler :: struct {
 	x, y:      int,
 	jobs:      Settler_Jobs,
 	workplace: int,
+	// The place he takes there: a worker or carrier works, a student studies, a
+	// visitor (a scripted assignment his job does not fit) only stays.
+	slot:      Workplace_Slot,
 	// SetCreatureName <x> <y> <id> names the person by a row of the mission's
 	// text file.
 	name_text: int,
 	has_name:  bool,
 }
 
+// A workplace counts its workers and students against NumberOfWorkers and its
+// carrier against the workshop's single carrier place; visitors count for
+// neither.
 Job_Workplace :: struct {
-	source:  int,
-	player:  int,
-	house:   int,
-	name:    string,
-	x, y:    int,
-	workers: int,
+	source:   int,
+	player:   int,
+	house:    int,
+	name:     string,
+	x, y:     int,
+	workers:  int,
+	carriers: int,
 }
 
 Job_Setup_Report :: struct {
@@ -76,6 +85,9 @@ Job_Session :: struct {
 	workplaces: [dynamic]Job_Workplace,
 	tribes:     [MAX_JOB_PLAYERS]Tribe_Jobs,
 	report:     Job_Setup_Report,
+	// events holds every education event of the latest update; last_event is the
+	// last of them, numbered across updates.
+	events:     [dynamic]Job_Event,
 	last_event: Job_Event,
 }
 
@@ -92,6 +104,7 @@ destroy_job_session :: proc(session: ^Job_Session) {
 	if session == nil { return }
 	delete(session.settlers)
 	delete(session.workplaces)
+	delete(session.events)
 	for &tribe in session.tribes { destroy_tribe_jobs(&tribe) }
 	destroy_job_book(&session.book)
 	session^ = Job_Session{}
@@ -220,52 +233,90 @@ read_scripted_work :: proc(session: ^Job_Session, mission: ^Mission_Definition) 
 			session.report.ignored_commands += 1
 			return
 		}
-		settler_index, settlers_here := -1, 0
-		for settler, i in session.settlers {
-			if settler.x == cells[0] && settler.y == cells[1] { settler_index = i; settlers_here += 1 }
-		}
 		workplace_index := -1
 		for workplace, i in session.workplaces {
 			if workplace.x == cells[2] && workplace.y == cells[3] { workplace_index = i; break }
 		}
-		if settlers_here > 1 { session.report.ambiguous_cells += 1; return }
+		// Two people sometimes share the cell. In every installed case exactly one
+		// of them works in the named house, so the one whose job fits is meant.
+		settler_index, settlers_here, fitting_here, fitting_index := -1, 0, 0, -1
+		for &settler, i in session.settlers {
+			if settler.x != cells[0] || settler.y != cells[1] { continue }
+			settler_index = i
+			settlers_here += 1
+			if workplace_index >= 0 && settler_fits_workplace(&session.book, &settler.jobs, &session.book.houses[session.workplaces[workplace_index].house]) {
+				fitting_here += 1
+				fitting_index = i
+			}
+		}
+		if settlers_here > 1 {
+			if fitting_here != 1 { session.report.ambiguous_cells += 1; return }
+			settler_index = fitting_index
+		}
 		if settler_index < 0 || workplace_index < 0 { session.report.unmatched_cells += 1; return }
 		settler := &session.settlers[settler_index]
 		release_workplace(session, settler)
-		settler.workplace = workplace_index
-		session.workplaces[workplace_index].workers += 1
-		if settler_fits_workplace(&settler.jobs, &session.book.houses[session.workplaces[workplace_index].house]) {
-			session.report.scripted_fitting += 1
-		}
+		place := &session.workplaces[workplace_index]
+		slot := workplace_slot(&session.book, &settler.jobs, &session.book.houses[place.house])
+		if slot == .None { slot = .Visitor } else { session.report.scripted_fitting += 1 }
+		occupy_workplace(session, settler, workplace_index, slot)
 	}, session)
+}
+
+@(private = "file")
+occupy_workplace :: proc(session: ^Job_Session, settler: ^Job_Settler, workplace: int, slot: Workplace_Slot) {
+	place := &session.workplaces[workplace]
+	settler.workplace = workplace
+	settler.slot = slot
+	#partial switch slot {
+	case .Worker, .Student: place.workers += 1
+	case .Carrier: place.carriers += 1
+	}
 }
 
 @(private = "file")
 release_workplace :: proc(session: ^Job_Session, settler: ^Job_Settler) {
 	if settler.workplace >= 0 && settler.workplace < len(session.workplaces) {
-		session.workplaces[settler.workplace].workers -= 1
+		place := &session.workplaces[settler.workplace]
+		#partial switch settler.slot {
+		case .Worker, .Student: place.workers -= 1
+		case .Carrier: place.carriers -= 1
+		}
 	}
 	settler.workplace = -1
+	settler.slot = .None
 	settler.jobs.studying = false
 }
 
+// workplace_has_room: the house has a free place of the kind the settler takes.
+@(private = "file")
+workplace_has_room :: proc(session: ^Job_Session, place: ^Job_Workplace, slot: Workplace_Slot) -> bool {
+	house := &session.book.houses[place.house]
+	#partial switch slot {
+	case .Worker, .Student: return place.workers < house_workers(house)
+	case .Carrier: return place.carriers < CARRIERS_PER_WORKSHOP
+	}
+	return false
+}
+
 // job_session_update advances every settler by `seconds`: students study, and
-// people at a workplace that employs their job work.
+// workers and carriers work. A student leaves school when his course ends,
+// which frees his seat [A].
 job_session_update :: proc(session: ^Job_Session, seconds: f32) {
+	clear(&session.events)
 	if seconds <= 0 { return }
 	for &settler, i in session.settlers {
 		tribe := &session.tribes[settler.player]
 		event := Education_Event.None
 		if settler.jobs.studying {
 			event = settler_study(&session.book, tribe, &settler.jobs, seconds)
-		} else if settler.workplace >= 0 {
-			house := &session.book.houses[session.workplaces[settler.workplace].house]
-			if settler_fits_workplace(&settler.jobs, house) {
-				event = settler_work(&session.book, tribe, &settler.jobs, seconds)
-			}
+			if !settler.jobs.studying { release_workplace(session, &settler) }
+		} else if settler.slot == .Worker || settler.slot == .Carrier {
+			event = settler_work(&session.book, tribe, &settler.jobs, seconds)
 		}
 		if event != .None {
 			session.last_event = Job_Event{settler = i, kind = event, job = settler.jobs.job, serial = session.last_event.serial + 1}
+			append(&session.events, session.last_event)
 		}
 	}
 }
@@ -306,19 +357,19 @@ job_session_release :: proc(session: ^Job_Session, settler: int) -> bool {
 }
 
 // job_session_assign sends a player 0 settler to one of player 0's houses that
-// employs his job and has room [M 11.10.2, 11.11.2].
+// employs his job, or takes him as its carrier, and has room [M 11.10.2,
+// 11.11.2].
 job_session_assign :: proc(session: ^Job_Session, settler: int, workplace: int) -> Assign_Result {
 	if settler < 0 || settler >= len(session.settlers) || workplace < 0 || workplace >= len(session.workplaces) { return .Not_Yours }
 	entry := &session.settlers[settler]
 	place := &session.workplaces[workplace]
 	if entry.player != LOCAL_PLAYER || place.player != entry.player { return .Not_Yours }
-	if entry.workplace == workplace && !entry.jobs.studying { return .Assigned }
-	house := &session.book.houses[place.house]
-	if !settler_fits_workplace(&entry.jobs, house) { return .Wrong_Trade }
-	if place.workers >= house_workers(house) { return .Full }
+	slot := workplace_slot(&session.book, &entry.jobs, &session.book.houses[place.house])
+	if slot == .None { return .Wrong_Trade }
+	if entry.workplace == workplace && entry.slot == slot { return .Assigned }
+	if !workplace_has_room(session, place, slot) { return .Full }
 	release_workplace(session, entry)
-	entry.workplace = workplace
-	place.workers += 1
+	occupy_workplace(session, entry, workplace, slot)
 	return .Assigned
 }
 
@@ -332,27 +383,27 @@ job_session_enroll :: proc(session: ^Job_Session, settler: int, workplace: int, 
 	if !entry_name_equal(place.name, SCHOOL_HOUSE) { return .Not_A_School }
 	tribe := job_session_tribe(session, settler)
 	if !school_teaches(&session.book, tribe, &entry.jobs, trainee) { return .Cannot_Study }
-	if entry.workplace != workplace && place.workers >= house_workers(&session.book.houses[place.house]) { return .Full }
-	if entry.workplace != workplace {
+	seated := entry.workplace == workplace && entry.slot == .Student
+	if !seated && !workplace_has_room(session, place, .Student) { return .Full }
+	if !seated {
 		release_workplace(session, entry)
-		entry.workplace = workplace
-		place.workers += 1
+		occupy_workplace(session, entry, workplace, .Student)
 	}
 	start_study(&session.book, tribe, &entry.jobs, trainee)
 	return .Assigned
 }
 
 // job_session_fitting_workplaces lists the settler's player's houses that
-// employ his job and have room, nearest first.
+// employ his job (or take him as their carrier) and have room, nearest first.
 job_session_fitting_workplaces :: proc(session: ^Job_Session, settler: int, list: ^[dynamic]int) {
 	clear(list)
 	if settler < 0 || settler >= len(session.settlers) { return }
 	entry := &session.settlers[settler]
 	for &place, i in session.workplaces {
 		if place.player != entry.player { continue }
-		house := &session.book.houses[place.house]
-		if !settler_fits_workplace(&entry.jobs, house) { continue }
-		if place.workers >= house_workers(house) && entry.workplace != i { continue }
+		slot := workplace_slot(&session.book, &entry.jobs, &session.book.houses[place.house])
+		if slot == .None { continue }
+		if !(entry.workplace == i && entry.slot == slot) && !workplace_has_room(session, &place, slot) { continue }
 		append(list, i)
 	}
 	// Insertion sort by squared cell distance; the list is a handful of houses.

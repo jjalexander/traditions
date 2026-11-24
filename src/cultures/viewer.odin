@@ -585,7 +585,8 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 	if rl.IsKeyPressed(.LEFT) { viewer_cycle_selection(viewer, -1) }
 	if rl.IsKeyPressed(.PAGE_DOWN) { viewer_cycle_selection(viewer, 10) }
 	if rl.IsKeyPressed(.PAGE_UP) { viewer_cycle_selection(viewer, -10) }
-	if viewer.mode == .Game && rl.IsKeyPressed(.ESCAPE) {
+	// Escape first closes an open job list or the technology chart.
+	if viewer.mode == .Game && rl.IsKeyPressed(.ESCAPE) && !viewer_jobs_take_escape(viewer) {
 		viewer_set_mode(viewer, viewer.gui_loaded ? .GUI : .Map)
 	}
 	if (viewer.mode == .Map || viewer.mode == .Game) && viewer.map_loaded {
@@ -1074,6 +1075,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-sven-before.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false)
 				if !smoke_tutorial_jobs(&viewer) { rl.CloseWindow(); os.exit(2) }
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-sven-after.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false)
+				// The tutorial forbids most trades and houses; its chart lists the rest.
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-tutorial-chart.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, true)
 				viewer.selected_creature = -1
 				// Back to the Tutorial list for the click checks.
 				viewer_set_mode(&viewer, .GUI)
@@ -1122,8 +1125,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer_finish_loading(&viewer)
 				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				// Capture the scripted woodcutter trainee, run him to his certificate, then
-				// capture the new master (drawn as the master type) with his Change Trade
-				// list, and the technology chart, at the window size.
+				// capture the new master with his Change Trade list, and the technology
+				// chart, at the window size.
 				if !smoke_select_settler(&viewer, 235, 154) { rl.CloseWindow(); os.exit(2) }
 				view_width, view_height := game_view_size(&viewer)
 				viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, 235, 154), viewer.camera.zoom, view_width, view_height)

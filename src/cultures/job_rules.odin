@@ -30,6 +30,9 @@ import "core:fmt"
 //   family houses come from the trades that open their prerequisites
 //   [M pp.70-71]; the other reading, that the needed houses must stand, is not
 //   modelled. Mission scripts may forbid jobs and houses or allow a house.
+// - A workplace takes NumberOfWorkers people whose job it lists as an
+//   inhabitant [D], and a workshop with an incoming store takes one carrier
+//   besides [M 11.11.2, appendix 16.3; D Stock].
 // - Needs follow the job level: food and sleep always, conversation when the
 //   level's second Motivate weight is set, religion when the first is
 //   [D Motivate, M appendix needs rows].
@@ -239,6 +242,28 @@ tribe_trade_open :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, trainee: int) -> b
 	return false
 }
 
+// tribe_obtainable returns the tribe's state as it would be once every trade it
+// can still reach has a master: starting from its masters, each open trade adds
+// its certificate until nothing changes. Mission forbids stay in force, so the
+// result names what the mission can still give. The returned value shares the
+// tribe's forbid and allow lists; it is not destroyed separately.
+tribe_obtainable :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs) -> Tribe_Jobs {
+	reach := tribe^
+	tree := make([dynamic]Trade_Option)
+	defer delete(tree)
+	job_trade_order(book, &tree)
+	for changed := true; changed; {
+		changed = false
+		for node in tree {
+			master, has_master := job_certificate(book, node.job)
+			if !has_master || job_set_has(reach.mastered, master) || !tribe_trade_open(book, &reach, node.job) { continue }
+			job_set_insert(&reach.mastered, master)
+			changed = true
+		}
+	}
+	return reach
+}
+
 // job_trade_order lists trainee jobs in technology-tree order: the civilian's
 // trades in file order, each followed by the trades its master allows, so an
 // advanced trade sits below the one it builds on [M 14.4.7.6].
@@ -261,8 +286,12 @@ append_trade_branch :: proc(book: ^Job_Book, order: ^[dynamic]Trade_Option, visi
 }
 
 // trade_options fills the settler's Change Trade list: civilian first, then the
-// tree, keeping trades he may learn (as the trainee job) and trades he has
-// mastered (as the master job) [M 14.4.7.6].
+// tree, keeping trades he may learn (as the trainee job), trades he has
+// mastered (as the master job) and always his current trade [M 14.4.7.6: the
+// current trade is shown in gold]. Scripts place trainees of advanced trades
+// without the certificate that opens them (a stonemason trainee with no master
+// clay-worker), so the current trade is kept even when he could not learn it
+// afresh.
 trade_options :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Jobs, options: ^[dynamic]Trade_Option) {
 	clear(options)
 	if !job_takes_trades(book, settler.job) { return }
@@ -270,27 +299,32 @@ trade_options :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Job
 	tree := make([dynamic]Trade_Option)
 	defer delete(tree)
 	job_trade_order(book, &tree)
+	has_current := settler.job == CIVILIAN_JOB
 	for node in tree {
 		option := node
 		if master, has_master := job_certificate(book, node.job); has_master && job_set_has(settler.certificates, master) {
 			option.job = master
 			option.mastered = true
-		} else if !settler_may_learn(book, tribe, settler, node.job) {
+		} else if node.job != settler.job && !settler_may_learn(book, tribe, settler, node.job) {
 			continue
 		}
 		option.current = option.job == settler.job
+		has_current ||= option.current
 		append(options, option)
+	}
+	if !has_current {
+		append(options, Trade_Option{job = settler.job, mastered = job_set_has(settler.certificates, settler.job), current = true})
 	}
 }
 
 // change_trade gives the settler one of his options. Experience in an unmastered
 // trade is lost; certificates and bonus points stay. The caller drops his
-// workplace, which no longer fits.
+// workplace, which no longer fits. Choosing his current trade changes nothing.
 change_trade :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Jobs, job: int) -> bool {
 	if !job_takes_trades(book, settler.job) { return false }
+	if job == settler.job { return true }
 	allowed := job == CIVILIAN_JOB || job_set_has(settler.certificates, job) || settler_may_learn(book, tribe, settler, job)
 	if !allowed { return false }
-	if job == settler.job { return true }
 	settler.job = job
 	settler.experience = 0
 	settler.work_seconds = 0
@@ -298,9 +332,52 @@ change_trade :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Jobs
 	return true
 }
 
-// settler_fits_workplace: the house employs the settler's current job.
-settler_fits_workplace :: proc(settler: ^Settler_Jobs, house: ^House_Jobs) -> bool {
-	return contains_job(house.inhabitants[:], settler.job)
+// The carriers (jobs 60 and 17) are the only jobs at this job level [D].
+CARRIER_JOB_LEVEL :: 6
+// A workshop takes one carrier besides its workers [M 11.11.2, appendix 16.3].
+CARRIERS_PER_WORKSHOP :: 1
+
+job_is_carrier :: proc(book: ^Job_Book, job: int) -> bool {
+	job_type, ok := job_type_for(book, job)
+	return ok && job_type.level == CARRIER_JOB_LEVEL
+}
+
+// house_takes_carrier: a workplace with an incoming store (a `Stock 0` row) for
+// workers who are not carriers. Carriers fetch a workplace's raw materials and
+// take its goods to a store [M 11.10.5.3]; the houses this picks out are the
+// ones the manual's appendix gives a carrier, the workshops, the mill, the
+// brewery and the temple, while gatherers' tents, mines and the fruit,
+// mushroom and shepherd huts have none [M 16.3, D Stock]. Stores and the
+// barracks list carriers as their own inhabitants instead.
+house_takes_carrier :: proc(book: ^Job_Book, house: ^House_Jobs) -> bool {
+	if !house.has_inputs { return false }
+	for job in house.inhabitants {
+		if !job_is_carrier(book, job) { return true }
+	}
+	return false
+}
+
+Workplace_Slot :: enum {
+	None,
+	Worker,
+	Carrier,
+	Student,
+	Visitor,
+}
+
+// workplace_slot is the place a settler of his current job takes in a house:
+// a worker when the house employs his job, a carrier when he carries and the
+// house takes one, otherwise none.
+workplace_slot :: proc(book: ^Job_Book, settler: ^Settler_Jobs, house: ^House_Jobs) -> Workplace_Slot {
+	if contains_job(house.inhabitants[:], settler.job) { return .Worker }
+	if job_is_carrier(book, settler.job) && house_takes_carrier(book, house) { return .Carrier }
+	return .None
+}
+
+// settler_fits_workplace: the settler can work in the house, as a worker or as
+// its carrier.
+settler_fits_workplace :: proc(book: ^Job_Book, settler: ^Settler_Jobs, house: ^House_Jobs) -> bool {
+	return workplace_slot(book, settler, house) != .None
 }
 
 // grant_certificate records a certificate for the settler and the tribe; the
@@ -391,7 +468,9 @@ spend_bonus_point :: proc(settler: ^Settler_Jobs, characteristic: Characteristic
 }
 
 // job_needs: food and sleep always; conversation and religion when the job
-// level's Motivate weights ask for them.
+// level's Motivate weights ask for them. The manual's row for the iron smelting
+// works lists no religion (p.57) while the smelter's level carries it; the data
+// is followed.
 job_needs :: proc(book: ^Job_Book, job: int) -> Needs {
 	needs := Needs{.Food, .Sleep}
 	job_type, ok := job_type_for(book, job)

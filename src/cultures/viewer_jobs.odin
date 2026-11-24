@@ -54,7 +54,6 @@ Job_View :: struct {
 	notice:             [160]u8,
 	notice_length:      int,
 	notice_until:       f64,
-	seen_event:         int,
 	// The job each settler is drawn as; a settler whose job changes takes on the
 	// look of the new job's creature type.
 	shown_jobs:         [dynamic]int,
@@ -136,7 +135,6 @@ end_viewer_jobs :: proc(viewer: ^Viewer) {
 	jobs.has_texts = false
 	jobs.menu = .None
 	jobs.chart = false
-	jobs.seen_event = 0
 	jobs.notice_until = 0
 }
 
@@ -257,6 +255,8 @@ choose_menu_entry :: proc(jobs: ^Job_View) {
 	case .Trades:
 		option := jobs.options[jobs.cursor]
 		jobs.menu = .None
+		// Choosing the current trade changes nothing and keeps the workplace.
+		if option.current { return }
 		if !job_session_change_trade(session, settler, option.job) { return }
 		job_notice(jobs, "Now %s%s", job_name(jobs, option.job), option.mastered ? " (master)" : "")
 		// For most trades the new workplace can be assigned straight away [M 14.4.7.6].
@@ -284,7 +284,13 @@ choose_menu_entry :: proc(jobs: ^Job_View) {
 
 // viewer_sync_settler_looks redraws every settler whose job changed as the new
 // job's creature type: in the data each job is its own type, with its own walk
-// style and remap, so a new master wears the master's look [D, M 11.10.3.1].
+// style and remap [D], so a contractor who becomes a huntsman carries a spear
+// instead of a hammer. The woodcutter's trainee and master types share walk
+// style and remap, so his certificate leaves the look as it was.
+//
+// Each change drops the old frame's two cache keys but leaves their textures
+// loaded until the mission ends; changes come from player orders and
+// certificates, not every frame.
 viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
 	view := &viewer.map_view
@@ -313,8 +319,52 @@ viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 	}
 }
 
+// announce_job_events turns the latest update's education events into one
+// notice: the settler and trade when there is one event, a count otherwise.
+@(private = "file")
+announce_job_events :: proc(jobs: ^Job_View) {
+	events := jobs.session.events[:]
+	if len(events) == 0 { return }
+	if len(events) == 1 {
+		event := events[0]
+		who, named := job_settler_name(jobs, event.settler)
+		if !named { who = "A settler" }
+		switch event.kind {
+		case .None:
+		case .Certificate: job_notice(jobs, "%s has earned the master certificate: %s", who, job_name(jobs, event.job))
+		case .Bonus_Point: job_notice(jobs, "%s has earned a bonus point", who)
+		}
+		return
+	}
+	certificates, bonus_points := 0, 0
+	last_certificate := -1
+	for event in events {
+		switch event.kind {
+		case .None:
+		case .Certificate: certificates += 1; last_certificate = event.job
+		case .Bonus_Point: bonus_points += 1
+		}
+	}
+	if certificates > 0 {
+		job_notice(jobs, "%d master certificates (last: %s) and %d other bonus points earned", certificates, job_name(jobs, last_certificate), bonus_points)
+	} else {
+		job_notice(jobs, "%d settlers have earned a bonus point", bonus_points)
+	}
+}
+
+// viewer_jobs_take_escape closes an open job list or the chart instead of
+// leaving the mission [A]. It reports whether Escape was used.
+viewer_jobs_take_escape :: proc(viewer: ^Viewer) -> bool {
+	jobs := &viewer.jobs
+	if !jobs.active || (jobs.menu == .None && !jobs.chart) { return false }
+	jobs.menu = .None
+	jobs.chart = false
+	return true
+}
+
 // Job_Keys are the job keys pressed this frame; the live loop reads them from
-// raylib and the smoke test supplies its own.
+// raylib and the smoke test supplies its own. Escape reaches the live loop
+// through viewer_jobs_take_escape, before the session would leave the mission.
 Job_Keys :: struct {
 	trade, workplace, chart: bool,
 	up, down, choose:        bool,
@@ -349,19 +399,11 @@ viewer_jobs_step :: proc(viewer: ^Viewer, delta: f32, keys: Job_Keys) {
 	}
 	session := &jobs.session
 	job_session_update(session, delta)
-	if session.last_event.serial != jobs.seen_event {
-		jobs.seen_event = session.last_event.serial
-		event := session.last_event
-		who, named := job_settler_name(jobs, event.settler)
-		if !named { who = "A settler" }
-		switch event.kind {
-		case .None:
-		case .Certificate: job_notice(jobs, "%s has earned the master certificate: %s", who, job_name(jobs, event.job))
-		case .Bonus_Point: job_notice(jobs, "%s has earned a bonus point", who)
-		}
-	}
+	announce_job_events(jobs)
 	defer viewer_sync_settler_looks(viewer)
 	if keys.chart { jobs.chart = !jobs.chart }
+	// The chart covers the panels, so nothing behind it takes orders.
+	if jobs.chart { return }
 	selected := viewer_selected_settler(viewer)
 	if jobs.menu != .None && jobs.settler != selected { jobs.menu = .None }
 	local := selected >= 0 && session.settlers[selected].player == LOCAL_PLAYER
@@ -498,8 +540,15 @@ draw_settler_panel :: proc(jobs: ^Job_View, settler: int, screen_height: i32) {
 	if entry.workplace >= 0 {
 		place := &session.workplaces[entry.workplace]
 		house := &book.houses[place.house]
-		fits := settler_fits_workplace(settler_jobs, house)
-		draw_job_line(job_text(buffer[:], "Workplace: %s (%d/%d)%s", job_workplace_name(jobs, entry.workplace), place.workers, house_workers(house), fits || settler_jobs.studying ? "" : ", not his trade"), tx, &y, fits || settler_jobs.studying ? JOB_TEXT : JOB_TEXT_DIM)
+		name := job_workplace_name(jobs, entry.workplace)
+		text: cstring
+		switch entry.slot {
+		case .Worker, .Student, .None: text = job_text(buffer[:], "Workplace: %s (%d/%d)", name, place.workers, house_workers(house))
+		case .Carrier: text = job_text(buffer[:], "Workplace: %s, carrier (%d/%d)", name, place.carriers, CARRIERS_PER_WORKSHOP)
+		// The script put him in a house that does not employ his trade.
+		case .Visitor: text = job_text(buffer[:], "Workplace: %s, not his trade", name)
+		}
+		draw_job_line(text, tx, &y, entry.slot == .Visitor ? JOB_TEXT_DIM : JOB_TEXT)
 	} else {
 		draw_job_line("Workplace: none", tx, &y, JOB_TEXT_DIM)
 	}
@@ -543,7 +592,12 @@ draw_job_menu :: proc(jobs: ^Job_View, screen_width, bottom: i32) {
 			case .Workplace:
 				place := &jobs.session.workplaces[entry.workplace]
 				house := &jobs.session.book.houses[place.house]
-				text = job_text(buffer[:], "%s%s (%d/%d)", marker, job_workplace_name(jobs, entry.workplace), place.workers, house_workers(house))
+				name := job_workplace_name(jobs, entry.workplace)
+				if workplace_slot(&jobs.session.book, &jobs.session.settlers[jobs.settler].jobs, house) == .Carrier {
+					text = job_text(buffer[:], "%s%s, as carrier (%d/%d)", marker, name, place.carriers, CARRIERS_PER_WORKSHOP)
+				} else {
+					text = job_text(buffer[:], "%s%s (%d/%d)", marker, name, place.workers, house_workers(house))
+				}
 			case .School: text = job_text(buffer[:], "%s%s: learn a trade", marker, job_workplace_name(jobs, entry.workplace))
 			}
 		} else {
@@ -558,26 +612,43 @@ draw_job_menu :: proc(jobs: ^Job_View, screen_width, bottom: i32) {
 	}
 }
 
+// JOB_CHART_FOOT is the strip below the chart's rows: its frame and a notice.
+JOB_CHART_FOOT :: 80
+
 @(private = "file")
 draw_job_chart :: proc(jobs: ^Job_View, houses: ^House_Set, screen_width, screen_height: i32) {
 	session := &jobs.session
 	book := &session.book
 	tribe := &session.tribes[LOCAL_PLAYER]
 	buffer: [256]u8
+	// The chart lists what the mission can still give the tribe: trades and
+	// houses its forbids and allowed ranges leave reachable [M 14.2.10].
+	reach := tribe_obtainable(book, tribe)
 	tree := make([dynamic]Trade_Option)
 	defer delete(tree)
 	job_trade_order(book, &tree)
+	trades := make([dynamic]Trade_Option)
+	defer delete(trades)
+	for node in tree {
+		if tribe_trade_open(book, &reach, node.job) { append(&trades, node) }
+	}
 	description, has_description := find_tribe(book, tribe.tribe)
-	house_count := has_description ? len(description.allowed_houses) : 0
-	rows := max(len(tree), (house_count + 1) / 2) + 2
-	line := clamp((screen_height - 80) / i32(rows), 12, JOB_PANEL_LINE)
+	shown_houses := make([dynamic]string)
+	defer delete(shown_houses)
+	if has_description {
+		for name in description.allowed_houses {
+			if house_available(book, &reach, name) { append(&shown_houses, name) }
+		}
+	}
+	rows := max(len(trades), (len(shown_houses) + 1) / 2) + 2
+	line := clamp((screen_height - 40 - JOB_CHART_FOOT) / i32(rows), 12, JOB_PANEL_LINE)
 	size := line - 4
 	rl.DrawRectangle(20, 20, screen_width - 40, screen_height - 40, rl.Color{12, 14, 16, 235})
 	rl.DrawRectangleLines(20, 20, screen_width - 40, screen_height - 40, JOB_PANEL_EDGE)
 	rl.DrawText("Technology chart: lit = available, [dark] = not yet (F8 closes)", 36, 30, size, JOB_TEXT_GOLD)
-	// Trades in tree order; each lit once open to the tribe [M 14.2.10].
+	// Trades in tree order; each lit once open to the tribe now.
 	y := 30 + line * 2
-	for node in tree {
+	for node in trades {
 		open := tribe_trade_open(book, tribe, node.job)
 		master, has_master := job_certificate(book, node.job)
 		mastered := has_master && job_set_has(tribe.mastered, master)
@@ -587,9 +658,8 @@ draw_job_chart :: proc(jobs: ^Job_View, houses: ^House_Set, screen_width, screen
 		rl.DrawText(job_text(buffer[:], format, spaces[:indent], job_name(jobs, node.job), mastered ? " - master" : ""), 36, y, size, open ? JOB_TEXT : JOB_TEXT_DIM)
 		y += line
 	}
-	if !has_description { return }
 	column := screen_width / 2 - 40
-	for name, i in description.allowed_houses {
+	for name, i in shown_houses {
 		open := house_available(book, tribe, name)
 		label := name
 		if index, found := find_house(houses, name); found && jobs.has_house_names && book.houses[index].has_name_text {
@@ -615,6 +685,12 @@ smoke_tutorial_jobs :: proc(viewer: ^Viewer) -> bool {
 	}
 	if sven < 0 || viewer_selected_settler(viewer) != sven { fmt.eprintln("SMOKE GAME jobs: Sven is not named and selected"); return false }
 	start_job := session.settlers[sven].jobs.job
+	sven_draw := -1
+	for draw, i in viewer.map_view.mission_creature_draws {
+		if draw.source == session.settlers[sven].source { sven_draw = i; break }
+	}
+	if sven_draw < 0 { fmt.eprintln("SMOKE GAME jobs: Sven has no draw"); return false }
+	start_animation := viewer.map_view.mission_creature_draws[sven_draw].animation
 	// Drive the keys as a player would: B opens Change Trade, Down moves to the
 	// huntsman, Enter chooses; E then finds no workplace for him.
 	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
@@ -626,10 +702,23 @@ smoke_tutorial_jobs :: proc(viewer: ^Viewer) -> bool {
 	viewer_jobs_step(viewer, 0, Job_Keys{choose = true})
 	viewer_jobs_step(viewer, 0, Job_Keys{workplace = true})
 	notice := string(jobs.notice[:jobs.notice_length])
-	fmt.printfln("SMOKE GAME jobs tutorial settlers=%d sven job=%d (%s) menu=%v options=%d huntsman at=%d now job=%d (%s) workplace menu=%v notice=%q forbidden jobs=%d",
+	// The huntsman type walks with a spear, the contractor with a hammer.
+	animation := viewer.map_view.mission_creature_draws[sven_draw].animation
+	fmt.printfln("SMOKE GAME jobs tutorial settlers=%d sven job=%d (%s) menu=%v options=%d huntsman at=%d now job=%d (%s) look animation %d -> %d workplace menu=%v notice=%q forbidden jobs=%d",
 		len(session.settlers), start_job, job_name(jobs, start_job), opened, options, huntsman,
-		session.settlers[sven].jobs.job, job_name(jobs, session.settlers[sven].jobs.job), jobs.menu, notice, session.report.forbidden_jobs)
-	return start_job == 55 && opened && huntsman >= 0 && session.settlers[sven].jobs.job == 56 && jobs.menu == .None
+		session.settlers[sven].jobs.job, job_name(jobs, session.settlers[sven].jobs.job), start_animation, animation, jobs.menu, notice, session.report.forbidden_jobs)
+	// Re-choosing his current trade leaves everything as it is.
+	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	viewer_jobs_step(viewer, 0, Job_Keys{choose = true})
+	kept := session.settlers[sven].jobs.job == 56 && jobs.menu == .None
+	// The chart takes Escape first and blocks the job keys while it is open.
+	viewer_jobs_step(viewer, 0, Job_Keys{chart = true})
+	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	chart_blocks := jobs.chart && jobs.menu == .None
+	escaped := viewer_jobs_take_escape(viewer) && !jobs.chart && !viewer_jobs_take_escape(viewer)
+	fmt.printfln("SMOKE GAME jobs tutorial current trade kept=%v chart blocks keys=%v escape closes chart=%v", kept, chart_blocks, escaped)
+	return start_job == 55 && opened && huntsman >= 0 && session.settlers[sven].jobs.job == 56 && jobs.menu == .None &&
+		animation != start_animation && kept && chart_blocks && escaped
 }
 
 // smoke_beginner_jobs runs the f_010 woodcutter trainee the script sets to work
@@ -736,7 +825,10 @@ draw_viewer_jobs :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 		text := job_text(buffer[:], "%s", string(jobs.notice[:jobs.notice_length]))
 		width := rl.MeasureText(text, JOB_PANEL_TEXT + 2)
 		x := (screen_width - width) / 2
-		rl.DrawRectangle(x - 12, 56, width + 24, JOB_PANEL_LINE + 12, JOB_PANEL_BACK)
-		rl.DrawText(text, x, 62, JOB_PANEL_TEXT + 2, JOB_TEXT_GOLD)
+		// Over the map the notice sits near the top; on the chart it takes the
+		// strip the chart keeps free at its foot.
+		top: i32 = jobs.chart ? screen_height - JOB_CHART_FOOT - 4 : 56
+		rl.DrawRectangle(x - 12, top, width + 24, JOB_PANEL_LINE + 12, JOB_PANEL_BACK)
+		rl.DrawText(text, x, top + 6, JOB_PANEL_TEXT + 2, JOB_TEXT_GOLD)
 	}
 }

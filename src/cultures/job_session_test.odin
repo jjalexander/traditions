@@ -83,14 +83,87 @@ job_session_seeds_settlers_workplaces_and_tribes_from_the_script :: proc(t: ^tes
 	testing.expect_value(t, session.report.ambiguous_cells, 1)
 	testing.expect_value(t, session.report.unmatched_cells, 1)
 	testing.expect_value(t, session.settlers[1].workplace, 0)
-	testing.expect_value(t, session.settlers[3].workplace, 1)
+	testing.expect_value(t, session.settlers[1].slot, Workplace_Slot.Worker)
 	testing.expect_value(t, session.workplaces[0].workers, 1)
+	// The woman sent to the joiner's tent is there as a visitor: she takes no
+	// place and does not work.
+	testing.expect_value(t, session.settlers[3].workplace, 1)
+	testing.expect_value(t, session.settlers[3].slot, Workplace_Slot.Visitor)
+	testing.expect_value(t, session.workplaces[1].workers, 0)
 
 	job_session_update(&session, 500)
 	testing.expect_value(t, session.settlers[1].jobs.job, 7)
-	testing.expect_value(t, session.last_event.kind, Education_Event.Certificate)
-	testing.expect_value(t, session.last_event.settler, 1)
+	testing.expect_value(t, len(session.events), 1)
+	testing.expect_value(t, session.events[0].kind, Education_Event.Certificate)
+	testing.expect_value(t, session.events[0].settler, 1)
 	testing.expect_value(t, session.settlers[3].jobs.experience, 0)
+	job_session_update(&session, 1)
+	testing.expect_value(t, len(session.events), 0)
+}
+
+@(test)
+job_session_seats_carriers_students_and_scripted_pairs :: proc(t: ^testing.T) {
+	fixture, fixture_error := build_rules_fixture()
+	defer destroy_job_fixture(&fixture)
+	testing.expect_value(t, fixture_error, Definition_Error.None)
+	lines := []Cif_Line{
+		{kind = 1, text = "Control"},
+		{kind = 2, text = "MapFile \"x.map\""},
+		{kind = 1, text = "StartUp"},
+		{kind = 2, text = "SetCreature 0 50 14 10 1"},
+		{kind = 2, text = "SetCreature 0 55 14 10 1"},
+		{kind = 2, text = "SetCreature 0 60 15 10 1"},
+		{kind = 2, text = "SetCreature 0 60 16 10 1"},
+		{kind = 2, text = "SetCreature 0 0 17 10 1"},
+		{kind = 2, text = "SetCreature 0 0 18 10 1"},
+		{kind = 2, text = "SetCreature 0 0 19 10 1"},
+		{kind = 2, text = "SetCreature 0 0 20 10 1"},
+		{kind = 2, text = "SetHouse 0 \"woodworker_tent\" 20 20 1"},
+		{kind = 2, text = "SetHouse 0 \"joiner_tent\" 22 20 1"},
+		{kind = 2, text = "SetHouse 0 \"school_house\" 24 20 1"},
+		{kind = 2, text = "SetCreatureWork 14 10 20 20"},
+		{kind = 2, text = "SetCreatureWork 15 10 22 20"},
+	}
+	mission_data := make_cif_text_fixture(lines)
+	defer delete(mission_data)
+	mission, mission_error := parse_mission(mission_data[:])
+	defer destroy_mission(&mission)
+	testing.expect_value(t, mission_error, Mission_Error.None)
+	session: Job_Session
+	error := begin_job_session(&session, &mission, &fixture.creatures, &fixture.houses, fixture.level_data[:], fixture.tribe_data[:])
+	defer destroy_job_session(&session)
+	testing.expect_value(t, error, Definition_Error.None)
+	testing.expect_value(t, len(session.settlers), 8)
+
+	// Two people share the cell; only the woodcutter trainee works in the tent.
+	testing.expect_value(t, session.report.ambiguous_cells, 0)
+	testing.expect_value(t, session.report.scripted_fitting, 2)
+	testing.expect_value(t, session.settlers[0].workplace, 0)
+	testing.expect_value(t, session.settlers[1].workplace, -1)
+	testing.expect_value(t, session.workplaces[0].workers, 1)
+
+	// The joiner's tent takes one carrier besides its worker.
+	testing.expect_value(t, session.settlers[2].slot, Workplace_Slot.Carrier)
+	testing.expect_value(t, session.workplaces[1].carriers, 1)
+	testing.expect_value(t, session.workplaces[1].workers, 0)
+	testing.expect_value(t, job_session_assign(&session, 3, 1), Assign_Result.Full)
+	testing.expect_value(t, job_session_assign(&session, 3, 0), Assign_Result.Wrong_Trade)
+	job_session_update(&session, 10)
+	testing.expect_value(t, session.settlers[2].jobs.experience, 10)
+	testing.expect_value(t, session.settlers[3].jobs.experience, 0)
+
+	// Three seats at school; a graduate leaves, which lets the next one in.
+	job_set_insert(&session.tribes[0].mastered, 16)
+	for settler in 4 ..= 6 { testing.expect_value(t, job_session_enroll(&session, settler, 2, 59), Assign_Result.Assigned) }
+	testing.expect_value(t, job_session_enroll(&session, 7, 2, 59), Assign_Result.Full)
+	testing.expect_value(t, session.workplaces[2].workers, 3)
+	job_session_update(&session, STUDY_SECONDS)
+	testing.expect_value(t, len(session.events), 3)
+	testing.expect_value(t, session.workplaces[2].workers, 0)
+	testing.expect_value(t, session.settlers[4].jobs.job, 16)
+	testing.expect_value(t, session.settlers[4].workplace, -1)
+	testing.expect_value(t, session.settlers[4].slot, Workplace_Slot.None)
+	testing.expect_value(t, job_session_enroll(&session, 7, 2, 59), Assign_Result.Assigned)
 }
 
 @(test)
