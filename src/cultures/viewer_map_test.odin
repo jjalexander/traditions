@@ -193,3 +193,41 @@ zoom_anchors_in_mission_layer_space :: proc(t: ^testing.T) {
 	// Two notches in and out must return to the starting zoom.
 	testing.expect(t, math.abs(camera.zoom - 1) < 0.0001)
 }
+
+@(test)
+landscape_instances_animate_out_of_step :: proc(t: ^testing.T) {
+	// Every instance of an element used to take its frame from the world clock alone, so
+	// copies animated in lockstep. Each placement now carries its own phase, derived from
+	// its own record so it stays stable across frames.
+	first := Landscape_Placement{x = 10, y = 20, name_id = 78}
+	same := first
+	testing.expect_value(t, landscape_instance_phase(&first, 6), landscape_instance_phase(&same, 6))
+
+	for i in 0 ..< 8 {
+		placement := Landscape_Placement{x = u16(10 + i), y = 20, name_id = 78}
+		phase := landscape_instance_phase(&placement, 6)
+		testing.expect(t, phase >= 0 && phase < 6)
+	}
+
+	// Neighbours in a real placement list must not all land on the same phase.
+	seen_phases := make([dynamic]bool, context.temp_allocator)
+	defer delete(seen_phases)
+	for _ in 0 ..< 6 {
+		append(&seen_phases, false)
+	}
+	for i in 0 ..< 24 {
+		placement := Landscape_Placement{x = u16(i), y = u16(i * 3 + 1), name_id = 78}
+		seen_phases[landscape_instance_phase(&placement, 6)] = true
+	}
+	used := 0
+	for seen in seen_phases {
+		if seen {
+			used += 1
+		}
+	}
+	testing.expect(t, used > 1)
+
+	// A single-frame element has no phase to give.
+	single := Landscape_Placement{x = 3, y = 4, name_id = 5}
+	testing.expect_value(t, landscape_instance_phase(&single, 1), 0)
+}

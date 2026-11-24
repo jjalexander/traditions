@@ -128,6 +128,10 @@ bound target, so the GUI and mission layers re-enter the frame layer through
 `resume_frame_target` after ending their own composition; without it their blits went to
 the window and the frame-layer blit covered them with the clear colour.
 
+Landscape animation uses the 71 ms frame clock plus a per-placement phase
+(`landscape_instance_phase`, derived from the placement's cell and name id): driving every
+copy from the clock alone made all instances of an element animate in lockstep.
+
 Mission sprites are packed into shared pages (`MAP_SPRITE_PAGE_SIZE`, 1 px transparent
 pad, `.POINT` sampling) instead of one texture per sprite frame: a texture per sprite made
 raylib flush its batch on nearly every world draw. On Heirs of Vinland the session holds

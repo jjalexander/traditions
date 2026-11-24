@@ -997,6 +997,16 @@ landscape_animation_frame :: proc(time: f64) -> int {
 	return int(time / ANIMATION_FRAME_SECONDS)
 }
 
+// landscape_instance_phase gives every placement its own animation phase. Driving all
+// instances from the world clock alone made every copy of an element animate in lockstep,
+// which no authored landscape does: each object starts at its own point in the cycle. The
+// phase comes from the placement's own data, so it is stable across frames and sessions.
+landscape_instance_phase :: proc(placement: ^Landscape_Placement, elements: int) -> int {
+	if elements <= 1 { return 0 }
+	mixed := (int(placement.x) * 73856093) ~ (int(placement.y) * 19349663) ~ (int(placement.name_id) * 83492791)
+	return ((mixed % elements) + elements) % elements
+}
+
 // landscape_frame selects the sprite for one element, wrapping modulo the
 // element's declared frame count. Elements without frames keep their first bob.
 landscape_frame :: proc(animation_frame, first_bob, elements: int) -> int {
@@ -1149,8 +1159,9 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	   position.y < -350 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 350 * camera.zoom {
 		return
 	}
-	frame := landscape_frame(frame_clock, element.first_bob, element.elements)
-	shadow_frame := landscape_frame(frame_clock, element.first_shadow_bob, element.elements)
+	phase := landscape_instance_phase(placement, element.elements)
+	frame := landscape_frame(frame_clock + phase, element.first_bob, element.elements)
+	shadow_frame := landscape_frame(frame_clock + phase, element.first_shadow_bob, element.elements)
 	if landscape_shadow_available(element.masked_library, landscape_shadow_sprites(view, assets, element_index)) {
 		cached_shadow, shadow_ok := landscape_texture(view, assets, element_index, shadow_frame, true)
 		if shadow_ok {
