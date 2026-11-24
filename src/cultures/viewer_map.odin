@@ -433,6 +433,9 @@ Mission_Creature_Draw :: struct {
 	frame:     int,
 	x, y:      int,
 	remap:     string,
+	// source indexes mission.creatures: unresolved placements are skipped, so the
+	// draw index alone does not name the script entry.
+	source:    int,
 }
 
 // A mission script sits beside its map: data_m/c1_01.map -> data_m/c1_01_a.cif.
@@ -530,7 +533,7 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 	}
 	view.walks = walks
 	view.has_walks = true
-	for creature in view.mission.creatures {
+	for creature, source in view.mission.creatures {
 		type_index, type_ok := mission_creature_type_index(&view.creature_set, creature.creature_type)
 		creature_type: ^Creature_Type
 		if type_ok { creature_type, type_ok = find_creature_type(&view.creature_set, type_index) }
@@ -544,6 +547,7 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 			x = creature.x,
 			y = creature.y,
 			remap = creature_type.remap_name,
+			source = source,
 		})
 	}
 }

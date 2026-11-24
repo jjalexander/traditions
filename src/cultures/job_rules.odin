@@ -223,6 +223,22 @@ settler_may_learn :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler
 	return opened
 }
 
+// tribe_trade_open: the trade is open to the tribe, either from the start or
+// because the tribe has a master of the job that allows it. The technology
+// chart lights these [M 14.2.10].
+tribe_trade_open :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, trainee: int) -> bool {
+	if !tribe_permits_job(book, tribe, trainee) { return false }
+	if civilian, ok := job_type_for(book, CIVILIAN_JOB); ok && contains_job(civilian.allows[:], trainee) { return true }
+	for word, w in tribe.mastered.bits {
+		if word == 0 { continue }
+		for bit in 0 ..< 64 {
+			if word & (u64(1) << uint(bit)) == 0 { continue }
+			if master, master_ok := job_type_for(book, w * 64 + bit); master_ok && contains_job(master.allows[:], trainee) { return true }
+		}
+	}
+	return false
+}
+
 // job_trade_order lists trainee jobs in technology-tree order: the civilian's
 // trades in file order, each followed by the trades its master allows, so an
 // advanced trade sits below the one it builds on [M 14.4.7.6].

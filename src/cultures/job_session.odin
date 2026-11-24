@@ -34,6 +34,10 @@ Job_Settler :: struct {
 	x, y:      int,
 	jobs:      Settler_Jobs,
 	workplace: int,
+	// SetCreatureName <x> <y> <id> names the person by a row of the mission's
+	// text file.
+	name_text: int,
+	has_name:  bool,
 }
 
 Job_Workplace :: struct {
@@ -188,6 +192,22 @@ read_job_commands :: proc(session: ^Job_Session, mission: ^Mission_Definition) {
 @(private = "file")
 read_scripted_work :: proc(session: ^Job_Session, mission: ^Mission_Definition) {
 	startup_commands(mission, proc(session: ^Job_Session, tokens: []string) {
+		if entry_name_equal(tokens[0], "SetCreatureName") {
+			if len(tokens) != 4 { return }
+			x, x_ok := mission_int(tokens[1])
+			y, y_ok := mission_int(tokens[2])
+			id, id_ok := mission_int(tokens[3])
+			if !x_ok || !y_ok || !id_ok || id < 0 { return }
+			named, people := -1, 0
+			for settler, i in session.settlers {
+				if settler.x == x && settler.y == y { named = i; people += 1 }
+			}
+			if people == 1 {
+				session.settlers[named].name_text = id
+				session.settlers[named].has_name = true
+			}
+			return
+		}
 		if !entry_name_equal(tokens[0], "SetCreatureWork") { return }
 		session.report.scripted_work += 1
 		cells: [4]int

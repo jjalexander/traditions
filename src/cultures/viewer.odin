@@ -58,6 +58,8 @@ Viewer :: struct {
 	game_map: string,
 	// selected_creature indexes mission_creature_draws; -1 means nothing is selected.
 	selected_creature: int,
+	// The started mission's job session and its panels (viewer_jobs.odin).
+	jobs: Job_View,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -317,6 +319,7 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 			map_sprite_pages_seal(&viewer.map_view)
 			viewer.loading = false
 			viewer.mode = .Game
+			begin_viewer_jobs(viewer)
 			return
 		}
 		index := viewer.loading_index
@@ -386,6 +389,7 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 	// run.
 	delete(viewer.game_map)
 	viewer.game_map = strings.clone(map_name)
+	viewer.selected_creature = -1
 	viewer.loading = true
 	viewer.loading_phase = 0
 	viewer.loading_index = 0
@@ -418,6 +422,8 @@ viewer_start_selected_map :: proc(viewer: ^Viewer) -> bool {
 }
 
 viewer_reload_map :: proc(viewer: ^Viewer) {
+	// The job session borrows the view's creature and house tables.
+	end_viewer_jobs(viewer)
 	if viewer.map_loaded {
 		destroy_map_view(&viewer.map_view)
 		viewer.map_loaded = false
@@ -928,11 +934,13 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	// (one screen back) and the window is closed with its own close control.
 	rl.SetExitKey(.KEY_NULL)
 
-	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus}
+	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus, selected_creature = -1}
 	defer delete(viewer.maps)
 	defer if viewer.sprites_loaded { destroy_sprite_view(&viewer.sprites) }
 	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
 	defer if viewer.map_loaded { destroy_map_view(&viewer.map_view) }
+	// Deferred after the map view, so it runs first: the session borrows the view.
+	defer destroy_viewer_jobs(&viewer)
 	defer if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
 	defer if viewer.frame_layer.id != 0 { rl.UnloadRenderTexture(viewer.frame_layer) }
 	defer {
@@ -1058,6 +1066,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				os.make_directory_all("test-tmp")
 				rl.TakeScreenshot("test-tmp/game-start.png")
 				fmt.printfln("SMOKE GAME map=%s houses=%d creatures=%d start_seconds=%.2f", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws), rl.GetTime() - viewer.gui.pending_start_timer)
+				if !smoke_tutorial_jobs(&viewer) { rl.CloseWindow(); os.exit(2) }
 				// Back to the Tutorial list for the click checks.
 				viewer_set_mode(&viewer, .GUI)
 				if !gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN) { rl.CloseWindow(); os.exit(2) }
@@ -1104,6 +1113,16 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				}
 				viewer_finish_loading(&viewer)
 				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
+				if !smoke_beginner_jobs(&viewer) { rl.CloseWindow(); os.exit(2) }
+				// Capture the new master's job panel with his Change Trade list, and the
+				// technology chart, at the window size.
+				if !smoke_select_settler(&viewer, 235, 154) { rl.CloseWindow(); os.exit(2) }
+				view_width, view_height := game_view_size(&viewer)
+				viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, 235, 154), viewer.camera.zoom, view_width, view_height)
+				os.make_directory_all("test-tmp")
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs.png", rl.GetScreenWidth(), rl.GetScreenHeight(), true, false)
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-chart.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, true)
+				viewer.selected_creature = -1
 				viewer_set_mode(&viewer, .GUI)
 			case 5:
 				viewer.gui.filter = .Freeplay
@@ -1236,6 +1255,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		if viewer.loading { viewer_load_creature_batch(&viewer, viewer.load_batch) }
 		delta := min(rl.GetFrameTime(), f32(0.1))
 		viewer_update(&viewer, delta)
+		viewer_jobs_frame(&viewer, delta)
 		rl.BeginDrawing()
 		frame_begin(&viewer)
 		if viewer.extracting {
@@ -1269,6 +1289,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				rl.ClearBackground(rl.Color{12, 16, 18, 255})
 				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 				draw_mission_selection(&viewer)
+				draw_job_markers(&viewer)
 				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
 				// Flush raylib's queued sprite geometry into the mission layer before it is
@@ -1281,6 +1302,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				fit := aspect_cover_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
 				source := rl.Rectangle{0, 0, f32(view_width), -f32(view_height)}
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
+				draw_viewer_jobs(&viewer, rl.GetScreenWidth(), rl.GetScreenHeight())
 			} else {
 				rl.DrawText("No mission map is loaded.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)
 			}
@@ -1317,7 +1339,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			draw_gui_view(&viewer.gui, &viewer.assets)
 		}
 		// Viewer chrome belongs to the inspection modes; the game presentation
-		// (menus and mission) is drawn without any overlay text. The frame-rate HUD is
+		// (menus and mission) carries no inspector text. The mission's only overlay is
+		// the job panels, drawn above with the selected settler. The frame-rate HUD is
 		// the only always-on readout and never appears in captures.
 		if smoke == .None {
 			inspector := viewer.mode == .Map || viewer.mode == .Sprites || (viewer.mode == .GUI && !viewer.gui.focused)
