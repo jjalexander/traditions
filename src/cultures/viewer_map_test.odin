@@ -346,3 +346,72 @@ creature_picking_finds_the_sprite_under_the_pointer :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	testing.expect_value(t, index, 2)
 }
+
+@(test)
+walk_directions_follow_the_declared_animation_order :: proc(t: ^testing.T) {
+	// WalkAnimation declares East, South-East, South-West, West, North-West, North-East, and
+	// the vertical pair is north then south.
+	walk := Walk_Type{
+		horizontal = [6]string{"E", "SE", "SW", "W", "NW", "NE"},
+		vertical   = [2]string{"N", "S"},
+	}
+	cases := [8][3]f32{
+		{1, 0, 0},      // east
+		{1, 1, 0},      // south-east (screen down is +y)
+		{0, 1, 0},      // south
+		{-1, 1, 0},     // south-west
+		{-1, 0, 0},     // west
+		{-1, -1, 0},    // north-west
+		{0, -1, 0},     // north
+		{1, -1, 0},     // north-east
+	}
+	expected := [8]string{"E", "SE", "S", "SW", "W", "NW", "N", "NE"}
+	for entry, i in cases {
+		name, ok := walk_direction_animation(&walk, entry[0], entry[1])
+		testing.expect(t, ok)
+		testing.expect_value(t, name, expected[i])
+	}
+
+	// A direction the walk table leaves empty is unresolved instead of substituted.
+	partial := Walk_Type{horizontal = [6]string{"E", "", "", "", "", ""}, vertical = [2]string{"", "S"}}
+	_, north_ok := walk_direction_animation(&partial, 0, -1)
+	testing.expect(t, !north_ok)
+}
+
+@(test)
+walk_speed_comes_from_the_declared_value :: proc(t: ^testing.T) {
+	walk := Walk_Type{walk_speed = 24, has_walk_speed = true}
+	// 24 eighth-pixel units per animation frame at the installation's 71 ms frame clock.
+	expected := f32(24) / WALK_SPEED_UNITS_PER_PIXEL / f32(ANIMATION_FRAME_SECONDS)
+	testing.expect(t, math.abs(walk_speed_pixels_per_second(&walk) - expected) < 0.001)
+	// A walk table without the field, or with zero, does not move anything.
+	testing.expect_value(t, walk_speed_pixels_per_second(&Walk_Type{}), f32(0))
+	testing.expect_value(t, walk_speed_pixels_per_second(&Walk_Type{walk_speed = 0, has_walk_speed = true}), f32(0))
+	testing.expect_value(t, walk_speed_pixels_per_second(nil), f32(0))
+}
+
+@(test)
+move_order_interpolates_and_reports_ticks :: proc(t: ^testing.T) {
+	move := Mission_Move{
+		active = true,
+		from_x = 100, from_y = 200,
+		to_x = 300, to_y = 200,
+		duration = 2,
+	}
+	x, y := mission_move_position(&move)
+	testing.expect_value(t, x, f32(100))
+	testing.expect_value(t, y, f32(200))
+	move.elapsed = 1
+	x, y = mission_move_position(&move)
+	testing.expect_value(t, x, f32(200))
+	testing.expect_value(t, y, f32(200))
+	move.elapsed = 5
+	x, y = mission_move_position(&move)
+	testing.expect_value(t, x, f32(300))
+	testing.expect_value(t, y, f32(200))
+
+	// Ticks use the same frame clock the walk animation advances on.
+	speed := f32(24) / WALK_SPEED_UNITS_PER_PIXEL / f32(ANIMATION_FRAME_SECONDS)
+	testing.expect_value(t, mission_move_ticks(200, speed), int(math.ceil(200 / speed / f32(ANIMATION_FRAME_SECONDS))))
+	testing.expect_value(t, mission_move_ticks(200, 0), 0)
+}

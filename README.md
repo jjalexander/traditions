@@ -25,10 +25,17 @@ odin test src/cultures
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --gui-all-screens # full GUI inspector
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --vsync           # tear-free presentation (VSync is off by default)
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --smoke-test menus     # Main -> Singleplayer -> Tutorial -> back
+./bin/traditions.exe --game "D:/GOG Games/Cultures" --smoke-test game      # mission: select a creature, order it to walk
 
 ```
 
 
+
+In a mission: double-click a scenario row to start it, **left-click a creature to
+select it** (empty ground clears the selection), **right-click a cell to send it
+there**, WASD or right-drag to pan, the wheel to zoom, Home to recentre and Escape
+to go back a screen. The selection ring, the walk animation and its facing all
+come from the mission layer, not from window coordinates.
 
 See `docs/ODIN_FOUNDATION.md` for architecture, viewer controls, and
 

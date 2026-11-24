@@ -128,6 +128,23 @@ bound target, so the GUI and mission layers re-enter the frame layer through
 `resume_frame_target` after ending their own composition; without it their blits went to
 the window and the frame-layer blit covered them with the clear colour.
 
+A mission is playable in the narrowest sense that matters: one creature can be selected and
+sent to a cell. Picking maps the window pointer back into mission-layer space
+(`game_pointer_to_layer`), names the cell under it (`map_cell_at_layer`) and takes the
+front-most sprite at that point (`mission_creature_at`, measured against the sprite's
+hotspot rect). The selection marker is our own shadowed ground ellipse drawn between
+terrain and world, so it never covers the sprite.
+
+A move order is a straight line: `viewer_order_move` reads the travel direction, resolves the
+matching animation through the walk table's authored order (East, South-East, South-West,
+West, North-West, North-East; vertical is north then south), and takes the speed from the
+same table's `WalkSpeed`. `walk_speed_pixels_per_second` converts that value at the
+installation's 71 ms animation frame clock, with `WALK_SPEED_UNITS_PER_PIXEL` (eighth-pixel
+units) kept as a single named conversion because the unit itself is our reading of the
+authored number. Positions interpolate in world space with a sub-cell offset on the draw, so
+framing, depth order and the selection ring all follow the creature while it walks; arrival
+snaps it into the target cell and restores the stand animation.
+
 Visibility tests are viewport-relative (`map_triangle_visible`, the landscape item cull):
 the `MAP_VIEW_OFFSET_Y` strip belongs to positioning, and testing against it culled every
 triangle and sprite in the top rows of the mission layer, which showed as a blank band
@@ -180,6 +197,20 @@ to `<map>.cif`, because tutorial missions ship without the `_a` suffix. A tutori
 whose map is not installed (i_002/i_004 here) reports it in a notice instead of
 leaving the menu. `--smoke-test game` walks the real path (Tutorial screen, first
 row, start request, Escape back) and prints the map and object counts.
+
+`--smoke-test game` also exercises the order loop on the heavy beginner map. It selects the
+first drawable creature inside the view and captures `test-tmp/game-select.png`, sends it four
+cells left and three up, prints
+
+`SMOKE GAME order creature=0 from=254,214 target=250,211 speed=42.3 ticks=40 frames=12 animation=BaseCharacter_walk_Infantry_NW`
+
+steps the move on a fixed 71 ms delta while capturing `test-tmp/game-order-before.png`,
+`game-order-walk.png` and `game-order-after.png`, and finishes with
+`SMOKE GAME order landed screen=162,273` and
+`SMOKE GAME order arrived=true steps=40 at=250,211 offset=0.0,0.0 stand_restored=true`.
+A run that ends anywhere but the target cell exits 2. The three captures are the visual
+evidence: the ring follows the creature, the walk frame differs from the stand frame, and the
+landing frame shows the creature standing in the target cell.
 
 The focused mode is a working menu flow: clicks act through the action ids the
 controls declare (Main `101` -> Singleplayer; Singleplayer `108` -> Tutorial and

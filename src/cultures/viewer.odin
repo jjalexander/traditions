@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:strings"
 import rl "vendor:raylib"
@@ -58,6 +59,7 @@ Viewer :: struct {
 	game_map: string,
 	// selected_creature indexes mission_creature_draws; -1 means nothing is selected.
 	selected_creature: int,
+	move: Mission_Move,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -603,6 +605,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			map_width, map_height := map_world_size(&viewer.map_view)
 			map_clamp_camera(&viewer.camera, view_width, view_height, map_width, map_height)
 		}
+		if viewer.mode == .Game && viewer.move.active { viewer_update_move(viewer, delta) }
 		if viewer.mode == .Game && rl.IsMouseButtonPressed(.LEFT) {
 			// Selection picks through the mission layer, the same space the zoom anchors on.
 			view_width, view_height := game_view_size(viewer)
@@ -616,6 +619,16 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			} else {
 				viewer.selected_creature = -1
 			}
+		}
+		if viewer.mode == .Game && rl.IsMouseButtonPressed(.RIGHT) && viewer.selected_creature >= 0 {
+			view_width, view_height := game_view_size(viewer)
+			layer := game_pointer_to_layer(
+				rl.GetMousePosition(),
+				int(rl.GetScreenWidth()), int(rl.GetScreenHeight()),
+				view_width, view_height,
+			)
+			target_x, target_y := map_cell_at_layer(layer, &viewer.camera)
+			_ = viewer_order_move(viewer, target_x, target_y)
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		// Panning and zooming stop at the map edge instead of revealing empty background.
@@ -796,14 +809,89 @@ draw_mission_selection :: proc(viewer: ^Viewer) {
 	index := viewer.selected_creature
 	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return }
 	draw := viewer.map_view.mission_creature_draws[index]
-	cell := map_cell_world(&viewer.map_view, draw.x, draw.y)
-	centre := map_screen_point(cell, &viewer.camera)
+	world_x, world_y := creature_world_position(&viewer.map_view, draw)
+	centre := rl.Vector2{
+		world_x * viewer.camera.zoom + viewer.camera.x,
+		world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y,
+	}
 	zoom := viewer.camera.zoom
 	radius_x := f32(TERRAIN_HALF_WIDTH) * zoom
 	radius_y := f32(TERRAIN_HALF_HEIGHT) * 0.6 * zoom
 	// A dark ring under the light one keeps the marker readable over grass, sand and snow.
 	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x, radius_y, SELECTION_RING_SHADOW)
 	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x - zoom, radius_y - zoom * 0.5, SELECTION_RING_COLOR)
+}
+
+// viewer_order_move sends the selected creature to a cell in a straight line, using the
+// declared walk speed and the declared animation for the travel direction.
+viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
+	index := viewer.selected_creature
+	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return false }
+	draw := &viewer.map_view.mission_creature_draws[index]
+	from_x, from_y := creature_world_position(&viewer.map_view, draw^)
+	target := map_cell_world(&viewer.map_view, cell_x, cell_y)
+	to_x, to_y := f32(target.x), f32(target.y)
+	distance := math.sqrt((to_x - from_x) * (to_x - from_x) + (to_y - from_y) * (to_y - from_y))
+	if distance < 1 { return false }
+	walk, has_walk := find_walk_type(&viewer.map_view.walks, draw.walk_type)
+	speed := walk_speed_pixels_per_second(has_walk ? walk : nil)
+	if speed <= 0 { return false }
+	animation_index, animation_ok := creature_walk_animation(&viewer.map_view.animations, &viewer.map_view.walks, draw.walk_type, to_x - from_x, to_y - from_y)
+	move := Mission_Move{
+		active = true,
+		draw_index = index,
+		from_x = from_x, from_y = from_y,
+		to_x = to_x, to_y = to_y,
+		speed = speed,
+		duration = distance / speed,
+		ticks = mission_move_ticks(distance, speed),
+		stand_animation = draw.animation,
+		stand_frame = draw.frame,
+		to_cell_x = cell_x, to_cell_y = cell_y,
+	}
+	if animation_ok {
+		animation := &viewer.map_view.animations.animations[animation_index]
+		move.walk_animation = animation_index
+		move.walk_bob_offset = animation.bob_offset
+		move.walk_frames = len(animation.bobs)
+		draw.animation = animation_index
+		draw.frame = animation.bob_offset + animation.bobs[0]
+	}
+	viewer.move = move
+	return true
+}
+
+// viewer_update_move advances the straight-line order and lands the creature in its target
+// cell, restoring the stand animation on arrival.
+viewer_update_move :: proc(viewer: ^Viewer, delta: f32) {
+	move := &viewer.move
+	if !move.active { return }
+	index := move.draw_index
+	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) {
+		move.active = false
+		return
+	}
+	move.elapsed += delta
+	draw := &viewer.map_view.mission_creature_draws[index]
+	world_x, world_y := mission_move_position(move)
+	anchor := map_cell_world(&viewer.map_view, draw.x, draw.y)
+	draw.offset_x = world_x - f32(anchor.x)
+	draw.offset_y = world_y - f32(anchor.y)
+	if move.walk_frames > 0 {
+		animation := &viewer.map_view.animations.animations[move.walk_animation]
+		frame_index := int(move.elapsed / f32(ANIMATION_FRAME_SECONDS)) % move.walk_frames
+		draw.frame = move.walk_bob_offset + animation.bobs[frame_index]
+	}
+	if move.elapsed >= move.duration {
+		draw.x = move.to_cell_x
+		draw.y = move.to_cell_y
+		draw.offset_x = 0
+		draw.offset_y = 0
+		draw.animation = move.stand_animation
+		draw.frame = move.stand_frame
+		move.active = false
+		move.arrived = true
+	}
 }
 
 // capture_mission_layer renders the mission exactly as the game does and writes it to disk,
@@ -1159,6 +1247,65 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						viewer.selected_creature = mission_drawable_creature_in_view(&viewer.map_view, &viewer.assets, &viewer.camera, select_width, select_height)
 						capture_mission_layer(&viewer, "test-tmp/game-select.png")
 						fmt.printfln("SMOKE GAME select creature=%d of %d", viewer.selected_creature, len(viewer.map_view.mission_creature_draws))
+						if viewer.selected_creature >= 0 {
+							// The order runs on the same update path the game uses, stepped with
+							// a fixed delta so the result does not depend on wall-clock time.
+							capture_mission_layer(&viewer, "test-tmp/game-order-before.png")
+							ordered := viewer.map_view.mission_creature_draws[viewer.selected_creature]
+							// Walk away from the settlement so the order is visible against open ground.
+							target_x, target_y := ordered.x - 4, ordered.y - 3
+							if viewer_order_move(&viewer, target_x, target_y) {
+								fmt.printfln(
+									"SMOKE GAME order creature=%d from=%d,%d target=%d,%d speed=%.1f ticks=%d frames=%d animation=%s",
+									viewer.selected_creature, ordered.x, ordered.y, target_x, target_y,
+									viewer.move.speed, viewer.move.ticks, viewer.move.walk_frames,
+									viewer.map_view.animations.animations[viewer.move.walk_animation].name,
+								)
+								step := f32(ANIMATION_FRAME_SECONDS)
+								walk_captured := false
+								steps := 0
+								for viewer.move.active && steps < 4000 {
+									viewer_update_move(&viewer, step)
+									steps += 1
+									if !walk_captured && f32(steps) * step >= viewer.move.duration * 0.5 {
+										walking := viewer.map_view.mission_creature_draws[viewer.selected_creature]
+										_, texture_ok := creature_texture(&viewer.map_view, &viewer.assets, viewer.selected_creature, walking.frame, false)
+										world_x, world_y := creature_world_position(&viewer.map_view, walking)
+										fmt.printfln(
+											"SMOKE GAME walk frame=%d bob_offset=%d frames=%d texture_ok=%v unresolved_frames=%d at=%.0f,%.0f screen=%.0f,%.0f",
+											walking.frame, viewer.move.walk_bob_offset, viewer.move.walk_frames, texture_ok,
+											viewer.map_view.unresolved_frames, world_x, world_y,
+											world_x * viewer.camera.zoom + viewer.camera.x,
+											world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y,
+										)
+										capture_mission_layer(&viewer, "test-tmp/game-order-walk.png")
+										walk_captured = true
+									}
+								}
+								arrived := viewer.map_view.mission_creature_draws[viewer.selected_creature]
+								world_x, world_y := creature_world_position(&viewer.map_view, arrived)
+								fmt.printfln(
+									"SMOKE GAME order landed screen=%.0f,%.0f",
+									world_x * viewer.camera.zoom + viewer.camera.x,
+									world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y,
+								)
+								fmt.printfln(
+									"SMOKE GAME order arrived=%v steps=%d at=%d,%d offset=%.1f,%.1f stand_restored=%v",
+									viewer.move.arrived, steps, arrived.x, arrived.y, arrived.offset_x, arrived.offset_y,
+									arrived.animation == viewer.move.stand_animation,
+								)
+								capture_mission_layer(&viewer, "test-tmp/game-order-after.png")
+								if !viewer.move.arrived || arrived.x != target_x || arrived.y != target_y {
+									fmt.eprintfln("SMOKE GAME order did not land in the target cell")
+									rl.CloseWindow()
+									os.exit(2)
+								}
+							} else {
+								fmt.eprintfln("SMOKE GAME could not order creature %d", viewer.selected_creature)
+								rl.CloseWindow()
+								os.exit(2)
+							}
+						}
 						row_min, row_max := visible_row_band(&viewer.camera)
 						first := world_draw_lower_row(viewer.map_view.world_draws[:], row_min)
 						rl.TakeScreenshot("test-tmp/heavy-map.png")

@@ -432,7 +432,53 @@ Mission_Creature_Draw :: struct {
 	animation: int,
 	frame:     int,
 	x, y:      int,
+	// Sub-cell world offset, used while a creature walks between cells. Zero means the
+	// creature stands in the middle of its cell.
+	offset_x:  f32,
+	offset_y:  f32,
+	walk_type: string,
 	remap:     string,
+}
+
+// Mission_Move is the single straight-line order the session supports. It keeps the stand
+// animation so the creature returns to it on arrival.
+Mission_Move :: struct {
+	active:          bool,
+	draw_index:      int,
+	from_x, from_y:  f32,
+	to_x, to_y:      f32,
+	elapsed:         f32,
+	duration:        f32,
+	speed:           f32,
+	walk_animation:   int,
+	walk_bob_offset:  int,
+	walk_frames:      int,
+	stand_animation:  int,
+	stand_frame:      int,
+	to_cell_x:        int,
+	to_cell_y:        int,
+	ticks:            int,
+	arrived:          bool,
+}
+
+// creature_world_position resolves a draw to world space, including a walk offset.
+creature_world_position :: proc(view: ^Map_View, draw: Mission_Creature_Draw) -> (x, y: f32) {
+	cell := map_cell_world(view, draw.x, draw.y)
+	return f32(cell.x) + draw.offset_x, f32(cell.y) + draw.offset_y
+}
+
+// mission_move_position is the straight-line position at the move's current progress.
+mission_move_position :: proc(move: ^Mission_Move) -> (x, y: f32) {
+	if move.duration <= 0 { return move.to_x, move.to_y }
+	fraction := clamp(move.elapsed / move.duration, 0, 1)
+	return move.from_x + (move.to_x - move.from_x) * fraction, move.from_y + (move.to_y - move.from_y) * fraction
+}
+
+// mission_move_ticks converts a distance and speed into animation ticks, so a deterministic
+// run can report arrival in the same unit the walk animation uses.
+mission_move_ticks :: proc(distance, speed: f32) -> int {
+	if speed <= 0 { return 0 }
+	return int(math.ceil(distance / speed / f32(ANIMATION_FRAME_SECONDS)))
 }
 
 // A mission script sits beside its map: data_m/c1_01.map -> data_m/c1_01_a.cif.
@@ -543,6 +589,7 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 			frame = animation.bob_offset + animation.bobs[0],
 			x = creature.x,
 			y = creature.y,
+			walk_type = creature_type.walk_type,
 			remap = creature_type.remap_name,
 		})
 	}
@@ -669,8 +716,8 @@ mission_first_drawable_creature :: proc(view: ^Map_View, assets: ^Render_Assets)
 mission_drawable_creature_in_view :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, view_width, view_height: int) -> int {
 	for draw, index in view.mission_creature_draws {
 		if _, ok := creature_texture(view, assets, index, draw.frame, false); !ok { continue }
-		cell := map_cell_world(view, draw.x, draw.y)
-		position := map_screen_point(cell, camera)
+		world_x, world_y := creature_world_position(view, draw)
+		position := rl.Vector2{world_x * camera.zoom + camera.x, world_y * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
 		if position.x < 0 || position.x > f32(view_width) || position.y < 0 || position.y > f32(view_height) { continue }
 		return index
 	}
@@ -695,10 +742,10 @@ mission_creature_at :: proc(view: ^Map_View, layer: rl.Vector2, camera: ^Map_Cam
 		if !cached || texture_index < 0 || texture_index >= len(view.textures) { continue }
 		entry := &view.textures[texture_index]
 		if entry.width <= 0 || entry.height <= 0 { continue }
-		cell := map_cell_world(view, draw.x, draw.y)
+		world_x, world_y := creature_world_position(view, draw)
 		position := rl.Vector2{
-			f32(cell.x) * camera.zoom + camera.x,
-			f32(cell.y) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y,
+			world_x * camera.zoom + camera.x,
+			world_y * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y,
 		}
 		if rl.CheckCollisionPointRec(layer, mission_creature_rect(entry, position, camera.zoom)) {
 			return draw_index, true
@@ -1330,7 +1377,8 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index: int) {
 	draw := view.mission_creature_draws[index]
 	cell := map_cell_world(view, draw.x, draw.y)
-	position := rl.Vector2{f32(cell.x) * camera.zoom + camera.x, f32(cell.y) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
+	world_x, world_y := creature_world_position(view, draw)
+	position := rl.Vector2{world_x * camera.zoom + camera.x, world_y * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
 	if position.x < -200 * camera.zoom || position.x > f32(rl.GetScreenWidth()) + 200 * camera.zoom ||
 	   position.y < -200 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 200 * camera.zoom {
 		return

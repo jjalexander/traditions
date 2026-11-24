@@ -1,5 +1,7 @@
 package cultures
 
+import "core:math"
+import "core:strconv"
 import "core:strings"
 
 // Creature descriptions (`z_creature_descriptions.cif`) index creature types by
@@ -100,9 +102,14 @@ mission_creature_type_index :: proc(id: int, declared_types: int) -> (index: int
 // ordered N, S. A static preview therefore asks the walk style for an animation
 // instead of guessing a name suffix.
 Walk_Type :: struct {
-	name:       string,
-	horizontal: [6]string,
-	vertical:   [2]string,
+	name:          string,
+	horizontal:    [6]string,
+	vertical:      [2]string,
+	// Declared by the walk table itself; the mission reads WalkSpeed to move a creature and
+	// TurnSpeed stays unmodelled until turning exists.
+	walk_speed:     int,
+	has_walk_speed: bool,
+	turn_speed:     int,
 }
 
 Walk_Set :: struct {
@@ -137,6 +144,7 @@ parse_walk_data :: proc(data: []u8, allocator := context.allocator) -> (Walk_Set
 	}
 	for &section in set.definition.sections {
 		if section.kind != "WalkDataType" { continue }
+
 		walk: Walk_Type
 		name_args, name_ok := definition_arguments(&section, "Name")
 		if !name_ok || len(name_args) != 1 || name_args[0] == "" { return Walk_Set{}, .Invalid_Field }
@@ -150,6 +158,17 @@ parse_walk_data :: proc(data: []u8, allocator := context.allocator) -> (Walk_Set
 			case "WalkVerticalAnimation":
 				if len(field.args) != 2 { return Walk_Set{}, .Invalid_Field }
 				for text, i in field.args { walk.vertical[i] = text }
+			case "WalkSpeed":
+				if len(field.args) != 1 { return Walk_Set{}, .Invalid_Field }
+				speed, speed_ok := strconv.parse_int(field.args[0])
+				if !speed_ok || speed < 0 { return Walk_Set{}, .Invalid_Field }
+				walk.walk_speed = speed
+				walk.has_walk_speed = true
+			case "TurnSpeed":
+				if len(field.args) != 1 { return Walk_Set{}, .Invalid_Field }
+				turn, turn_ok := strconv.parse_int(field.args[0])
+				if !turn_ok || turn < 0 { return Walk_Set{}, .Invalid_Field }
+				walk.turn_speed = turn
 			case "WalkAnimation6", "WalkAnimation8":
 				return Walk_Set{}, .Invalid_Field
 			}
@@ -171,6 +190,56 @@ walk_preview_animation :: proc(walk: ^Walk_Type) -> (string, bool) {
 	for name in walk.horizontal { if name != "" { return name, true } }
 	for name in walk.vertical { if name != "" { return name, true } }
 	return "", false
+}
+
+// WalkAnimation declares six horizontal directions in this order; the two vertical ones are
+// north then south. The mapping is authored order, not a guess.
+WALK_HORIZONTAL_ORDER :: [6]string{"East", "South-East", "South-West", "West", "North-West", "North-East"}
+
+// walk_direction_animation picks the declared animation for a travel direction in screen
+// space (x right, y down). Entries that are empty stay unresolved rather than substituted.
+walk_direction_animation :: proc(walk: ^Walk_Type, dx, dy: f32) -> (string, bool) {
+	name := ""
+	angle := math.atan2(dy, dx) * 180 / math.PI
+	switch {
+	case angle >= -22.5 && angle < 22.5: name = walk.horizontal[0]
+	case angle >= 22.5 && angle < 67.5: name = walk.horizontal[1]
+	case angle >= 67.5 && angle < 112.5: name = walk.vertical[1]
+	case angle >= 112.5 && angle < 157.5: name = walk.horizontal[2]
+	case angle >= 157.5 || angle < -157.5: name = walk.horizontal[3]
+	case angle >= -157.5 && angle < -112.5: name = walk.horizontal[4]
+	case angle >= -112.5 && angle < -67.5: name = walk.vertical[0]
+	case angle >= -67.5 && angle < -22.5: name = walk.horizontal[5]
+	}
+	return name, name != ""
+}
+
+// creature_walk_animation resolves a travel direction through the walk table to a concrete
+// animation that has frames.
+creature_walk_animation :: proc(animations: ^Animation_Set, walks: ^Walk_Set, walk_type: string, dx, dy: f32) -> (int, bool) {
+	if animations == nil || walks == nil { return 0, false }
+	walk, walk_found := find_walk_type(walks, walk_type)
+	if !walk_found { return 0, false }
+	name, name_ok := walk_direction_animation(walk, dx, dy)
+	if !name_ok { return 0, false }
+	for &animation, i in animations.animations {
+		if len(animation.bobs) == 0 { continue }
+		if strings.equal_fold(animation.name, name) { return i, true }
+	}
+	return 0, false
+}
+
+// WALK_SPEED_UNITS_PER_PIXEL is our reading of the declared WalkSpeed value: the walk table
+// stores it in eighth-pixel units per animation frame, so 24 means three pixels a frame.
+// The authored number and the frame clock both come from the installation; only this unit
+// conversion is ours, and it lives here so it can be corrected in one place.
+WALK_SPEED_UNITS_PER_PIXEL :: 8.0
+
+// walk_speed_pixels_per_second converts the declared walk speed to world pixels per second
+// using the installation's animation frame clock (ANIMATION_FRAME_SECONDS).
+walk_speed_pixels_per_second :: proc(walk: ^Walk_Type) -> f32 {
+	if walk == nil || !walk.has_walk_speed || walk.walk_speed <= 0 { return 0 }
+	return f32(walk.walk_speed) / WALK_SPEED_UNITS_PER_PIXEL / f32(ANIMATION_FRAME_SECONDS)
 }
 
 // creature_stand_animation resolves a creature's declared walk style through
