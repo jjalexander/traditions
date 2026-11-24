@@ -471,6 +471,8 @@ Mission_House_Draw :: struct {
 	element: int,
 	x, y:    int,
 	player:  int,
+	// The house type's index in house_set, for its door.
+	house:   int,
 }
 
 Mission_Creature_Draw :: struct {
@@ -516,16 +518,16 @@ Mission_Move :: struct {
 }
 
 // mission_move_cell is the cell nearest the walker's progress, interpolated in cell space
-// (row, and column in half-cell units, which runs straight across the odd-row shift), so
+// (row, and column in half-cell steps, which runs straight across the odd-row shift), so
 // it starts on the from cell and ends on the target without reading terrain height.
 mission_move_cell :: proc(move: ^Mission_Move) -> (x, y: int) {
 	fraction: f32 = 1
 	if move.duration > 0 { fraction = clamp(move.elapsed / move.duration, 0, 1) }
-	from_u := f32(move.from_cell_x + (move.from_cell_y % 2 + 2) % 2)
-	to_u := f32(move.to_cell_x + (move.to_cell_y % 2 + 2) % 2)
+	from_u := f32(map_cell_half_steps(move.from_cell_x, move.from_cell_y))
+	to_u := f32(map_cell_half_steps(move.to_cell_x, move.to_cell_y))
 	y = int(math.round(f32(move.from_cell_y) + f32(move.to_cell_y - move.from_cell_y) * fraction))
-	u := int(math.round(from_u + (to_u - from_u) * fraction))
-	x = max(u - (y % 2 + 2) % 2, 0)
+	u := from_u + (to_u - from_u) * fraction
+	x = max(int(math.round((u - f32((y % 2 + 2) % 2)) / 2)), 0)
 	return
 }
 
@@ -608,7 +610,102 @@ load_map_mission :: proc(view: ^Map_View, assets: ^Render_Assets, allocator := c
 			x = house.x,
 			y = house.y,
 			player = house.player,
+			house = house_index,
 		})
+	}
+}
+
+// footprint_cell is the map cell a footprint offset of a house (or any placement) at house_x,
+// house_y falls on. Offsets count their odd rows half a cell right of the house's row, as the
+// map's odd rows stand right of its even rows; so from an even row an offset adds straight on,
+// and from an odd row its odd offset rows land one cell further right. Every tile of every house
+// then sits on the one map grid, and each footprint keeps its shape on either row
+// (CULTURES_HOUSE_FORMAT.md; tools/probes/placement_flags.odin checks it against the maps).
+footprint_cell :: proc(house_x, house_y, offset_x, offset_y: int) -> (x, y: int) {
+	return house_x + offset_x + ((house_y & 1) & (offset_y & 1)), house_y + offset_y
+}
+
+// A map cell's tile (map_ground_tile) is a regular hexagon on the ground, seen with the map's
+// vertical foreshortening. Regular pointy-top hexagons of radius r tile rows r√3 wide and 1.5r
+// apart, with corners r and r/2 above the centre; squeezed to rows h = MAP_HALF_HEIGHT apart and
+// w = MAP_HALF_WIDTH wide, the tip is 2h/3 and the side corners h/3 above and below, at ±w/2.
+// Neighbouring tiles share edges.
+FOOTPRINT_HEX_TIP :: MAP_HALF_HEIGHT * 2 / 3
+FOOTPRINT_HEX_SIDE :: MAP_HALF_HEIGHT / 3
+
+HOUSE_BASE_FILL :: rl.Color{220, 60, 40, 110}
+HOUSE_BASE_EDGE :: rl.Color{255, 90, 60, 230}
+HOUSE_RING_FILL :: rl.Color{250, 215, 70, 80}
+HOUSE_RING_EDGE :: rl.Color{255, 230, 110, 200}
+HOUSE_DOOR_FILL :: rl.Color{60, 220, 100, 170}
+HOUSE_DOOR_EDGE :: rl.Color{120, 255, 150, 255}
+
+// map_ground_tile returns the screen corners of a map cell's hexagonal tile, round from the top,
+// each lifted by the terrain under it (map_ground_offset). A corner is computed from its flat
+// world point alone, so the tiles of neighbouring cells, whoever draws them, share it exactly.
+map_ground_tile :: proc(view: ^Map_View, camera: ^Map_Camera, x, y: int) -> (centre: rl.Vector2, corners: [6]rl.Vector2) {
+	project :: proc(view: ^Map_View, camera: ^Map_Camera, wx, wy: f32) -> rl.Vector2 {
+		lifted := wy + map_ground_offset(view, wx, wy)
+		return rl.Vector2{wx * camera.zoom + camera.x, lifted * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
+	}
+	// Corners are counted in half-cell steps across and thirds of a row down, whole numbers,
+	// so the same corner reached from two cells is the same float.
+	STEPS :: [6][2]int{{0, -2}, {-1, -1}, {-1, 1}, {0, 2}, {1, 1}, {1, -1}}
+	half_steps := map_cell_half_steps(x, y)
+	centre = project(view, camera, f32(half_steps) * MAP_HALF_WIDTH / 2, f32(3 * y) * MAP_HALF_HEIGHT / 3)
+	for step, i in STEPS {
+		corners[i] = project(view, camera, f32(half_steps + step[0]) * MAP_HALF_WIDTH / 2, f32(3 * y + step[1]) * MAP_HALF_HEIGHT / 3)
+	}
+	return
+}
+
+@(private = "file")
+draw_ground_tile :: proc(view: ^Map_View, camera: ^Map_Camera, x, y: int, fill, edge: rl.Color) {
+	centre, corners := map_ground_tile(view, camera, x, y)
+	points: [8]rl.Vector2
+	points[0] = centre
+	for corner, i in corners { points[i + 1] = corner }
+	points[7] = points[1]
+	rl.DrawTriangleFan(&points[0], 8, fill)
+	for i in 1 ..< 7 { rl.DrawLineV(points[i], points[i + 1], edge) }
+}
+
+// draw_house_ground draws every mission house's ground in the mission layer as hexagonal tiles
+// of the map grid: red for the ground it covers (BaseArea), yellow for the ring it keeps clear
+// (the rest of its ExtendedArea), green for its door (EntryPoint). Each tile is placed by its own
+// map cell (footprint_cell) and lies on the terrain there, so all houses share one grid.
+draw_house_ground :: proc(view: ^Map_View, camera: ^Map_Camera, view_width, view_height: int) {
+	zoom := camera.zoom
+	for house in view.mission_houses {
+		if house.element < 0 || house.element >= len(view.landscape.elements) { continue }
+		anchor := map_screen_point(map_cell_world(view, house.x, house.y), camera)
+		if anchor.x < -400 * zoom || anchor.x > f32(view_width) + 400 * zoom ||
+		   anchor.y < -400 * zoom || anchor.y > f32(view_height) + 400 * zoom {
+			continue
+		}
+		element := &view.landscape.elements[house.element]
+		base := landscape_area(&view.landscape, element.base_area)
+		extended := landscape_area(&view.landscape, element.extended_area)
+		for run in extended {
+			for offset_x in run.x ..< run.x + run.count {
+				if area_contains(base, offset_x, run.row) { continue }
+				x, y := footprint_cell(house.x, house.y, offset_x, run.row)
+				draw_ground_tile(view, camera, x, y, HOUSE_RING_FILL, HOUSE_RING_EDGE)
+			}
+		}
+		for run in base {
+			for offset_x in run.x ..< run.x + run.count {
+				x, y := footprint_cell(house.x, house.y, offset_x, run.row)
+				draw_ground_tile(view, camera, x, y, HOUSE_BASE_FILL, HOUSE_BASE_EDGE)
+			}
+		}
+		if view.has_house_set && house.house >= 0 && house.house < len(view.house_set.houses) {
+			definition := &view.house_set.houses[house.house]
+			if definition.has_entry {
+				x, y := footprint_cell(house.x, house.y, definition.entry_x, definition.entry_y)
+				draw_ground_tile(view, camera, x, y, HOUSE_DOOR_FILL, HOUSE_DOOR_EDGE)
+			}
+		}
 	}
 }
 
@@ -717,9 +814,66 @@ map_cell_world :: proc(view: ^Map_View, x, y: int) -> Terrain_Point {
 	height := 0
 	if vertex >= 0 && vertex < len(view.heights) { height = int(view.heights[vertex]) }
 	return Terrain_Point{
-		x = int(f32(x + y % 2) * MAP_HALF_WIDTH),
+		x = map_cell_half_steps(x, y) * (TERRAIN_HALF_WIDTH / 2),
 		y = y * TERRAIN_HALF_HEIGHT + terrain_elevation_offset(height),
 	}
+}
+
+// map_cell_half_steps is a placement cell's column in half-cell steps (TERRAIN_HALF_WIDTH / 2).
+// Placement cells subdivide the terrain triangle lattice twice: even rows hold the terrain
+// vertices and the midpoints between them, odd rows the midpoints of the slanted edges, half a
+// cell right. Every installed map's per-cell ground flags agree only with this grid
+// (tools/probes/placement_flags.odin, CULTURES_HOUSE_FORMAT.md).
+map_cell_half_steps :: proc(x, y: int) -> int {
+	return 2 * x + (y % 2 + 2) % 2
+}
+
+// map_ground_offset is the terrain's elevation offset under a flat world point, interpolated
+// over the terrain triangle that holds it, so shapes laid on the ground follow its surface the
+// way the terrain mesh does and neighbouring shapes meet wherever they share a point.
+map_ground_offset :: proc(view: ^Map_View, wx, wy: f32) -> f32 {
+	columns := int(view.parsed.width) / 2
+	if columns <= 0 || len(view.heights) < columns { return 0 }
+	rows := len(view.heights) / columns
+	// In units of one terrain half-width across and one terrain row down, vertex (c, r) sits at
+	// (2c + r%2, r): along the strip between rows r0 and r0 + 1 the vertices alternate rows, one
+	// every unit, and each three in a row make a triangle.
+	u := wx / MAP_HALF_WIDTH
+	v := wy / (2 * MAP_HALF_HEIGHT)
+	r0 := int(math.floor(v))
+	k0 := int(math.floor(u))
+	s := u - f32(k0)
+	t := v - f32(r0)
+	Strip_Vertex :: struct { u, v, offset: f32 }
+	vertex :: proc(view: ^Map_View, columns, rows, r0, k: int) -> Strip_Vertex {
+		r := r0 + ((k - r0) % 2 + 2) % 2
+		c := (k - (r % 2 + 2) % 2) / 2
+		height := 0
+		cr, cc := clamp(r, 0, rows - 1), clamp(c, 0, columns - 1)
+		height = int(view.heights[cr * columns + cc])
+		return Strip_Vertex{f32(k), f32(r), f32(terrain_elevation_offset(height))}
+	}
+	a, b, c: Strip_Vertex
+	if ((k0 - r0) % 2 + 2) % 2 == 0 {
+		// k0 on the upper row, k0 + 1 on the lower: the diagonal runs down to the right.
+		if t < s {
+			a, b, c = vertex(view, columns, rows, r0, k0), vertex(view, columns, rows, r0, k0 + 1), vertex(view, columns, rows, r0, k0 + 2)
+		} else {
+			a, b, c = vertex(view, columns, rows, r0, k0 - 1), vertex(view, columns, rows, r0, k0), vertex(view, columns, rows, r0, k0 + 1)
+		}
+	} else {
+		// k0 on the lower row, k0 + 1 on the upper: the diagonal runs up to the right.
+		if t < 1 - s {
+			a, b, c = vertex(view, columns, rows, r0, k0 - 1), vertex(view, columns, rows, r0, k0), vertex(view, columns, rows, r0, k0 + 1)
+		} else {
+			a, b, c = vertex(view, columns, rows, r0, k0), vertex(view, columns, rows, r0, k0 + 1), vertex(view, columns, rows, r0, k0 + 2)
+		}
+	}
+	denominator := (b.v - c.v) * (a.u - c.u) + (c.u - b.u) * (a.v - c.v)
+	if denominator == 0 { return a.offset }
+	wa := ((b.v - c.v) * (u - c.u) + (c.u - b.u) * (v - c.v)) / denominator
+	wb := ((c.v - a.v) * (u - c.u) + (a.u - c.u) * (v - c.v)) / denominator
+	return wa * a.offset + wb * b.offset + (1 - wa - wb) * c.offset
 }
 
 map_atlas_exists :: proc(view: ^Map_View, set_id: int) -> bool {
@@ -777,12 +931,12 @@ mission_layer_to_world :: proc(layer: rl.Vector2, camera: ^Map_Camera) -> rl.Vec
 }
 
 // map_cell_at_layer names the map cell under a layer point. Cell rows are half the terrain
-// vertex height and every second row is offset by half a cell width, so the row decides the
-// horizontal phase (the same relation map_cell_world uses).
+// vertex height and every second row stands half a cell right, so the row decides the
+// horizontal phase (the inverse of map_cell_half_steps).
 map_cell_at_layer :: proc(layer: rl.Vector2, camera: ^Map_Camera) -> (x, y: int) {
 	world := mission_layer_to_world(layer, camera)
 	y = int(math.round(world.y / MAP_HALF_HEIGHT))
-	x = int(math.round(world.x / MAP_HALF_WIDTH)) - (y % 2 + 2) % 2
+	x = int(math.round((world.x / (MAP_HALF_WIDTH / 2) - f32((y % 2 + 2) % 2)) / 2))
 	return
 }
 
@@ -1253,7 +1407,7 @@ landscape_position :: proc(view: ^Map_View, placement: ^Landscape_Placement, cam
 	vertex := int(placement.y / 2) * columns + int(placement.x / 2)
 	height := 0
 	if vertex >= 0 && vertex < len(view.heights) { height = int(view.heights[vertex]) }
-	wx := f32(int(placement.x) + int(placement.y) % 2) * MAP_HALF_WIDTH
+	wx := f32(map_cell_half_steps(int(placement.x), int(placement.y))) * MAP_HALF_WIDTH / 2
 	wy := f32(int(placement.y) * TERRAIN_HALF_HEIGHT + terrain_elevation_offset(height))
 	return rl.Vector2{wx * camera.zoom + camera.x, wy * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
 }
@@ -1367,7 +1521,7 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 				draw := view.world_draws[index]
 				rebuild_count += 1
 				if int(draw.x) > column_max { break }
-				cell_x := f32(int(draw.x) + int(draw.y) % 2) * f32(TERRAIN_HALF_WIDTH) * camera.zoom + camera.x
+				cell_x := f32(map_cell_half_steps(int(draw.x), int(draw.y))) * MAP_HALF_WIDTH / 2 * camera.zoom + camera.x
 				cell_y := f32(int(draw.y) * TERRAIN_HALF_HEIGHT) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y
 				if cell_x < -360 * camera.zoom || cell_x > f32(rl.GetScreenWidth()) + 360 * camera.zoom ||
 				   cell_y < -420 * camera.zoom || cell_y > f32(rl.GetScreenHeight()) + 420 * camera.zoom {

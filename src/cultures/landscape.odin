@@ -24,11 +24,56 @@ Landscape_Element :: struct {
 	remap_disable: int,
 	shading_factor: int,
 	has_graphics: bool,
+	// The ground the element covers (`BaseArea`) and that ground plus the ring kept clear
+	// round it (`ExtendedArea`), as ranges of the set's area_runs.
+	base_area:     Area_Range,
+	extended_area: Area_Range,
+}
+
+// Area_Run is one `BaseArea` or `ExtendedArea` line: `count` vertices from x along row,
+// as offsets from the placement cell [A] (CULTURES_HOUSE_FORMAT.md).
+Area_Run :: struct {
+	x, row, count: int,
+}
+
+Area_Range :: struct {
+	first, count: int,
 }
 
 Landscape_Set :: struct {
 	definition: Definition,
 	elements: [dynamic]Landscape_Element,
+	area_runs: [dynamic]Area_Run,
+}
+
+// landscape_area returns an element's runs for one area.
+landscape_area :: proc(set: ^Landscape_Set, area: Area_Range) -> []Area_Run {
+	if area.first < 0 || area.count <= 0 || area.first + area.count > len(set.area_runs) { return nil }
+	return set.area_runs[area.first:area.first + area.count]
+}
+
+// area_contains reports whether runs cover the vertex (x, row).
+area_contains :: proc(runs: []Area_Run, x, row: int) -> bool {
+	for run in runs {
+		if run.row == row && x >= run.x && x < run.x + run.count { return true }
+	}
+	return false
+}
+
+@(private = "file")
+collect_area_runs :: proc(set: ^Landscape_Set, section: ^Definition_Section, key: string) -> (Area_Range, bool) {
+	area := Area_Range{first = len(set.area_runs)}
+	for &field in section.fields {
+		if field.key != key { continue }
+		if len(field.args) != 3 { return {}, false }
+		x, x_ok := definition_integer(field.args[0])
+		row, row_ok := definition_integer(field.args[1])
+		count, count_ok := definition_integer(field.args[2])
+		if !x_ok || !row_ok || !count_ok || count < 0 { return {}, false }
+		append(&set.area_runs, Area_Run{x = x, row = row, count = count})
+		area.count += 1
+	}
+	return area, true
 }
 
 landscape_field_known :: proc(key: string) -> bool {
@@ -108,6 +153,7 @@ parse_landscape :: proc(data: []u8, allocator := context.allocator) -> (Landscap
 	if error != .None { return Landscape_Set{}, .Invalid_Definition }
 	result.definition = definition
 	result.elements = make([dynamic]Landscape_Element, allocator)
+	result.area_runs = make([dynamic]Area_Run, allocator)
 	for &section in result.definition.sections {
 		if section.kind == "view_only" {
 			if len(section.fields) != 0 { return Landscape_Set{}, .Unknown_Field }
@@ -137,7 +183,13 @@ parse_landscape :: proc(data: []u8, allocator := context.allocator) -> (Landscap
 			duplicate = true
 			break
 		}
-		if !duplicate { append(&result.elements, element) }
+		if !duplicate {
+			base_ok, extended_ok: bool
+			element.base_area, base_ok = collect_area_runs(&result, &section, "BaseArea")
+			element.extended_area, extended_ok = collect_area_runs(&result, &section, "ExtendedArea")
+			if !base_ok || !extended_ok { return Landscape_Set{}, .Invalid_Field }
+			append(&result.elements, element)
+		}
 	}
 	success = true
 	return result, .None
@@ -145,6 +197,7 @@ parse_landscape :: proc(data: []u8, allocator := context.allocator) -> (Landscap
 
 destroy_landscape_set :: proc(set: ^Landscape_Set) {
 	delete(set.elements)
+	delete(set.area_runs)
 	destroy_definition(&set.definition)
 	set^ = Landscape_Set{}
 }

@@ -89,13 +89,14 @@ terrain_decodes_patterns_coordinate_triangles_and_transitions :: proc(t: ^testin
 
 @(test)
 terrain_projection_and_fans_match_original_vertex_emission :: proc(t: ^testing.T) {
-	testing.expect_value(t, terrain_vertex_position(3, 4, 0), Terrain_Point{204, 152})
-	testing.expect_value(t, terrain_vertex_position(3, 4, 1), Terrain_Point{204, 151})
-	testing.expect_value(t, terrain_vertex_position(3, 4, 2), Terrain_Point{204, 150})
+	// In-game projection 14/32/1.2: vertices 64 px apart, vertex rows 28 px, odd rows +32.
+	testing.expect_value(t, terrain_vertex_position(3, 4, 0), Terrain_Point{192, 112})
+	testing.expect_value(t, terrain_vertex_position(3, 4, 1), Terrain_Point{192, 111})
+	testing.expect_value(t, terrain_vertex_position(3, 4, 2), Terrain_Point{192, 110})
 	// Five raw units distinguish exact signed fixed-point rounding from a
 	// floating-point scale followed by an independent positive-value round.
-	testing.expect_value(t, terrain_vertex_position(3, 4, 5), Terrain_Point{204, 146})
-	testing.expect_value(t, terrain_vertex_position(3, 5, 0), Terrain_Point{238, 190})
+	testing.expect_value(t, terrain_vertex_position(3, 4, 5), Terrain_Point{192, 106})
+	testing.expect_value(t, terrain_vertex_position(3, 5, 0), Terrain_Point{224, 140})
 	dummy := Transition_Definition{has_triangles = true}
 	sides := [2]Terrain_Triangle_Side{.A, .B}
 	for side in sides {

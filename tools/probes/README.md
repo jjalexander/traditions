@@ -25,6 +25,9 @@ git, so generated images never enter source control.
 | `atlas_dump.odin` | Writes terrain/transition atlas PCX files as PPM with palette index zero shown as magenta, exposing authored margins (`[set-id ...]`). |
 | `palette_dump.odin` | Prints a PCX's 256-entry palette and writes its raster as PPM (`--archive` selects the library). |
 | `gui_report.odin` | Parsed GUI declaration: manager singletons, style palette/remap records in declaration order, screens with their controls, sprites, text ids, control rectangles, full listbox/palette-button arguments, and the layout part summary. Optional screen-name filter. |
+| `house_footprints.odin` | Each house's door (`EntryPoint`) and its element's `BaseArea`, `ExtendedArea` and `SpecialArea` vertex counts, with where the door falls and a summary (see `CULTURES_HOUSE_FORMAT.md`). Optional house-name filter. |
+| `placement_flags.odin` | Which map cells a placement's `BaseArea`/`ExtendedArea` offsets fall on: rates of each `sfgm`/`2ocm`/`rtsm` bit at the candidate cells, per anchor-row parity. Settles the footprint index rule (`footprint_cell`). |
+| `ground_grid.odin` | Candidate global grids compared over every map and mission: overlap counts, placement row/column parities, adjacent-row symmetry (the half-cell odd-row shift), element shape symmetry, and anchor elevation spread. |
 | `sprite_sheet.odin` | Writes a BMD sprite range as PPM with either a named palette PCX or a grey ramp (`--library`, `--palette`, `--archive`, `first-last`). |
 
 Examples used while establishing the campaign-mission view:

@@ -121,7 +121,7 @@ animated-sequence row remains **Partial** rather than being tuned by eye.
 | Fonts (`Font8/10/16/20/24`) | title and button text | **Pass for metrics and colour**; per-glyph kerning beyond the width-plus-one rule is not separately compared. |
 | Landscape placements and frame ranges | all 51 supported maps | **Structural pass.** Every unique placement name resolves (7893 names, 0 unresolved). 6 `ambient wind`/`ambient water` elements declare empty libraries and are treated as sound-only ambient emitters, not missing artwork. Shadow ranges that point past their masked library are not clamped or borrowed: the shadow is skipped and `--check` counts `768 placed elements without installed shadow art` (0 out-of-range frame references); see the shadow-range analysis below. |
 | Mission script objects (`StartPos`, `SetHouse`, `SetCreature`) | `data_m/c1_01_a.cif` and the settlement it places | **Structural pass for placement.** All 782 installed `SetHouse` placements resolve through `houses.cif`'s `TempLandscape` to a landscape element (0 unresolved), and all 8335 `SetCreature` placements resolve by job number to a declared `CreatureType` and a walk animation (0 unmapped, 0 unresolved); 21 of them, `c1_03`'s Indian soldiers, spearmen and archers, declare walk frames past the installed library and are named as absent art rather than drawn. A `SetCreature` id is the `MasterJob` job number its `CreatureType` declares, animals included (`180` is `rabbit`); the earlier `100 + index` reading matched only because the animal block is declared in an order close to its job numbers (see `CULTURES_MISSION_FORMAT.md`). `--check` prints these counts. Houses and creatures are drawn with the same packed/shadow sprite rules as landscape placements, inside the shared depth order. No original settlement capture exists, so sprite selection, shadow frame and creature facing are inspected, not compared. |
-| Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) against an original in-game screenshot | **Pass for composition and colour, with one documented exception.** The settlement, coastline, water, dirt paths, cliffs, landscape placements and scripts line up with the original capture; local terrain windows agree in mean RGB (grass 98,86,43 vs 86,83,30; stone 81,81,29 vs 88,89,32; water 100,92,49 vs 99,95,53) while per-pixel differences stay near 40 because the original applies a slight vertical squash to the map that is deliberately **not** replicated (user-directed exception, see below). The original shows authored mud/rock boundary strips and no uncovered cell margins, which resolves the earlier margin-wedge question: the dark strips in our render are the same authored transition art. Deterministic counters for the default view: `transitions drawn/matched=266/1129, unmatched=12336, ambiguous=65, unsupported=0` (counters are view-scoped now that terrain is culled). |
+| Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) against an original in-game screenshot | **Pass for composition and colour.** The settlement, coastline, water, dirt paths, cliffs, landscape placements and scripts line up with the original capture; local terrain windows agree in mean RGB (grass 98,86,43 vs 86,83,30; stone 81,81,29 vs 88,89,32; water 100,92,49 vs 99,95,53). The per-pixel differences near 40 were measured at the old 19/34 starting projection, before the engine switched to the original's in-game projection 14/32/1.2; at 14/32 the ship and houses match the capture at one offset (see below and `CULTURES_HOUSE_FORMAT.md`, "The original's grid"). The original shows authored mud/rock boundary strips and no uncovered cell margins, which resolves the earlier margin-wedge question: the dark strips in our render are the same authored transition art. Deterministic counters for the default view: `transitions drawn/matched=266/1129, unmatched=12336, ambiguous=65, unsupported=0` (measured at the old 19/34 projection; the counters are view-scoped now that terrain is culled, so they change with the projection). |
 | List, palette-button and board content | `Beginner Scenarios`, campaign `Select Mission` | **Superseded by the campaign-menu pass below.** That entry described the engine before the singleplayer campaign menu pass. The Beginner Scenarios rows (installed `(for beginners)` texts in reference order), their highlight and the listbox scrollbar now render, and the campaign board paints a declared segment; the parchment map thumbnail, the runtime campaign marker and the campaign briefing caption remain runtime map/campaign data. See `In-scope screen checklist` for the measured state. |
 | Shadows | packed 8-bit and 32-bit paths | **Partial.** Encoding-2 RGB halving matches the demonstrated 32-bit path; the 8-bit shadow CDF table is implemented for the remapping path but has no side-by-side capture. |
 
@@ -262,11 +262,22 @@ Terrain in local windows agrees in mean colour but not per pixel:
 | water east | 100,92,49 | 99,95,53 | 42.9 |
 | dirt west | 78,79,17 | 100,91,31 | 39.8 |
 
-The per-pixel differences come from geometry, not from art: the original applies
-a slight vertical squash to the map, which displaces high-frequency terrain
-texture by a few pixels even though the palette-resolved colours agree. That
-squash is a **user-approved exception**: it is deliberately not replicated, and
-the engine keeps the documented 68x38 base projection.
+The per-pixel differences come from geometry, not from art: the original's map
+looked slightly squashed, which displaced high-frequency terrain texture by a
+few pixels even though the palette-resolved colours agree. That squash was
+first kept as a user-approved exception (68x38 base projection). It turned out
+to be the original's in-game projection (14 px per placement row, 32 px per
+cell, vertices 64x28), which the game switches to whenever a map opens; the
+engine now uses it (see `CULTURES_HOUSE_FORMAT.md`, "The original's grid"). The
+measurements above and the (343,95) offset predate that change.
+
+At 14/32 the game smoke's plain capture of the ship settlement
+(`test-tmp/game-c1-01-base.png`, zoom 1.0 on cell 222,128) lines up with the
+original capture at one offset for every object tested: (583,245), normalised
+cross-correlation 0.985 for the ship, 0.952 for the house at the left edge and
+0.923 for the stock house. The pier is the exception, matching 4 px lower in the
+original (0.52); the engine still lifts objects by the nearest vertex's height,
+whereas the original interpolates it (`0x41ce00`).
 
 The capture also settles the earlier margin question: the original shows
 authored mud and rock boundary strips along cell edges and no uncovered black
@@ -295,10 +306,11 @@ that same authored art.
 * Mission objects are static: no build animation, walking, facing changes or
   settlement state is simulated, and the creature frame is the first frame of
   its standing walk animation rather than a settled idle pose.
-* The original game applies a slight vertical squash to the map. The engine does
-  not replicate it (user-approved exception); the documented 68x38 projection is
-  kept. Terrain colour and composition otherwise match the supplied in-game
-  capture, and there are no uncovered cell margins.
+* Resolved: the "vertical squash" was the original's in-game projection 14/32/1.2
+  (vertices 64x28), which the engine now uses instead of the 68x38 starting
+  value; see `CULTURES_HOUSE_FORMAT.md`, "The original's grid". Terrain colour
+  and composition match the supplied in-game capture, and there are no uncovered
+  cell margins.
 * Scenario list rows are drawn from the installed `data_m\*txt.cif` texts: the
   Beginner Scenarios list is exactly the installed rows whose declared name
   carries the `(for beginners)` marker (`f_003`, `f_005`, `f_008`, `f_010`,

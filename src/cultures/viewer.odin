@@ -71,6 +71,8 @@ Viewer :: struct {
 	// button comes up near order_press, and is dropped once the pointer drags.
 	order_press:   rl.Vector2,
 	order_pending: bool,
+	// G toggles the houses' ground overlay: footprint, clear ring and door.
+	show_ground:   bool,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -189,8 +191,9 @@ viewer_center_map_viewport :: proc(viewer: ^Viewer, viewport_width, viewport_hei
 		viewer.camera.y = f32(viewport_height) / 2 - f32(start.y) * viewer.camera.zoom
 		return
 	}
-	// The map has width/2 and depth/2 diamond cells. Original default cell
-	// vertices advance two half-width/half-height units; raw map dimensions
+	// The map has width/2 and depth/2 diamond cells. At the original's in-game
+	// projection (TERRAIN_HALF_WIDTH/HEIGHT) cell vertices advance two
+	// half-width/half-height units; raw map dimensions
 	// therefore map to the same full extents used by terrain_vertex_position.
 	center_x := f32(viewer.map_view.parsed.width) * MAP_HALF_WIDTH / 2
 	center_y := f32(viewer.map_view.parsed.depth) * MAP_HALF_HEIGHT / 2
@@ -668,6 +671,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			viewer.order_pending = false
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
+		if viewer.mode == .Game && rl.IsKeyPressed(.G) { viewer.show_ground = !viewer.show_ground }
 		// Panning and zooming stop at the map edge instead of revealing empty background.
 		clamp_width := int(rl.GetScreenWidth())
 		clamp_height := int(rl.GetScreenHeight())
@@ -1018,6 +1022,7 @@ capture_mission_layer :: proc(viewer: ^Viewer, path: string) {
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 	draw_mission_selection(viewer)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
+	if viewer.show_ground { draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height) }
 	// raylib keeps its geometry queued; reading or unbinding the target first would export an
 	// empty layer and land the sprites on the window instead.
 	rlgl.DrawRenderBatchActive()
@@ -1542,6 +1547,34 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						rl.CloseWindow()
 						os.exit(2)
 					}
+					// The ship headquarters' settlement at the original's zoom, plain, for
+					// comparison with an original in-game capture (docs/VISUAL_PARITY.md).
+					ground_width, ground_height := game_view_size(&viewer)
+					saved_camera := viewer.camera
+					viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, 222, 128), 1.0, ground_width, ground_height)
+					capture_mission_layer(&viewer, "test-tmp/game-c1-01-base.png")
+					// The houses' ground overlay over the same settlement.
+					viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, 222, 128), 1.4, ground_width, ground_height)
+					viewer.show_ground = true
+					capture_mission_layer(&viewer, "test-tmp/game-house-ground.png")
+					viewer.show_ground = false
+					viewer.camera = saved_camera
+				}
+				// Ragnarok - The Last Stand (mvp/freeplay row 1): the base the mission opens
+				// on, at its StartPos, plain and with the houses' ground.
+				if viewer_start_map(&viewer, "data_m/f_001.map") {
+					viewer_finish_loading(&viewer)
+					mission := &viewer.map_view.mission
+					fmt.printfln("SMOKE GAME last stand map=%s start=%d,%d houses=%d creatures=%d unresolved_houses=%d",
+						viewer.game_map, mission.start_x, mission.start_y, len(mission.houses), len(mission.creatures), viewer.map_view.unresolved_houses)
+					capture_mission_layer(&viewer, "test-tmp/game-last-stand-base.png")
+					viewer.show_ground = true
+					capture_mission_layer(&viewer, "test-tmp/game-last-stand-ground.png")
+					viewer.show_ground = false
+					// Zoomed out, the whole settlement round the start.
+					wide_width, wide_height := game_view_size(&viewer)
+					viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, mission.start_x, mission.start_y), 0.5, wide_width, wide_height)
+					capture_mission_layer(&viewer, "test-tmp/game-last-stand-wide.png")
 				}
 				if viewer_start_map(&viewer, "data_m/c1_04.map") {
 					viewer_finish_loading(&viewer)
@@ -1637,6 +1670,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				draw_mission_selection(&viewer)
 				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
+				if viewer.show_ground { draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height) }
 				draw_job_markers(&viewer)
 				// Flush raylib's queued sprite geometry into the mission layer before it is
 				// unbound; otherwise those draws land on the window at the wrong scale.

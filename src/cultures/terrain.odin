@@ -14,13 +14,16 @@ Terrain_Error :: enum {
 	Incomplete_Triangle_Set,
 }
 
-// Default original display projection. The executable reads these factors from
-// game.ini's defaultdisplaydefinition section and falls back to 19, 34, 1.2.
-// Its fixed-point setup produces 2*19 vertical units and 2*34 horizontal
-// units. Elevation uses the independent 1.2 factor, converted by the original
-// truncation helper to 307 fixed-point units per serialized iehm byte.
-TERRAIN_HALF_WIDTH :: 34
-TERRAIN_HALF_HEIGHT :: 19
+// The original's in-game projection. A map opens at the default display
+// definition (19, 34, 1.2 when game.ini has none) and the game at once
+// animates its view to the hard-coded in-game definition 1 (0x43faac:
+// push 1; call 0x40fbca), 14 px per placement row, 32 px per placement cell
+// and height x 1.2, where play stays. See CULTURES_HOUSE_FORMAT.md, "The
+// original's grid". A terrain vertex row is 2*14 px and vertices 2*32 px
+// apart. Elevation uses the 1.2 factor, converted by the original truncation
+// helper to 307 fixed-point units per serialized iehm byte.
+TERRAIN_HALF_WIDTH :: 32
+TERRAIN_HALF_HEIGHT :: 14
 TERRAIN_FIXED_ONE :: 256
 TERRAIN_ELEVATION_FIXED :: 307
 

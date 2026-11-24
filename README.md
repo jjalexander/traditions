@@ -21,14 +21,16 @@ In a mission: double-click a scenario row to start it, **left-click a creature t
 select it** (empty ground clears the selection), **right-click a cell to send it
 there** (another player's settler, or anything behind an open job list or the
 chart, takes no order), WASD or right-drag to pan, the wheel to zoom, Home to
-recentre and Escape to go back a screen. The selection ring, the walk animation and its facing all
+recentre, `G` to show each house's footprint, clear ring and door, and Escape to
+go back a screen. The selection ring, the walk animation and its facing all
 come from the mission layer, not from window coordinates. With one of your
 settlers selected, `B` changes his trade, `E` assigns a workplace or school,
 `1`-`4` spend a bonus point and `F8` opens the technology chart; Escape closes
 an open list or the chart first (see `docs/JOB_SYSTEM.md`).
 
 See `docs/ODIN_FOUNDATION.md` for architecture, viewer controls, and
-diagnostics, `docs/JOB_SYSTEM.md` for the trades and workplaces, and
+diagnostics, `docs/JOB_SYSTEM.md` for the trades and workplaces, `docs/GAME_RULES.md` for the
+original's rules gathered from survival-test, and
 `docs/VISUAL_PARITY.md` for the current comparison checklist against the
 original game. This is an engine foundation, not a playable recreation.
 
@@ -36,7 +38,8 @@ original game. This is an engine foundation, not a playable recreation.
 
 - `CULTURES_CDF_FORMAT.md` - `remaptables.cdf` and other compiled CDF tables
 - `CULTURES_GRAPHICS_FORMAT.md` - BMD packed/masked sprites, row entries, palettes, GUI style palettes
-- `CULTURES_MAP_FORMAT.md` - map versions 11/12, layers, placements, projection, elevation, transitions
+- `CULTURES_HOUSE_FORMAT.md` - house doors, footprints (`BaseArea`) and clear rings (`ExtendedArea`), the map grid, and the original's in-game projection (14/32/1.2) the engine uses
+- `CULTURES_MAP_FORMAT.md` - map versions 11/12, layers, placements, transitions
 - `CULTURES_MISSION_FORMAT.md` - mission scripts (`*_a.cif`), house/creature placement, walk-data animations
 - `CULTURES_UI_FORMAT.md` - GUI layouts, language tables, fonts, hotspots, bitmap-button states
 

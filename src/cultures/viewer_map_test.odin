@@ -24,9 +24,9 @@ map_lighting_and_projection_helpers_preserve_original_ranges :: proc(t: ^testing
 	testing.expect_value(t, map_gouraud_light_value(0, false), f32(1))
 
 	view := Map_View{heights = []u8{0, 5, 255}}
-	testing.expect_value(t, map_vertex_world(&view, 1, 3, 4), Terrain_Point{204, 146})
-	testing.expect_value(t, map_vertex_world(&view, -1, 3, 4), Terrain_Point{204, 152})
-	testing.expect_value(t, map_vertex_world(&view, 2, 3, 4), Terrain_Point{204, -154})
+	testing.expect_value(t, map_vertex_world(&view, 1, 3, 4), Terrain_Point{192, 106})
+	testing.expect_value(t, map_vertex_world(&view, -1, 3, 4), Terrain_Point{192, 112})
+	testing.expect_value(t, map_vertex_world(&view, 2, 3, 4), Terrain_Point{192, -194})
 }
 
 @(test)
@@ -429,6 +429,71 @@ move_cell_runs_from_the_start_to_the_target_cell :: proc(t: ^testing.T) {
 	x, y = mission_move_cell(&move)
 	testing.expect_value(t, x, 6)
 	testing.expect_value(t, y, 7)
+}
+
+@(test)
+footprint_offsets_keep_their_shape_on_odd_rows :: proc(t: ^testing.T) {
+	// Map cells: odd rows stand half a cell right of even rows.
+	view := Map_View{parsed = Cultures_Map{width = 200, depth = 200}}
+	testing.expect_value(t, map_cell_world(&view, 10, 20).x, 10 * TERRAIN_HALF_WIDTH)
+	testing.expect_value(t, map_cell_world(&view, 10, 21).x, 10 * TERRAIN_HALF_WIDTH + TERRAIN_HALF_WIDTH / 2)
+	// An offset from a house's row is the same step in the world from an even row and an odd
+	// one: odd offset rows half a cell right, rows below and above alike.
+	relative :: proc(house_x, house_y, offset_x, offset_y: int) -> (x, y: int) {
+		cx, cy := footprint_cell(house_x, house_y, offset_x, offset_y)
+		return map_cell_half_steps(cx, cy) - map_cell_half_steps(house_x, house_y), cy - house_y
+	}
+	for house_y in ([]int{40, 41}) {
+		x, y := relative(30, house_y, 0, 0)
+		testing.expect(t, x == 0 && y == 0)
+		x, y = relative(30, house_y, 1, 0)
+		testing.expect_value(t, x, 2)
+		x, y = relative(30, house_y, -1, 1)
+		testing.expect(t, x == -1 && y == 1)
+		x, y = relative(30, house_y, -1, -3)
+		testing.expect(t, x == -1 && y == -3)
+		// The dwelling tent's ring (residence_tent) then has straight diagonal sides: each row
+		// starts half a step further out than the one before it, down to its widest row.
+		starts := [][2]int{{-1, -5}, {-1, -4}, {-2, -3}, {-2, -2}, {-3, -1}}
+		for start, i in starts[1:] {
+			previous, _ := relative(30, house_y, starts[i][0], starts[i][1])
+			here, _ := relative(30, house_y, start[0], start[1])
+			testing.expect_value(t, here, previous - 1)
+		}
+	}
+	// Tiles lie on the terrain: at a terrain vertex the ground has that vertex's lift, and
+	// neighbouring tiles share their corners exactly however the ground slopes.
+	heights := make([]u8, 100 * 100)
+	defer delete(heights)
+	for &height, i in heights { height = u8((i * 37) % 90) }
+	sloped := Map_View{parsed = Cultures_Map{width = 200, depth = 200}, heights = heights}
+	vertex := terrain_vertex_position(12, 7, 0)
+	testing.expect_value(t, map_ground_offset(&sloped, f32(vertex.x), f32(vertex.y)), f32(terrain_elevation_offset(int(heights[7 * 100 + 12]))))
+	testing.expect_value(t, map_ground_offset(&view, 300, 300), 0)
+	camera_flat := Map_Camera{zoom = 1}
+	for row in 20 ..< 24 {
+		_, here := map_ground_tile(&sloped, &camera_flat, 30, row)
+		_, right := map_ground_tile(&sloped, &camera_flat, 31, row)
+		testing.expect(t, here[5] == right[1] && here[4] == right[2], "a row's neighbours share a side")
+		below_x := 30 + (row % 2) // the lower-right neighbour
+		_, below := map_ground_tile(&sloped, &camera_flat, below_x, row + 1)
+		testing.expect(t, here[3] == below[1] && here[4] == below[0], "rows share their zigzag edge")
+	}
+	// Picking inverts the projection on both row parities.
+	camera := Map_Camera{x = 0, y = -f32(MAP_VIEW_OFFSET_Y), zoom = 1}
+	for cell in ([][2]int{{7, 12}, {7, 13}, {0, 1}}) {
+		world := map_cell_world(&view, cell[0], cell[1])
+		x, y := map_cell_at_layer(rl.Vector2{f32(world.x), f32(world.y)}, &camera)
+		testing.expect(t, x == cell[0] && y == cell[1])
+	}
+	// The tiles are regular hexagons squeezed to the rows: the tip is twice as far from the
+	// centre as a side corner, and a tile's tip meets the side corners of the row above.
+	testing.expect_value(t, FOOTPRINT_HEX_TIP, 2 * FOOTPRINT_HEX_SIDE)
+	testing.expect_value(t, FOOTPRINT_HEX_TIP + FOOTPRINT_HEX_SIDE, MAP_HALF_HEIGHT)
+	runs := []Area_Run{{x = -1, row = 0, count = 3}, {x = 0, row = 1, count = 1}}
+	testing.expect(t, area_contains(runs, 1, 0))
+	testing.expect(t, !area_contains(runs, 2, 0))
+	testing.expect(t, area_contains(runs, 0, 1) && !area_contains(runs, -1, 1))
 }
 
 @(test)

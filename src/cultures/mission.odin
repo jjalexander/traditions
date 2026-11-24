@@ -215,6 +215,9 @@ House_Definition :: struct {
 	name:               string,
 	temp_landscape:     string,
 	has_temp_landscape: bool,
+	// `EntryPoint <x> <row>`: the door, as an offset from the placement cell [A].
+	entry_x, entry_y:   int,
+	has_entry:          bool,
 }
 
 House_Set :: struct {
@@ -258,9 +261,16 @@ parse_houses :: proc(data: []u8, allocator := context.allocator) -> (House_Set, 
 			house.temp_landscape = landscape_args[0]
 			house.has_temp_landscape = house.temp_landscape != ""
 		}
+		if entry_args, entry_ok := definition_arguments(&section, "EntryPoint"); entry_ok {
+			if len(entry_args) != 2 { return House_Set{}, .Invalid_Field }
+			x, x_ok := definition_integer(entry_args[0])
+			y, y_ok := definition_integer(entry_args[1])
+			if !x_ok || !y_ok { return House_Set{}, .Invalid_Field }
+			house.entry_x, house.entry_y, house.has_entry = x, y, true
+		}
 		for field in section.fields {
 			switch field.key {
-			case "Name", "TempLandscape":
+			case "Name", "TempLandscape", "EntryPoint":
 			case:
 				set.unmodelled_fields += 1
 			}

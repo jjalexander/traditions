@@ -39,8 +39,13 @@ main :: proc() {
 
 	for entry in maps.entries {
 		if !traditions.extension_is(entry.name, ".map") { continue }
+		// Campaign missions are <map>_a.cif; free-play scenarios are <map>.cif.
 		mission_name := fmt.tprintf("%s_a.cif", entry.name[:len(entry.name) - 4])
 		bytes, found := traditions.archive_read(&maps, mission_name)
+		if !found {
+			mission_name = fmt.tprintf("%s.cif", entry.name[:len(entry.name) - 4])
+			bytes, found = traditions.archive_read(&maps, mission_name)
+		}
 		if !found { continue }
 		if filter != "" && !strings.contains(strings.to_lower(entry.name, context.temp_allocator), filter) { continue }
 		mission, error := traditions.parse_mission(bytes)
