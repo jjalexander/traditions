@@ -633,6 +633,39 @@ map_screen_point :: proc(point: Terrain_Point, camera: ^Map_Camera) -> rl.Vector
 	return rl.Vector2{f32(point.x) * camera.zoom + camera.x, f32(point.y) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
 }
 
+// map_world_size reports the world extent the terrain grid covers, so the camera can be
+// kept inside the map instead of showing empty space past its edges.
+map_world_size :: proc(view: ^Map_View) -> (width, height: f32) {
+	columns := f32(int(view.parsed.width) / 2)
+	rows := f32(int(view.parsed.depth) / 2)
+	return columns * 2 * f32(TERRAIN_HALF_WIDTH), rows * 2 * f32(TERRAIN_HALF_HEIGHT)
+}
+
+// map_clamp_camera keeps the view inside the map. Without it a pan or a zoom-out past the
+// edge leaves a strip of empty background at the top (or any other side) that reads as
+// missing terrain. A map smaller than the view is centred instead of jammed to one edge.
+map_clamp_camera :: proc(camera: ^Map_Camera, view_width, view_height: int, map_width, map_height: f32) {
+	if camera.zoom <= 0 || map_width <= 0 || map_height <= 0 { return }
+	scaled_width := map_width * camera.zoom
+	scaled_height := map_height * camera.zoom
+	view_w := f32(view_width)
+	view_h := f32(view_height)
+	if scaled_width >= view_w {
+		camera.x = clamp(camera.x, view_w - scaled_width, 0)
+	} else {
+		camera.x = (view_w - scaled_width) * 0.5
+	}
+	// map_screen_point adds MAP_VIEW_OFFSET_Y after the camera transform, so world zero
+	// sits at camera.y + offset and the map ends at that plus the scaled height.
+	top_limit := -f32(MAP_VIEW_OFFSET_Y)
+	bottom_limit := view_h - f32(MAP_VIEW_OFFSET_Y) - scaled_height
+	if scaled_height >= view_h {
+		camera.y = clamp(camera.y, bottom_limit, top_limit)
+	} else {
+		camera.y = (view_h - scaled_height) * 0.5 - f32(MAP_VIEW_OFFSET_Y)
+	}
+}
+
 // map_focus_camera centres one world point in the viewport at the given zoom.
 // The vertical viewport offset belongs to map_screen_point, so it is subtracted here
 // to keep the requested point exactly at the screen centre.
@@ -1025,6 +1058,8 @@ TERRAIN_CELL_MARGIN :: 8
 // transform (the original viewport leaves that strip above the terrain). Anything that
 // reasons about screen positions has to account for it.
 MAP_VIEW_OFFSET_Y :: 74
+
+// (temporary probe flag removed below) = true
 
 // Vertices per terrain batch: comfortably below raylib's internal batch size so the
 // renderer never flushes while our manual batch is open.

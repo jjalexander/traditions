@@ -128,6 +128,10 @@ bound target, so the GUI and mission layers re-enter the frame layer through
 `resume_frame_target` after ending their own composition; without it their blits went to
 the window and the frame-layer blit covered them with the clear colour.
 
+Panning and zooming stop at the map edge (`map_clamp_camera`, `map_world_size`): a view
+that runs past the terrain edge shows the background as an empty strip, which reads as
+missing terrain. A map smaller than the view is centred instead of pinned to one side.
+
 Landscape animation uses the 71 ms frame clock plus a per-placement phase
 (`landscape_instance_phase`, derived from the placement's cell and name id): driving every
 copy from the clock alone made all instances of an element animate in lockstep.

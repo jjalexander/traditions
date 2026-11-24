@@ -231,3 +231,24 @@ landscape_instances_animate_out_of_step :: proc(t: ^testing.T) {
 	single := Landscape_Placement{x = 3, y = 4, name_id = 5}
 	testing.expect_value(t, landscape_instance_phase(&single, 1), 0)
 }
+
+@(test)
+camera_clamps_to_the_map_edges :: proc(t: ^testing.T) {
+	// A 1000x800 map in an 800x600 view: the camera can only move within the map, so no
+	// strip of empty background appears past an edge.
+	camera := Map_Camera{zoom = 1}
+	map_clamp_camera(&camera, 800, 600, 1000, 800)
+	testing.expect_value(t, camera.x, f32(0))
+	testing.expect_value(t, camera.y, f32(-f32(MAP_VIEW_OFFSET_Y)))
+
+	camera.x, camera.y = -10_000, -10_000
+	map_clamp_camera(&camera, 800, 600, 1000, 800)
+	testing.expect_value(t, camera.x, f32(800) - 1000)
+	testing.expect_value(t, camera.y, f32(600) - f32(MAP_VIEW_OFFSET_Y) - 800)
+
+	// A map smaller than the view is centred rather than pushed to one side.
+	small := Map_Camera{x = -5000, y = -5000, zoom = 1}
+	map_clamp_camera(&small, 800, 600, 400, 300)
+	testing.expect_value(t, small.x, f32(200))
+	testing.expect_value(t, small.y, f32(150) - f32(MAP_VIEW_OFFSET_Y))
+}

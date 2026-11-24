@@ -574,8 +574,16 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			if viewer.mode == .Game { view_width, view_height = game_view_size(viewer) }
 			centre := rl.Vector2{f32(view_width) / 2, f32(view_height) / 2 - f32(MAP_VIEW_OFFSET_Y)}
 			map_zoom_about(&viewer.camera, wheel, centre)
+			map_width, map_height := map_world_size(&viewer.map_view)
+			map_clamp_camera(&viewer.camera, view_width, view_height, map_width, map_height)
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
+		// Panning and zooming stop at the map edge instead of revealing empty background.
+		clamp_width := int(rl.GetScreenWidth())
+		clamp_height := int(rl.GetScreenHeight())
+		if viewer.mode == .Game { clamp_width, clamp_height = game_view_size(viewer) }
+		map_width, map_height := map_world_size(&viewer.map_view)
+		map_clamp_camera(&viewer.camera, clamp_width, clamp_height, map_width, map_height)
 	}
 	if viewer.mode == .Sprites && viewer.sprites.loaded {
 		if rl.IsKeyPressed(.R) { sprite_change_remap(&viewer.sprites, &viewer.assets, 1) }
