@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import rl "vendor:raylib"
+import rlgl "vendor:raylib/rlgl"
 
 // raylib's built-in font is a 10-pixel bitmap font, so only multiples of ten
 // keep its glyphs pixel-aligned. The viewer chrome uses exactly these sizes.
@@ -787,7 +788,9 @@ render_vsync_enabled: bool
 
 // Selection ring: our own marker, not installed art. It is drawn on the ground before the
 // world pass, so creatures stand inside it instead of the ring covering their feet.
-SELECTION_RING_COLOR :: rl.Color{255, 236, 170, 200}
+SELECTION_RING_COLOR :: rl.Color{255, 246, 198, 235}
+SELECTION_RING_SHADOW :: rl.Color{0, 0, 0, 150}
+
 
 draw_mission_selection :: proc(viewer: ^Viewer) {
 	index := viewer.selected_creature
@@ -796,7 +799,11 @@ draw_mission_selection :: proc(viewer: ^Viewer) {
 	cell := map_cell_world(&viewer.map_view, draw.x, draw.y)
 	centre := map_screen_point(cell, &viewer.camera)
 	zoom := viewer.camera.zoom
-	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), f32(TERRAIN_HALF_WIDTH) * zoom, f32(TERRAIN_HALF_HEIGHT) * 0.6 * zoom, SELECTION_RING_COLOR)
+	radius_x := f32(TERRAIN_HALF_WIDTH) * zoom
+	radius_y := f32(TERRAIN_HALF_HEIGHT) * 0.6 * zoom
+	// A dark ring under the light one keeps the marker readable over grass, sand and snow.
+	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x, radius_y, SELECTION_RING_SHADOW)
+	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x - zoom, radius_y - zoom * 0.5, SELECTION_RING_COLOR)
 }
 
 // capture_mission_layer renders the mission exactly as the game does and writes it to disk,
@@ -809,15 +816,12 @@ capture_mission_layer :: proc(viewer: ^Viewer, path: string) {
 	}
 	rl.BeginTextureMode(viewer.game_layer)
 	rl.ClearBackground(rl.Color{12, 16, 18, 255})
+	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
+	draw_mission_selection(viewer)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
-	if len(viewer.map_view.sprite_pages) > 0 {
-		page_image := rl.LoadImageFromTexture(viewer.map_view.sprite_pages[0].texture)
-		if page_image.data != nil {
-			rl.ExportImage(page_image, "test-tmp/page0.png")
-			rl.UnloadImage(page_image)
-		}
-	}
-	fmt.printfln("CAPTURE sprites=%d visible=%d pages=%d unresolved_frames=%d", viewer.map_view.sprite_draws, len(viewer.map_view.visible_draws), len(viewer.map_view.sprite_pages), viewer.map_view.unresolved_frames)
+	// raylib keeps its geometry queued; reading or unbinding the target first would export an
+	// empty layer and land the sprites on the window instead.
+	rlgl.DrawRenderBatchActive()
 	image := rl.LoadImageFromTexture(viewer.game_layer.texture)
 	if image.data != nil {
 		rl.ImageFlipVertical(&image)
@@ -1265,6 +1269,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				draw_mission_selection(&viewer)
 				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
+				// Flush raylib's queued sprite geometry into the mission layer before it is
+				// unbound; otherwise those draws land on the window at the wrong scale.
+				rlgl.DrawRenderBatchActive()
 				rl.EndTextureMode()
 				resume_frame_target()
 				// Cover, not fit: the window is filled edge to edge so the mission never

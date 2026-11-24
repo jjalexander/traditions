@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:math"
 import "core:strings"
 import rl "vendor:raylib"
+import rlgl "vendor:raylib/rlgl"
 
 Gui_Palette :: struct {
 	path: string,
@@ -1605,6 +1606,9 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 		if is_gui_control(field.key) { draw_gui_control(view, assets, &field, rl.Vector2{}, 1, -1, "", filter) }
 	}
 	view.campaign_button_count = palette_ordinal
+	// raylib batches its geometry; without this flush the composed screen would still be
+	// queued when the layer is unbound and its blit would draw an empty texture.
+	rlgl.DrawRenderBatchActive()
 	rl.EndTextureMode()
 	resume_frame_target()
 	// Composed at the declared 800x600 resolution and blitted once, so pixels
