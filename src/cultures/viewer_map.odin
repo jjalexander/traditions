@@ -654,6 +654,29 @@ map_cell_at_layer :: proc(layer: rl.Vector2, camera: ^Map_Camera) -> (x, y: int)
 	return
 }
 
+// mission_first_drawable_creature returns the first creature whose frame resolves to a
+// texture, so deterministic runs can select something that will actually be drawn.
+mission_first_drawable_creature :: proc(view: ^Map_View, assets: ^Render_Assets) -> int {
+	for draw, index in view.mission_creature_draws {
+		if _, ok := creature_texture(view, assets, index, draw.frame, false); ok { return index }
+	}
+	return -1
+}
+
+// mission_drawable_creature_in_view returns the first drawable creature whose sprite lies
+// inside the mission layer, so a deterministic run can capture a selection that is actually
+// on screen.
+mission_drawable_creature_in_view :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, view_width, view_height: int) -> int {
+	for draw, index in view.mission_creature_draws {
+		if _, ok := creature_texture(view, assets, index, draw.frame, false); !ok { continue }
+		cell := map_cell_world(view, draw.x, draw.y)
+		position := map_screen_point(cell, camera)
+		if position.x < 0 || position.x > f32(view_width) || position.y < 0 || position.y > f32(view_height) { continue }
+		return index
+	}
+	return -1
+}
+
 // mission_creature_rect is the screen-space footprint of one creature sprite: the sprite is
 // drawn from its hotspot, so the rect starts at position + hotspot and covers the sprite.
 mission_creature_rect :: proc(entry: ^Map_Texture, position: rl.Vector2, zoom: f32) -> rl.Rectangle {

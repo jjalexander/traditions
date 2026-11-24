@@ -55,6 +55,8 @@ Viewer :: struct {
 	game_layer: rl.RenderTexture,
 	frame_layer: rl.RenderTexture,
 	game_map: string,
+	// selected_creature indexes mission_creature_draws; -1 means nothing is selected.
+	selected_creature: int,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -118,6 +120,18 @@ aspect_fit_rect :: proc(window_width, window_height, content_width, content_heig
 	width := f32(content_width) * scale
 	height := f32(content_height) * scale
 	return rl.Rectangle{(f32(window_width) - width) / 2, (f32(window_height) - height) / 2, width, height}
+}
+
+// center_window_on_first_monitor places the window in the middle of monitor 0.
+center_window_on_first_monitor :: proc(width, height: i32) {
+	monitor_width := rl.GetMonitorWidth(0)
+	monitor_height := rl.GetMonitorHeight(0)
+	if monitor_width <= 0 || monitor_height <= 0 { return }
+	origin := rl.GetMonitorPosition(0)
+	rl.SetWindowPosition(
+		i32(origin.x) + (monitor_width - width) / 2,
+		i32(origin.y) + (monitor_height - height) / 2,
+	)
 }
 
 // aspect_cover_rect scales content so it fills the whole window, cropping the overflow
@@ -588,6 +602,20 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			map_width, map_height := map_world_size(&viewer.map_view)
 			map_clamp_camera(&viewer.camera, view_width, view_height, map_width, map_height)
 		}
+		if viewer.mode == .Game && rl.IsMouseButtonPressed(.LEFT) {
+			// Selection picks through the mission layer, the same space the zoom anchors on.
+			view_width, view_height := game_view_size(viewer)
+			layer := game_pointer_to_layer(
+				rl.GetMousePosition(),
+				int(rl.GetScreenWidth()), int(rl.GetScreenHeight()),
+				view_width, view_height,
+			)
+			if picked, picked_ok := mission_creature_at(&viewer.map_view, layer, &viewer.camera); picked_ok {
+				viewer.selected_creature = picked
+			} else {
+				viewer.selected_creature = -1
+			}
+		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		// Panning and zooming stop at the map edge instead of revealing empty background.
 		clamp_width := int(rl.GetScreenWidth())
@@ -757,6 +785,49 @@ run_menu_flow_step :: proc(viewer: ^Viewer, frame: int) -> bool {
 // render_vsync_enabled is set by --vsync, which presents in step with the display.
 render_vsync_enabled: bool
 
+// Selection ring: our own marker, not installed art. It is drawn on the ground before the
+// world pass, so creatures stand inside it instead of the ring covering their feet.
+SELECTION_RING_COLOR :: rl.Color{255, 236, 170, 200}
+
+draw_mission_selection :: proc(viewer: ^Viewer) {
+	index := viewer.selected_creature
+	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return }
+	draw := viewer.map_view.mission_creature_draws[index]
+	cell := map_cell_world(&viewer.map_view, draw.x, draw.y)
+	centre := map_screen_point(cell, &viewer.camera)
+	zoom := viewer.camera.zoom
+	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), f32(TERRAIN_HALF_WIDTH) * zoom, f32(TERRAIN_HALF_HEIGHT) * 0.6 * zoom, SELECTION_RING_COLOR)
+}
+
+// capture_mission_layer renders the mission exactly as the game does and writes it to disk,
+// so deterministic runs can inspect a frame without depending on window presentation.
+capture_mission_layer :: proc(viewer: ^Viewer, path: string) {
+	view_width, view_height := game_view_size(viewer)
+	if viewer.game_layer.id == 0 || viewer.game_layer.texture.width != i32(view_width) || viewer.game_layer.texture.height != i32(view_height) {
+		if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
+		viewer.game_layer = rl.LoadRenderTexture(i32(view_width), i32(view_height))
+	}
+	rl.BeginTextureMode(viewer.game_layer)
+	rl.ClearBackground(rl.Color{12, 16, 18, 255})
+	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
+	if len(viewer.map_view.sprite_pages) > 0 {
+		page_image := rl.LoadImageFromTexture(viewer.map_view.sprite_pages[0].texture)
+		if page_image.data != nil {
+			rl.ExportImage(page_image, "test-tmp/page0.png")
+			rl.UnloadImage(page_image)
+		}
+	}
+	fmt.printfln("CAPTURE sprites=%d visible=%d pages=%d unresolved_frames=%d", viewer.map_view.sprite_draws, len(viewer.map_view.visible_draws), len(viewer.map_view.sprite_pages), viewer.map_view.unresolved_frames)
+	image := rl.LoadImageFromTexture(viewer.game_layer.texture)
+	if image.data != nil {
+		rl.ImageFlipVertical(&image)
+		rl.ExportImage(image, strings.clone_to_cstring(path, context.temp_allocator))
+		rl.UnloadImage(image)
+	}
+	rl.EndTextureMode()
+	resume_frame_target()
+}
+
 // map_zoom_about changes the zoom by one wheel notch while keeping the world point at
 // `centre` where it is. `centre` is in camera space, i.e. a screen position with the
 // map's vertical viewport offset already removed, because that offset is added after the
@@ -839,6 +910,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	window_height: i32 = game_presentation ? GAME_VIEW_HEIGHT : 900
 	rl.InitWindow(window_width, window_height, "Traditions - Cultures (2000)")
 	defer rl.CloseWindow()
+	// Open centred on the first monitor: the window manager's default placement can land it
+	// on another display, and the game reads its own position never again.
+	center_window_on_first_monitor(window_width, window_height)
 	if !rl.IsWindowReady() {
 		fmt.eprintln("Could not initialize raylib window")
 		return
@@ -1077,6 +1151,10 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						start = rl.GetTime()
 						draw_map_world(&viewer.map_view, &viewer.assets, &panned, 0)
 						pan_seconds := rl.GetTime() - start
+						select_width, select_height := game_view_size(&viewer)
+						viewer.selected_creature = mission_drawable_creature_in_view(&viewer.map_view, &viewer.assets, &viewer.camera, select_width, select_height)
+						capture_mission_layer(&viewer, "test-tmp/game-select.png")
+						fmt.printfln("SMOKE GAME select creature=%d of %d", viewer.selected_creature, len(viewer.map_view.mission_creature_draws))
 						row_min, row_max := visible_row_band(&viewer.camera)
 						first := world_draw_lower_row(viewer.map_view.world_draws[:], row_min)
 						rl.TakeScreenshot("test-tmp/heavy-map.png")
@@ -1184,6 +1262,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				rl.BeginTextureMode(viewer.game_layer)
 				rl.ClearBackground(rl.Color{12, 16, 18, 255})
 				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
+				draw_mission_selection(&viewer)
 				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
 				rl.EndTextureMode()
