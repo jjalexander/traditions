@@ -1066,7 +1066,15 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				os.make_directory_all("test-tmp")
 				rl.TakeScreenshot("test-tmp/game-start.png")
 				fmt.printfln("SMOKE GAME map=%s houses=%d creatures=%d start_seconds=%.2f", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws), rl.GetTime() - viewer.gui.pending_start_timer)
+				// Sven at (51,118) is captured as a contractor, made a huntsman, and captured
+				// again, now drawn as the huntsman type.
+				if !smoke_select_settler(&viewer, 51, 118) { rl.CloseWindow(); os.exit(2) }
+				sven_width, sven_height := game_view_size(&viewer)
+				viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, 51, 118), viewer.camera.zoom, sven_width, sven_height)
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-sven-before.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false)
 				if !smoke_tutorial_jobs(&viewer) { rl.CloseWindow(); os.exit(2) }
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-sven-after.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false)
+				viewer.selected_creature = -1
 				// Back to the Tutorial list for the click checks.
 				viewer_set_mode(&viewer, .GUI)
 				if !gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN) { rl.CloseWindow(); os.exit(2) }
@@ -1113,14 +1121,17 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				}
 				viewer_finish_loading(&viewer)
 				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
-				if !smoke_beginner_jobs(&viewer) { rl.CloseWindow(); os.exit(2) }
-				// Capture the new master's job panel with his Change Trade list, and the
-				// technology chart, at the window size.
+				// Capture the scripted woodcutter trainee, run him to his certificate, then
+				// capture the new master (drawn as the master type) with his Change Trade
+				// list, and the technology chart, at the window size.
 				if !smoke_select_settler(&viewer, 235, 154) { rl.CloseWindow(); os.exit(2) }
 				view_width, view_height := game_view_size(&viewer)
 				viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, 235, 154), viewer.camera.zoom, view_width, view_height)
 				os.make_directory_all("test-tmp")
-				smoke_capture_jobs(&viewer, "test-tmp/game-jobs.png", rl.GetScreenWidth(), rl.GetScreenHeight(), true, false)
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-trainee.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false)
+				if !smoke_beginner_jobs(&viewer) { rl.CloseWindow(); os.exit(2) }
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false)
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-menu.png", rl.GetScreenWidth(), rl.GetScreenHeight(), true, false)
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-chart.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, true)
 				viewer.selected_creature = -1
 				viewer_set_mode(&viewer, .GUI)
@@ -1289,9 +1300,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				rl.ClearBackground(rl.Color{12, 16, 18, 255})
 				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 				draw_mission_selection(&viewer)
-				draw_job_markers(&viewer)
 				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
+				draw_job_markers(&viewer)
 				// Flush raylib's queued sprite geometry into the mission layer before it is
 				// unbound; otherwise those draws land on the window at the wrong scale.
 				rlgl.DrawRenderBatchActive()

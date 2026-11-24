@@ -55,6 +55,9 @@ Job_View :: struct {
 	notice_length:      int,
 	notice_until:       f64,
 	seen_event:         int,
+	// The job each settler is drawn as; a settler whose job changes takes on the
+	// look of the new job's creature type.
+	shown_jobs:         [dynamic]int,
 }
 
 JOB_PANEL_TEXT :: 18
@@ -100,6 +103,8 @@ begin_viewer_jobs :: proc(viewer: ^Viewer) {
 		return
 	}
 	jobs.active = true
+	clear(&jobs.shown_jobs)
+	for settler in jobs.session.settlers { append(&jobs.shown_jobs, settler.jobs.job) }
 	if !jobs.has_creature_names {
 		if bytes, found := render_asset_bytes(&viewer.assets, CREATURE_NAMES_PATH); found {
 			table, error := parse_language_table(bytes)
@@ -140,6 +145,7 @@ destroy_viewer_jobs :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
 	delete(jobs.options)
 	delete(jobs.places)
+	delete(jobs.shown_jobs)
 	if jobs.has_creature_names { destroy_language_table(&jobs.creature_names) }
 	if jobs.has_house_names { destroy_language_table(&jobs.house_names) }
 	jobs^ = Job_View{}
@@ -276,6 +282,37 @@ choose_menu_entry :: proc(jobs: ^Job_View) {
 	}
 }
 
+// viewer_sync_settler_looks redraws every settler whose job changed as the new
+// job's creature type: in the data each job is its own type, with its own walk
+// style and remap, so a new master wears the master's look [D, M 11.10.3.1].
+viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
+	jobs := &viewer.jobs
+	view := &viewer.map_view
+	for &settler, i in jobs.session.settlers {
+		if i >= len(jobs.shown_jobs) || jobs.shown_jobs[i] == settler.jobs.job { continue }
+		jobs.shown_jobs[i] = settler.jobs.job
+		type_index, known := job_type_index(&jobs.session.book, settler.jobs.job)
+		if !known || type_index >= len(view.creature_set.types) { continue }
+		creature_type := &view.creature_set.types[type_index]
+		if !creature_type.has_walk_type { continue }
+		animation, animation_ok := creature_stand_animation(&view.animations, &view.walks, creature_type.walk_type)
+		if !animation_ok { continue }
+		for &draw, draw_index in view.mission_creature_draws {
+			if draw.source != settler.source { continue }
+			// The texture cache is keyed by draw and frame, not by library, so the old
+			// frame's entries are dropped before the draw changes.
+			for shadow in ([2]bool{false, true}) {
+				delete_key(&view.texture_index, Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = draw.frame, shadow = shadow})
+			}
+			entry := &view.animations.animations[animation]
+			draw.animation = animation
+			draw.frame = entry.bob_offset + entry.bobs[0]
+			draw.remap = creature_type.remap_name
+			break
+		}
+	}
+}
+
 // viewer_jobs_frame advances the session by the frame time and reads the job keys.
 viewer_jobs_frame :: proc(viewer: ^Viewer, delta: f32) {
 	jobs := &viewer.jobs
@@ -297,6 +334,7 @@ viewer_jobs_frame :: proc(viewer: ^Viewer, delta: f32) {
 		case .Bonus_Point: job_notice(jobs, "%s has earned a bonus point", who)
 		}
 	}
+	defer viewer_sync_settler_looks(viewer)
 	if rl.IsKeyPressed(.F8) { jobs.chart = !jobs.chart }
 	selected := viewer_selected_settler(viewer)
 	if jobs.menu != .None && jobs.settler != selected { jobs.menu = .None }
@@ -325,7 +363,8 @@ viewer_jobs_frame :: proc(viewer: ^Viewer, delta: f32) {
 }
 
 // draw_job_markers rings the selected settler's workplace, or the workplace the
-// list's cursor is on, inside the mission layer.
+// list's cursor is on, inside the mission layer. It is drawn after the world, so
+// the house does not cover its own ring.
 draw_job_markers :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
 	selected := viewer_selected_settler(viewer)
@@ -600,6 +639,7 @@ smoke_select_settler :: proc(viewer: ^Viewer, x, y: int) -> bool {
 // `menu`, the Change Trade list is open; with `chart`, the technology chart.
 smoke_capture_jobs :: proc(viewer: ^Viewer, path: string, width, height: i32, menu, chart: bool) {
 	jobs := &viewer.jobs
+	viewer_sync_settler_looks(viewer)
 	jobs.menu = .None
 	jobs.chart = chart
 	if selected := viewer_selected_settler(viewer); menu && selected >= 0 { open_trade_menu(jobs, selected) }
@@ -612,8 +652,8 @@ smoke_capture_jobs :: proc(viewer: ^Viewer, path: string, width, height: i32, me
 	rl.ClearBackground(rl.Color{12, 16, 18, 255})
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 	draw_mission_selection(viewer)
-	draw_job_markers(viewer)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
+	draw_job_markers(viewer)
 	rlgl.DrawRenderBatchActive()
 	rl.EndTextureMode()
 	target := rl.LoadRenderTexture(width, height)

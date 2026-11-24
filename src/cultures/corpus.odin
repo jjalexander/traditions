@@ -70,6 +70,8 @@ Corpus_Stats :: struct {
 	job_unemployed_trades: int,
 	job_allowed_houses:    int,
 	job_reachable_houses:  int,
+	job_people_types:      int,
+	job_unresolved_looks:  int,
 	job_mission_scripts:   int,
 	job_settlers:          int,
 	job_masters:           int,
@@ -338,9 +340,10 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 		stats.job_unresolved_levels,
 	)
 	fmt.printfln(
-		"Job rules: %d trades with a certificate, %d open from the start, %d opened by a job (%d by exactly one, %d employed by no house); tribe 0 opens %d of %d allowed houses once every certificate is held",
+		"Job rules: %d trades with a certificate, %d open from the start, %d opened by a job (%d by exactly one, %d employed by no house); tribe 0 opens %d of %d allowed houses once every certificate is held; %d people's jobs (%d without a look)",
 		stats.job_certificate_trades, stats.job_starting_trades, stats.job_learnable_trades, stats.job_single_source_trades,
 		stats.job_unemployed_trades, stats.job_reachable_houses, stats.job_allowed_houses,
+		stats.job_people_types, stats.job_unresolved_looks,
 	)
 	fmt.printfln(
 		"Mission jobs: %d scripts, %d settlers (%d placed as masters), %d scripted workplaces (%d fit the job, %d cells unmatched, %d ambiguous), %d forbidden jobs, %d forbidden houses, %d allowed houses, %d tribe commands, %d ignored commands",

@@ -692,6 +692,29 @@ check_job_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stats) {
 	stats.job_allowed_houses = rules.allowed_houses
 	stats.job_reachable_houses = rules.reachable_houses
 
+	// Every person's job must resolve a look, because a settler who changes trade
+	// is drawn as the new job's creature type.
+	animation_bytes, animation_found := archive_read(&visuals, MAP_ANIMATIONS_PATH)
+	walk_bytes, walk_found := archive_read(&visuals, MAP_WALK_DATA_PATH)
+	if animation_found && walk_found {
+		animations, animation_error := parse_animations(animation_bytes)
+		defer destroy_animations(&animations)
+		walks, walk_error := parse_walk_data(walk_bytes)
+		defer destroy_walk_set(&walks)
+		if animation_error == .None && walk_error == .None {
+			for &job_type, i in book.types {
+				if job_type.flags & MASTER_TYPE_HUMAN == 0 { continue }
+				stats.job_people_types += 1
+				creature := &creatures.types[i]
+				if creature.has_walk_type {
+					if _, ok := creature_stand_animation(&animations, &walks, creature.walk_type); ok { continue }
+				}
+				stats.job_unresolved_looks += 1
+				fmt.printfln("UNRESOLVED JOB LOOK %s (job %d)", job_type.name, job_type.job)
+			}
+		}
+	}
+
 	// Seed a job session from every mission script the viewer can start: the
 	// `<map>_a.cif` beside a map, or `<map>.cif` for the tutorials.
 	maps, maps_error := installation_archive(installation, "data_m.lib")
