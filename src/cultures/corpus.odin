@@ -54,6 +54,15 @@ Corpus_Stats :: struct {
 	mission_creatures_unmapped: int,
 	mission_creatures_unresolved: int,
 	mission_unmodelled_commands: int,
+	job_types:             int,
+	job_levels:            int,
+	job_tribes:            int,
+	job_workplaces:        int,
+	job_references:        int,
+	job_unresolved_jobs:   int,
+	job_house_references:  int,
+	job_unresolved_houses: int,
+	job_unresolved_levels: int,
 	map_landscape_names:   int,
 	map_landscape_unresolved: int,
 	map_frame_overflows:   int,
@@ -302,6 +311,12 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 		stats.mission_files, stats.mission_houses, stats.mission_houses_unresolved,
 		stats.mission_creatures, stats.mission_creatures_drawn,
 		stats.mission_creatures_unmapped, stats.mission_creatures_unresolved, stats.mission_unmodelled_commands,
+	)
+	fmt.printfln(
+		"Jobs: %d job types, %d job levels, %d tribes, %d workplaces; %d job references (%d unresolved), %d house references (%d unresolved), %d unresolved job levels",
+		stats.job_types, stats.job_levels, stats.job_tribes, stats.job_workplaces,
+		stats.job_references, stats.job_unresolved_jobs, stats.job_house_references, stats.job_unresolved_houses,
+		stats.job_unresolved_levels,
 	)
 	fmt.printfln(
 		"Map landscapes: %d resolved names, %d unresolved names, %d out-of-range frame references",

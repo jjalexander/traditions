@@ -643,9 +643,52 @@ check_mission_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stat
 	}
 }
 
+// check_job_semantics builds the job book from the installed tables and
+// cross-references it: every job number, house name and job level it uses must
+// name something the data declares.
+check_job_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stats) {
+	visuals, visuals_error := installation_archive(installation, "data_v.lib")
+	if visuals_error != .None { return }
+	defer destroy_archive(&visuals)
+	paths := [4]string{MAP_CREATURES_PATH, MAP_HOUSES_PATH, JOB_DESCRIPTIONS_PATH, TRIBES_PATH}
+	bytes: [4][]u8
+	for path, i in paths {
+		found: bool
+		bytes[i], found = archive_read(&visuals, path)
+		if !found {
+			stats.corrupt_files += 1
+			fmt.eprintfln("CORRUPT installation: missing job table %s", path)
+			return
+		}
+	}
+	creatures, creature_error := parse_creatures(bytes[0])
+	defer destroy_creature_set(&creatures)
+	houses, house_error := parse_houses(bytes[1])
+	defer destroy_house_set(&houses)
+	if creature_error != .None || house_error != .None { return }
+	book, book_error := build_job_book(&creatures, &houses, bytes[2], bytes[3])
+	defer destroy_job_book(&book)
+	if book_error != .None {
+		stats.corrupt_files += 1
+		fmt.eprintfln("CORRUPT job tables: %v", book_error)
+		return
+	}
+	report := check_job_book(&book, &houses, true)
+	stats.job_types = len(book.types)
+	stats.job_levels = len(book.levels.levels)
+	stats.job_tribes = len(book.tribes.tribes)
+	stats.job_workplaces = report.workplaces
+	stats.job_references = report.job_references
+	stats.job_unresolved_jobs = report.unresolved_jobs
+	stats.job_house_references = report.house_references
+	stats.job_unresolved_houses = report.unresolved_houses
+	stats.job_unresolved_levels = report.unresolved_levels
+}
+
 run_semantic_checks :: proc(installation: ^Installation, stats: ^Corpus_Stats) {
 	check_animation_semantics(installation, stats)
 	check_mission_semantics(installation, stats)
+	check_job_semantics(installation, stats)
 	check_map_landscape_semantics(installation, stats)
 	check_remap_semantics(installation, stats)
 	check_terrain_semantics(installation, stats)
