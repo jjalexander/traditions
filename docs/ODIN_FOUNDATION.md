@@ -135,11 +135,23 @@ front-most sprite at that point (`mission_creature_at`, measured against the spr
 hotspot rect). The selection marker is our own shadowed ground ellipse drawn between
 terrain and world, so it never covers the sprite.
 
-The mission path reports what it could not resolve as `unresolved_creatures` and
-`unresolved_frames`, which the game smoke prints (0 on the maps it uses). `--check` also names
-animation libraries whose declared frame ranges fall outside their packed data
-(`Packed_Out_Of_Bounds`, e.g. some `BaseCharacter_walk_Pikeman_Indianer_*` entries); those are
-unresolved library declarations and are never substituted.
+The mission path separates two different outcomes instead of lumping them together:
+
+- `unresolved_creatures` / `unresolved_frames` mean a reference we failed to resolve: a walk
+  type, animation or library that should be there is missing or undecodable. The game smoke
+  fails with exit 2 if either is non-zero on the missions it loads.
+- `unsupported_creatures` / `unsupported_frames` mean the declaration is valid but **this
+  installation does not ship the art**. Some Indianer variants declare e.g.
+  `BaseCharacter_walk_Pikeman_Indianer_S` at `BobOffset 7144` in `Base_Charakter_2_packed`,
+  which holds 5452 sprites (verified with the repository's own BMD reader). Such a creature is
+  named on stderr (`UNSUPPORTED CREATURE ... frames beyond the installed library`), counted,
+  and left out instead of being drawn as an invisible draw. The heavy beginner map reports
+  zero of both; campaign `c1_01` reports `unsupported_creatures=1` for its Indianer spearman.
+
+Creature shadows follow the same rule as landscape shadows: masked libraries that ship no
+sprites at all (`fishes_masked.bmd` is a 32-byte stub) are skipped, so absent shadow art is not
+reported as an unresolved frame. `--check` still names animation libraries whose declared frame
+ranges fall outside their packed data; those declarations are never substituted.
 
 A move order is a straight line: `viewer_order_move` reads the travel direction, resolves the
 matching animation through the walk table's authored order (East, South-East, South-West,
