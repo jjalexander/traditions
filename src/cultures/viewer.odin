@@ -123,12 +123,14 @@ aspect_fit_rect :: proc(window_width, window_height, content_width, content_heig
 	return rl.Rectangle{(f32(window_width) - width) / 2, (f32(window_height) - height) / 2, width, height}
 }
 
-// center_window_on_first_monitor places the window in the middle of monitor 0.
-center_window_on_first_monitor :: proc(width, height: i32) {
-	monitor_width := rl.GetMonitorWidth(0)
-	monitor_height := rl.GetMonitorHeight(0)
+// center_window_on_second_monitor places the window in the middle of monitor 1, the display
+// after the primary one, or of monitor 0 when there is only one.
+center_window_on_second_monitor :: proc(width, height: i32) {
+	monitor: i32 = rl.GetMonitorCount() > 1 ? 1 : 0
+	monitor_width := rl.GetMonitorWidth(monitor)
+	monitor_height := rl.GetMonitorHeight(monitor)
 	if monitor_width <= 0 || monitor_height <= 0 { return }
-	origin := rl.GetMonitorPosition(0)
+	origin := rl.GetMonitorPosition(monitor)
 	rl.SetWindowPosition(
 		i32(origin.x) + (monitor_width - width) / 2,
 		i32(origin.y) + (monitor_height - height) / 2,
@@ -914,9 +916,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	window_height: i32 = game_presentation ? GAME_VIEW_HEIGHT : 900
 	rl.InitWindow(window_width, window_height, "Traditions - Cultures (2000)")
 	defer rl.CloseWindow()
-	// Open centred on the first monitor: the window manager's default placement can land it
-	// on another display, and the game reads its own position never again.
-	center_window_on_first_monitor(window_width, window_height)
+	// Open centred on the second monitor: the window manager's default placement can land it
+	// on any display, and the game reads its own position never again.
+	center_window_on_second_monitor(window_width, window_height)
 	if !rl.IsWindowReady() {
 		fmt.eprintln("Could not initialize raylib window")
 		return
