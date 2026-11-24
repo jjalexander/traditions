@@ -593,7 +593,8 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 		// not ship that creature's art (e.g. the Indianer variants reference frame 7144 of a
 		// 5452-sprite library). Such a creature is unsupported, named on stderr, and left out
 		// instead of being added as a draw that can never resolve.
-		if !creature_animation_frames_available(view, assets, animation_index) {
+		if !creature_animation_frames_available(view, assets, animation_index) ||
+		   !creature_walk_animations_available(view, assets, creature_type.walk_type) {
 			view.unsupported_creatures += 1
 			fmt.eprintfln(
 				"UNSUPPORTED CREATURE type=%s animation=%s: frames beyond the installed library",
@@ -1427,6 +1428,31 @@ creature_animation_frames_available :: proc(view: ^Map_View, assets: ^Render_Ass
 		if animation.bob_offset + bob > last { last = animation.bob_offset + bob }
 	}
 	return sprites > 0 && last < sprites
+}
+
+// creature_walk_animations_available validates every direction animation the walk type
+// declares, not just the one a camera happens to ask for: a mission is either fully supported
+// by the installed art or its creature is reported unsupported.
+creature_walk_animations_available :: proc(view: ^Map_View, assets: ^Render_Assets, walk_type: string) -> bool {
+	walk, walk_found := find_walk_type(&view.walks, walk_type)
+	if !walk_found { return false }
+	for name in walk.horizontal {
+		if name == "" { continue }
+		if !animation_by_name_available(view, assets, name) { return false }
+	}
+	for name in walk.vertical {
+		if name == "" { continue }
+		if !animation_by_name_available(view, assets, name) { return false }
+	}
+	return true
+}
+
+animation_by_name_available :: proc(view: ^Map_View, assets: ^Render_Assets, name: string) -> bool {
+	for &animation, index in view.animations.animations {
+		if !strings.equal_fold(animation.name, name) { continue }
+		return creature_animation_frames_available(view, assets, index)
+	}
+	return false
 }
 
 // creature_shadow_available reports whether the creature's shadow library ships sprites at

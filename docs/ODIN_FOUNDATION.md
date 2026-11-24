@@ -148,6 +148,11 @@ The mission path separates two different outcomes instead of lumping them togeth
   and left out instead of being drawn as an invisible draw. The heavy beginner map reports
   zero of both; campaign `c1_01` reports `unsupported_creatures=1` for its Indianer spearman.
 
+Validation happens while the mission loads and covers the whole mission, not just what the
+camera requests: every placed creature's stand animation and every direction animation its
+walk type declares are checked against their packed libraries
+(`creature_animation_frames_available`, `creature_walk_animations_available`).
+
 Creature shadows follow the same rule as landscape shadows: masked libraries that ship no
 sprites at all (`fishes_masked.bmd` is a 32-byte stub) are skipped, so absent shadow art is not
 reported as an unresolved frame. `--check` still names animation libraries whose declared frame
