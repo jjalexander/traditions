@@ -120,6 +120,17 @@ aspect_fit_rect :: proc(window_width, window_height, content_width, content_heig
 	return rl.Rectangle{(f32(window_width) - width) / 2, (f32(window_height) - height) / 2, width, height}
 }
 
+// aspect_cover_rect scales content so it fills the whole window, cropping the overflow
+// instead of leaving bars. The mission presentation uses this: bars read as part of the
+// game, and cropping keeps the authored pixel scale instead of stretching it.
+aspect_cover_rect :: proc(window_width, window_height, content_width, content_height: int) -> rl.Rectangle {
+	if content_width <= 0 || content_height <= 0 { return {} }
+	scale := max(f32(window_width) / f32(content_width), f32(window_height) / f32(content_height))
+	width := f32(content_width) * scale
+	height := f32(content_height) * scale
+	return rl.Rectangle{(f32(window_width) - width) / 2, (f32(window_height) - height) / 2, width, height}
+}
+
 // game_view_size is the declared game resolution from the GUI data, with the
 // startup default only until the declaration is loaded.
 game_view_size :: proc(viewer: ^Viewer) -> (width, height: int) {
@@ -764,7 +775,7 @@ map_zoom_about :: proc(camera: ^Map_Camera, wheel: f32, centre: rl.Vector2) {
 // The game renders at its declared size and that layer is aspect-fitted into the window,
 // so pointer picking has to undo the fit before it can name a cell.
 game_pointer_to_layer :: proc(pointer: rl.Vector2, window_width, window_height, view_width, view_height: int) -> rl.Vector2 {
-	fit := aspect_fit_rect(window_width, window_height, view_width, view_height)
+	fit := aspect_cover_rect(window_width, window_height, view_width, view_height)
 	if fit.width <= 0 || fit.height <= 0 { return pointer }
 	scale := fit.width / f32(view_width)
 	return rl.Vector2{
@@ -1177,7 +1188,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
 				rl.EndTextureMode()
 				resume_frame_target()
-				fit := aspect_fit_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
+				// Cover, not fit: the window is filled edge to edge so the mission never
+				// shows black bars around the play area.
+				fit := aspect_cover_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
 				source := rl.Rectangle{0, 0, f32(view_width), -f32(view_height)}
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
 			} else {

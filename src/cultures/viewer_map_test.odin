@@ -252,3 +252,26 @@ camera_clamps_to_the_map_edges :: proc(t: ^testing.T) {
 	testing.expect_value(t, small.x, f32(200))
 	testing.expect_value(t, small.y, f32(150) - f32(MAP_VIEW_OFFSET_Y))
 }
+
+@(test)
+mission_presentation_covers_the_window :: proc(t: ^testing.T) {
+	// The mission fills the window instead of being letterboxed: cover scales by the larger
+	// ratio and crops the overflow, so no bars appear on either axis.
+	cover := aspect_cover_rect(1920, 1032, 800, 600)
+	testing.expect(t, cover.width >= 1920 && cover.height >= 1032)
+	testing.expect(t, math.abs(cover.width - 1920) < 0.01)
+	testing.expect(t, math.abs(cover.height - 1440) < 0.01)
+	testing.expect(t, math.abs(cover.y - (f32(1032) - f32(1440)) / 2) < 0.01)
+
+	// A 4:3 window reproduces the authored size exactly.
+	exact := aspect_cover_rect(800, 600, 800, 600)
+	testing.expect_value(t, exact.x, f32(0))
+	testing.expect_value(t, exact.y, f32(0))
+	testing.expect_value(t, exact.width, f32(800))
+	testing.expect_value(t, exact.height, f32(600))
+
+	// Pointer picking still lands in layer space under cover scaling.
+	centre := game_pointer_to_layer(rl.Vector2{960, 516}, 1920, 1032, 800, 600)
+	testing.expect_value(t, math.round(centre.x), f32(400))
+	testing.expect_value(t, math.round(centre.y), f32(300))
+}
