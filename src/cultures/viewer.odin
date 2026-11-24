@@ -607,18 +607,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		}
 		if viewer.mode == .Game && viewer.move.active { viewer_update_move(viewer, delta) }
 		if viewer.mode == .Game && rl.IsMouseButtonPressed(.LEFT) {
-			// Selection picks through the mission layer, the same space the zoom anchors on.
-			view_width, view_height := game_view_size(viewer)
-			layer := game_pointer_to_layer(
-				rl.GetMousePosition(),
-				int(rl.GetScreenWidth()), int(rl.GetScreenHeight()),
-				view_width, view_height,
-			)
-			if picked, picked_ok := mission_creature_at(&viewer.map_view, layer, &viewer.camera); picked_ok {
-				viewer.selected_creature = picked
-			} else {
-				viewer.selected_creature = -1
-			}
+			viewer_mission_click(viewer, rl.GetMousePosition(), int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
 		}
 		if viewer.mode == .Game && rl.IsMouseButtonPressed(.RIGHT) && viewer.selected_creature >= 0 {
 			view_width, view_height := game_view_size(viewer)
@@ -820,6 +809,17 @@ draw_mission_selection :: proc(viewer: ^Viewer) {
 	// A dark ring under the light one keeps the marker readable over grass, sand and snow.
 	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x, radius_y, SELECTION_RING_SHADOW)
 	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x - zoom, radius_y - zoom * 0.5, SELECTION_RING_COLOR)
+}
+
+// viewer_mission_click applies a left click at a window pointer: the creature under it is
+// selected, empty ground clears the selection. Input and the smoke share this path, so the
+// deterministic run exercises the same wiring the player uses.
+viewer_mission_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_height: int) -> (picked: int, ok: bool) {
+	view_width, view_height := game_view_size(viewer)
+	layer := game_pointer_to_layer(pointer, window_width, window_height, view_width, view_height)
+	picked, ok = mission_creature_at(&viewer.map_view, layer, &viewer.camera)
+	viewer.selected_creature = ok ? picked : -1
+	return
 }
 
 // viewer_order_move sends the selected creature to a cell in a straight line, using the
@@ -1247,6 +1247,30 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						viewer.selected_creature = mission_drawable_creature_in_view(&viewer.map_view, &viewer.assets, &viewer.camera, select_width, select_height)
 						capture_mission_layer(&viewer, "test-tmp/game-select.png")
 						fmt.printfln("SMOKE GAME select creature=%d of %d", viewer.selected_creature, len(viewer.map_view.mission_creature_draws))
+						{
+							// Click the sprite through the cover transform, exactly as a player
+							// would, then click empty ground and confirm the selection clears.
+							clicked := viewer.map_view.mission_creature_draws[viewer.selected_creature]
+							world_x, world_y := creature_world_position(&viewer.map_view, clicked)
+							layer_x := world_x * viewer.camera.zoom + viewer.camera.x
+							layer_y := world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y - 12
+							cover := aspect_cover_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), select_width, select_height)
+							scale := cover.width / f32(select_width)
+							window_pointer := rl.Vector2{layer_x * scale + cover.x, layer_y * scale + cover.y}
+							picked, picked_ok := viewer_mission_click(&viewer, window_pointer, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
+							_, ground_ok := viewer_mission_click(&viewer, rl.Vector2{cover.x + 2, cover.y + 2}, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
+							// Keep the clicked creature selected for the order that follows.
+							viewer.selected_creature = picked
+							fmt.printfln(
+								"SMOKE GAME click picked=%d ok=%v ground_cleared=%v",
+								picked, picked_ok, !ground_ok,
+							)
+							if !picked_ok || ground_ok {
+								fmt.eprintln("SMOKE GAME click did not select the creature and clear on ground")
+								rl.CloseWindow()
+								os.exit(2)
+							}
+						}
 						if viewer.selected_creature >= 0 {
 							// The order runs on the same update path the game uses, stepped with
 							// a fixed delta so the result does not depend on wall-clock time.

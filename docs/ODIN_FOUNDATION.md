@@ -199,8 +199,10 @@ leaving the menu. `--smoke-test game` walks the real path (Tutorial screen, firs
 row, start request, Escape back) and prints the map and object counts.
 
 `--smoke-test game` also exercises the order loop on the heavy beginner map. It selects the
-first drawable creature inside the view and captures `test-tmp/game-select.png`, sends it four
-cells left and three up, prints
+first drawable creature inside the view, then clicks that sprite through the cover transform
+and clicks empty ground, printing `SMOKE GAME click picked=0 ok=true ground_cleared=true`, so
+the input wiring itself is covered rather than only its parts. It captures
+`test-tmp/game-select.png`, sends the creature four cells left and three up, prints
 
 `SMOKE GAME order creature=0 from=254,214 target=250,211 speed=42.3 ticks=40 frames=12 animation=BaseCharacter_walk_Infantry_NW`
 
