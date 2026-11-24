@@ -29,6 +29,104 @@ Map_Texture :: struct {
 	texture: rl.Texture,
 	hotspot: Terrain_Point,
 	width, height: int,
+	// Packed sprites share one page texture and carry their own rect: a texture per
+	// sprite made raylib flush its batch on nearly every sprite in the world pass.
+	packed: bool,
+	page: int,
+	rect: rl.Rectangle,
+}
+
+// Sprite pages group many sprites into one texture so consecutive world draws keep the
+// same binding. Pages are fixed-size shelves with a transparent pad between sprites.
+MAP_SPRITE_PAGE_SIZE :: 2048
+MAP_SPRITE_PAGE_PAD :: 1
+
+Map_Sprite_Page :: struct {
+	texture: rl.Texture,
+	width, height: int,
+	cursor_x, cursor_y, shelf_height: int,
+	pixels: []rl.Color,
+	dirty: bool,
+	// Sealed pages have their CPU copy freed after upload: the load pass fills them, and
+	// only sprites created later need a writable page.
+	sealed: bool,
+}
+
+map_sprite_page_new :: proc(view: ^Map_View, width, height: int) -> int {
+	pixels := make([]rl.Color, width * height)
+	page := Map_Sprite_Page{
+		width = width,
+		height = height,
+		cursor_x = MAP_SPRITE_PAGE_PAD,
+		cursor_y = MAP_SPRITE_PAGE_PAD,
+		pixels = pixels,
+	}
+	page.texture = upload_rgba(width, height, pixels)
+	rl.SetTextureFilter(page.texture, .POINT)
+	append(&view.sprite_pages, page)
+	return len(view.sprite_pages) - 1
+}
+
+// map_sprite_pack copies one decoded sprite into a page and returns its rect. Sprites
+// larger than a page get pages of their own instead of being rejected.
+map_sprite_pack :: proc(view: ^Map_View, width, height: int, pixels: []rl.Color) -> (page: int, rect: rl.Rectangle, ok: bool) {
+	if width <= 0 || height <= 0 || len(pixels) != width * height { return 0, {}, false }
+	pad := MAP_SPRITE_PAGE_PAD
+	needed := max(max(width, height) + 2 * pad, MAP_SPRITE_PAGE_SIZE)
+	page = -1
+	for &candidate, index in view.sprite_pages {
+		if candidate.sealed { continue }
+		if candidate.width != needed { continue }
+		if candidate.cursor_x + width + pad > candidate.width {
+			candidate.cursor_x = pad
+			candidate.cursor_y += candidate.shelf_height + pad
+			candidate.shelf_height = 0
+		}
+		if candidate.cursor_y + height + pad > candidate.height { continue }
+		page = index
+		break
+	}
+	if page < 0 { page = map_sprite_page_new(view, needed, needed) }
+	target := &view.sprite_pages[page]
+	x, y := target.cursor_x, target.cursor_y
+	for row in 0 ..< height {
+		source := pixels[row * width:(row + 1) * width]
+		destination := (y + row) * target.width + x
+		copy(target.pixels[destination:destination + width], source)
+	}
+	target.cursor_x += width + pad
+	target.shelf_height = max(target.shelf_height, height)
+	target.dirty = true
+	return page, rl.Rectangle{f32(x), f32(y), f32(width), f32(height)}, true
+}
+
+map_sprite_pages_flush :: proc(view: ^Map_View) {
+	for &page in view.sprite_pages {
+		if !page.dirty || page.texture.id == 0 { continue }
+		rl.UpdateTexture(page.texture, raw_data(page.pixels))
+		page.dirty = false
+	}
+}
+
+// map_sprite_pages_seal uploads everything the load pass packed and frees the CPU copy,
+// which is what the pages need while they are still being filled.
+map_sprite_pages_seal :: proc(view: ^Map_View) {
+	map_sprite_pages_flush(view)
+	for &page in view.sprite_pages {
+		if page.sealed { continue }
+		delete(page.pixels)
+		page.pixels = nil
+		page.sealed = true
+	}
+	view.sprite_pages_sealed = true
+}
+
+map_sprite_pages_destroy :: proc(view: ^Map_View) {
+	for &page in view.sprite_pages {
+		unload_texture(&page.texture)
+		delete(page.pixels)
+	}
+	delete(view.sprite_pages)
 }
 
 Map_Atlas :: struct {
@@ -50,6 +148,8 @@ Map_View :: struct {
 	pattern_indices: []int,
 	atlases: [dynamic]Map_Atlas,
 	textures: [dynamic]Map_Texture,
+	sprite_pages: [dynamic]Map_Sprite_Page,
+	sprite_pages_sealed: bool,
 	batch_vertices: int,
 	// Sprite draws and the texture switches among them: a switch is what makes raylib
 	// flush its batch, so this is the honest draw-call count for the world pass.
@@ -181,6 +281,7 @@ load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context
 		map_atlas(&view, assets, definition.set_id)
 	}
 	view.textures = make([dynamic]Map_Texture, allocator)
+	view.sprite_pages = make([dynamic]Map_Sprite_Page, allocator)
 	view.order = make([dynamic]int, len(view.placements.placements), allocator)
 	for _, i in view.order { view.order[i] = i }
 	// Placement order is by depth first, then horizontal coordinate and original
@@ -298,8 +399,12 @@ destroy_map_view :: proc(view: ^Map_View) {
 	if view.has_house_set { destroy_house_set(&view.house_set) }
 	if view.has_mission { destroy_mission(&view.mission) }
 	delete(view.mission_houses)
-	for &entry in view.textures { unload_texture(&entry.texture) }
+	for &entry in view.textures {
+		// Packed entries share a page texture, which is unloaded once with the page.
+		if !entry.packed { unload_texture(&entry.texture) }
+	}
 	delete(view.textures)
+	map_sprite_pages_destroy(view)
 	delete(view.texture_index)
 	for &atlas in view.atlases { unload_texture(&atlas.texture) }
 	delete(view.atlases)
@@ -820,14 +925,34 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 		return len(view.textures) - 1, false
 	}
 	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
-	// Creating a texture while raylib has geometry queued leaves the batch with the
-	// wrong binding, which painted bands of foreign art during interactive panning.
-	rlgl.DrawRenderBatchActive()
-	texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+	if !pixels_ok {
+		append(&view.textures, Map_Texture{element = element_index, frame = frame, shadow = shadow})
+		view.texture_index[key] = len(view.textures) - 1
+		view.unresolved_frames += 1
+		return len(view.textures) - 1, false
+	}
+	defer delete(pixels, context.temp_allocator)
+	// Once the load pass has sealed the pages, a sprite that was not predicted there
+	// gets its own texture: extending a page would re-upload megabytes every frame.
+	if view.sprite_pages_sealed {
+		texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+		entry := Map_Texture{
+			element = element_index, frame = frame, shadow = shadow, texture = texture,
+			hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
+			width = sprite.width, height = sprite.height,
+		}
+		append(&view.textures, entry)
+		view.texture_index[key] = len(view.textures) - 1
+		return len(view.textures) - 1, texture.id != 0
+	}
+	page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
+	texture := view.sprite_pages[page].texture
 	entry := Map_Texture{
 		element = element_index, frame = frame, shadow = shadow, texture = texture,
 		hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
 		width = sprite.width, height = sprite.height,
+		packed = packed, page = page, rect = rect,
 	}
 	append(&view.textures, entry)
 	view.texture_index[key] = len(view.textures) - 1
@@ -946,6 +1071,7 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 	view.sprite_draws = 0
 	view.sprite_texture_switches = 0
 	view.last_sprite_texture = 0
+	map_sprite_pages_flush(view)
 	// Only the rows and columns inside the camera view are walked; the sorted world
 	// order and its row offsets make both bands a binary search.
 	rebuild_count := 0
@@ -1114,8 +1240,30 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 		return len(view.textures) - 1, false
 	}
 	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
-	rlgl.DrawRenderBatchActive()
-	texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
+	if view.sprite_pages_sealed {
+		texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
+		append(&view.textures, Map_Texture{
+			element = cache_key.element,
+			frame = frame,
+			shadow = shadow,
+			texture = texture,
+			hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
+			width = sprite.width,
+			height = sprite.height,
+		})
+		view.texture_index[cache_key] = len(view.textures) - 1
+		return len(view.textures) - 1, texture.id != 0
+	}
+	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
+	if !pixels_ok {
+		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
+		view.texture_index[cache_key] = len(view.textures) - 1
+		view.unresolved_frames += 1
+		return len(view.textures) - 1, false
+	}
+	defer delete(pixels, context.temp_allocator)
+	page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
+	texture := view.sprite_pages[page].texture
 	append(&view.textures, Map_Texture{
 		element = cache_key.element,
 		frame = frame,
@@ -1124,6 +1272,9 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 		hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
 		width = sprite.width,
 		height = sprite.height,
+		packed = packed,
+		page = page,
+		rect = rect,
 	})
 	view.texture_index[cache_key] = len(view.textures) - 1
 	return len(view.textures) - 1, texture.id != 0
@@ -1140,5 +1291,10 @@ draw_sprite_entry :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vec
 	// its destination rectangle, then adds the supplied draw origin before
 	// dispatching to packed or masked encodings (0x48479b, 0x4847b0, 0x48d180).
 	p := rl.Vector2{position.x + f32(entry.hotspot.x) * zoom, position.y + f32(entry.hotspot.y) * zoom}
+	if entry.packed {
+		destination := rl.Rectangle{p.x, p.y, f32(entry.width) * zoom, f32(entry.height) * zoom}
+		rl.DrawTexturePro(entry.texture, entry.rect, destination, rl.Vector2{}, 0, tint)
+		return
+	}
 	rl.DrawTextureEx(entry.texture, p, 0, zoom, tint)
 }

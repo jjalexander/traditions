@@ -203,15 +203,17 @@ resolve_sprite_rgb :: proc(remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, rem
 	return identity_palette[index], true
 }
 
-upload_sprite :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, remap_name: string, shadow := false, allocator := context.temp_allocator) -> rl.Texture {
+// sprite_rgba decodes one sprite into the exact pixels the renderer needs, so the same
+// decode can feed a per-sprite texture or a shared sprite page.
+sprite_rgba :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, remap_name: string, shadow := false, allocator := context.temp_allocator) -> ([]rl.Color, bool) {
 	if sprite.width <= 0 || sprite.height <= 0 || len(sprite.pixels) != sprite.width * sprite.height {
-		return rl.Texture{}
+		return nil, false
 	}
 	pixels := make([]rl.Color, sprite.width * sprite.height, allocator)
-	defer delete(pixels, allocator)
 	if sprite.encoding == 3 {
 		if len(sprite.coverage) != len(sprite.pixels) || identity_palette == nil {
-			return rl.Texture{}
+			delete(pixels, allocator)
+			return nil, false
 		}
 		for source, i in sprite.pixels {
 			if sprite.coverage[i] == 0 {
@@ -224,7 +226,7 @@ upload_sprite :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[
 			rgb := identity_palette[source]
 			pixels[i] = rl.Color{rgb.r, rgb.g, rgb.b, 255}
 		}
-		return upload_rgba(sprite.width, sprite.height, pixels)
+		return pixels, true
 	}
 	for source, i in sprite.pixels {
 		if source == 0 {
@@ -239,9 +241,19 @@ upload_sprite :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[
 			continue
 		}
 		rgb, found := resolve_sprite_rgb(remaps, identity_palette, remap_name, source)
-		if !found { return rl.Texture{} }
+		if !found {
+			delete(pixels, allocator)
+			return nil, false
+		}
 		pixels[i] = rl.Color{rgb.r, rgb.g, rgb.b, 255}
 	}
+	return pixels, true
+}
+
+upload_sprite :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, remap_name: string, shadow := false, allocator := context.temp_allocator) -> rl.Texture {
+	pixels, ok := sprite_rgba(sprite, remaps, identity_palette, remap_name, shadow, allocator)
+	if !ok { return rl.Texture{} }
+	defer delete(pixels, allocator)
 	return upload_rgba(sprite.width, sprite.height, pixels)
 }
 

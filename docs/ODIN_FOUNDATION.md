@@ -98,9 +98,9 @@ MVP content layout: the tutorial list belongs to this repository, not to the
 installation. Tutorials are directories under `mvp/tutorials/`, beginner scenarios under
 `mvp/scenarios/` and free scenarios under `mvp/freeplay/`, all read in sorted order, with a plain-text `tutorial.cif` of `key: value` lines: `name`, `description`,
 `map` (an installed map path) and optionally `preview` (`#` starts a comment). The
-format is parsed strictly — unknown keys, malformed lines and a missing `name`/`map`
+format is parsed strictly ï¿½ unknown keys, malformed lines and a missing `name`/`map`
 are reported for that directory and it is skipped, never guessed at. The menu structure itself is hardcoded: the focused screens (Main,
-Singleplayer, Tutorial) and the action ids that connect them (101, 106, 108, …) live
+Singleplayer, Tutorial) and the action ids that connect them (101, 106, 108, ï¿½) live
 in `menu_flow.odin`.
 
 Extraction at startup: the engine creates `<game>/traditions-cache/` inside the
@@ -128,6 +128,14 @@ bound target, so the GUI and mission layers re-enter the frame layer through
 `resume_frame_target` after ending their own composition; without it their blits went to
 the window and the frame-layer blit covered them with the clear colour.
 
+Mission sprites are packed into shared pages (`MAP_SPRITE_PAGE_SIZE`, 1 px transparent
+pad, `.POINT` sampling) instead of one texture per sprite frame: a texture per sprite made
+raylib flush its batch on nearly every world draw. On Heirs of Vinland the session holds
+41 GPU textures instead of 5296 (7 pages plus late arrivals) and the world pass switches
+texture 277 times for 612 sprites instead of 582. Pages keep their CPU copy only while
+the load pass fills them (`map_sprite_pages_seal`), and a sprite that was not predicted
+during loading gets its own texture rather than re-uploading a page every frame.
+
 The wheel zoom is centred on the view: `map_zoom_about` keeps the world point in the
 middle of the screen where it is, and the camera target never follows the pointer. The
 anchor is expressed in camera space, because `map_screen_point` adds `MAP_VIEW_OFFSET_Y`
@@ -149,7 +157,7 @@ sprite uploads and the creature animation batches (plus the FPS HUD). The world 
 once everything is prepared.
 
 Minimal game session: a single click on a list row selects it (highlight, preview and
-label follow); a second click on the same row within 0.45 s — a double-click — starts
+label follow); a second click on the same row within 0.45 s ï¿½ a double-click ï¿½ starts
 that mission, and Enter starts the selected row as well. The declared list screens
 carry no Start control, so the list itself is the only way to begin a mission. The session renders at the screen's declared `RESOLUTION` (800x600 in this
 installation) and loads `data_m/<row>.map`, renders terrain, transitions, landscape, mission houses and

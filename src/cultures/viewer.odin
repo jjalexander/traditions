@@ -284,6 +284,9 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 	total := len(viewer.map_view.mission_creature_draws)
 	for _ in 0 ..< batch {
 		if viewer.loading_index >= total {
+			// Everything the session draws is packed by now, so the pages can drop their
+			// CPU copies; later sprites open fresh pages as needed.
+			map_sprite_pages_seal(&viewer.map_view)
 			viewer.loading = false
 			viewer.mode = .Game
 			return
@@ -315,9 +318,20 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 	}
 }
 
+// viewer_map_gpu_textures counts the textures a map view actually holds: the packer
+// collapses thousands of sprites into a handful of pages.
+viewer_map_gpu_textures :: proc(view: ^Map_View) -> int {
+	count := len(view.sprite_pages)
+	for &entry in view.textures {
+		if !entry.packed && entry.texture.id != 0 { count += 1 }
+	}
+	return count
+}
+
 // viewer_finish_loading drains the loading batches (used by deterministic runs).
 viewer_finish_loading :: proc(viewer: ^Viewer) {
 	for viewer.loading { viewer_load_creature_batch(viewer, 64) }
+	map_sprite_pages_seal(&viewer.map_view)
 }
 
 // viewer_map_index resolves a declared map path to the loaded map list.
@@ -1047,7 +1061,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						row_min, row_max := visible_row_band(&viewer.camera)
 						first := world_draw_lower_row(viewer.map_view.world_draws[:], row_min)
 						rl.TakeScreenshot("test-tmp/heavy-map.png")
-						fmt.printfln("SMOKE GAME heavy map=%s terrain_ms=%.1f load_s=%.2f elements=%d used=%d textures=%d draws=%d visible=%d sprite_draws=%d tex_switches=%d rebuild_iters=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, terrain_seconds * 1000, load_seconds, len(viewer.map_view.landscape.elements), len(viewer.map_view.used_elements), len(viewer.map_view.textures), len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), viewer.map_view.sprite_draws, viewer.map_view.sprite_texture_switches, rebuild_iterations, rebuild_seconds * 1000, steady_seconds * 1000, pan_seconds * 1000)
+						fmt.printfln("SMOKE GAME heavy map=%s terrain_ms=%.1f load_s=%.2f elements=%d used=%d textures=%d draws=%d visible=%d sprite_draws=%d tex_switches=%d pages=%d gpu_tex=%d rebuild_iters=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, terrain_seconds * 1000, load_seconds, len(viewer.map_view.landscape.elements), len(viewer.map_view.used_elements), len(viewer.map_view.textures), len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), viewer.map_view.sprite_draws, viewer.map_view.sprite_texture_switches, len(viewer.map_view.sprite_pages), viewer_map_gpu_textures(&viewer.map_view), rebuild_iterations, rebuild_seconds * 1000, steady_seconds * 1000, pan_seconds * 1000)
 					}
 					viewer_set_mode(&viewer, .GUI)
 				}
