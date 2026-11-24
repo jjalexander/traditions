@@ -19,6 +19,11 @@ GAME_VIEW_WIDTH :: 800
 GAME_VIEW_HEIGHT :: 600
 Viewer_Smoke_Mode :: enum { None, Map, Sprites, GUI, Menus, Game }
 
+// ORDER_CLICK_SLOP is how far, in window pixels, the pointer may move between a
+// right-button press and its release for the press to count as a click (a walk
+// order) rather than a drag (a pan) [A].
+ORDER_CLICK_SLOP :: f32(4)
+
 Viewer :: struct {
 	assets: Render_Assets,
 	mode: Viewer_Mode,
@@ -62,6 +67,10 @@ Viewer :: struct {
 	// The started mission's job session and its panels (viewer_jobs.odin).
 	jobs: Job_View,
 	move: Mission_Move,
+	// A right-button press that may still become a walk order: it does when the
+	// button comes up near order_press, and is dropped once the pointer drags.
+	order_press:   rl.Vector2,
+	order_pending: bool,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -429,6 +438,10 @@ viewer_start_selected_map :: proc(viewer: ^Viewer) -> bool {
 viewer_reload_map :: proc(viewer: ^Viewer) {
 	// The job session borrows the view's creature and house tables.
 	end_viewer_jobs(viewer)
+	// A walk order and a half-made right-click name draws of the old mission; left
+	// alive, they would move a creature of the next one.
+	viewer.move = {}
+	viewer.order_pending = false
 	if viewer.map_loaded {
 		destroy_map_view(&viewer.map_view)
 		viewer.map_loaded = false
@@ -625,15 +638,34 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		if viewer.mode == .Game && rl.IsMouseButtonPressed(.LEFT) {
 			viewer_mission_click(viewer, rl.GetMousePosition(), int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
 		}
-		if viewer.mode == .Game && rl.IsMouseButtonPressed(.RIGHT) && viewer.selected_creature >= 0 {
-			view_width, view_height := game_view_size(viewer)
-			layer := game_pointer_to_layer(
-				rl.GetMousePosition(),
-				int(rl.GetScreenWidth()), int(rl.GetScreenHeight()),
-				view_width, view_height,
-			)
-			target_x, target_y := map_cell_at_layer(layer, &viewer.camera)
-			_ = viewer_order_move(viewer, target_x, target_y)
+		// A right-click sends the selection walking and a right-drag only pans: the
+		// order goes out on release, and only if the pointer stayed where it was
+		// pressed.
+		if viewer.mode == .Game {
+			pointer := rl.GetMousePosition()
+			if rl.IsMouseButtonPressed(.RIGHT) {
+				viewer.order_press = pointer
+				viewer.order_pending = true
+			}
+			travel := pointer - viewer.order_press
+			if travel.x * travel.x + travel.y * travel.y > ORDER_CLICK_SLOP * ORDER_CLICK_SLOP {
+				viewer.order_pending = false
+			}
+			if viewer.order_pending && rl.IsMouseButtonReleased(.RIGHT) {
+				viewer.order_pending = false
+				if viewer_takes_walk_order(viewer) {
+					view_width, view_height := game_view_size(viewer)
+					layer := game_pointer_to_layer(
+						pointer,
+						int(rl.GetScreenWidth()), int(rl.GetScreenHeight()),
+						view_width, view_height,
+					)
+					target_x, target_y := map_cell_at_layer(layer, &viewer.camera)
+					_ = viewer_order_move(viewer, target_x, target_y)
+				}
+			}
+		} else {
+			viewer.order_pending = false
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		// Panning and zooming stop at the map edge instead of revealing empty background.
@@ -852,6 +884,18 @@ viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
 	walk, has_walk := find_walk_type(&viewer.map_view.walks, draw.walk_type)
 	speed := walk_speed_pixels_per_second(has_walk ? walk : nil)
 	if speed <= 0 { return false }
+	// The session runs one order at a time, so a new order replaces the running one. The
+	// walker it interrupts stops where he is and takes back his stand pose; for the same
+	// creature this also keeps the stand pose below from being a walk frame.
+	if viewer.move.active {
+		previous := viewer.move.draw_index
+		if previous >= 0 && previous < len(viewer.map_view.mission_creature_draws) {
+			halted := &viewer.map_view.mission_creature_draws[previous]
+			halted.animation = viewer.move.stand_animation
+			halted.frame = viewer.move.stand_frame
+		}
+		viewer.move.active = false
+	}
 	animation_index, animation_ok := creature_walk_animation(&viewer.map_view.animations, &viewer.map_view.walks, draw.walk_type, to_x - from_x, to_y - from_y)
 	move := Mission_Move{
 		active = true,
@@ -1367,10 +1411,16 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 								)
 								step := f32(ANIMATION_FRAME_SECONDS)
 								walk_captured := false
+								reordered := false
 								steps := 0
 								for viewer.move.active && steps < 4000 {
 									viewer_update_move(&viewer, step)
 									steps += 1
+									// A second order mid-walk replaces the first; he must still
+									// stand as he did before the first one when he arrives.
+									if !reordered && steps == 10 && viewer.move.active {
+										reordered = viewer_order_move(&viewer, target_x, target_y)
+									}
 									if !walk_captured && f32(steps) * step >= viewer.move.duration * 0.5 {
 										walking := viewer.map_view.mission_creature_draws[viewer.selected_creature]
 										_, texture_ok := creature_texture(&viewer.map_view, &viewer.assets, viewer.selected_creature, walking.frame, false)
@@ -1393,14 +1443,24 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 									world_x * viewer.camera.zoom + viewer.camera.x,
 									world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y,
 								)
+								// Compared with the draw as it stood before the first order, so a
+								// walk frame saved as the stand pose cannot pass.
+								stand_restored := arrived.animation == ordered.animation && arrived.frame == ordered.frame
 								fmt.printfln(
-									"SMOKE GAME order arrived=%v steps=%d at=%d,%d offset=%.1f,%.1f stand_restored=%v",
+									"SMOKE GAME order arrived=%v steps=%d at=%d,%d offset=%.1f,%.1f reordered=%v stand_restored=%v",
 									viewer.move.arrived, steps, arrived.x, arrived.y, arrived.offset_x, arrived.offset_y,
-									arrived.animation == viewer.move.stand_animation,
+									reordered, stand_restored,
 								)
 								capture_mission_layer(&viewer, "test-tmp/game-order-after.png")
-								if !viewer.move.arrived || arrived.x != target_x || arrived.y != target_y {
-									fmt.eprintfln("SMOKE GAME order did not land in the target cell")
+								if !viewer.move.arrived || arrived.x != target_x || arrived.y != target_y || !reordered || !stand_restored {
+									fmt.eprintfln("SMOKE GAME order did not land in the target cell in its stand pose")
+									rl.CloseWindow()
+									os.exit(2)
+								}
+								// Leave an order unfinished: the next mission load must drop it
+								// (checked when c1_01 starts).
+								if !viewer_order_move(&viewer, ordered.x, ordered.y) {
+									fmt.eprintfln("SMOKE GAME could not order creature %d back", viewer.selected_creature)
 									rl.CloseWindow()
 									os.exit(2)
 								}
@@ -1454,7 +1514,12 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				if viewer_start_map(&viewer, "data_m/c1_01.map") {
 					viewer_finish_loading(&viewer)
 					smoke_require_supported_content(&viewer.map_view, "campaign c1_01")
-					fmt.printfln("SMOKE GAME campaign c1_01 fully supported map=%s", viewer.game_map)
+					fmt.printfln("SMOKE GAME campaign c1_01 fully supported map=%s walk order dropped=%v", viewer.game_map, !viewer.move.active)
+					if viewer.move.active {
+						fmt.eprintln("SMOKE GAME a walk order from the previous mission survived the load")
+						rl.CloseWindow()
+						os.exit(2)
+					}
 				}
 				if viewer_start_map(&viewer, "data_m/c1_04.map") {
 					viewer_finish_loading(&viewer)

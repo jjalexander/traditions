@@ -19,8 +19,9 @@ odin test src/cultures
 
 In a mission: double-click a scenario row to start it, **left-click a creature to
 select it** (empty ground clears the selection), **right-click a cell to send it
-there**, WASD or right-drag to pan, the wheel to zoom, Home to recentre and Escape
-to go back a screen. The selection ring, the walk animation and its facing all
+there** (another player's settler, or anything behind an open job list or the
+chart, takes no order), WASD or right-drag to pan, the wheel to zoom, Home to
+recentre and Escape to go back a screen. The selection ring, the walk animation and its facing all
 come from the mission layer, not from window coordinates. With one of your
 settlers selected, `B` changes his trade, `E` assigns a workplace or school,
 `1`-`4` spend a bonus point and `F8` opens the technology chart; Escape closes

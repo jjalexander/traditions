@@ -144,7 +144,9 @@ manual's master hat is not in these fields.
 | `SetCreatureName <x> <y> <id>` | Names the settler by a row of the mission's text file (`sn <id>` sets a row, each `s` takes the next). |
 
 Player 0 is the human player [A: every `ForbidJob` and `ForbidHouse` in the
-installed scripts names player 0]; only player 0's settlers take orders.
+installed scripts names player 0]; only player 0's settlers take orders, the
+job keys and right-click walk orders alike. A selected creature that is not a
+settler of the session can still be walked.
 
 ## Controls in the game session
 
@@ -158,7 +160,7 @@ needs and bonus points.
 | E | Assign a workplace: take away the current one, fitting workplaces with room (nearest first, a workshop's carrier place marked), and schools when the tribe has a trade to teach. The manual's key is A, which pans the camera in this viewer. |
 | Up / Down / Enter | Move and choose in an open list; its opening key closes it. |
 | 1-4 | Spend a bonus point on strength, stamina, rhetoric or piety. |
-| F8 | Technology chart for player 0's tribe [M 14.2.10]. It lists the trades and houses the mission can still give (its forbids and the tribe's ranges allowing); those open now are lit, the rest dark in brackets. While it is open, the other job keys do nothing. |
+| F8 | Technology chart for player 0's tribe [M 14.2.10]. It lists the trades and houses the mission can still give (its forbids and the tribe's ranges allowing); those open now are lit, the rest dark in brackets. While it is open, the other job keys do nothing and a right-click sends nobody walking, as while a list is open. |
 | Esc | Closes an open list or the chart [A]; with neither open, leaves the mission for the menu it was started from. |
 
 Certificates and bonus points earned by player 0's settlers show as a notice:

@@ -1415,8 +1415,11 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	   position.y < -500 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 500 * camera.zoom {
 		return
 	}
+	// The shadow is the element's own first shadow frame. Several houses share one masked
+	// library (the stone, ship and tent headquarters use frames 0, 1 and 2 of
+	// house_Headquarter_masked), so frame 0 would give them the stone house's shadow.
 	if landscape_shadow_fits(element, landscape_shadow_sprites(view, assets, house.element)) {
-		shadow_index, shadow_ok := landscape_texture(view, assets, house.element, 0, true)
+		shadow_index, shadow_ok := landscape_texture(view, assets, house.element, element.first_shadow_bob, true)
 		if shadow_ok {
 			draw_sprite_entry(view, &view.textures[shadow_index], position, camera.zoom, rl.WHITE)
 		}

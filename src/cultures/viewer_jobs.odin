@@ -376,6 +376,19 @@ viewer_jobs_take_escape :: proc(viewer: ^Viewer) -> bool {
 	return true
 }
 
+// viewer_takes_walk_order reports whether a right-click may send the selected
+// creature walking. Nothing behind the technology chart or an open job list
+// takes orders, and another player's settler refuses them as he refuses the job
+// keys. A creature that is not a settler of the session can still be walked.
+viewer_takes_walk_order :: proc(viewer: ^Viewer) -> bool {
+	if viewer.selected_creature < 0 { return false }
+	jobs := &viewer.jobs
+	if !jobs.active { return true }
+	if jobs.chart || jobs.menu != .None { return false }
+	settler := viewer_selected_settler(viewer)
+	return settler < 0 || jobs.session.settlers[settler].player == LOCAL_PLAYER
+}
+
 // Job_Keys are the job keys pressed this frame; the live loop reads them from
 // raylib and the smoke test supplies its own. Escape reaches the live loop
 // through viewer_jobs_take_escape, before the session would leave the mission.
@@ -729,10 +742,12 @@ smoke_tutorial_jobs :: proc(viewer: ^Viewer) -> bool {
 	viewer_jobs_step(viewer, 0, Job_Keys{choose = true})
 	kept := session.settlers[sven].jobs.job == 56 && jobs.menu == .None &&
 		jobs.notice_length == notice_length && jobs.notice == notice_before
-	// The chart takes Escape first and blocks the job keys while it is open.
+	// The chart takes Escape first and blocks the job keys and walk orders while it
+	// is open; Sven, player 0's settler, takes a walk order before it opens.
+	walks_before := viewer_takes_walk_order(viewer)
 	viewer_jobs_step(viewer, 0, Job_Keys{chart = true})
 	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
-	chart_blocks := jobs.chart && jobs.menu == .None
+	chart_blocks := walks_before && jobs.chart && jobs.menu == .None && !viewer_takes_walk_order(viewer)
 	escaped := viewer_jobs_take_escape(viewer) && !jobs.chart && !viewer_jobs_take_escape(viewer)
 	fmt.printfln("SMOKE GAME jobs tutorial current trade kept=%v chart blocks keys=%v escape closes chart=%v", kept, chart_blocks, escaped)
 	return start_job == 55 && opened && huntsman >= 0 && session.settlers[sven].jobs.job == 56 && jobs.menu == .None &&
