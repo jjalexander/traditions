@@ -3,3 +3,7 @@
 /.pi
 # Build output of the former Rust prototype, still present in older checkouts.
 /target
+# Python rewrites its bytecode cache whenever a tool or reader test runs.
+__pycache__/
+# Scratch builds belong in /bin or /test-tmp, not at the root.
+/*.exe
