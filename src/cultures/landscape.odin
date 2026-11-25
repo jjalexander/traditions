@@ -220,3 +220,71 @@ find_landscape :: proc(set: ^Landscape_Set, name: string) -> (int, bool) {
 	}
 	return 0, false
 }
+
+// Mode 30 is the fence post (fencepale1, fencepale2). The element draw routine
+// (0x405b14, and 0x4053fe in its twin 0x405399) draws rails as lines from a post to
+// each neighbouring cell whose object is also Mode 30 (0x41ea96): east (0x42405c),
+// south-east and south-west (0x423eda with 1 and 2). Each link is drawn once, by its
+// upper or left post, before the post's own sprite.
+LANDSCAPE_MODE_FENCE :: 30
+
+Fence_Link :: enum u8 {
+	East,
+	South_East,
+	South_West,
+}
+
+Fence_Links :: bit_set[Fence_Link; u8]
+
+// fence_neighbour is the cell a link reaches. Odd rows stand half a cell right, so
+// the south-east cell of an odd row is one column further (0x423eda).
+fence_neighbour :: proc(x, y: int, link: Fence_Link) -> (int, int) {
+	odd := y & 1
+	switch link {
+	case .East:       return x + 1, y
+	case .South_East: return x + odd, y + 1
+	case .South_West: return x - 1 + odd, y + 1
+	}
+	return x, y
+}
+
+// build_fence_links gives every placement the links its rails draw; is_fence is
+// indexed by name_id. Built once at map load: placements do not move.
+build_fence_links :: proc(placements: []Landscape_Placement, is_fence: []bool, allocator := context.allocator) -> []Fence_Links {
+	links := make([]Fence_Links, len(placements), allocator)
+	fence_cell :: proc(placement: Landscape_Placement, is_fence: []bool) -> bool {
+		return int(placement.name_id) < len(is_fence) && is_fence[placement.name_id]
+	}
+	cells := make(map[[2]int]struct{}, 16, context.temp_allocator)
+	defer delete(cells)
+	for placement in placements {
+		if fence_cell(placement, is_fence) { cells[{int(placement.x), int(placement.y)}] = {} }
+	}
+	if len(cells) == 0 { return links }
+	for placement, i in placements {
+		if !fence_cell(placement, is_fence) { continue }
+		for link in Fence_Link {
+			nx, ny := fence_neighbour(int(placement.x), int(placement.y), link)
+			neighbour := [2]int{nx, ny}
+			if neighbour in cells { links[i] += {link} }
+		}
+	}
+	return links
+}
+
+// palette_nearest is 0x483a30: the palette entry nearest a colour, with the
+// channel differences weighted 29, 65 and 15 for table bytes 2, 1 and 0. Read as an
+// RGBQUAD table (B, G, R) that is red 29, green 65, blue 15, the luma weights; the
+// first best wins.
+palette_nearest :: proc(palette: ^[256]Rgb, r, g, b: u8) -> int {
+	best, best_distance := 0, max(int)
+	for entry, i in palette {
+		dr := abs(int(entry.r) - int(r)) * 29
+		dg := abs(int(entry.g) - int(g)) * 65
+		db := abs(int(entry.b) - int(b)) * 15
+		distance := dr * dr + dg * dg + db * db
+		if distance == 0 { return i }
+		if distance < best_distance { best, best_distance = i, distance }
+	}
+	return best
+}

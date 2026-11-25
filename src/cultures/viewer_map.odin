@@ -197,6 +197,11 @@ Map_View :: struct {
 	// Landscape elements this map actually places, so the load uploads only those.
 	used_elements: []int,
 	shadow_counts:    []int,
+	// Each placement's fence rail links (build_fence_links), the rail colour and the
+	// texture entry of the solid texel the rails are drawn from (-1 until packed).
+	fence_links:       []Fence_Links,
+	fence_rail_color:  rl.Color,
+	fence_rail_texel:  int,
 	order: [dynamic]int,
 	world_draws: [dynamic]World_Draw,
 	// world_draws is sorted by row then column; row_offsets[r] is the first draw of row
@@ -369,6 +374,17 @@ load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context
 	view.used_elements = used[:]
 	view.shadow_counts = make([]int, len(view.landscape.elements), allocator)
 	for &count in view.shadow_counts { count = -1 }
+	is_fence := make([]bool, len(view.element_for_name), context.temp_allocator)
+	for element, i in view.element_for_name {
+		is_fence[i] = element >= 0 && view.landscape.elements[element].mode == LANDSCAPE_MODE_FENCE
+	}
+	view.fence_links = build_fence_links(view.placements.placements[:], is_fence, allocator)
+	// The rail colour is the palette entry nearest (70, 70, 70) (0x4632d6-0x4632ed,
+	// read through 0x4638fa); the original then shades it by the cell's light, which
+	// the engine does not do for landscape sprites either.
+	rail := assets.identity_palette[palette_nearest(&assets.identity_palette, 70, 70, 70)]
+	view.fence_rail_color = rl.Color{rail.r, rail.g, rail.b, 255}
+	view.fence_rail_texel = -1
 	prepare_world_order(&view)
 	view.visible_valid = false
 	// Every map row gets an offset, not only rows something starts on, so a creature
@@ -497,6 +513,7 @@ destroy_map_view :: proc(view: ^Map_View) {
 	if view.has_walks { destroy_walk_set(&view.walks) }
 	if view.has_animations { destroy_animations(&view.animations) }
 	delete(view.world_draws)
+	delete(view.fence_links)
 	delete(view.mission_creature_draws)
 	if view.has_house_set { destroy_house_set(&view.house_set) }
 	if view.has_mission { destroy_mission(&view.mission) }
@@ -1905,6 +1922,11 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	   position.y < cull_top - 350 * camera.zoom || position.y > cull_bottom + 350 * camera.zoom {
 		return
 	}
+	// Fence rails go down before the post's shadow and sprite, as in 0x405a99, so the
+	// next post along covers the rail's far end.
+	if index < len(view.fence_links) && view.fence_links[index] != {} {
+		draw_fence_rails(view, camera, placement, position, view.fence_links[index])
+	}
 	phase := landscape_instance_phase(placement, element.elements)
 	frame := landscape_frame(frame_clock + phase, element.first_bob, element.elements)
 	// Shadows use the element's declared shadow frame range. When that range does not fit the
@@ -1932,6 +1954,72 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	}
 	profile_visible += 1
 	draw_sprite_entry(view, entry, position, camera.zoom, rl.WHITE)
+}
+
+// The six 1 px lines of one fence rail link, as lifts above the two posts' anchors
+// (from, to): a rail 2 px thick 6 px up, another 14 px up, and a cross brace between
+// them (0x405b36 sets y - 6; lines at 0x405bc0-0x405c42).
+FENCE_RAIL_LINES :: [6][2]f32{{6, 6}, {7, 7}, {14, 6}, {6, 14}, {14, 14}, {15, 15}}
+
+// fence_rail_line is one rail line in screen space, between the pixel centres of
+// the original's endpoints at the given zoom.
+fence_rail_line :: proc(a, b: rl.Vector2, lift_a, lift_b, zoom: f32) -> (rl.Vector2, rl.Vector2) {
+	return rl.Vector2{a.x + 0.5 * zoom, a.y + (0.5 - lift_a) * zoom}, rl.Vector2{b.x + 0.5 * zoom, b.y + (0.5 - lift_b) * zoom}
+}
+
+// fence_rail_texture packs a solid white texel block next to the posts' sprites, so
+// rails are drawn as thin quads without switching texture.
+fence_rail_texture :: proc(view: ^Map_View) -> (int, bool) {
+	if view.fence_rail_texel >= 0 && view.fence_rail_texel < len(view.textures) {
+		return view.fence_rail_texel, view.textures[view.fence_rail_texel].texture.id != 0
+	}
+	pixels: [9]rl.Color
+	for &pixel in pixels { pixel = rl.WHITE }
+	entry := Map_Texture{element = -1, width = 3, height = 3}
+	if view.sprite_pages_sealed {
+		entry.texture = upload_rgba(3, 3, pixels[:])
+		entry.rect = rl.Rectangle{1, 1, 1, 1}
+	} else {
+		page, rect, packed := map_sprite_pack(view, 3, 3, pixels[:])
+		if !packed { return -1, false }
+		entry.texture = view.sprite_pages[page].texture
+		entry.packed = true
+		entry.page = page
+		entry.rect = rl.Rectangle{rect.x + 1, rect.y + 1, 1, 1}
+	}
+	append(&view.textures, entry)
+	view.fence_rail_texel = len(view.textures) - 1
+	return view.fence_rail_texel, entry.texture.id != 0
+}
+
+// draw_fence_rails draws a post's links to its east, south-east and south-west
+// neighbours, ending at the neighbour post's own anchor.
+draw_fence_rails :: proc(view: ^Map_View, camera: ^Map_Camera, placement: ^Landscape_Placement, position: rl.Vector2, links: Fence_Links) {
+	texel, ok := fence_rail_texture(view)
+	if !ok { return }
+	entry := &view.textures[texel]
+	if view.last_sprite_texture != entry.texture.id {
+		view.sprite_texture_switches += 1
+		view.last_sprite_texture = entry.texture.id
+	}
+	thickness := max(camera.zoom, 1)
+	for link in links {
+		nx, ny := fence_neighbour(int(placement.x), int(placement.y), link)
+		if nx < 0 || nx > int(max(u16)) || ny > int(max(u16)) { continue }
+		neighbour := Landscape_Placement{x = u16(nx), y = u16(ny)}
+		far := landscape_position(view, &neighbour, camera)
+		for line in FENCE_RAIL_LINES {
+			from, to := fence_rail_line(position, far, line[0], line[1], camera.zoom)
+			delta := to - from
+			length := math.sqrt(delta.x * delta.x + delta.y * delta.y)
+			if length <= 0 { continue }
+			angle := math.atan2(delta.y, delta.x) * math.DEG_PER_RAD
+			// Half a pixel past each endpoint, as the original's line includes both.
+			destination := rl.Rectangle{from.x, from.y, length + thickness, thickness}
+			rl.DrawTexturePro(entry.texture, entry.rect, destination, rl.Vector2{thickness / 2, thickness / 2}, angle, view.fence_rail_color)
+			view.sprite_draws += 1
+		}
+	}
 }
 
 profile_visible: int

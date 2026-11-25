@@ -352,6 +352,8 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 					}
 				}
 			}
+			// Fence rails draw from a texel packed beside the posts.
+			if element.mode == LANDSCAPE_MODE_FENCE { _, _ = fence_rail_texture(&viewer.map_view) }
 			viewer.loading_element += 1
 			if rl.GetTime() - start_element >= 0.03 { return }
 		}
@@ -1687,6 +1689,29 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					wide_width, wide_height := game_view_size(&viewer)
 					viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, mission.start_x, mission.start_y), 0.5, wide_width, wide_height)
 					capture_mission_layer(&viewer, "test-tmp/game-last-stand-wide.png")
+					// The fence below the base at the original's zoom, for comparison with
+					// Screenshot (74): every post near the start and the rails it draws.
+					view := &viewer.map_view
+					fence_posts, fence_links, sum_x, sum_y := 0, 0, 0, 0
+					for placement, i in view.placements.placements {
+						if i >= len(view.fence_links) { break }
+						element := view.element_for_name[placement.name_id] if int(placement.name_id) < len(view.element_for_name) else -1
+						if element < 0 || view.landscape.elements[element].mode != LANDSCAPE_MODE_FENCE { continue }
+						if abs(int(placement.x) - mission.start_x) > 40 || abs(int(placement.y) - mission.start_y) > 40 { continue }
+						fence_posts += 1
+						fence_links += card(view.fence_links[i])
+						sum_x += int(placement.x)
+						sum_y += int(placement.y)
+						fmt.printfln("SMOKE GAME last stand fence post %d,%d links=%v", placement.x, placement.y, view.fence_links[i])
+					}
+					fmt.printfln("SMOKE GAME last stand fence posts=%d links=%d", fence_posts, fence_links)
+					if fence_posts == 0 || fence_links == 0 {
+						fmt.eprintln("SMOKE GAME last stand has no linked fence near the start")
+						rl.CloseWindow()
+						os.exit(2)
+					}
+					viewer.camera = map_focus_camera(map_cell_world(view, sum_x / fence_posts, sum_y / fence_posts), 1.0, wide_width, wide_height)
+					capture_mission_layer(&viewer, "test-tmp/game-last-stand-fence.png")
 				}
 				// Ice Age (f_009) gives the human the violet colour 5 with PlayerColor.
 				if viewer_start_map(&viewer, "data_m/f_009.map") {

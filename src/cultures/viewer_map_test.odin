@@ -602,3 +602,23 @@ terrain_page_layout_frames_atlases_inside_the_page :: proc(t: ^testing.T) {
 	defer delete(large)
 	testing.expect(t, large_fit)
 }
+
+@(test)
+fence_rail_lines_are_two_rails_and_a_cross_brace :: proc(t: ^testing.T) {
+	// 0x405bc0-0x405c42 from y - 6: (0, 0) (-1, -1) (-8, 0) (0, -8) (-8, -8) (-9, -9).
+	lines := FENCE_RAIL_LINES
+	testing.expect_value(t, lines, [6][2]f32{{6, 6}, {7, 7}, {14, 6}, {6, 14}, {14, 14}, {15, 15}})
+	// An east link at zoom 1 runs between the pixel centres of the two posts' rows.
+	a := rl.Vector2{100, 200}
+	b := rl.Vector2{132, 197}
+	from, to := fence_rail_line(a, b, 6, 6, 1)
+	testing.expect_value(t, from, rl.Vector2{100.5, 194.5})
+	testing.expect_value(t, to, rl.Vector2{132.5, 191.5})
+	from, to = fence_rail_line(a, b, 14, 6, 1)
+	testing.expect_value(t, from, rl.Vector2{100.5, 186.5})
+	testing.expect_value(t, to, rl.Vector2{132.5, 191.5})
+	// The lifts and the pixel centre scale with the zoom.
+	from, to = fence_rail_line(a, b, 6, 14, 0.5)
+	testing.expect_value(t, from, rl.Vector2{100.25, 197.25})
+	testing.expect_value(t, to, rl.Vector2{132.25, 190.25})
+}

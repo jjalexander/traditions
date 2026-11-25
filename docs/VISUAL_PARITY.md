@@ -175,6 +175,45 @@ houses), the same houses as the original's screenshot 74
 people's violet. The animated family banners a dwelling without workers shows
 (`signresident01`-`03`) are not modelled.
 
+### Fence rails
+
+The fence posts are the only Mode 30 landscape elements, `fencepale1` and
+`fencepale2` (bobs 80 and 81 of `misc_landscape`, one frame each). There is no
+rail element or rail bob: the element draw routine draws the rails as lines
+before the post's sprite (0x405b14 in 0x405a99; the same block at 0x4053fe in
+0x405399). A post links to three neighbouring cells, tested in this order, when
+that cell's landscape object is also Mode 30 (0x41ea96, any of the two pales):
+
+- east, (x+1, y) (0x42405c);
+- south-east, (x + (y&1), y+1) (0x423eda with 1);
+- south-west, (x - 1 + (y&1), y+1) (0x423eda with 2).
+
+So every link is drawn once, by its upper or left post, and the next post along
+covers the rail's far end. For each link the routine draws six 1 px lines
+(`0x48a600(x0, y0, x1, y1, colour)`) from the post's anchor A to the neighbour's
+B, both lifted by 6 px (0x405b36) and B also by the height difference: A→B and
+A-1→B-1 (bottom rail), A-8→B-8 and A-9→B-9 (top rail), A-8→B and A→B-8 (the
+cross brace). The colour is the palette entry nearest RGB (70, 70, 70)
+(0x4632d6-0x4632ed; the nearest-colour search 0x483a30 weights table bytes 2, 1,
+0 by 29, 65, 15, the luma weights for red, green, blue if the table is in RGBQUAD
+order), put through the cell's shade table. Walls (`wall_*`, Mode 0) are
+pre-drawn segment bobs with no neighbour test.
+
+The engine builds each placement's links once at map load
+(`build_fence_links`) and draws the six lines as thin quads from a white texel
+packed next to the posts (`draw_fence_rails`), ending at the neighbour post's
+own anchor; the rail colour is not shaded by the cell's light, like the
+engine's landscape sprites. Below The Last Stand's base the fence runs 67-72,134
+east, then SE, E, SE, then east again (`SMOKE GAME last stand fence post` lines
+in the smoke log), the same five-east, SE, E, SE pattern as the fence in the
+original's screenshot 74. The rail rows match it pixel for pixel: rails 2 px
+thick 8 px apart with the brace between, colour (63, 63, 63), which is the
+original's (57, 60, 57) once its 16-bit (RGB565) display truncates it
+(`test-tmp/game-last-stand-fence.png`, zoom 1.0;
+normalised cross-correlation of a straight panel against screenshot 74 is 0.72
+and of the diagonal step 0.60, the posts standing 32 px rather than 36 px apart
+in the engine's 32/14 projection).
+
 ## Terrain investigation log (campaign 1, mission 01)
 
 Every hypothesis below was tested and reverted when it did not reduce the
