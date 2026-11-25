@@ -28,6 +28,24 @@ Landscape_Element :: struct {
 	// round it (`ExtendedArea`), as ranges of the set's area_runs.
 	base_area:     Area_Range,
 	extended_area: Area_Range,
+	// `AddNextLandscape <kind> "<element>" <value>`: what the element turns into.
+	// Read from the chains (resources.odin): kind 4 when it is worked or its
+	// animation ends (a tree falls, a stone cracks, a falling tree lands), kind 2
+	// when a good is taken from it (a log loses a piece, the last becomes
+	// "remove"), kind 1 when it grows on its own after `value` [D landscapedefs].
+	next:          [MAX_LANDSCAPE_NEXT]Landscape_Next,
+	next_count:    int,
+	// `Energy`: 1000 on berry bushes, 700 on meadows, 200 and 10 on fruit; kept
+	// unread.
+	energy:        int,
+}
+
+MAX_LANDSCAPE_NEXT :: 4
+
+Landscape_Next :: struct {
+	kind:  int,
+	name:  string,
+	value: int,
 }
 
 // Area_Run is one `BaseArea` or `ExtendedArea` line: `count` vertices from x along row,
@@ -135,6 +153,17 @@ build_landscape_element :: proc(section: ^Definition_Section) -> (Landscape_Elem
 	if !valid { return Landscape_Element{}, .Invalid_Field }
 	if element.first_shadow_bob < 0 || element.shading_factor < 0 || element.shading_factor > 255 {
 		return Landscape_Element{}, .Invalid_Value
+	}
+	element.energy, valid = landscape_int_field(section, "Energy", false, 0)
+	if !valid { return Landscape_Element{}, .Invalid_Field }
+	for field in section.fields {
+		if field.key != "AddNextLandscape" { continue }
+		if len(field.args) != 3 || element.next_count >= MAX_LANDSCAPE_NEXT { return Landscape_Element{}, .Invalid_Field }
+		kind, kind_ok := definition_integer(field.args[0])
+		value, value_ok := definition_integer(field.args[2])
+		if !kind_ok || !value_ok || field.args[1] == "" { return Landscape_Element{}, .Invalid_Field }
+		element.next[element.next_count] = Landscape_Next{kind = kind, name = field.args[1], value = value}
+		element.next_count += 1
 	}
 	return element, .None
 }

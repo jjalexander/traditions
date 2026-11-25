@@ -85,6 +85,9 @@ Corpus_Stats :: struct {
 	job_allowed_houses_by_script: int,
 	job_tribe_commands:    int,
 	job_ignored_commands:  int,
+	// The economy seeded from the same scripts (economy.odin).
+	goods:                 int,
+	economy_stock:         Economy_Report,
 	map_landscape_names:   int,
 	map_landscape_unresolved: int,
 	map_frame_overflows:   int,
@@ -354,6 +357,12 @@ check_corpus :: proc(installation: ^Installation) -> (Corpus_Stats, bool) {
 		stats.job_scripted_work, stats.job_scripted_fitting, stats.job_unmatched_cells, stats.job_ambiguous_cells,
 		stats.job_forbidden_jobs, stats.job_forbidden_houses, stats.job_allowed_houses_by_script,
 		stats.job_tribe_commands, stats.job_ignored_commands,
+	)
+	fmt.printfln(
+		"Economy: %d goods; the scripts place %d storage buildings and %d workshops; %d AddHouseStock commands (%d applied, %d clamped to a store's capacity, %d dropped for a good the house does not store, %d unknown goods, %d unmatched cells, %d ignored)",
+		stats.goods, stats.economy_stock.storages, stats.economy_stock.workshops,
+		stats.economy_stock.stock_commands, stats.economy_stock.stock_applied, stats.economy_stock.clamped,
+		stats.economy_stock.dropped_goods, stats.economy_stock.unknown_goods, stats.economy_stock.unmatched_cells, stats.economy_stock.ignored,
 	)
 	fmt.printfln(
 		"Map landscapes: %d resolved names, %d unresolved names, %d out-of-range frame references, %d placed elements without installed shadow art",

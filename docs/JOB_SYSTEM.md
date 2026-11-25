@@ -60,18 +60,21 @@ offered that trade in its master form, never its trainee job again [D, M 14.4.7.
 
 **Experience.** A man gains experience only while he works at a workplace whose
 `Inhabitant` list includes his job, or as a workshop's carrier (see Workplaces)
-[M 11.10.3.1, 11.10.2: a worker without a workplace does no work; D]. Every work unit of `WORK_UNIT_SECONDS` (10 s) [A]
-adds his job level's `JobEducationValue` [D, our reading: the value is 20, 15
-and 10 for the three trainee tiers and 5 for masters]. At
-`EXPERIENCE_PER_CERTIFICATE` (1000) [A]:
+[M 11.10.3.1, 11.10.2: a worker without a workplace does no work; D]. Every
+finished piece of work (a workshop cycle, a good a gatherer brings home; a
+carrier's delivery [A]) adds his job level's `JobEducationValue` (0x45b6f8,
+called from 0x457002 and 0x4571af; see docs/PRODUCTION.md) [D: the value is 20,
+15 and 10 for the three trainee tiers and 5 for masters]. At
+`EXPERIENCE_PER_CERTIFICATE` (100, 0x45b6f8) [V]:
 
 - a trainee receives the certificate, becomes the master job, and earns one
   bonus point [M 11.10.3.1.2];
 - a master, or a trade without a master form, earns another bonus point
   [M 11.7.2: bonus points come from working long enough at a trade].
 
-A woodcutter trainee therefore needs 50 units (500 s); a toolsmith trainee
-(level 4) needs 100. Soldiers and civilians learn nothing by working.
+A woodcutter trainee therefore needs 5 deliveries (3 with tools in the
+original; tools are not modelled); a trainee at value 10 needs 10 pieces.
+Soldiers and civilians learn nothing by working.
 
 **Changing trade** before the certificate loses the experience; certificates and
 bonus points stay [M 11.10.3.1 note]. The workplace is taken away, and the new
@@ -255,12 +258,11 @@ cover the reader, every rule and the session.
   in no house's `Inhabitant` list, so here they can take their trade but never
   practise it. Tutorial 1's goals (build a huntsman's tent, then make Sven a
   master huntsman) need building, which this engine does not do.
-- **Work is continuous** while a settler is assigned to a fitting workplace:
-  walking, production, stock and needs do not interrupt it.
-- **Thresholds and timings are ours** [A]: `WORK_UNIT_SECONDS`,
-  `EXPERIENCE_PER_CERTIFICATE`, `STUDY_SECONDS`.
-- **Carriers carry nothing.** A workshop's carrier earns experience like its
-  workers, but goods are not simulated.
+- **Experience comes from the economy** (docs/PRODUCTION.md): a settler whose
+  work the economy does not model (huntsman, fisherman, shepherd) earns none.
+- **Timings are ours** [A]: `STUDY_SECONDS`.
+- **Carriers learn per delivery** [A]: the code read credits only cycles and
+  gatherers' deliveries.
 - **`ForbidJob 0 17`** (Tutorial 1) names the carrier's master job. It is
   stored, and has no effect: the carrier trainee job (60) is forbidden too.
 - **The house availability rules have one consumer, the F8 chart**, because

@@ -15,12 +15,13 @@ import "core:fmt"
 // - A trainee job leads to a certificate when it educates a type that forbids
 //   it back [D EducatesJobType, ForbidsJobType]; that pairing picks out the 30
 //   civil trades and leaves the soldier ranks, merchant and scout without one.
-// - Experience grows while a man works at a workplace that employs his job
-//   [M 11.10.3.1, D Inhabitant]. Each work unit adds his job level's
-//   JobEducationValue [D, reading A]; a fixed threshold [A] earns the
-//   certificate and one bonus point [M 11.10.3.1.2], and each further threshold
-//   another bonus point [M 11.7.2]. Changing trade before the certificate loses
-//   that experience [M 11.10.3.1 note].
+// - Experience grows with work done at a workplace that employs his job
+//   [M 11.10.3.1, D Inhabitant]: each completed workshop cycle and each good a
+//   gatherer brings home adds his job level's JobEducationValue (0x45b6f8, run
+//   from 0x457002 and 0x4571af; production.odin). At 100 a trainee earns the
+//   certificate and one bonus point [M 11.10.3.1.2], a master another bonus
+//   point [M 11.7.2], and the progress starts again from 0. Changing trade
+//   before the certificate loses that experience [M 11.10.3.1 note].
 // - School teaches any trade that already has a master in the tribe, needs no
 //   prerequisite, and gives no bonus point [M 11.10.3.2, 11.11.4].
 // - A house is available to a tribe when the tribe allows it and it is a start
@@ -37,10 +38,9 @@ import "core:fmt"
 //   level's second Motivate weight is set, religion when the first is
 //   [D Motivate, M appendix needs rows].
 
-// One work unit is this many seconds at a fitting workplace [A].
-WORK_UNIT_SECONDS :: f32(10)
-// Experience that earns a certificate, or a master's next bonus point [A].
-EXPERIENCE_PER_CERTIFICATE :: 1000
+// Experience that earns a certificate, or a master's next bonus point: the
+// progress byte person+0x148 is compared with 100 (0x45b6f8).
+EXPERIENCE_PER_CERTIFICATE :: 100
 // Seconds a student spends at school before he leaves as a master [A; the
 // manual says only "a short time"].
 STUDY_SECONDS :: f32(120)
@@ -106,7 +106,6 @@ Settler_Jobs :: struct {
 	certificates:    Job_Set,
 	bonus_points:    int,
 	characteristics: [Characteristic]int,
-	work_seconds:    f32,
 	study_job:       int,
 	studying:        bool,
 	study_seconds:   f32,
@@ -327,7 +326,6 @@ change_trade :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Jobs
 	if !allowed { return false }
 	settler.job = job
 	settler.experience = 0
-	settler.work_seconds = 0
 	settler.studying = false
 	return true
 }
@@ -390,34 +388,25 @@ grant_certificate :: proc(tribe: ^Tribe_Jobs, settler: ^Settler_Jobs, master: in
 	settler.experience = 0
 }
 
-// settler_work adds `seconds` of work at a workplace that fits the settler's job.
-// It returns the last education event the work produced.
-settler_work :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Jobs, seconds: f32) -> Education_Event {
+// settler_work_done adds one completed piece of work (a workshop cycle, a good
+// brought home) at a workplace that fits the settler's job (0x45b6f8): his job
+// level's JobEducationValue, and at 100 the certificate or a bonus point, with
+// the progress back at 0 either way.
+settler_work_done :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Jobs) -> Education_Event {
 	job_type, ok := job_type_for(book, settler.job)
 	if !ok || job_type.flags & MASTER_TYPE_SOLDIER != 0 || settler.job == CIVILIAN_JOB { return .None }
 	level, level_ok := find_job_level(book, job_type.level)
 	if !level_ok { return .None }
-	event := Education_Event.None
-	settler.work_seconds += seconds
-	for settler.work_seconds >= WORK_UNIT_SECONDS {
-		settler.work_seconds -= WORK_UNIT_SECONDS
-		settler.experience += level.education_value
-		if settler.experience < EXPERIENCE_PER_CERTIFICATE { continue }
-		if master, has_master := job_certificate(book, settler.job); has_master {
-			grant_certificate(tribe, settler, master)
-			settler.bonus_points += 1
-			event = .Certificate
-			// The master's own education value applies from the next unit on.
-			job_type, _ = job_type_for(book, settler.job)
-			level, level_ok = find_job_level(book, job_type.level)
-			if !level_ok { return event }
-		} else {
-			settler.experience -= EXPERIENCE_PER_CERTIFICATE
-			settler.bonus_points += 1
-			if event == .None { event = .Bonus_Point }
-		}
+	settler.experience += level.education_value
+	if settler.experience < EXPERIENCE_PER_CERTIFICATE { return .None }
+	settler.bonus_points += 1
+	if master, has_master := job_certificate(book, settler.job); has_master {
+		grant_certificate(tribe, settler, master)
+		settler.experience = 0
+		return .Certificate
 	}
-	return event
+	settler.experience = 0
+	return .Bonus_Point
 }
 
 // education_percent is the share of the next threshold reached, for the
@@ -452,7 +441,6 @@ settler_study :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Job
 	master, ok := job_certificate(book, settler.study_job)
 	if !ok { return .None }
 	grant_certificate(tribe, settler, master)
-	settler.work_seconds = 0
 	return .Certificate
 }
 

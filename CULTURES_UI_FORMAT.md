@@ -242,10 +242,70 @@ Cultures.exe Build 227.
   - Go to (110, red) and Assign workplace (101, yellow) wait for a left-click on
     the map, with a hint under the pointer ("Send to", "Choose a workplace").
     A right-press gives the command up.
+- **House window** (0x450615), at the screen's bottom-right corner
+  (`viewer_house_gui.odin`):
+  - The kind follows the house type's `State` flags in `houses.cif` (parser
+    0x403e99, ORed into type +0x48), tested in this order (0x44cc5c): a
+    construction site (house byte & 4); 8 storage, the player's own or
+    another's; 32 school; 64 barracks; 1 dwelling; 2 workshop; anything else.
+    The other flags are 16 fountain and 128 defended.
+  - The panel table at 0x4b2be8 (0x38-byte rows: size, frame sprite, live view
+    rect, people rect) gives, by kind:
 
-Compared with the user's 1920x1080 captures the engine's windows are pixel-exact
-wherever the content is the same. The originals ran in 16-bit colour, so the
-comparison quantises the engine's frame to RGB565 first.
+    | Kind | Size | Sprite | Live view | People box | Name at |
+    | --- | --- | --- | --- | --- | --- |
+    | dwelling (5) | 212x344 | 134 + overlay 135 | 31,19,144,144 | 25,255,156,54 | 29,175 |
+    | workshop (6), other (12) | 212x344 | 134 | 31,19,144,144 | 25,255,156,54 | 29,175 |
+    | own storage (7) | 300x450 | 136 | 27,17,132,128 | 101,353,167,57 | 173,20 |
+    | another's storage (8) | 192x370 | 156 | 26,15,132,128 | none | 28,149 |
+    | school (9) | 300x450 | 162 + overlay 163 | 28,15,132,128 | 40,355,220,54 | 172,22 |
+    | barracks (10) | 300x450 | 162 | 26,13,128,128 | 35,355,220,54 | 172,20 |
+    | construction site (11) | 212x344 | 134 | | | |
+
+  - The live view sits in a one-pixel bevel and is centred on the cell two rows
+    above the house's (0x44ce24) at half scale. A click on it, or the Jump to
+    house button, centres the map there.
+  - The name is the type's `NameText` row of `ongame_houses`, drawn as the first
+    info line (style 1, wrapped at width − 20, 0x451e28). Another player's
+    storage draws it as plain text instead. The condition bar takes the next
+    12-pixel row. On the player's own storage, the line after it reads
+    "Capacity %d" (text 329, 0x44f782). The number is the store's size,
+    `Level` × 100 from `houses.cif` (set at 0x45d625, read back by 0x41a419).
+  - The close box is sprite 122 at (w − 29, 10, 19, 19). The function bar
+    holds 20x20 small buttons at (15 + 20i, h − 30), from the command list at
+    0x44c910 and the house button table 0x4b36b0. The player's own house lists
+    Toggle defence mode (153) on a defended house, Trade offers (154) on a
+    storage once trading is open, Jump to house (125), Online help (288) and
+    Burn (144). Another player's house lists only Jump to house.
+  - The people box (control 0x4483e9) shows one figure per place taken in the
+    house. Places sort by rank (0x448995): residents by level, then workers
+    (100), carriers (200), students (300), others (500) and visitors (1000). The
+    sort is stable. Figure i stands at x = 20 + i·step, with step =
+    min((w − 40)/(n − 1), 30) summed as a float and truncated, and its feet at
+    h − 15. Hovering one gives its name and, for a man, his trade (0x448686);
+    a click selects one of the player's own people (0x44b503).
+  - The school adds a listbox at (107,151,162,170) of the master trades the
+    owner's tribe knows, crowned and sorted ignoring case (0x4492ad,
+    `_stricmp`). A row is gold (style 4) when the selected pupil may learn it,
+    else white. Up to three pupil slots sit at (34, 148 + 61k, 63, 58), each
+    with a study bar at (44, 195 + 61k, 45, 8) and the pupil at
+    (55, 190 + 61k). The hovered slot is outlined in grey (palette entry 56)
+    and the selected one in white (entry 48).
+  - Other kinds draw their data with the same parts: a condition bar under the
+    name (0x44f1a8), goods rows with an icon, name, right-aligned "%d/%d" and
+    arrow (0x44efe5), the dwelling's household icons (0x44f27e), "Production:"
+    with - / + buttons (0x450862), a storage's required goods, goods list and
+    limit buttons (0x44f6f2, 0x450b47), the trade window's offers (0x44faaf)
+    and the barracks' recruits (0x44ff38). The engine leaves these out, because
+    nothing it models fills them yet.
+
+Compared with the user's 1920x1080 captures, the engine's windows are
+pixel-exact wherever the content is the same. The originals ran in 16-bit
+colour, so the comparison quantises the engine's frame to RGB565 first. For the
+house window this covers the frame's opaque wood, the close box, the Jump to
+house button and the start of the name ("Main" in a storage's name). The school
+was checked against an 800x600 screenshot that is not palette-exact; there its
+name and course list line up to the pixel, but the colours differ slightly.
 
 ## Remaining unknowns
 

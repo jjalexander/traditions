@@ -38,6 +38,14 @@ a right-click gives them up. `B` opens Change Trade at the mouse (click a row),
 a bonus point and `F8` opens the technology chart. Escape closes the chart, the
 list, a waiting command or the ring first (see `docs/JOB_SYSTEM.md`).
 
+A selected building gets the original's house window in the same corner: a live
+view of the house (click it, or the jump button, to centre the map there), its
+name and the people working, studying or staying in it. Point at a figure for
+the name and trade; click one of your own people to select them. Your storage
+also shows its capacity. A school lists the trades it teaches (the wheel or the
+arrows scroll it). The close box or Escape closes the window and clears the
+selection.
+
 See `docs/ODIN_FOUNDATION.md` for architecture, viewer controls, and
 diagnostics, `docs/JOB_SYSTEM.md` for the trades and workplaces, `docs/GAME_RULES.md` for the
 original's rules gathered from survival-test, and

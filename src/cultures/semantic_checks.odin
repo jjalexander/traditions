@@ -775,6 +775,18 @@ check_job_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stats) {
 	maps, maps_error := installation_archive(installation, "data_m.lib")
 	if maps_error != .None { return }
 	defer destroy_archive(&maps)
+	goods: Good_Set
+	has_goods := false
+	if goods_bytes, goods_found := archive_read(&visuals, GOODS_PATH); goods_found {
+		parsed, goods_error := parse_goods(goods_bytes)
+		if goods_error == .None { goods, has_goods = parsed, true } else {
+			destroy_good_set(&parsed)
+			stats.corrupt_files += 1
+			fmt.eprintfln("CORRUPT goods table: %v", goods_error)
+		}
+	}
+	defer if has_goods { destroy_good_set(&goods) }
+	stats.goods = len(goods.goods)
 	for entry in maps.entries {
 		if !extension_is(entry.name, ".map") { continue }
 		stem := entry.name[:len(entry.name) - 4]
@@ -805,6 +817,26 @@ check_job_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stats) {
 			if setup.unmatched_cells > 0 || setup.ambiguous_cells > 0 || setup.ignored_commands > 0 {
 				fmt.printfln("UNRESOLVED JOB SCRIPT %s: %d unmatched work cells, %d ambiguous, %d ignored commands",
 					entry.name, setup.unmatched_cells, setup.ambiguous_cells, setup.ignored_commands)
+			}
+			if has_goods {
+				economy: Economy
+				begin_economy(&economy, &session, &mission, &houses, &goods)
+				stock := economy.report
+				total := &stats.economy_stock
+				total.storages += stock.storages
+				total.workshops += stock.workshops
+				total.stock_commands += stock.stock_commands
+				total.stock_applied += stock.stock_applied
+				total.dropped_goods += stock.dropped_goods
+				total.clamped += stock.clamped
+				total.unknown_goods += stock.unknown_goods
+				total.unmatched_cells += stock.unmatched_cells
+				total.ignored += stock.ignored
+				if stock.unknown_goods > 0 || stock.unmatched_cells > 0 || stock.dropped_goods > 0 {
+					fmt.printfln("UNRESOLVED STOCK SCRIPT %s: %d unknown goods, %d unmatched cells, %d goods a house does not store",
+						entry.name, stock.unknown_goods, stock.unmatched_cells, stock.dropped_goods)
+				}
+				destroy_economy(&economy)
 			}
 		}
 		destroy_job_session(&session)

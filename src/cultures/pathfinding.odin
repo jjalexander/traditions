@@ -1,0 +1,310 @@
+package cultures
+
+// Paths over the placement-cell grid: the map's fine cells, whose odd rows stand
+// half a cell right (map_cell_half_steps). Each cell has six neighbours: one left
+// and one right on its row, and two on each neighbouring row, which from an even
+// row are x-1 and x and from an odd row x and x+1 (CULTURES_HOUSE_FORMAT.md, One
+// map grid). The relation is symmetric.
+//
+// A cell is walkable unless the walk grid blocks it: water, and the ground a
+// house or landscape object covers (its BaseArea, ground flag bit 0, 0x4bd044).
+// The search starts from the walker's own cell even when that is blocked (people
+// stand inside houses and next to trees), and a goal may accept the cells next to
+// a blocked target, which is how a woodcutter reaches his tree.
+//
+// The search is A* with integer costs in world pixels at the in-game projection:
+// 32 along a row and 21 to a neighbouring row (16 across, 14 down) [A: the
+// original's own walk timing per direction is not known]. One shared search runs
+// at a time and resumes across simulation steps within a node budget per step,
+// so a long search never costs a frame more than the budget; a search that
+// expands PATH_SEARCH_LIMIT nodes gives up.
+
+PATH_COST_ROW :: 32
+PATH_COST_DIAGONAL :: 21
+// Nodes one search may expand in all before it gives up.
+PATH_SEARCH_LIMIT :: 120_000
+
+WALK_BLOCKED :: u8(1)
+
+Walk_Grid :: struct {
+	width, height: int,
+	// Per cell: WALK_BLOCKED, and how many objects cover it (so a felled tree can
+	// be lifted without uncovering a house's ground beneath it).
+	flags:  []u8,
+	covers: []u8,
+}
+
+Path_Cell :: struct {
+	x, y: i32,
+}
+
+make_walk_grid :: proc(width, height: int, allocator := context.allocator) -> Walk_Grid {
+	return Walk_Grid{
+		width = width,
+		height = height,
+		flags = make([]u8, width * height, allocator),
+		covers = make([]u8, width * height, allocator),
+	}
+}
+
+destroy_walk_grid :: proc(grid: ^Walk_Grid) {
+	delete(grid.flags)
+	delete(grid.covers)
+	grid^ = Walk_Grid{}
+}
+
+walk_grid_inside :: proc(grid: ^Walk_Grid, x, y: int) -> bool {
+	return x >= 0 && y >= 0 && x < grid.width && y < grid.height
+}
+
+walk_grid_blocked :: proc(grid: ^Walk_Grid, x, y: int) -> bool {
+	if !walk_grid_inside(grid, x, y) { return true }
+	i := y * grid.width + x
+	return grid.flags[i] & WALK_BLOCKED != 0 || grid.covers[i] > 0
+}
+
+// walk_grid_cover marks one more object on a cell (or, with cover false, one
+// fewer). A cell is blocked while any object covers it.
+walk_grid_cover :: proc(grid: ^Walk_Grid, x, y: int, cover: bool) {
+	if !walk_grid_inside(grid, x, y) { return }
+	i := y * grid.width + x
+	if cover {
+		if grid.covers[i] < 255 { grid.covers[i] += 1 }
+	} else if grid.covers[i] > 0 {
+		grid.covers[i] -= 1
+	}
+}
+
+// cell_neighbours lists a cell's six neighbours: right, left, the two on the row
+// below, the two on the row above.
+cell_neighbours :: proc(x, y: int) -> [6][2]int {
+	shift := y & 1 // 0 on even rows: x-1 and x; 1 on odd rows: x and x+1
+	return [6][2]int{
+		{x + 1, y}, {x - 1, y},
+		{x - 1 + shift, y + 1}, {x + shift, y + 1},
+		{x - 1 + shift, y - 1}, {x + shift, y - 1},
+	}
+}
+
+cells_adjacent :: proc(ax, ay, bx, by: int) -> bool {
+	for n in cell_neighbours(ax, ay) {
+		if n[0] == bx && n[1] == by { return true }
+	}
+	return false
+}
+
+// cell_step_cost is the cost of one step to a neighbour.
+cell_step_cost :: proc(from_y, to_y: int) -> int {
+	return from_y == to_y ? PATH_COST_ROW : PATH_COST_DIAGONAL
+}
+
+// cell_distance is the cost of the cheapest walk between two cells on an empty
+// grid: as many diagonal steps as rows apart, then row steps for the rest of the
+// way across, two half-cells each. Half-step columns and rows share parity, so
+// the rest is always even.
+cell_distance :: proc(ax, ay, bx, by: int) -> int {
+	du := abs(map_cell_half_steps(ax, ay) - map_cell_half_steps(bx, by))
+	dv := abs(ay - by)
+	if du <= dv { return dv * PATH_COST_DIAGONAL }
+	return dv * PATH_COST_DIAGONAL + (du - dv) / 2 * PATH_COST_ROW
+}
+
+// cell_steps is how many steps apart two cells are on an empty grid.
+cell_steps :: proc(ax, ay, bx, by: int) -> int {
+	du := abs(map_cell_half_steps(ax, ay) - map_cell_half_steps(bx, by))
+	dv := abs(ay - by)
+	if du <= dv { return dv }
+	return dv + (du - dv) / 2
+}
+
+Path_Goal :: struct {
+	x, y:            int,
+	// Accept the cells next to the target as well (a tree, a stone, a field).
+	accept_adjacent: bool,
+}
+
+Path_State :: enum u8 {
+	Idle,
+	Searching,
+	Found,
+	No_Path,
+}
+
+Path_Heap_Node :: struct {
+	f:    i32,
+	cell: i32,
+}
+
+// Path_Search is the one shared search. Its arrays cover the grid and are reused,
+// with a generation number marking which entries belong to the running search.
+Path_Search :: struct {
+	width, height: int,
+	g:          []i32,
+	parent:     []i32,
+	seen:       []u32,
+	closed:     []u32,
+	generation: u32,
+	heap:       [dynamic]Path_Heap_Node,
+	state:      Path_State,
+	start:      i32,
+	goal:       Path_Goal,
+	expanded:   int,
+	found_cell: i32,
+}
+
+make_path_search :: proc(width, height: int, allocator := context.allocator) -> Path_Search {
+	n := width * height
+	return Path_Search{
+		width = width,
+		height = height,
+		g = make([]i32, n, allocator),
+		parent = make([]i32, n, allocator),
+		seen = make([]u32, n, allocator),
+		closed = make([]u32, n, allocator),
+		heap = make([dynamic]Path_Heap_Node, 0, 1024, allocator),
+	}
+}
+
+destroy_path_search :: proc(search: ^Path_Search) {
+	delete(search.g)
+	delete(search.parent)
+	delete(search.seen)
+	delete(search.closed)
+	delete(search.heap)
+	search^ = Path_Search{}
+}
+
+@(private = "file")
+heap_push :: proc(heap: ^[dynamic]Path_Heap_Node, node: Path_Heap_Node) {
+	append(heap, node)
+	i := len(heap) - 1
+	for i > 0 {
+		p := (i - 1) / 2
+		if heap[p].f <= heap[i].f { break }
+		heap[p], heap[i] = heap[i], heap[p]
+		i = p
+	}
+}
+
+@(private = "file")
+heap_pop :: proc(heap: ^[dynamic]Path_Heap_Node) -> Path_Heap_Node {
+	top := heap[0]
+	last := pop(heap)
+	if len(heap) == 0 { return top }
+	heap[0] = last
+	i := 0
+	for {
+		l, r := 2 * i + 1, 2 * i + 2
+		smallest := i
+		if l < len(heap) && heap[l].f < heap[smallest].f { smallest = l }
+		if r < len(heap) && heap[r].f < heap[smallest].f { smallest = r }
+		if smallest == i { break }
+		heap[i], heap[smallest] = heap[smallest], heap[i]
+		i = smallest
+	}
+	return top
+}
+
+@(private = "file")
+goal_reached :: proc(goal: Path_Goal, x, y: int) -> bool {
+	if x == goal.x && y == goal.y { return true }
+	return goal.accept_adjacent && cells_adjacent(x, y, goal.x, goal.y)
+}
+
+@(private = "file")
+goal_estimate :: proc(goal: Path_Goal, x, y: int) -> i32 {
+	d := cell_distance(x, y, goal.x, goal.y)
+	if goal.accept_adjacent { d = max(d - PATH_COST_ROW, 0) }
+	return i32(d)
+}
+
+// path_search_begin starts a search; a running one is dropped.
+path_search_begin :: proc(search: ^Path_Search, from_x, from_y: int, goal: Path_Goal) {
+	clear(&search.heap)
+	search.generation += 1
+	if search.generation == 0 {
+		// The counter wrapped: forget every old mark.
+		for &s in search.seen { s = 0 }
+		for &c in search.closed { c = 0 }
+		search.generation = 1
+	}
+	search.goal = goal
+	search.expanded = 0
+	search.found_cell = -1
+	if from_x < 0 || from_y < 0 || from_x >= search.width || from_y >= search.height {
+		search.state = .No_Path
+		return
+	}
+	start := i32(from_y * search.width + from_x)
+	search.start = start
+	search.g[start] = 0
+	search.parent[start] = -1
+	search.seen[start] = search.generation
+	heap_push(&search.heap, Path_Heap_Node{f = goal_estimate(goal, from_x, from_y), cell = start})
+	search.state = .Searching
+}
+
+// path_search_run expands up to `budget` nodes and returns how many it used.
+// The target cell itself is always enterable, so a walker can be sent onto a
+// house's door or into a blocked cell he was asked to reach.
+path_search_run :: proc(search: ^Path_Search, grid: ^Walk_Grid, budget: int) -> (used: int) {
+	if search.state != .Searching { return 0 }
+	gen := search.generation
+	width := search.width
+	for used < budget {
+		if len(search.heap) == 0 { search.state = .No_Path; return }
+		node := heap_pop(&search.heap)
+		cell := int(node.cell)
+		if search.closed[cell] == gen { continue }
+		search.closed[cell] = gen
+		used += 1
+		search.expanded += 1
+		x, y := cell % width, cell / width
+		if goal_reached(search.goal, x, y) {
+			search.found_cell = node.cell
+			search.state = .Found
+			return
+		}
+		if search.expanded >= PATH_SEARCH_LIMIT { search.state = .No_Path; return }
+		g := search.g[cell]
+		for n in cell_neighbours(x, y) {
+			nx, ny := n[0], n[1]
+			if !walk_grid_inside(grid, nx, ny) { continue }
+			is_target := nx == search.goal.x && ny == search.goal.y
+			if !is_target && walk_grid_blocked(grid, nx, ny) { continue }
+			next := ny * width + nx
+			if search.closed[next] == gen { continue }
+			cost := g + i32(cell_step_cost(y, ny))
+			if search.seen[next] == gen && search.g[next] <= cost { continue }
+			search.seen[next] = gen
+			search.g[next] = cost
+			search.parent[next] = i32(cell)
+			heap_push(&search.heap, Path_Heap_Node{f = cost + goal_estimate(search.goal, nx, ny), cell = i32(next)})
+		}
+	}
+	return
+}
+
+// path_search_result writes the found path, start excluded, into `path`.
+path_search_result :: proc(search: ^Path_Search, path: ^[dynamic]Path_Cell) -> bool {
+	clear(path)
+	if search.state != .Found { return false }
+	cell := search.found_cell
+	for cell >= 0 && cell != search.start {
+		append(path, Path_Cell{i32(int(cell) % search.width), i32(int(cell) / search.width)})
+		cell = search.parent[cell]
+	}
+	// Collected goal first; reverse into walking order.
+	for i in 0 ..< len(path) / 2 {
+		j := len(path) - 1 - i
+		path[i], path[j] = path[j], path[i]
+	}
+	return true
+}
+
+// find_path runs a whole search at once, for tests and tools.
+find_path :: proc(search: ^Path_Search, grid: ^Walk_Grid, from_x, from_y: int, goal: Path_Goal, path: ^[dynamic]Path_Cell) -> bool {
+	path_search_begin(search, from_x, from_y, goal)
+	for search.state == .Searching { path_search_run(search, grid, PATH_SEARCH_LIMIT) }
+	return path_search_result(search, path)
+}

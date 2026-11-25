@@ -91,7 +91,14 @@ job_session_seeds_settlers_workplaces_and_tribes_from_the_script :: proc(t: ^tes
 	testing.expect_value(t, session.settlers[3].slot, Workplace_Slot.Visitor)
 	testing.expect_value(t, session.workplaces[1].workers, 0)
 
+	// Time alone teaches nothing; the trainee's fifth finished piece of work
+	// (JobEducationValue 20) earns the certificate, and the visitor learns nothing.
 	job_session_update(&session, 500)
+	testing.expect_value(t, session.settlers[1].jobs.job, 50)
+	for _ in 0 ..< 4 { job_session_work_done(&session, 1) }
+	testing.expect_value(t, len(session.events), 0)
+	testing.expect_value(t, job_session_work_done(&session, 1), Education_Event.Certificate)
+	testing.expect_value(t, job_session_work_done(&session, 3), Education_Event.None)
 	testing.expect_value(t, session.settlers[1].jobs.job, 7)
 	testing.expect_value(t, len(session.events), 1)
 	testing.expect_value(t, session.events[0].kind, Education_Event.Certificate)
@@ -152,8 +159,13 @@ job_session_seats_carriers_students_and_scripted_pairs :: proc(t: ^testing.T) {
 	testing.expect_value(t, session.workplaces[1].workers, 0)
 	testing.expect_value(t, job_session_assign(&session, 3, 1), Assign_Result.Full)
 	testing.expect_value(t, job_session_assign(&session, 3, 0), Assign_Result.Wrong_Trade)
+	// Time alone teaches nothing; a carrier's finished delivery does, and a man
+	// without a place learns nothing from work.
 	job_session_update(&session, 10)
+	testing.expect_value(t, session.settlers[2].jobs.experience, 0)
+	testing.expect_value(t, job_session_work_done(&session, 2), Education_Event.None)
 	testing.expect_value(t, session.settlers[2].jobs.experience, 10)
+	job_session_work_done(&session, 3)
 	testing.expect_value(t, session.settlers[3].jobs.experience, 0)
 
 	// Three seats at school; a graduate leaves, which lets the next one in.

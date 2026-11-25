@@ -314,26 +314,38 @@ workplace_has_room :: proc(session: ^Job_Session, place: ^Job_Workplace, slot: W
 	return false
 }
 
-// job_session_update advances every settler by `seconds`: students study, and
-// workers and carriers work. A student leaves school when his course ends,
-// which frees his seat [A].
+// job_session_update advances every student by `seconds`. A student leaves
+// school when his course ends, which frees his seat [A]. Workers and carriers
+// learn from the work they finish instead (job_session_work_done). Each update
+// starts the step's event list afresh.
 job_session_update :: proc(session: ^Job_Session, seconds: f32) {
 	clear(&session.events)
 	if seconds <= 0 { return }
 	for &settler, i in session.settlers {
-		tribe := &session.tribes[settler.player]
-		event := Education_Event.None
-		if settler.jobs.studying {
-			event = settler_study(&session.book, tribe, &settler.jobs, seconds)
-			if !settler.jobs.studying { release_workplace(session, &settler) }
-		} else if settler.slot == .Worker || settler.slot == .Carrier {
-			event = settler_work(&session.book, tribe, &settler.jobs, seconds)
-		}
-		if event != .None {
-			session.last_event = Job_Event{settler = i, kind = event, job = settler.jobs.job, serial = session.last_event.serial + 1}
-			append(&session.events, session.last_event)
-		}
+		if !settler.jobs.studying { continue }
+		event := settler_study(&session.book, &session.tribes[settler.player], &settler.jobs, seconds)
+		if !settler.jobs.studying { release_workplace(session, &settler) }
+		job_session_note_event(session, i, event)
 	}
+}
+
+@(private = "file")
+job_session_note_event :: proc(session: ^Job_Session, settler: int, event: Education_Event) {
+	if event == .None { return }
+	session.last_event = Job_Event{settler = settler, kind = event, job = session.settlers[settler].jobs.job, serial = session.last_event.serial + 1}
+	append(&session.events, session.last_event)
+}
+
+// job_session_work_done credits a worker or carrier with one finished piece of
+// work (production.odin: a workshop cycle, a good a gatherer brings home) and
+// records what he learnt in this step's events.
+job_session_work_done :: proc(session: ^Job_Session, settler: int) -> Education_Event {
+	if settler < 0 || settler >= len(session.settlers) { return .None }
+	entry := &session.settlers[settler]
+	if entry.slot != .Worker && entry.slot != .Carrier { return .None }
+	event := settler_work_done(&session.book, &session.tribes[entry.player], &entry.jobs)
+	job_session_note_event(session, settler, event)
+	return event
 }
 
 job_session_settler_for_source :: proc(session: ^Job_Session, source: int) -> (int, bool) {

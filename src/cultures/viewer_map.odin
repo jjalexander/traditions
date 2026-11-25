@@ -23,6 +23,10 @@ Map_Texture_Key :: struct {
 	frame:   int,
 	shadow:  bool,
 	layer:   u8,
+	// A person's body frames are also keyed by animation: carry animations share
+	// bobs and differ only in the goods they paint into rows 14 and 15 (Walk_Stone
+	// and Walk_Clay both start at bob 344).
+	animation: int,
 }
 
 // A person's layers (person_overlays.odin): the body (and its shadow), the head
@@ -247,6 +251,9 @@ Map_View :: struct {
 	selection_heart: Selection_Heart,
 	gouraud:         Gouraud_Header,
 	walk_render:     Walk_Render,
+	// How far the clock is into the next step, for the economy's walkers; 1 (their
+	// latest position) unless the live frame sets it.
+	walker_alpha:    f32,
 	// People whose table names a Remap16 the remap tables lack.
 	unresolved_person_rows: int,
 	unresolved_creatures: int,
@@ -419,6 +426,21 @@ map_world_creature_cell :: proc(view: ^Map_View, draw_index: int) -> (x, y: int,
 // after everything already standing on that cell (the order a load gives a creature).
 // Called when a walker crosses into a new cell, so depth order follows him.
 map_view_move_world_creature :: proc(view: ^Map_View, draw_index, cell_x, cell_y: int) -> bool {
+	if !map_view_move_world_creature_deferred(view, draw_index, cell_x, cell_y) { return false }
+	finish_world_creature_moves(view)
+	return true
+}
+
+// finish_world_creature_moves rebuilds the row offsets once after a step's
+// deferred moves (many economy walkers can cross cells in one step).
+finish_world_creature_moves :: proc(view: ^Map_View) {
+	rebuild_world_row_offsets(view)
+	view.visible_valid = false
+}
+
+// map_view_move_world_creature_deferred is map_view_move_world_creature without
+// rebuilding the row offsets; finish_world_creature_moves must follow.
+map_view_move_world_creature_deferred :: proc(view: ^Map_View, draw_index, cell_x, cell_y: int) -> bool {
 	if cell_x < 0 || cell_y < 0 || cell_y >= len(view.row_offsets) - 1 || cell_x > int(max(u16)) { return false }
 	from := -1
 	for draw, i in view.world_draws {
@@ -436,8 +458,6 @@ map_view_move_world_creature :: proc(view: ^Map_View, draw_index, cell_x, cell_y
 		if int(draw.y) < cell_y || (int(draw.y) == cell_y && int(draw.x) <= cell_x) { low = mid + 1 } else { high = mid }
 	}
 	inject_at(&view.world_draws, low, moved)
-	rebuild_world_row_offsets(view)
-	view.visible_valid = false
 	return true
 }
 
@@ -577,6 +597,12 @@ Mission_Creature_Draw :: struct {
 	// source indexes mission.creatures: unresolved placements are skipped, so the
 	// draw index alone does not name the script entry.
 	source:    int,
+	// Inside a house (viewer_economy.odin): not drawn and not clickable.
+	hidden:      bool,
+	// An economy walker's world position before the latest simulation step; the
+	// live frame draws him between it and his position (creature_draw_position).
+	prev_x, prev_y: f32,
+	interpolate:    bool,
 }
 
 // Mission_Move is the single straight-line order the session supports. It keeps the stand
@@ -644,7 +670,14 @@ creature_world_position :: proc(view: ^Map_View, draw: Mission_Creature_Draw) ->
 // walker position for the walker, the simulation position for everyone else.
 creature_draw_position :: proc(view: ^Map_View, index: int) -> (x, y: f32) {
 	if view.walk_render.active && view.walk_render.creature == index { return view.walk_render.x, view.walk_render.y }
-	return creature_world_position(view, view.mission_creature_draws[index])
+	draw := view.mission_creature_draws[index]
+	x, y = creature_world_position(view, draw)
+	// An economy walker (viewer_economy.odin) is drawn between his last two steps.
+	if draw.interpolate {
+		x = sim_lerp(draw.prev_x, x, view.walker_alpha)
+		y = sim_lerp(draw.prev_y, y, view.walker_alpha)
+	}
+	return
 }
 
 // mission_move_position is the straight-line position at the move's current progress.
@@ -1299,6 +1332,8 @@ mission_creature_at :: proc(view: ^Map_View, layer: rl.Vector2, camera: ^Map_Cam
 	index = -1
 	for draw_index := len(view.mission_creature_draws) - 1; draw_index >= 0; draw_index -= 1 {
 		draw := view.mission_creature_draws[draw_index]
+		// Someone inside a house is not drawn and cannot be clicked.
+		if draw.hidden { continue }
 		world_x, world_y := creature_world_position(view, draw)
 		position := rl.Vector2{
 			world_x * camera.zoom + camera.x,
@@ -1308,6 +1343,7 @@ mission_creature_at :: proc(view: ^Map_View, layer: rl.Vector2, camera: ^Map_Cam
 		// Only cached textures are tested: a layer never drawn cannot be clicked.
 		for layer_index in ([3]u8{MAP_LAYER_BODY, MAP_LAYER_HEAD, MAP_LAYER_CAP}) {
 			key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = draw.frame, layer = layer_index}
+			if layer_index == MAP_LAYER_BODY { key.animation = draw.animation }
 			texture_index, cached := view.texture_index[key]
 			if !cached || texture_index < 0 || texture_index >= len(view.textures) { continue }
 			entry := &view.textures[texture_index]
@@ -1962,7 +1998,7 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 		case .House:
 			draw_map_house_item(view, assets, camera, draw.index)
 		case .Creature:
-			draw_map_creature_item(view, assets, camera, draw.index)
+			if !view.mission_creature_draws[draw.index].hidden { draw_map_creature_item(view, assets, camera, draw.index) }
 		}
 	}
 }
@@ -2323,11 +2359,11 @@ creature_shadow_available :: proc(view: ^Map_View, assets: ^Render_Assets, draw_
 }
 
 creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, frame: int, shadow: bool) -> (int, bool) {
-	cache_key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = frame, shadow = shadow}
+	draw := &view.mission_creature_draws[draw_index]
+	cache_key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = frame, shadow = shadow, animation = draw.animation}
 	if cached, found := view.texture_index[cache_key]; found {
 		return cached, view.textures[cached].texture.id != 0
 	}
-	draw := &view.mission_creature_draws[draw_index]
 	animation := &view.animations.animations[draw.animation]
 	library_name := animation.bob_library
 	if shadow { library_name = animation.shadow_bob_library }

@@ -178,22 +178,23 @@ work_earns_a_certificate_then_bonus_points :: proc(t: ^testing.T) {
 	tribe := Tribe_Jobs{}
 	defer destroy_tribe_jobs(&tribe)
 
-	// Level 0 earns 20 per unit: 50 units of 10 seconds reach the threshold.
+	// Level 0 earns 20 per piece of work: the fifth reaches 100 (0x45b6f8).
 	settler := Settler_Jobs{job = 50}
 	testing.expect(t, settler_fits_workplace(book, &settler, &book.houses[1]))
 	testing.expect(t, !settler_fits_workplace(book, &settler, &book.houses[2]))
-	testing.expect_value(t, settler_work(book, &tribe, &settler, 490), Education_Event.None)
-	testing.expect_value(t, education_percent(&settler), 98)
-	testing.expect_value(t, settler_work(book, &tribe, &settler, 10), Education_Event.Certificate)
+	for _ in 0 ..< 4 { testing.expect_value(t, settler_work_done(book, &tribe, &settler), Education_Event.None) }
+	testing.expect_value(t, education_percent(&settler), 80)
+	testing.expect_value(t, settler_work_done(book, &tribe, &settler), Education_Event.Certificate)
 	testing.expect_value(t, settler.job, 7)
 	testing.expect(t, job_set_has(settler.certificates, 7))
 	testing.expect(t, job_set_has(tribe.mastered, 7))
 	testing.expect_value(t, settler.bonus_points, 1)
+	testing.expect_value(t, settler.experience, 0)
 	testing.expect(t, settler_fits_workplace(book, &settler, &book.houses[1]))
 
-	// A master earns 5 per unit: the next bonus point takes 200 units.
-	testing.expect_value(t, settler_work(book, &tribe, &settler, 1990), Education_Event.None)
-	testing.expect_value(t, settler_work(book, &tribe, &settler, 10), Education_Event.Bonus_Point)
+	// A master earns 5: the next bonus point takes 20 pieces.
+	for _ in 0 ..< 19 { testing.expect_value(t, settler_work_done(book, &tribe, &settler), Education_Event.None) }
+	testing.expect_value(t, settler_work_done(book, &tribe, &settler), Education_Event.Bonus_Point)
 	testing.expect_value(t, settler.bonus_points, 2)
 	testing.expect_value(t, settler.experience, 0)
 
@@ -205,7 +206,7 @@ work_earns_a_certificate_then_bonus_points :: proc(t: ^testing.T) {
 
 	// Soldiers and civilians learn nothing by working.
 	soldier := Settler_Jobs{job = 82}
-	testing.expect_value(t, settler_work(book, &tribe, &soldier, 100000), Education_Event.None)
+	testing.expect_value(t, settler_work_done(book, &tribe, &soldier), Education_Event.None)
 	testing.expect_value(t, soldier.experience, 0)
 }
 
@@ -219,15 +220,15 @@ changing_trade_loses_unmastered_experience :: proc(t: ^testing.T) {
 	defer destroy_tribe_jobs(&tribe)
 
 	settler := Settler_Jobs{job = 50}
-	settler_work(book, &tribe, &settler, 250)
-	testing.expect_value(t, settler.experience, 500)
+	for _ in 0 ..< 2 { settler_work_done(book, &tribe, &settler) }
+	testing.expect_value(t, settler.experience, 40)
 	testing.expect(t, change_trade(book, &tribe, &settler, 55))
 	testing.expect_value(t, settler.experience, 0)
 	testing.expect(t, change_trade(book, &tribe, &settler, 50))
 	testing.expect_value(t, settler.experience, 0)
 
 	// A certificate survives a change of trade; the master returns to it directly.
-	settler_work(book, &tribe, &settler, 500)
+	for _ in 0 ..< 5 { settler_work_done(book, &tribe, &settler) }
 	testing.expect_value(t, settler.job, 7)
 	testing.expect(t, change_trade(book, &tribe, &settler, 55))
 	testing.expect(t, change_trade(book, &tribe, &settler, 7))

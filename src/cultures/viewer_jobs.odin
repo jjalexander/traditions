@@ -15,7 +15,8 @@ import "vendor:raylib/rlgl"
 // settlers selected: B change trade and F8 technology chart, as in the manual's
 // key table [M 16.1]; E assign a workplace (the manual's A pans the camera in
 // this viewer); 1-4 spend a bonus point on strength, stamina, rhetoric or
-// piety. Escape closes the chart, the trade list, a waiting command or the ring.
+// piety. Escape closes the chart, the trade list, a waiting command, the ring
+// or, last, the selected house's window (viewer_house_gui.odin).
 // Clicks and the wheel over a window do not reach the map.
 
 Job_View :: struct {
@@ -51,6 +52,10 @@ Job_View :: struct {
 	// The job each settler is drawn as; a settler whose job changes takes on the
 	// look of the new job's creature type.
 	shown_jobs:         [dynamic]int,
+	// The selected house's window (viewer_house_gui.odin).
+	house:              House_Window,
+	// Goods, production and the walkers who carry them (viewer_economy.odin).
+	economy:            Viewer_Economy,
 }
 
 JOB_PANEL_TEXT :: 18
@@ -92,6 +97,7 @@ begin_viewer_jobs :: proc(viewer: ^Viewer) {
 		return
 	}
 	jobs.active = true
+	begin_viewer_economy(viewer)
 	// The scripted workers' signs show from the mission's first frame.
 	rebuild_house_signs(view, &jobs.session)
 	clear(&jobs.shown_jobs)
@@ -130,6 +136,7 @@ close_job_windows :: proc(jobs: ^Job_View) {
 // before the view is destroyed.
 end_viewer_jobs :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
+	end_viewer_economy(viewer)
 	if jobs.active { destroy_job_session(&jobs.session) }
 	// The signs name the session's settlers.
 	clear(&viewer.map_view.house_signs)
@@ -143,6 +150,7 @@ end_viewer_jobs :: proc(viewer: ^Viewer) {
 
 destroy_viewer_jobs :: proc(viewer: ^Viewer) {
 	end_viewer_jobs(viewer)
+	destroy_viewer_economy(viewer)
 	jobs := &viewer.jobs
 	delete(jobs.options)
 	delete(jobs.shown_jobs)
@@ -279,6 +287,10 @@ viewer_jobs_take_escape :: proc(viewer: ^Viewer) -> bool {
 	case jobs.trade.open: jobs.trade.open = false; jobs.trade.dragging = false
 	case jobs.picking != .None: jobs.picking = .None
 	case jobs.ring.open: jobs.ring.open = false
+	case viewer.selected_house >= 0:
+		// Last, the selected house's window, which closes with the selection.
+		if _, shown := viewer_house_window(viewer); !shown { return false }
+		viewer_select_house(viewer, -1)
 	case: return false
 	}
 	return true
@@ -359,6 +371,9 @@ viewer_jobs_sim_step :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
 	if !jobs.active { return }
 	job_session_update(&jobs.session, f32(SIM_STEP))
+	// Finished work teaches (0x45b6f8), so the economy's certificates belong to
+	// the same step's announcement.
+	viewer_economy_sim_step(viewer)
 	announce_job_events(jobs)
 	rebuild_house_signs(&viewer.map_view, &jobs.session)
 	viewer_sync_settler_looks(viewer)
@@ -429,7 +444,7 @@ viewer_jobs_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width
 	if jobs.chart { return true }
 	// Windows that cannot be drawn take no input.
 	if !job_gui_ready(viewer) { return false }
-	return settler_gui_pointer(viewer, pointer, screen_width, screen_height)
+	return settler_gui_pointer(viewer, pointer, screen_width, screen_height) || house_gui_pointer(viewer, pointer, screen_width, screen_height)
 }
 
 // JOB_CHART_FOOT is the strip below the chart's rows: its frame and a notice.
@@ -671,7 +686,8 @@ smoke_tutorial_ring :: proc(viewer: ^Viewer) -> bool {
 }
 
 // smoke_beginner_jobs runs the f_010 woodcutter trainee the script sets to work
-// at (235,154) until he earns his certificate, in fixed steps.
+// at (235,154) until he earns his certificate, in simulation steps: he fells,
+// carries wood home and learns from each delivery (smoke_economy_trainee).
 smoke_beginner_jobs :: proc(viewer: ^Viewer) -> bool {
 	jobs := &viewer.jobs
 	if !jobs.active { fmt.eprintln("SMOKE GAME jobs: no session for f_010"); return false }
@@ -683,22 +699,23 @@ smoke_beginner_jobs :: proc(viewer: ^Viewer) -> bool {
 	if trainee < 0 || session.settlers[trainee].workplace < 0 { fmt.eprintln("SMOKE GAME jobs: f_010 trainee not at work"); return false }
 	tribe := &session.tribes[session.settlers[trainee].player]
 	before := job_set_has(tribe.mastered, 7)
-	seconds := 0
-	for seconds < 2000 && session.settlers[trainee].jobs.job == 50 {
-		job_session_update(session, 1)
-		seconds += 1
-	}
+	seconds, delivered := smoke_economy_trainee(viewer, trainee, 50)
 	entry := &session.settlers[trainee]
-	certified := entry.jobs.job == 7 && entry.jobs.bonus_points == 1 && job_set_has(tribe.mastered, 7)
+	certified := entry.jobs.job == 7 && entry.jobs.bonus_points == 1 && job_set_has(tribe.mastered, 7) && delivered
 	fmt.printfln("SMOKE GAME jobs beginner trainee job=%d after %ds bonus=%d tribe woodcutter master before=%v after=%v scripted workplaces=%d (%d fit)",
 		entry.jobs.job, seconds, entry.jobs.bonus_points, before, job_set_has(tribe.mastered, 7), session.report.scripted_work, session.report.scripted_fitting)
 	if viewer_selected_settler(viewer) != trainee { fmt.eprintln("SMOKE GAME jobs: f_010 trainee not selected"); return false }
 	width, height := rl.GetScreenWidth(), rl.GetScreenHeight()
 	scale := ingame_gui_scale(height)
 
-	// His ring offers Detach workplace, which frees him.
+	// His ring offers Detach workplace, which frees him. He has walked off to
+	// work, so the view follows him first, and his pose is cached as a drawn
+	// frame would cache it (only drawn layers can be clicked).
 	had := entry.workplace
-	on_him := smoke_settler_pointer(viewer, settler_draw_index(viewer, trainee), width, height)
+	him := settler_draw_index(viewer, trainee)
+	viewer_centre_on_settler(viewer, him)
+	_, _ = creature_texture(&viewer.map_view, &viewer.assets, him, viewer.map_view.mission_creature_draws[him].frame, false)
+	on_him := smoke_settler_pointer(viewer, him, width, height)
 	viewer_right_click(viewer, on_him, width, height)
 	commands, count := settler_ring_commands(session, trainee)
 	detach := -1
@@ -729,7 +746,10 @@ smoke_beginner_jobs :: proc(viewer: ^Viewer) -> bool {
 	_, clicked := smoke_click_trade_row(viewer, current, width, height)
 	kept := clicked && entry.jobs.job == 7 && entry.workplace == had && !jobs.trade.open && jobs.picking == .None
 	fmt.printfln("SMOKE GAME jobs beginner current trade kept workplace=%v", kept)
-	return certified && released && picks && reassigned && kept
+
+	// He goes on felling until his hut is full, then carries wood to a store.
+	stored := smoke_economy_store_flow(viewer, trainee)
+	return certified && released && picks && reassigned && kept && stored
 }
 
 // smoke_select_settler selects the first drawn creature that is one of player
@@ -802,6 +822,7 @@ smoke_capture_jobs :: proc(viewer: ^Viewer, path: string, width, height: i32, me
 prepare_viewer_jobs :: proc(viewer: ^Viewer, time: f64) {
 	if !viewer.jobs.active || viewer.mode != .Game { return }
 	prepare_settler_gui(viewer, time)
+	prepare_house_gui(viewer, time)
 }
 
 // draw_viewer_jobs draws the job windows in window space after the mission layer.
@@ -811,6 +832,7 @@ draw_viewer_jobs :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	if jobs.chart {
 		draw_job_chart(jobs, &viewer.map_view.house_set, screen_width, screen_height)
 	} else {
+		draw_house_gui(viewer, screen_width, screen_height)
 		draw_settler_gui(viewer, screen_width, screen_height)
 	}
 	if jobs.notice_length > 0 && rl.GetTime() < jobs.notice_until {

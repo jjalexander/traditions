@@ -106,8 +106,12 @@ house_definitions_map_types_to_their_landscape_artwork :: proc(t: ^testing.T) {
 	index, found = find_house(&set, "headquarter_ship_house")
 	testing.expect(t, found)
 	testing.expect_value(t, set.houses[index].temp_landscape, "headquarter_ship_house")
-	// State/BuildTime/Overlay are gameplay fields the viewer does not model.
-	testing.expect_value(t, set.unmodelled_fields, 3)
+	// State is every argument ORed; a house without the field has none.
+	stock, _ := find_house(&set, "stock_house")
+	testing.expect_value(t, set.houses[stock].state, 2 | 4 | 8 | 128)
+	testing.expect_value(t, set.houses[index].state, 0)
+	// BuildTime/Overlay are gameplay fields the viewer does not model.
+	testing.expect_value(t, set.unmodelled_fields, 2)
 }
 
 @(test)

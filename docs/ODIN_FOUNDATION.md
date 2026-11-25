@@ -136,6 +136,14 @@ their own fixed-delta loops, never wall-clock time. The HUD shows the steps of t
 second beside the frame rate (`FPS 2050  sim 60`); over 5 s on c1_01 the step count was
 300 both uncapped (about 2050 fps) and with `--vsync` (60 fps).
 
+The engine matches the original's results, not its clock. Cultures.exe advances its world
+in 83 ms ticks (0x41b7b4); the engine does not emulate that tick. Every original duration
+is converted to real time (ticks × 83 ms) and counted down in 1/60 s steps, keeping the
+remainder so long runs do not drift. A periodic gate becomes a timer with the same period,
+and a sweep over the map does the same work per second. Quantities, probabilities and the
+order of events stay as in the original. Animations play for their measured real
+duration and pick their frame by elapsed time.
+
 Each frame is composed into a window-sized `frame_layer` render texture and reaches the
 display through one blit (`frame_begin`/`frame_present`). Composing off-screen keeps a
 long frame from being presented half-finished, which is what made a maximised window show

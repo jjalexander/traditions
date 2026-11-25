@@ -1075,6 +1075,8 @@ viewer_sim_step :: proc(viewer: ^Viewer) {
 viewer_walk_render :: proc(viewer: ^Viewer, alpha: f32) {
 	view := &viewer.map_view
 	view.walk_render = {}
+	// Economy walkers are drawn the same fraction between their steps.
+	view.walker_alpha = alpha
 	move := &viewer.move
 	if !move.interpolate || move.draw_index < 0 || move.draw_index >= len(view.mission_creature_draws) { return }
 	x, y := creature_world_position(view, view.mission_creature_draws[move.draw_index])
@@ -1231,6 +1233,8 @@ smoke_house_selection :: proc(viewer: ^Viewer) -> bool {
 	capture_mission_layer(viewer, "test-tmp/game-house-select-peak.png", f64(SMOKE_PULSE_PEAK_MS) / 1000)
 	trough := selection_brightness(0, view.gouraud, SELECTION_HOUSE_SHADING)
 	peak := selection_brightness(SMOKE_PULSE_PEAK_MS, view.gouraud, SELECTION_HOUSE_SHADING)
+	// Its window, closed by the close box and by Escape (viewer_house_gui.odin).
+	window_ok := smoke_house_window(viewer, chosen, "test-tmp/game-house-window")
 
 	// Empty ground: a point no creature or house takes, scanned from the top left.
 	ground, ground_found := rl.Vector2{}, false
@@ -1254,6 +1258,7 @@ smoke_house_selection :: proc(viewer: ^Viewer) -> bool {
 		fmt.eprintln("SMOKE GAME a left-click did not select the house, drop the creature and clear on ground")
 		return false
 	}
+	if !window_ok { fmt.eprintln("SMOKE GAME the house window did not open or close"); return false }
 	return true
 }
 
@@ -1572,6 +1577,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-1080.png", 1920, 1080, true, false, ring = true)
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-picking.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false, picking = .Workplace)
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-chart.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, true)
+				// The busiest workshop's window, with its workers.
+				if !smoke_house_window(&viewer, smoke_busy_house(&viewer, .Workshop), "test-tmp/game-house-workshop", 1) { rl.CloseWindow(); os.exit(2) }
 				viewer.selected_creature = -1
 				viewer_set_mode(&viewer, .GUI)
 			case 5:
@@ -1585,6 +1592,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer_finish_loading(&viewer)
 				smoke_require_supported_content(&viewer.map_view, "freeplay")
 				fmt.printfln("SMOKE GAME freeplay start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
+				// The school's window, with the trades it teaches.
+				if !smoke_house_window(&viewer, smoke_busy_house(&viewer, .School), "test-tmp/game-house-school") { rl.CloseWindow(); os.exit(2) }
 				viewer_set_mode(&viewer, .GUI)
 			case 6:
 				// The Main Menu's exit control is a real action; press it without acting
@@ -2043,6 +2052,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
 				draw_viewer_jobs(&viewer, rl.GetScreenWidth(), rl.GetScreenHeight())
 				viewer.map_view.walk_render = {}
+				viewer.map_view.walker_alpha = 1
 			} else {
 				rl.DrawText("No mission map is loaded.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)
 			}

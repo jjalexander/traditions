@@ -24,18 +24,49 @@ Creature_Type :: struct {
 	master_type:    int,
 	// The type's RemapRandom lines in Creature_Set.remap_random.
 	remap_random:   Remap_Random_List,
+	// `JobWalkRange` (type+0x168, getter 0x411ff4) and `WalkRange`: how far the
+	// trade searches for work, and for food and tools (0x453ddf).
+	job_walk_range: int,
+	walk_range:     int,
+	// The type's `Animation`, `AnimationX` and `WalkType` slots in
+	// Creature_Set.slots: what it plays or walks with for each action (slot 1000
+	// the walk out, 2000 the work and the walk home with the product, 1002 pick
+	// up, 1003 put down, 2001/2007/2008 a workshop's work; production.odin).
+	first_slot:     int,
+	slot_count:     int,
+}
+
+Creature_Slot :: struct {
+	slot:  int,
+	walk:  bool,
+	// One animation, or six by direction (E, SE, SW, W, NW, NE) for AnimationX;
+	// the walk style's name for a WalkType.
+	names: [6]string,
+	count: int,
 }
 
 Creature_Set :: struct {
 	definition:        Definition,
 	types:             [dynamic]Creature_Type,
 	remap_random:      Remap_Random_Store,
+	slots:             [dynamic]Creature_Slot,
 	unmodelled_fields: int,
+}
+
+// creature_slot finds a creature type's animation (walk false) or walk style
+// (walk true) for a slot.
+creature_slot :: proc(set: ^Creature_Set, creature: ^Creature_Type, slot: int, walk: bool) -> (^Creature_Slot, bool) {
+	for i in creature.first_slot ..< creature.first_slot + creature.slot_count {
+		entry := &set.slots[i]
+		if entry.slot == slot && entry.walk == walk { return entry, true }
+	}
+	return nil, false
 }
 
 destroy_creature_set :: proc(set: ^Creature_Set) {
 	if set == nil { return }
 	delete(set.types)
+	delete(set.slots)
 	destroy_remap_random_store(&set.remap_random)
 	destroy_definition(&set.definition)
 	set^ = Creature_Set{}
@@ -53,15 +84,17 @@ parse_creatures :: proc(data: []u8, allocator := context.allocator) -> (Creature
 	set.types = make([dynamic]Creature_Type, allocator)
 	set.remap_random.lines = make([dynamic]Remap_Random_Line, allocator)
 	set.remap_random.options = make([dynamic]Remap_Random_Option, allocator)
+	set.slots = make([dynamic]Creature_Slot, allocator)
 	success := false
 	defer if !success {
 		delete(set.types)
+		delete(set.slots)
 		destroy_remap_random_store(&set.remap_random)
 		destroy_definition(&set.definition)
 	}
 	for &section in set.definition.sections {
 		if section.kind != "CreatureType" { continue }
-		creature := Creature_Type{remap_random = {first_line = len(set.remap_random.lines)}}
+		creature := Creature_Type{remap_random = {first_line = len(set.remap_random.lines)}, first_slot = len(set.slots)}
 		name_args, name_ok := definition_arguments(&section, "Name")
 		if !name_ok || len(name_args) != 1 || name_args[0] == "" { return Creature_Set{}, .Invalid_Field }
 		creature.name = name_args[0]
@@ -77,6 +110,25 @@ parse_creatures :: proc(data: []u8, allocator := context.allocator) -> (Creature
 					creature.walk_type = field.args[0]
 					creature.has_walk_type = creature.walk_type != ""
 				}
+				if slot, slot_ok := definition_integer(field.args[1]); slot_ok {
+					entry := Creature_Slot{slot = slot, walk = true, count = 1}
+					entry.names[0] = field.args[0]
+					append(&set.slots, entry)
+					creature.slot_count += 1
+				}
+			case "Animation", "AnimationX":
+				// Animation "<name>" <slot> <flag>; AnimationX "<E>" ... "<NE>" <slot> <flag>.
+				names := field.key == "Animation" ? 1 : 6
+				slot, slot_ok := definition_integer(len(field.args) == names + 2 ? field.args[names] : "")
+				if !slot_ok { set.unmodelled_fields += 1; continue }
+				entry := Creature_Slot{slot = slot, count = names}
+				for i in 0 ..< names { entry.names[i] = field.args[i] }
+				append(&set.slots, entry)
+				creature.slot_count += 1
+			case "JobWalkRange", "WalkRange":
+				value, value_ok := definition_integer(len(field.args) == 1 ? field.args[0] : "")
+				if !value_ok || value < 0 { return Creature_Set{}, .Invalid_Field }
+				if field.key == "JobWalkRange" { creature.job_walk_range = value } else { creature.walk_range = value }
 			case "RemapName":
 				if len(field.args) != 1 { return Creature_Set{}, .Invalid_Field }
 				if !creature.has_remap {

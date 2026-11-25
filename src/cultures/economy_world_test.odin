@@ -1,0 +1,237 @@
+package cultures
+
+import "core:testing"
+
+// A pine that falls into two pieces of wood, a ripe bush, a stone and the wood
+// pile, in the installed layout of their chains.
+economy_landscape_lines :: proc() -> [28]Cif_Line {
+	return [28]Cif_Line{
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"pine 01a\""}, {kind = 2, text = "Mode 10"},
+		{kind = 2, text = "AddNextLandscape 4 \"pine 01a falling\" 0"}, {kind = 2, text = "BaseArea 0 0 1"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"pine 01a falling\""}, {kind = 2, text = "Mode 0"},
+		{kind = 2, text = "AddNextLandscape 4 \"pine 01a on ground\" 0"}, {kind = 2, text = "BaseArea 0 0 1"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"pine 01a on ground\""}, {kind = 2, text = "Mode 11"},
+		{kind = 2, text = "AddNextLandscape 2 \"pine 01a rest a\" 0"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"pine 01a rest a\""}, {kind = 2, text = "Mode 11"},
+		{kind = 2, text = "AddNextLandscape 2 \"remove\" 0"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"good_wood01\""}, {kind = 2, text = "Mode 11"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"meadow\""}, {kind = 2, text = "Mode 0"},
+		{kind = 2, text = "BaseArea 0 0 1"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"good_wood02\""}, {kind = 2, text = "Mode 11"},
+	}
+}
+
+Economy_World_Fixture :: struct {
+	base:       ^Economy_Fixture,
+	land_data:  [dynamic]u8,
+	landscape:  Landscape_Set,
+	names:      [dynamic]int,
+	placements: [dynamic]Landscape_Placement,
+	cells:      [dynamic][2]int,
+	speeds:     [dynamic]f32,
+}
+
+build_economy_world :: proc(fixture: ^Economy_World_Fixture, mission_lines: []Cif_Line, trees: [][2]int) -> bool {
+	ok: bool
+	fixture.base, ok = build_economy_fixture(mission_lines)
+	if !ok { return false }
+	lines := economy_landscape_lines()
+	fixture.land_data = make_cif_text_fixture(lines[:])
+	error: Landscape_Error
+	fixture.landscape, error = parse_landscape(fixture.land_data[:])
+	if error != .None { return false }
+	pine, _ := find_landscape(&fixture.landscape, "pine 01a")
+	fixture.names = make([dynamic]int)
+	append(&fixture.names, pine)
+	fixture.placements = make([dynamic]Landscape_Placement)
+	for tree in trees { append(&fixture.placements, Landscape_Placement{x = u16(tree[0]), y = u16(tree[1]), name_id = 0}) }
+	fixture.cells = make([dynamic][2]int)
+	fixture.speeds = make([dynamic]f32)
+	for settler in fixture.base.session.settlers {
+		append(&fixture.cells, [2]int{settler.x, settler.y})
+		append(&fixture.speeds, 64)
+	}
+	begin_economy_world(&fixture.base.economy, &fixture.base.session, &fixture.base.jobs.houses, &fixture.base.goods, Economy_World{
+		width = 80, height = 80,
+		landscape = &fixture.landscape,
+		placements = fixture.placements[:],
+		element_for_name = fixture.names[:],
+		cells = fixture.cells[:],
+		speeds = fixture.speeds[:],
+	})
+	return true
+}
+
+destroy_economy_world_fixture :: proc(fixture: ^Economy_World_Fixture) {
+	destroy_economy_fixture(fixture.base)
+	destroy_landscape_set(&fixture.landscape)
+	delete(fixture.land_data)
+	delete(fixture.names)
+	delete(fixture.placements)
+	delete(fixture.cells)
+	delete(fixture.speeds)
+}
+
+run_economy :: proc(fixture: ^Economy_World_Fixture, seconds: int) {
+	for _ in 0 ..< seconds * 60 {
+		economy_step(&fixture.base.economy, &fixture.base.session, &fixture.base.jobs.houses, &fixture.landscape)
+	}
+}
+
+@(test)
+resource_chains_tie_landscape_elements_to_goods :: proc(t: ^testing.T) {
+	lines := economy_landscape_lines()
+	data := make_cif_text_fixture(lines[:])
+	defer delete(data)
+	set, error := parse_landscape(data[:])
+	defer destroy_landscape_set(&set)
+	testing.expect_value(t, error, Landscape_Error.None)
+	good_lines := economy_good_lines()
+	good_data := make_cif_text_fixture(good_lines[:])
+	defer delete(good_data)
+	goods, _ := parse_goods(good_data[:])
+	defer destroy_good_set(&goods)
+	field: Resource_Field
+	defer destroy_resource_field(&field)
+	build_resource_tables(&field, &set, &goods)
+	wood :: 1
+	// Wood's piles are Mode 11, so a felled pine's pieces lie as wood.
+	testing.expect_value(t, field.pile_mode[wood], 11)
+	testing.expect_value(t, field.pile_mode[0], -1)
+	pine, _ := find_landscape(&set, "pine 01a")
+	falling, _ := find_landscape(&set, "pine 01a falling")
+	ground, _ := find_landscape(&set, "pine 01a on ground")
+	rest, _ := find_landscape(&set, "pine 01a rest a")
+	testing.expect_value(t, int(field.yields[pine]), wood)
+	testing.expect_value(t, int(field.lies_as[pine]), -1)
+	testing.expect_value(t, int(field.yields[falling]), -1)
+	testing.expect_value(t, int(field.lies_as[ground]), wood)
+	testing.expect_value(t, field.next_take[rest], RESOURCE_REMOVED)
+
+	// Felling: the pine falls for its frames, lands as wood, gives two pieces and
+	// is gone.
+	placements := []Landscape_Placement{{x = 5, y = 5, name_id = 0}}
+	names := []int{pine}
+	begin_resource_field(&field, placements, names, 10, 10)
+	good, needs_work := resource_good(&field, 0)
+	testing.expect_value(t, good, wood)
+	testing.expect(t, needs_work)
+	testing.expect(t, resource_work(&field, &set, 0))
+	testing.expect_value(t, int(field.element[0]), falling)
+	good, _ = resource_good(&field, 0)
+	testing.expect_value(t, good, -1)
+	// The falling element shows its one frame on the 71 ms landscape clock.
+	testing.expect_value(t, field.timer[0], f32(ANIMATION_FRAME_SECONDS))
+	update_resource_field(&field, 0.05)
+	testing.expect_value(t, int(field.element[0]), falling)
+	update_resource_field(&field, 0.05)
+	testing.expect_value(t, int(field.element[0]), ground)
+	taken, ok := resource_take(&field, 0)
+	testing.expect(t, ok)
+	testing.expect_value(t, taken, wood)
+	testing.expect_value(t, int(field.element[0]), rest)
+	_, ok = resource_take(&field, 0)
+	testing.expect(t, ok)
+	testing.expect_value(t, field.element[0], RESOURCE_REMOVED)
+	_, ok = resource_take(&field, 0)
+	testing.expect(t, !ok)
+	testing.expect_value(t, len(field.changes), 4)
+}
+
+economy_world_mission_lines :: proc() -> [16]Cif_Line {
+	return [16]Cif_Line{
+		{kind = 1, text = "Control"},
+		{kind = 2, text = "MapFile \"x.map\""},
+		{kind = 1, text = "StartUp"},
+		{kind = 2, text = "SetHouse 0 \"woodworker_tent\" 20 20 1"},
+		{kind = 2, text = "SetHouse 0 \"joiner_tent\" 30 40 1"},
+		{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+		{kind = 2, text = "AddHouseStock 40 40 \"Wood\" 5"},
+		{kind = 2, text = "SetCreature 0 50 20 22 1"},
+		{kind = 2, text = "SetCreature 0 60 40 42 1"},
+		{kind = 2, text = "SetCreature 0 59 30 42 1"},
+		{kind = 2, text = "SetCreature 0 60 32 42 1"},
+		{kind = 2, text = "SetCreatureWork 20 22 20 20"},
+		{kind = 2, text = "SetCreatureWork 40 42 40 40"},
+		{kind = 2, text = "SetCreatureWork 30 42 30 40"},
+		{kind = 2, text = "SetCreatureWork 32 42 30 40"},
+		{kind = 2, text = "SetCreature 0 1 50 50 1"},
+	}
+}
+
+@(test)
+gathered_wood_reaches_the_store_and_becomes_tools :: proc(t: ^testing.T) {
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := economy_world_mission_lines()
+	trees := [][2]int{{24, 18}, {16, 24}, {26, 22}}
+	testing.expect(t, build_economy_world(&fixture, lines[:], trees))
+	economy := &fixture.base.economy
+	session := &fixture.base.session
+	houses := &fixture.base.jobs.houses
+	testing.expect_value(t, len(economy.pool.walkers), 5)
+	// Roles: the woodcutter gathers, the headquarters' carrier collects, the
+	// joiner makes tools and his carrier supplies him; the woman does nothing.
+	run_economy(&fixture, 1)
+	roles := [5]Walker_Role{.Gatherer, .Storage_Carrier, .Producer, .Workshop_Carrier, .None}
+	for role, i in roles { testing.expect_value(t, economy.pool.walkers[i].task.role, role) }
+	// The trees cover their cells.
+	testing.expect(t, walk_grid_blocked(&economy.grid, 24, 18))
+
+	run_economy(&fixture, 600)
+	wood :: 1
+	tools :: 12
+	// All three pines are felled and their six pieces gathered.
+	testing.expect_value(t, economy.counts.gathered[wood], 6)
+	for element in economy.resources.element { testing.expect_value(t, element, RESOURCE_REMOVED) }
+	testing.expect(t, !walk_grid_blocked(&economy.grid, 24, 18))
+	// Each piece brought home is one delivery of rate/10 tenths. The trainee's
+	// fifth (JobEducationValue 20) earns his certificate, so the sixth is a
+	// master's: 1.0 five times, then 1.1.
+	testing.expect_value(t, economy.counts.deliveries, 6)
+	testing.expect_value(t, economy.counts.produced[wood], 5 * 10 + 11)
+	testing.expect_value(t, session.settlers[0].jobs.job, 7)
+	testing.expect(t, economy.counts.certificates >= 1)
+	// The headquarters' carrier brought the wood in; the joiner's carrier took
+	// wood to him and his tools to the headquarters.
+	testing.expect(t, economy.counts.stored[wood] > 0)
+	testing.expect(t, economy.counts.supplied[wood] > 0)
+	testing.expect(t, economy.counts.cycles > 0)
+	testing.expect_value(t, economy.counts.produced[tools], economy.counts.cycles * 10)
+	testing.expect(t, economy.counts.stored[tools] > 0)
+	testing.expect_value(t, economy.counts.path_failures, 0)
+	// Goods are conserved, in tenths: what was stocked or brought home is in a
+	// house, in hand, or was used up by a cycle.
+	total := 0
+	for stock in economy.stocks { total += stock.tenths[wood] }
+	for walker in economy.pool.walkers { if walker.task.carry == wood { total += 10 } }
+	testing.expect_value(t, total + economy.counts.cycles * 10, 50 + economy.counts.produced[wood])
+	_ = houses
+}
+
+@(test)
+gatherers_carry_their_goods_to_storage_when_their_store_is_full :: proc(t: ^testing.T) {
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := [9]Cif_Line{
+		{kind = 1, text = "Control"},
+		{kind = 2, text = "MapFile \"x.map\""},
+		{kind = 1, text = "StartUp"},
+		{kind = 2, text = "SetHouse 0 \"woodworker_tent\" 20 20 1"},
+		{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+		{kind = 2, text = "AddHouseStock 20 20 \"Wood\" 20"},
+		{kind = 2, text = "SetCreature 0 50 20 22 1"},
+		{kind = 2, text = "SetCreatureWork 20 22 20 20"},
+		{kind = 2, text = "SetCreature 0 1 50 50 1"},
+	}
+	trees := [][2]int{{24, 18}}
+	testing.expect(t, build_economy_world(&fixture, lines[:], trees))
+	economy := &fixture.base.economy
+	run_economy(&fixture, 300)
+	wood :: 1
+	// No carrier: with his store full he takes wood to the headquarters himself,
+	// one at a time, and gathers again once there is room.
+	testing.expect(t, economy.counts.stored[wood] > 0)
+	testing.expect_value(t, economy.counts.gathered[wood], 2)
+	testing.expect_value(t, stock_units(&economy.stocks[0], wood) + stock_units(&economy.stocks[1], wood) + (economy.pool.walkers[0].task.carry == wood ? 1 : 0), 22)
+}

@@ -222,6 +222,31 @@ House_Definition :: struct {
 	// the house's draw origin (parser 0x403d49, house_signs.odin).
 	sign_x, sign_y:     int,
 	has_sign:           bool,
+	// `State <flag>...`: the house type's flags, every argument ORed together
+	// (parser 0x403e99, type +0x48): 1 dwelling, 2 workplace, 8 storage, 16
+	// fountain, 32 school, 64 barracks, 128 defended (viewer_house_gui.odin).
+	state:              int,
+	// `Stock <0 in | 1 out> <good type> <capacity> <flag> 0 0`: the house's
+	// storerooms (goods.odin, economy.odin). The barracks has the most, eight.
+	stocks:             [MAX_HOUSE_STOCK_ROWS]House_Stock_Row,
+	stock_count:        int,
+	// `Production <base> <bonus>` (type+0x1b6/+0x1b8, 0x403de3); production_rate
+	// reads them, with 100/25 when the line is absent (0x4039ae).
+	production:         [2]int,
+	has_production:     bool,
+	// `Level` (type+0x4a, 0x403c3c): a store holds Level x 100 of each good.
+	level:              int,
+}
+
+MAX_HOUSE_STOCK_ROWS :: 8
+
+House_Stock_Row :: struct {
+	incoming: bool,
+	good:     int,
+	capacity: int,
+	// The fourth number: whether the house draws this row's pile (its StockGFX);
+	// the stock drawing skips a row whose flag is 0 (0x418e86).
+	flag:     int,
 }
 
 House_Set :: struct {
@@ -280,8 +305,38 @@ parse_houses :: proc(data: []u8, allocator := context.allocator) -> (House_Set, 
 			house.sign_x, house.sign_y, house.has_sign = x, y, true
 		}
 		for field in section.fields {
+			if field.key != "State" { continue }
+			for text in field.args {
+				flag, ok := definition_integer(text)
+				if !ok || flag < 0 { return House_Set{}, .Invalid_Field }
+				house.state |= flag
+			}
+		}
+		for field in section.fields {
 			switch field.key {
-			case "Name", "TempLandscape", "EntryPoint", "SignOffset":
+			case "Name", "TempLandscape", "EntryPoint", "SignOffset", "State":
+			case "Stock":
+				values: [6]int
+				ok := len(field.args) == 6 && house.stock_count < MAX_HOUSE_STOCK_ROWS
+				for i in 0 ..< 6 {
+					if !ok { break }
+					values[i], ok = definition_integer(field.args[i])
+				}
+				if !ok || values[0] < 0 || values[0] > 1 || values[1] < 0 || values[1] >= GOOD_TYPES || values[2] < 0 { return House_Set{}, .Invalid_Field }
+				house.stocks[house.stock_count] = House_Stock_Row{incoming = values[0] == 0, good = values[1], capacity = values[2], flag = values[3]}
+				house.stock_count += 1
+			case "Production":
+				ok := len(field.args) == 2 && !house.has_production
+				for i in 0 ..< 2 {
+					if !ok { break }
+					house.production[i], ok = definition_integer(field.args[i])
+				}
+				if !ok { return House_Set{}, .Invalid_Field }
+				house.has_production = true
+			case "Level":
+				level, ok := definition_integer(len(field.args) == 1 ? field.args[0] : "")
+				if !ok || level < 0 { return House_Set{}, .Invalid_Field }
+				house.level = level
 			case:
 				set.unmodelled_fields += 1
 			}

@@ -1,0 +1,173 @@
+package cultures
+
+// How much a workplace makes and how long it takes.
+//
+// - **Clock.** The original's world runs in ticks of 83 ms, 12 to the game
+//   second (0x41b7b4 waits 0x53 ms per tick; 0x41b7f2 divides the tick counter
+//   by 12 for the clock). The engine matches its results, not its steps: every
+//   original duration is converted to seconds here (original_ticks_to_seconds)
+//   and counted down every 60 Hz sim step, carrying the remainder from one timed
+//   action into the next so long runs do not drift.
+// - **Quantity.** One cycle, or one good a gatherer brings home, adds `rate`
+//   tenths x 10 / 100 to the house's first outgoing row, truncated (0x454adf,
+//   0x4572d4): `rate = base + bonus x n` from the house's `Production base bonus`
+//   (100 25 when the line is absent), n counting a master (MasterType 64,
+//   0x454a9d), wooden tools and iron tools (0x454ab5, 0x454ac9). A farmer
+//   trainee (75 17) makes 7 tenths a sheaf, a joiner master (100 50) 15.
+// - **Workshop cycle** (state machine 0x456fb5): with at least one whole good in
+//   every incoming row, take one of each (0x45473f), play work animation 2007
+//   (2001 without one), count 50 ticks (0x4570ce, 4.15 s), play 2008 if the
+//   trade has it, then deposit and gain experience (0x45b6f8). The duration is
+//   in cycle_seconds so measured values can correct it [I: the 50 counts and
+//   the animation lengths are read from the code and data; the frame rate is
+//   not settled].
+// - Nothing scales the time by experience or tools; they only raise the
+//   quantity [M 11.10.3.1.1].
+
+// One original world tick (0x41b7b4: 0x53 ms).
+ORIGINAL_TICK_SECONDS :: 0.083
+// How long a creature animation shows each frame [U: one frame per world tick
+// (`Speed 12`), or per 71 ms (ANIMATION_FRAME_SECONDS); the spec leaves it open
+// and the timing probe will settle it].
+CREATURE_FRAME_SECONDS :: ORIGINAL_TICK_SECONDS
+// The workshop countdown between the work animations (0x4570ce).
+WORKSHOP_COUNTDOWN_TICKS :: 50
+// Production line defaults when a house declares none [D houses.cif reader].
+PRODUCTION_DEFAULT_BASE :: 100
+PRODUCTION_DEFAULT_BONUS :: 25
+// Creature animation and walk slots (creatures.cif `Animation`, `AnimationX`,
+// `WalkType`).
+SLOT_WALK :: 1000
+SLOT_PICK_UP :: 1002
+SLOT_PUT_DOWN :: 1003
+SLOT_WORK :: 2000
+SLOT_WORKSHOP :: 2001
+SLOT_HOUSEWORK :: 2007
+SLOT_HOUSEWORK_END :: 2008
+// JobWalkRange when a creature declares none, and how many cell steps one unit
+// of it is [A: the unit is not known (spec open item); 100 gives the 40 steps
+// a woodcutter searches round his hut].
+DEFAULT_JOB_WALK_RANGE :: 100
+JOB_WALK_RANGE_STEPS :: f32(0.4)
+// Seconds for an action whose animation the creature lacks [A: a missing
+// animation (0x452c10 lookup fails) presumably costs no time; a short pause
+// keeps the walker visibly there].
+DEFAULT_ACTION_SECONDS :: 0.5
+
+// original_ticks_to_seconds converts an original duration to real time.
+original_ticks_to_seconds :: proc(ticks: f64) -> f64 {
+	return ticks * ORIGINAL_TICK_SECONDS
+}
+
+// original_ticks_to_steps is the same duration in 60 Hz sim steps, unrounded.
+original_ticks_to_steps :: proc(ticks: f64) -> f64 {
+	return original_ticks_to_seconds(ticks) / SIM_STEP
+}
+
+// Walker_Timing is what a trade's creature data says about its work, by job.
+Walker_Timing :: struct {
+	known:            bool,
+	// Seconds to work a resource (slot 2000), pick a good up (1002), put it
+	// down (1003), and one workshop cycle (cycle_seconds).
+	work_seconds:     f64,
+	pick_up_seconds:  f64,
+	put_down_seconds: f64,
+	cycle_seconds:    f64,
+	// How far the trade searches for work, in cell steps.
+	search_steps:     int,
+}
+
+// production_rate is a worker's rate: base + bonus for each of master, wooden
+// tools and iron tools (0x454a9d..0x454ac9). The economy has no equipment yet,
+// so only the master counts.
+production_rate :: proc(definition: ^House_Definition, master: bool, wood_tools := false, iron_tools := false) -> int {
+	base, bonus := PRODUCTION_DEFAULT_BASE, PRODUCTION_DEFAULT_BONUS
+	if definition != nil && definition.has_production { base, bonus = definition.production[0], definition.production[1] }
+	n := 0
+	if master { n += 1 }
+	if wood_tools { n += 1 }
+	if iron_tools { n += 1 }
+	return base + bonus * n
+}
+
+// production_tenths is what a rate adds to the first outgoing row: rate x 10 /
+// 100 tenths, truncated (0x454adf).
+production_tenths :: proc(rate: int) -> int {
+	return max(rate, 0) * 10 / 100
+}
+
+// animation_seconds is how long an animation plays: its frames, times its
+// `Replays` when it declares any [U: whether Replays counts extra plays].
+animation_seconds :: proc(animation: ^Animation) -> f64 {
+	plays := 0
+	for replay in animation.replays { plays += replay }
+	return f64(animation.frames * max(plays, 1)) * CREATURE_FRAME_SECONDS
+}
+
+// cycle_seconds is one workshop cycle: animation 2007 (2001 without it), the
+// 50-tick countdown, then 2008 if any (0x457066, 0x457015) [I].
+cycle_seconds :: proc(housework, housework_end: f64) -> f64 {
+	return housework + original_ticks_to_seconds(WORKSHOP_COUNTDOWN_TICKS) + housework_end
+}
+
+@(private = "file")
+slot_seconds :: proc(creatures: ^Creature_Set, animations: ^Animation_Set, creature: ^Creature_Type, slot: int) -> (f64, bool) {
+	entry, found := creature_slot(creatures, creature, slot, false)
+	if !found { return 0, false }
+	for &animation in animations.animations {
+		if entry_name_equal(animation.name, entry.names[0]) { return animation_seconds(&animation), true }
+	}
+	return 0, false
+}
+
+// walker_timing reads one creature type's timing.
+walker_timing :: proc(creatures: ^Creature_Set, animations: ^Animation_Set, creature: ^Creature_Type) -> Walker_Timing {
+	timing := default_walker_timing()
+	timing.known = true
+	if seconds, ok := slot_seconds(creatures, animations, creature, SLOT_WORK); ok { timing.work_seconds = seconds }
+	if seconds, ok := slot_seconds(creatures, animations, creature, SLOT_PICK_UP); ok { timing.pick_up_seconds = seconds }
+	if seconds, ok := slot_seconds(creatures, animations, creature, SLOT_PUT_DOWN); ok { timing.put_down_seconds = seconds }
+	work, has_work := slot_seconds(creatures, animations, creature, SLOT_HOUSEWORK)
+	if !has_work { work, _ = slot_seconds(creatures, animations, creature, SLOT_WORKSHOP) }
+	end, _ := slot_seconds(creatures, animations, creature, SLOT_HOUSEWORK_END)
+	timing.cycle_seconds = cycle_seconds(work, end)
+	range := creature.job_walk_range > 0 ? creature.job_walk_range : DEFAULT_JOB_WALK_RANGE
+	timing.search_steps = max(int(f32(range) * JOB_WALK_RANGE_STEPS), 1)
+	return timing
+}
+
+default_walker_timing :: proc() -> Walker_Timing {
+	return Walker_Timing{
+		work_seconds = DEFAULT_ACTION_SECONDS,
+		pick_up_seconds = DEFAULT_ACTION_SECONDS,
+		put_down_seconds = DEFAULT_ACTION_SECONDS,
+		cycle_seconds = cycle_seconds(0, 0),
+		search_steps = int(f32(DEFAULT_JOB_WALK_RANGE) * JOB_WALK_RANGE_STEPS),
+	}
+}
+
+// build_job_timings gives every job number its creature type's timing; jobs
+// with no creature type keep the defaults.
+build_job_timings :: proc(creatures: ^Creature_Set, animations: ^Animation_Set, allocator := context.allocator) -> []Walker_Timing {
+	timings := make([]Walker_Timing, MAX_JOB_NUMBER + 1, allocator)
+	for &timing in timings { timing = default_walker_timing() }
+	for &creature in creatures.types {
+		if !creature.has_master_job || creature.master_job < 0 || creature.master_job > MAX_JOB_NUMBER { continue }
+		timings[creature.master_job] = walker_timing(creatures, animations, &creature)
+	}
+	return timings
+}
+
+// job_timing is a job's timing, the defaults when the economy has none.
+job_timing :: proc(economy: ^Economy, job: int) -> Walker_Timing {
+	if job >= 0 && job < len(economy.timings) { return economy.timings[job] }
+	return default_walker_timing()
+}
+
+// job_has_master_bonus: the job's type carries MasterType 64 (MASTER_TYPE_MASTER,
+// person_overlays.odin), whose work counts as one bonus (0x454a9d). The job book
+// keeps each type's MasterType as its flags.
+job_has_master_bonus :: proc(book: ^Job_Book, job: int) -> bool {
+	job_type, ok := job_type_for(book, job)
+	return ok && job_type.flags & MASTER_TYPE_MASTER != 0
+}

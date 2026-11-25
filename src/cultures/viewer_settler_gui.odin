@@ -326,22 +326,17 @@ status_icon_lit :: proc(entry: ^Job_Settler, icon: Status_Icon) -> bool {
 	return icon == .Workplace && entry.workplace >= 0
 }
 
-// Trade list geometry (listbox 0x448c90): rows 12 pixels high from the box's
-// top, narrowed by 20 for the arrows when the rows overflow it.
+// Trade list geometry: the listbox (Ingame_List, viewer_house_gui.odin) at
+// (18, 30, 196, 218).
+TRADE_LIST :: Ingame_List{TRADE_LIST_X, TRADE_LIST_Y, TRADE_LIST_W, TRADE_LIST_H}
 
-trade_list_row_width :: proc(count: int) -> int {
-	return count > TRADE_VISIBLE_ROWS ? TRADE_LIST_W - 20 : TRADE_LIST_W
-}
+trade_list_row_width :: proc(count: int) -> int { return ingame_list_row_width(TRADE_LIST, count) }
 
-trade_list_clamp_first :: proc(first, count: int) -> int {
-	return clamp(first, 0, max(count - TRADE_VISIBLE_ROWS, 0))
-}
+trade_list_clamp_first :: proc(first, count: int) -> int { return ingame_list_clamp_first(TRADE_LIST, first, count) }
 
 // trade_list_row_at is the row under a window point, if a shown row is there.
 trade_list_row_at :: proc(origin: rl.Vector2, scale: i32, first, count: int, pointer: rl.Vector2) -> (row: int, ok: bool) {
-	shown := min(count - first, TRADE_VISIBLE_ROWS)
-	if shown <= 0 || !panel_hit(origin, scale, TRADE_LIST_X, TRADE_LIST_Y, trade_list_row_width(count), shown * INGAME_ROW, pointer) { return -1, false }
-	return first + int((pointer.y - origin.y) / f32(scale) - TRADE_LIST_Y) / INGAME_ROW, true
+	return ingame_list_row_at(TRADE_LIST, origin, scale, first, count, pointer)
 }
 
 // trade_list_row_centre is the window point in the middle of a shown row.
@@ -732,22 +727,20 @@ settler_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width
 
 // Drawing.
 
-@(private = "file")
 button_state :: proc(jobs: ^Job_View, hit: bool) -> Ingame_Button_State {
 	if !hit { return .Normal }
 	return jobs.pointer_down ? .Pressed : .Hover
 }
 
-// Ingame_Lines writes the settler window's info lines (0x451e28): style 1, 12
+// Ingame_Lines writes a window's info lines (0x451e28, 0x451f7b): style 1, 12
 // pixels apart, wrapped at the panel's width less 20 with each continuation
-// line starting at the left edge again.
-@(private = "file")
+// line starting at the left edge again. The house windows write their name
+// the same way.
 Ingame_Lines :: struct {
 	left, right: int,
 	y:           int,
 }
 
-@(private = "file")
 draw_ingame_line :: proc(gui: ^Ingame_Gui, origin: rl.Vector2, scale: i32, lines: ^Ingame_Lines, text: string) {
 	space := ingame_text_width(gui, .Small, " ")
 	pen := lines.left
@@ -782,18 +775,26 @@ prepare_settler_gui :: proc(viewer: ^Viewer, time: f64) {
 	class := settler_class(&jobs.session.book, jobs.session.settlers[selected].jobs.job)
 	width: i32 = 52
 	height: i32 = class == .Man || class == .Soldier ? 66 : 58
+	world_x, world_y := creature_draw_position(&viewer.map_view, draw_index)
+	render_mini_view(viewer, width, height, rl.Vector2{world_x, world_y - 16}, time)
+}
+
+// render_mini_view renders a window's live view into the shared small target:
+// the world at half scale with `centre` in the middle, as the original centres
+// it on the point 0x44ce24 picks (a settler 16 pixels above his feet, a house
+// two rows above its cell). Sprites and the heart are point-filtered, so the
+// half scale drops every other pixel rather than blurring.
+render_mini_view :: proc(viewer: ^Viewer, width, height: i32, centre: rl.Vector2, time: f64) {
+	jobs := &viewer.jobs
 	if jobs.mini_view.id == 0 || jobs.mini_view.texture.width != width || jobs.mini_view.texture.height != height {
 		if jobs.mini_view.id != 0 { rl.UnloadRenderTexture(jobs.mini_view) }
 		jobs.mini_view = rl.LoadRenderTexture(width, height)
 		rl.SetTextureFilter(jobs.mini_view.texture, .POINT)
 	}
-	world_x, world_y := creature_draw_position(&viewer.map_view, draw_index)
-	// Sprites and the heart are point-filtered, so the half scale drops every
-	// other pixel rather than blurring.
 	zoom :: 0.5
 	camera := Map_Camera{
-		x    = f32(width) / 2 - world_x * zoom,
-		y    = f32(height) / 2 + 8 - world_y * zoom - MAP_VIEW_OFFSET_Y,
+		x    = f32(width) / 2 - centre.x * zoom,
+		y    = f32(height) / 2 - centre.y * zoom - MAP_VIEW_OFFSET_Y,
 		zoom = zoom,
 	}
 	// The live view culls to its own small target and draws from its own list of
