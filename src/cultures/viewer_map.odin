@@ -195,6 +195,12 @@ Map_View :: struct {
 	walks: Walk_Set,
 	has_walks: bool,
 	mission_creature_draws: [dynamic]Mission_Creature_Draw,
+	// x_random_remaps.cif and each placed person's own colour table.
+	remap_groups: Remap_Random_Groups,
+	has_remap_groups: bool,
+	person_colors: [dynamic][256]Rgb,
+	// People whose table names a Remap16 the remap tables lack.
+	unresolved_person_rows: int,
 	unresolved_creatures: int,
 	mission_creatures: int,
 	unmodelled_mission_commands: int,
@@ -438,6 +444,8 @@ sort_world_draws :: proc(draws: []World_Draw) {
 
 destroy_map_view :: proc(view: ^Map_View) {
 	if view.has_creature_set { destroy_creature_set(&view.creature_set) }
+	if view.has_remap_groups { destroy_remap_random_groups(&view.remap_groups) }
+	delete(view.person_colors)
 	if view.has_walks { destroy_walk_set(&view.walks) }
 	if view.has_animations { destroy_animations(&view.animations) }
 	delete(view.world_draws)
@@ -485,6 +493,9 @@ Mission_Creature_Draw :: struct {
 	offset_y:  f32,
 	walk_type: string,
 	remap:     string,
+	// A person draws with view.person_colors[colors] instead of the remap.
+	colors:     int,
+	has_colors: bool,
 	// source indexes mission.creatures: unresolved placements are skipped, so the
 	// draw index alone does not name the script entry.
 	source:    int,
@@ -721,6 +732,32 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 	}
 	view.creature_set = creature_set
 	view.has_creature_set = true
+	if group_bytes, group_found := render_asset_bytes(assets, X_RANDOM_REMAPS_PATH); group_found {
+		groups, group_error := parse_remap_random_groups(group_bytes, allocator)
+		if group_error == .None {
+			view.remap_groups, view.has_remap_groups = groups, true
+		} else {
+			destroy_remap_random_groups(&groups)
+			fmt.eprintfln("PEOPLE: %s rejected (%v); people keep their job remap", X_RANDOM_REMAPS_PATH, group_error)
+		}
+	} else {
+		fmt.eprintfln("PEOPLE: %s not found; people keep their job remap", X_RANDOM_REMAPS_PATH)
+	}
+	if view.person_colors == nil { view.person_colors = make([dynamic][256]Rgb, allocator) }
+	// Each player's tribe colours come from the script's Tribe commands. The
+	// names slice tribes.cif's text, so the set lives until the people are built.
+	tribe_set: Tribe_Set
+	defer destroy_tribe_set(&tribe_set)
+	tribe_colors: [MAX_JOB_PLAYERS]string
+	if tribe_bytes, tribe_found := render_asset_bytes(assets, TRIBES_PATH); tribe_found {
+		tribe_error: Definition_Error
+		tribe_set, tribe_error = parse_tribes(tribe_bytes)
+		if tribe_error == .None {
+			tribe_colors = mission_tribe_colors(&view.mission, &tribe_set)
+		} else {
+			fmt.eprintfln("PEOPLE: %s rejected (%v); people keep their base colours", TRIBES_PATH, tribe_error)
+		}
+	}
 	animation_bytes, animation_found := render_asset_bytes(assets, MAP_ANIMATIONS_PATH)
 	if !animation_found { view.unresolved_creatures += len(view.mission.creatures); return }
 	animations, animation_error := parse_animations(animation_bytes, allocator)
@@ -765,7 +802,7 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 			continue
 		}
 		animation := &view.animations.animations[animation_index]
-		append(&view.mission_creature_draws, Mission_Creature_Draw{
+		draw := Mission_Creature_Draw{
 			animation = animation_index,
 			frame = animation.bob_offset + animation.bobs[0],
 			x = creature.x,
@@ -773,8 +810,33 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 			walk_type = creature_type.walk_type,
 			remap = creature_type.remap_name,
 			source = source,
-		})
+		}
+		if creature_type.master_type & MASTER_TYPE_HUMAN != 0 && view.has_remap_groups {
+			tribe := creature.player >= 0 && creature.player < MAX_JOB_PLAYERS ? tribe_colors[creature.player] : ""
+			colors: [256]Rgb
+			error := build_person_colors(&colors, &assets.remaps, &view.creature_set, &view.remap_groups, creature_type.master_type, creature.player, tribe, person_colors_seed(source))
+			switch error {
+			case .None, .Missing_Remap16:
+				// Rows naming an absent Remap16 keep their earlier colours.
+				if error == .Missing_Remap16 { view.unresolved_person_rows += 1 }
+				append(&view.person_colors, colors)
+				draw.colors, draw.has_colors = len(view.person_colors) - 1, true
+			case .No_Base_Type, .No_Base_Table, .No_Player_Group, .No_Tribe_Group:
+				fmt.eprintfln("PEOPLE: no colour table for %s player=%d tribe=%q (%v)", creature_type.name, creature.player, tribe, error)
+			}
+		}
+		append(&view.mission_creature_draws, draw)
 	}
+}
+
+// map_forget_creature_textures drops every frame cached for one creature draw:
+// the cache is keyed by draw and frame, not by look.
+map_forget_creature_textures :: proc(view: ^Map_View, draw_index: int) {
+	stale := make([dynamic]Map_Texture_Key, context.temp_allocator)
+	for key in view.texture_index {
+		if key.element == CREATURE_TEXTURE_BASE + draw_index { append(&stale, key) }
+	}
+	for key in stale { delete_key(&view.texture_index, key) }
 }
 
 // map_cell_world mirrors landscape_position for a single cell coordinate, so
@@ -1087,7 +1149,20 @@ map_triangle_visible :: proc(points: [3]rl.Vector2) -> bool {
 	// Visibility is about the viewport, not the map's placement offset: a mission layer has
 	// no HUD strip, so terrain and sprites in the top rows must still be drawn (the
 	// inspector's own chrome simply covers them).
-	return max_x >= 0 && min_x <= f32(rl.GetScreenWidth()) && max_y >= 0 && min_y <= f32(rl.GetScreenHeight())
+	return max_x >= 0 && min_x <= map_cull_width() && max_y >= 0 && min_y <= map_cull_height()
+}
+
+// map_cull_extent is the size of the target the map is drawn into, for culling;
+// zero means the window. A small target (the settler window's live view) sets it
+// so terrain and sprites outside it are skipped.
+map_cull_extent: [2]f32
+
+map_cull_width :: proc() -> f32 {
+	return map_cull_extent.x > 0 ? map_cull_extent.x : f32(rl.GetScreenWidth())
+}
+
+map_cull_height :: proc() -> f32 {
+	return map_cull_extent.y > 0 ? map_cull_extent.y : f32(rl.GetScreenHeight())
 }
 
 // terrain_batch_begin/end separate our direct rlgl geometry from raylib's own queued
@@ -1470,12 +1545,12 @@ visible_cell_range :: proc(camera: ^Map_Camera, columns, rows: int) -> (row_min,
 	// (y = row * 2 * TERRAIN_HALF_HEIGHT), so the row unit is twice the placement unit.
 	row_unit := 2 * f32(TERRAIN_HALF_HEIGHT) * camera.zoom
 	top := (-260 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / row_unit
-	bottom := (f32(rl.GetScreenHeight()) + 300 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / row_unit
+	bottom := (map_cull_height() + 300 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / row_unit
 	// Terrain vertex columns advance two half-widths per column (x = (2*column + row%2)
 	// * TERRAIN_HALF_WIDTH), so the column unit is twice the placement unit.
 	column_unit := 2 * f32(TERRAIN_HALF_WIDTH) * camera.zoom
 	left := (-260 * camera.zoom - camera.x) / column_unit
-	right := (f32(rl.GetScreenWidth()) + 300 * camera.zoom - camera.x) / column_unit
+	right := (map_cull_width() + 300 * camera.zoom - camera.x) / column_unit
 	row_min = max(0, int(top) - TERRAIN_CELL_MARGIN)
 	row_max = min(max(0, rows - 1), int(bottom) + TERRAIN_CELL_MARGIN)
 	column_min = max(0, int(left) - TERRAIN_CELL_MARGIN)
@@ -1488,7 +1563,7 @@ visible_cell_range :: proc(camera: ^Map_Camera, columns, rows: int) -> (row_min,
 visible_row_band :: proc(camera: ^Map_Camera) -> (row_min, row_max: int) {
 	if camera.zoom <= 0 { return -1 << 30, 1 << 30 }
 	top := (-420 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / (f32(TERRAIN_HALF_HEIGHT) * camera.zoom)
-	bottom := (f32(rl.GetScreenHeight()) + 520 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / (f32(TERRAIN_HALF_HEIGHT) * camera.zoom)
+	bottom := (map_cull_height() + 520 * camera.zoom - camera.y - MAP_VIEW_OFFSET_Y) / (f32(TERRAIN_HALF_HEIGHT) * camera.zoom)
 	row_min = int(top) - WORLD_BAND_MARGIN_ROWS
 	row_max = int(bottom) + WORLD_BAND_MARGIN_ROWS
 	return
@@ -1529,8 +1604,8 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 				if int(draw.x) > column_max { break }
 				cell_x := f32(map_cell_half_steps(int(draw.x), int(draw.y))) * MAP_HALF_WIDTH / 2 * camera.zoom + camera.x
 				cell_y := f32(int(draw.y) * TERRAIN_HALF_HEIGHT) * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y
-				if cell_x < -360 * camera.zoom || cell_x > f32(rl.GetScreenWidth()) + 360 * camera.zoom ||
-				   cell_y < -420 * camera.zoom || cell_y > f32(rl.GetScreenHeight()) + 420 * camera.zoom {
+				if cell_x < -360 * camera.zoom || cell_x > map_cull_width() + 360 * camera.zoom ||
+				   cell_y < -420 * camera.zoom || cell_y > map_cull_height() + 420 * camera.zoom {
 					continue
 				}
 				append(&view.visible_draws, index)
@@ -1559,7 +1634,7 @@ visible_column_band :: proc(camera: ^Map_Camera) -> (column_min, column_max: int
 	if camera.zoom <= 0 { return -1 << 30, 1 << 30 }
 	unit := f32(TERRAIN_HALF_WIDTH) * camera.zoom
 	left := (-420 * camera.zoom - camera.x) / unit
-	right := (f32(rl.GetScreenWidth()) + 520 * camera.zoom - camera.x) / unit
+	right := (map_cull_width() + 520 * camera.zoom - camera.x) / unit
 	return int(left) - WORLD_BAND_MARGIN_COLUMNS, int(right) + WORLD_BAND_MARGIN_COLUMNS
 }
 
@@ -1585,8 +1660,8 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	element := &view.landscape.elements[element_index]
 	if !element.has_graphics { return }
 	position := landscape_position(view, placement, camera)
-	if position.x < -300 * camera.zoom || position.x > f32(rl.GetScreenWidth()) + 300 * camera.zoom ||
-	   position.y < -350 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 350 * camera.zoom {
+	if position.x < -300 * camera.zoom || position.x > map_cull_width() + 300 * camera.zoom ||
+	   position.y < -350 * camera.zoom || position.y > map_cull_height() + 350 * camera.zoom {
 		return
 	}
 	phase := landscape_instance_phase(placement, element.elements)
@@ -1609,9 +1684,9 @@ draw_map_landscape_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera:
 	if !ok { return }
 	entry := &view.textures[cached]
 	if position.x + f32(entry.hotspot.x + entry.width) * camera.zoom < 0 ||
-	   position.x + f32(entry.hotspot.x) * camera.zoom > f32(rl.GetScreenWidth()) ||
+	   position.x + f32(entry.hotspot.x) * camera.zoom > map_cull_width() ||
 	   position.y + f32(entry.hotspot.y + entry.height) * camera.zoom < 0 ||
-	   position.y + f32(entry.hotspot.y) * camera.zoom > f32(rl.GetScreenHeight()) {
+	   position.y + f32(entry.hotspot.y) * camera.zoom > map_cull_height() {
 		return
 	}
 	profile_visible += 1
@@ -1633,8 +1708,8 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	if !element.has_graphics { return }
 	cell := Landscape_Placement{x = u16(house.x), y = u16(house.y)}
 	position := landscape_position(view, &cell, camera)
-	if position.x < -400 * camera.zoom || position.x > f32(rl.GetScreenWidth()) + 400 * camera.zoom ||
-	   position.y < -500 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 500 * camera.zoom {
+	if position.x < -400 * camera.zoom || position.x > map_cull_width() + 400 * camera.zoom ||
+	   position.y < -500 * camera.zoom || position.y > map_cull_height() + 500 * camera.zoom {
 		return
 	}
 	// The shadow is the element's own first shadow frame. Several houses share one masked
@@ -1656,8 +1731,8 @@ draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: 
 	cell := map_cell_world(view, draw.x, draw.y)
 	world_x, world_y := creature_world_position(view, draw)
 	position := rl.Vector2{world_x * camera.zoom + camera.x, world_y * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y}
-	if position.x < -200 * camera.zoom || position.x > f32(rl.GetScreenWidth()) + 200 * camera.zoom ||
-	   position.y < -200 * camera.zoom || position.y > f32(rl.GetScreenHeight()) + 200 * camera.zoom {
+	if position.x < -200 * camera.zoom || position.x > map_cull_width() + 200 * camera.zoom ||
+	   position.y < -200 * camera.zoom || position.y > map_cull_height() + 200 * camera.zoom {
 		return
 	}
 	if creature_shadow_available(view, assets, index) {
@@ -1767,8 +1842,17 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 		return len(view.textures) - 1, false
 	}
 	sprite := &assets.animation_libraries[library_index].library.sprites[frame]
+	// A person wears their own table, with rows 14 and 15 showing what this
+	// animation carries.
+	person: ^[256]Rgb
+	colors: [256]Rgb
+	if draw.has_colors && draw.colors < len(view.person_colors) {
+		colors = view.person_colors[draw.colors]
+		apply_person_carry_rows(&colors, &assets.remaps, animation.carry_good_remap_tables[:])
+		person = &colors
+	}
 	if view.sprite_pages_sealed {
-		texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
+		texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator, person)
 		append(&view.textures, Map_Texture{
 			element = cache_key.element,
 			frame = frame,
@@ -1786,7 +1870,7 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 		view.texture_index[cache_key] = len(view.textures) - 1
 		return len(view.textures) - 1, false
 	}
-	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator)
+	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator, person)
 	if !pixels_ok {
 		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
 		view.texture_index[cache_key] = len(view.textures) - 1

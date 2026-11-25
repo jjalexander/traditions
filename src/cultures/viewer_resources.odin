@@ -204,8 +204,10 @@ resolve_sprite_rgb :: proc(remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, rem
 }
 
 // sprite_rgba decodes one sprite into the exact pixels the renderer needs, so the same
-// decode can feed a per-sprite texture or a shared sprite page.
-sprite_rgba :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, remap_name: string, shadow := false, allocator := context.temp_allocator) -> ([]rl.Color, bool) {
+// decode can feed a per-sprite texture or a shared sprite page. A person's own
+// colour table (person_colors.odin), when given, replaces the remap: pixel v
+// takes entry v.
+sprite_rgba :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, remap_name: string, shadow := false, allocator := context.temp_allocator, person: ^[256]Rgb = nil) -> ([]rl.Color, bool) {
 	if sprite.width <= 0 || sprite.height <= 0 || len(sprite.pixels) != sprite.width * sprite.height {
 		return nil, false
 	}
@@ -240,6 +242,11 @@ sprite_rgba :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[25
 			pixels[i] = rl.Color{0, 0, 0, alpha}
 			continue
 		}
+		if person != nil {
+			rgb := person[source]
+			pixels[i] = rl.Color{rgb.r, rgb.g, rgb.b, 255}
+			continue
+		}
 		rgb, found := resolve_sprite_rgb(remaps, identity_palette, remap_name, source)
 		if !found {
 			delete(pixels, allocator)
@@ -250,8 +257,8 @@ sprite_rgba :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[25
 	return pixels, true
 }
 
-upload_sprite :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, remap_name: string, shadow := false, allocator := context.temp_allocator) -> rl.Texture {
-	pixels, ok := sprite_rgba(sprite, remaps, identity_palette, remap_name, shadow, allocator)
+upload_sprite :: proc(sprite: ^Sprite, remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, remap_name: string, shadow := false, allocator := context.temp_allocator, person: ^[256]Rgb = nil) -> rl.Texture {
+	pixels, ok := sprite_rgba(sprite, remaps, identity_palette, remap_name, shadow, allocator, person)
 	if !ok { return rl.Texture{} }
 	defer delete(pixels, allocator)
 	return upload_rgba(sprite.width, sprite.height, pixels)

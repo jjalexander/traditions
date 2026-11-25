@@ -19,7 +19,9 @@ Evidence tags used below and in the code comments:
 | `src/cultures/job_rules.odin` | The rules, each tagged with its evidence. |
 | `src/cultures/job_session.odin` | One mission's job state, seeded from its script. |
 | `src/cultures/mission_text.odin` | Mission text files, for the names scripts give settlers. |
-| `src/cultures/viewer_jobs.odin` | Panels, keys and the settler's look in the game session. |
+| `src/cultures/viewer_jobs.odin` | Keys, the chart, notices and the settler's look in the game session. |
+| `src/cultures/viewer_settler_gui.odin` | The original's settler window, Change Trade list, command ring and target picking. |
+| `src/cultures/viewer_ingame_gui.odin` | Drawing with the original's in-game GUI art: sprites, buttons, fonts, bars. |
 
 ## Data read
 
@@ -150,27 +152,47 @@ settler of the session can still be walked.
 
 ## Controls in the game session
 
-With one of player 0's settlers selected, the job panel shows his trade,
-progress toward his certificate (or next bonus point), certificates, workplace,
-needs and bonus points.
+A selected settler gets the original's settler window, drawn from the game's
+own GUI art at the screen's bottom-right corner, 1:1 up to a 1080-row window
+(`viewer_settler_gui.odin`; layout in `CULTURES_UI_FORMAT.md`, In-game
+windows). The window has two forms.
 
-| Key | Action |
+- **A man's** shows:
+  - a live view of him, his name, and his trade (a master's with the crown);
+  - the education bar: a trainee's way to his certificate, a student's course,
+    or solid for a master;
+  - the status icons (only the workplace is known to the session, so the
+    others stay dark), and "has nothing to do at the moment" when he has no
+    workplace;
+  - his diplomas;
+  - the needs rows, with the points spent on strength, stamina, rhetoric and
+    piety and a `+` button each;
+  - the bonus points still to spend.
+- **A woman's or child's** shows the type line, the status icons and the food
+  and sleep bars.
+
+Needs are not simulated, so every needs bar is full. The function bar centres
+the view on him, on his workplace, or keeps following him (the observe button,
+until another settler is selected). Rename's place in the bar stays empty.
+
+| Input | Action |
 | --- | --- |
-| B | Change trade [M 16.1]: civilian, mastered trades in master form, then learnable trades, each advanced trade listed under the one it builds on. His current trade is always listed, in gold; choosing it changes nothing and keeps his workplace. |
-| E | Assign a workplace: take away the current one, fitting workplaces with room (nearest first, a workshop's carrier place marked), and schools when the tribe has a trade to teach. The manual's key is A, which pans the camera in this viewer. |
-| Up / Down / Enter | Move and choose in an open list; its opening key closes it. |
-| Mouse | Pointing at a row of an open list moves the cursor to it and a left-click chooses it; the wheel over the list moves the cursor. Clicks, the wheel and right-clicks over the settler panel, an open list or the chart stay there and do not select, zoom or send anyone walking. |
-| 1-4 | Spend a bonus point on strength, stamina, rhetoric or piety. |
-| F8 | Technology chart for player 0's tribe [M 14.2.10]. It lists the trades and houses the mission can still give (its forbids and the tribe's ranges allowing); those open now are lit, the rest dark in brackets. While it is open, the other job keys do nothing and a right-click sends nobody walking, as while a list is open. |
-| Esc | Closes an open list or the chart [A]; with neither open, leaves the mission for the menu it was started from. |
+| Right-click on one of player 0's settlers | Selects him and opens his command ring around the mouse: Go to (not for children), Assign workplace (a man who is not a scout or merchant) and Detach workplace when he has one, Change profession (a grown man who is not a soldier). Any command closes the ring, as do Esc and a left-click elsewhere. The original also offers homes, spouses, building and work-range commands, which the session does not model. |
+| Right-click elsewhere | Sends the selection walking and closes the ring; a selected child, who takes no Go to, is deselected instead. While a command waits for its target, the right-press gives it up and the click then acts as usual. A right-drag pans the map only when it starts over the map. |
+| Go to | Waits for a left-click on the map and walks there ("Send to" under the pointer). |
+| Assign workplace, E | Waits for a left-click on one of his player's houses ("Choose a workplace"). A house that employs his job, or takes him as its carrier, and has room takes him; a school opens its course list; any other click leaves the command waiting with a notice. A right-press gives it up. The manual's key is A, which pans the camera in this viewer. |
+| Change profession, B | Change Trade at the mouse [M 16.1]: civilian, mastered trades in master form and learnable trades, in the original's order and indents. His current trade is always listed, in gold; choosing it changes nothing and keeps his workplace. After a real change a man goes straight on to choosing a workplace, unless his new trade is constructor, civilian, scout, merchant or a soldier rank. The list's close box or B closes it, its move button drags it, and a long list scrolls with its arrows or the wheel. |
+| 1-4, `+` | Spend a bonus point on strength, stamina, rhetoric or piety. |
+| F8 | Technology chart for player 0's tribe [M 14.2.10]. It lists the trades and houses the mission can still give (its forbids and the tribe's ranges allowing); those open now are lit, the rest dark in brackets. While it is open, the other job keys do nothing and a right-click sends nobody walking. |
+| Esc | Closes, in turn, the chart, the trade list, a waiting command or the ring [A]; with none open, leaves the mission for the menu it was started from. |
+
+Clicks, the wheel and right-clicks over a window stay there and do not select,
+zoom or send anyone walking. Every window closes with the selection.
 
 Certificates and bonus points earned by player 0's settlers show as a notice:
 the settler and trade for one, a count when several come in the same frame.
-Other players' settlers learn the same way, unannounced.
-
-The panels' layout and labels are our own presentation; the original's
-character window and Change Trade list are drawn from GUI art this engine does
-not lay out yet.
+Other players' settlers learn the same way, unannounced. The notices and the
+technology chart are our own presentation.
 
 ## Verification
 
@@ -189,23 +211,39 @@ a carrier at a workshop (f_007's temple) and five come from shared cells. The
 mission numbers were recounted by an independent script over the same files
 and agree.
 
-`--smoke-test game` plays the panels with synthetic key presses and clicks:
+`--smoke-test game` plays the windows with synthetic key presses and clicks,
+through the same pointer path as the live loop:
 
-- In Tutorial 1, Sven (a contractor, as the briefing says) is offered huntsman,
-  takes it, and is redrawn with the huntsman's spear (the check compares his
-  animation before and after). The mission places no huntsman's tent, so no
-  workplace takes him. Choosing huntsman again changes nothing, not even the
-  notice; with the chart open, B does nothing, and Esc closes the chart before
-  it would leave the mission. With the mouse, a click on a row of Change Trade
-  makes him a contractor again and another makes him a huntsman, and a click on
-  his panel leaves the selection as it was.
-- In f_010, the woodcutter trainee the script sets to work earns his
-  certificate after 500 s, his tribe gains a woodcutter master, and the
-  workplace list takes his tent away and gives it back. Choosing his current
-  trade then keeps the tent and opens no workplace list.
+- In Tutorial 1:
+  - B opens Change Trade at the mouse. A click on the huntsman's row makes Sven
+    (a contractor, as the briefing says) a huntsman and starts workplace
+    picking, which Esc gives up.
+  - He is redrawn with the huntsman's spear (the check compares his animation
+    before and after). The mission places no huntsman's tent, so no workplace
+    takes him.
+  - Choosing huntsman again changes nothing, not even the notice.
+  - With the chart open, B does nothing, and Esc closes the chart before it
+    would leave the mission.
+  - Every trade of the data's tree has its row in the original's order table.
+  - A right-click on Sven selects him and opens a ring of Go to, Assign
+    workplace and Change profession.
+  - Change profession opens the list and its close box closes it.
+  - Go to and a click on the ground send him walking, and Esc closes the ring.
+  - A click on his window keeps the selection; one on open ground clears it.
+- In f_010:
+  - The woodcutter trainee the script sets to work earns his certificate after
+    500 s, and his tribe gains a woodcutter master.
+  - His ring's Detach workplace frees him, and E and a click on his tent give
+    it back.
+  - Choosing his current trade then keeps the tent and starts no workplace
+    picking.
 
-It writes `test-tmp/game-jobs*.png`, including Tutorial 1's chart, where the
-mission's forbids leave three trades and two houses. Synthetic tests in `jobs_test.odin`,
+It writes `test-tmp/game-jobs*.png`:
+- Tutorial 1's chart, where the mission's forbids leave three trades and two
+  houses;
+- `game-jobs-1080.png`, the windows and the ring 1:1 at 1920x1080 for a pixel
+  comparison with the original's screenshots;
+- `game-jobs-picking.png`, a waiting command's hint. Synthetic tests in `jobs_test.odin`,
 `job_rules_test.odin`, `job_session_test.odin` and `mission_text_test.odin`
 cover the reader, every rule and the session.
 

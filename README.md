@@ -19,15 +19,20 @@ odin test src/cultures
 
 In a mission: double-click a scenario row to start it, **left-click a creature to
 select it** (empty ground clears the selection), **right-click a cell to send it
-there** (another player's settler, or anything behind an open job list or the
-chart, takes no order), WASD or right-drag to pan, the wheel to zoom, Home to
-recentre, `G` to show each house's footprint, clear ring and door, and Escape to
-go back a screen. The selection ring, the walk animation and its facing all
-come from the mission layer, not from window coordinates. With one of your
-settlers selected, `B` changes his trade (click a row of the list, or use the
-arrows and Enter), `E` assigns a workplace or school,
-`1`-`4` spend a bonus point and `F8` opens the technology chart; Escape closes
-an open list or the chart first (see `docs/JOB_SYSTEM.md`).
+there** (another player's settler, or anything behind the chart, takes no
+order), WASD or right-drag to pan, the wheel to zoom, Home to recentre, `G` to
+show each house's footprint, clear ring and door, and Escape to go back a
+screen. The selection ring, the walk animation and its facing all come from the
+mission layer, not from window coordinates.
+
+A selected settler gets the original's settler window, drawn from the game's own
+art, in the bottom-right corner. **Right-clicking one of your settlers opens his
+command ring**: Go to, Assign workplace, Detach workplace and Change profession.
+Go to and Assign workplace then wait for a left-click on the map or on a house;
+a right-click gives them up. `B` opens Change Trade at the mouse (click a row),
+`E` waits for a workplace or school, `1`-`4` (or the window's `+` buttons) spend
+a bonus point and `F8` opens the technology chart. Escape closes the chart, the
+list, a waiting command or the ring first (see `docs/JOB_SYSTEM.md`).
 
 See `docs/ODIN_FOUNDATION.md` for architecture, viewer controls, and
 diagnostics, `docs/JOB_SYSTEM.md` for the trades and workplaces, `docs/GAME_RULES.md` for the

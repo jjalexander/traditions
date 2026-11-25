@@ -19,17 +19,24 @@ Creature_Type :: struct {
 	has_walk_type:  bool,
 	remap_name:     string,
 	has_remap:      bool,
+	// MasterType's numbers OR'd together: human 2, male 4, female 8, child 16,
+	// baby 32 (person_colors.odin).
+	master_type:    int,
+	// The type's RemapRandom lines in Creature_Set.remap_random.
+	remap_random:   Remap_Random_List,
 }
 
 Creature_Set :: struct {
 	definition:        Definition,
 	types:             [dynamic]Creature_Type,
+	remap_random:      Remap_Random_Store,
 	unmodelled_fields: int,
 }
 
 destroy_creature_set :: proc(set: ^Creature_Set) {
 	if set == nil { return }
 	delete(set.types)
+	destroy_remap_random_store(&set.remap_random)
 	destroy_definition(&set.definition)
 	set^ = Creature_Set{}
 }
@@ -44,14 +51,17 @@ parse_creatures :: proc(data: []u8, allocator := context.allocator) -> (Creature
 	if definition_error != .None { return Creature_Set{}, definition_error }
 	set := Creature_Set{definition = definition}
 	set.types = make([dynamic]Creature_Type, allocator)
+	set.remap_random.lines = make([dynamic]Remap_Random_Line, allocator)
+	set.remap_random.options = make([dynamic]Remap_Random_Option, allocator)
 	success := false
 	defer if !success {
 		delete(set.types)
+		destroy_remap_random_store(&set.remap_random)
 		destroy_definition(&set.definition)
 	}
 	for &section in set.definition.sections {
 		if section.kind != "CreatureType" { continue }
-		creature: Creature_Type
+		creature := Creature_Type{remap_random = {first_line = len(set.remap_random.lines)}}
 		name_args, name_ok := definition_arguments(&section, "Name")
 		if !name_ok || len(name_args) != 1 || name_args[0] == "" { return Creature_Set{}, .Invalid_Field }
 		creature.name = name_args[0]
@@ -84,6 +94,18 @@ parse_creatures :: proc(data: []u8, allocator := context.allocator) -> (Creature
 				}
 				creature.master_job = job
 				creature.has_master_job = true
+			case "MasterType":
+				if len(field.args) < 1 { return Creature_Set{}, .Invalid_Field }
+				for arg in field.args {
+					flag, flag_ok := definition_integer(arg)
+					if !flag_ok || flag <= 0 { return Creature_Set{}, .Invalid_Field }
+					creature.master_type |= flag
+				}
+			case "RemapRandom":
+				line, line_ok := parse_remap_random_line(&set.remap_random, field.args[:])
+				if !line_ok { return Creature_Set{}, .Invalid_Field }
+				append(&set.remap_random.lines, line)
+				creature.remap_random.line_count += 1
 			case "Name":
 			case:
 				set.unmodelled_fields += 1

@@ -71,6 +71,8 @@ Viewer :: struct {
 	// button comes up near order_press, and is dropped once the pointer drags.
 	order_press:   rl.Vector2,
 	order_pending: bool,
+	// A right-drag that started over the map pans it.
+	pan_active:    bool,
 	// G toggles the houses' ground overlay: footprint, clear ring and door.
 	show_ground:   bool,
 	game_notice: string,
@@ -646,13 +648,23 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		if rl.IsKeyDown(.D) { viewer.camera.x -= speed }
 		if rl.IsKeyDown(.W) { viewer.camera.y += speed }
 		if rl.IsKeyDown(.S) { viewer.camera.y -= speed }
-		if rl.IsMouseButtonDown(.RIGHT) {
+		wheel := rl.GetMouseWheelMove()
+		game_pointer := Game_Pointer{
+			position     = rl.GetMousePosition(),
+			left_pressed = rl.IsMouseButtonPressed(.LEFT),
+			left_down    = rl.IsMouseButtonDown(.LEFT),
+			wheel        = wheel,
+		}
+		over_jobs := viewer_game_pointer(viewer, game_pointer, rl.GetScreenWidth(), rl.GetScreenHeight())
+		// A right-drag pans only when it starts over the map, not over a job window
+		// or the chart.
+		if rl.IsMouseButtonPressed(.RIGHT) { viewer.pan_active = !over_jobs }
+		if !rl.IsMouseButtonDown(.RIGHT) { viewer.pan_active = false }
+		if viewer.pan_active {
 			delta_mouse := rl.GetMouseDelta()
 			viewer.camera.x += delta_mouse.x
 			viewer.camera.y += delta_mouse.y
 		}
-		wheel := rl.GetMouseWheelMove()
-		over_jobs := viewer_game_pointer(viewer, rl.GetMousePosition(), rl.IsMouseButtonPressed(.LEFT), wheel, rl.GetScreenWidth(), rl.GetScreenHeight())
 		if wheel != 0 && !over_jobs {
 			// Zoom stays centred on the view: the point in the middle of the screen is the
 			// one that keeps its place, so the camera does not wander with the pointer.
@@ -663,14 +675,16 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			map_clamp_camera_to(&viewer.camera, view, map_width, map_height)
 		}
 		if viewer.mode == .Game && viewer.move.active { viewer_update_move(viewer, delta) }
-		// A right-click sends the selection walking and a right-drag only pans: the
-		// order goes out on release, and only if the pointer stayed where it was
-		// pressed.
+		// A right-click opens a settler's ring or sends the selection walking, and a
+		// right-drag only pans: the click acts on release, and only if the pointer
+		// stayed where it was pressed. A right-press while a command waits for its
+		// target gives the command up; its release then acts as any right-click.
 		if viewer.mode == .Game {
 			pointer := rl.GetMousePosition()
 			if rl.IsMouseButtonPressed(.RIGHT) {
 				viewer.order_press = pointer
 				viewer.order_pending = !over_jobs
+				viewer.jobs.picking = .None
 			}
 			travel := pointer - viewer.order_press
 			if travel.x * travel.x + travel.y * travel.y > ORDER_CLICK_SLOP * ORDER_CLICK_SLOP {
@@ -678,16 +692,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			}
 			if viewer.order_pending && rl.IsMouseButtonReleased(.RIGHT) {
 				viewer.order_pending = false
-				if viewer_takes_walk_order(viewer) {
-					view_width, view_height := game_view_size(viewer)
-					layer := game_pointer_to_layer(
-						pointer,
-						int(rl.GetScreenWidth()), int(rl.GetScreenHeight()),
-						view_width, view_height,
-					)
-					target_x, target_y := map_cell_at_layer(layer, &viewer.camera)
-					_ = viewer_order_move(viewer, target_x, target_y)
-				}
+				viewer_right_click(viewer, pointer, rl.GetScreenWidth(), rl.GetScreenHeight())
 			}
 		} else {
 			viewer.order_pending = false
@@ -882,13 +887,19 @@ draw_mission_selection :: proc(viewer: ^Viewer) {
 	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x - zoom, radius_y - zoom * 0.5, SELECTION_RING_COLOR)
 }
 
-// viewer_game_pointer gives the pointer to the job panels first: a click on a list
-// row chooses it, and nothing over a panel reaches the map. A left-click they do
-// not take selects in the mission layer. It reports whether the panels took the
-// pointer, so the caller also keeps the wheel and right-clicks off the map.
-viewer_game_pointer :: proc(viewer: ^Viewer, pointer: rl.Vector2, pressed: bool, wheel: f32, window_width, window_height: i32) -> (over_jobs: bool) {
-	over_jobs = viewer_jobs_pointer(viewer, pointer, pressed, wheel, window_width, window_height)
-	if viewer.mode == .Game && pressed && !over_jobs { _, _ = viewer_mission_click(viewer, pointer, int(window_width), int(window_height)) }
+// viewer_game_pointer gives the pointer to the job windows first, and nothing over
+// a window reaches the map. A left-click they do not take is the target of a
+// waiting command, or else selects in the mission layer. It reports whether the
+// windows took the pointer, so the caller also keeps the wheel and right-clicks
+// off the map.
+viewer_game_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, window_width, window_height: i32) -> (over_jobs: bool) {
+	over_jobs = viewer_jobs_pointer(viewer, pointer, window_width, window_height)
+	if viewer.mode != .Game || !pointer.left_pressed || over_jobs { return }
+	if viewer.jobs.picking != .None {
+		viewer_pick(viewer, pointer.position, window_width, window_height)
+	} else {
+		_, _ = viewer_mission_click(viewer, pointer.position, int(window_width), int(window_height))
+	}
 	return
 }
 
@@ -1216,6 +1227,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	initial_remap := viewer.sprites.remap_index
 
 	for !rl.WindowShouldClose() && !viewer.quit_requested {
+		// Formatted labels and remap names live for one frame; nothing keeps a
+		// temp allocation across frames, so the arena is reset each frame.
+		free_all(context.temp_allocator)
 		// Deterministic smoke navigation exercises lazy loading and destruction.
 		// Normal interactive behavior remains entirely input-driven.
 		if smoke == .Map {
@@ -1299,6 +1313,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-sven-before.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false)
 				if !smoke_tutorial_jobs(&viewer) { rl.CloseWindow(); os.exit(2) }
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-sven-after.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false)
+				// Picking finds a creature by the sprite it was last drawn with, so the ring
+				// is played once the capture has drawn Sven as the huntsman.
+				if !smoke_tutorial_ring(&viewer) { rl.CloseWindow(); os.exit(2) }
 				// The tutorial forbids most trades and houses; its chart lists the rest.
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-tutorial-chart.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, true)
 				viewer.selected_creature = -1
@@ -1364,6 +1381,10 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				if !smoke_beginner_jobs(&viewer) { rl.CloseWindow(); os.exit(2) }
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false)
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-menu.png", rl.GetScreenWidth(), rl.GetScreenHeight(), true, false)
+				// At 1920x1080 the windows are drawn 1:1, as the original draws them, for a
+				// pixel comparison with its screenshots.
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-1080.png", 1920, 1080, true, false, ring = true)
+				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-picking.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, false, picking = .Workplace)
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-chart.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, true)
 				viewer.selected_creature = -1
 				viewer_set_mode(&viewer, .GUI)
@@ -1705,6 +1726,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				// unbound; otherwise those draws land on the window at the wrong scale.
 				rlgl.DrawRenderBatchActive()
 				rl.EndTextureMode()
+				prepare_viewer_jobs(&viewer, game_time)
 				resume_frame_target()
 				// Cover, not fit: the window is filled edge to edge so the mission never
 				// shows black bars around the play area.

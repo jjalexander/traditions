@@ -115,6 +115,50 @@ Do not infer that these serialized tables are equivalent to the textual GUI
 remap/palette declarations. Their color transformation behavior still needs
 independent structural and visual evidence.
 
+## Person colour tables
+
+People do not use their creature type's remap. Job types carry no
+`RemapName` and no `RemapRandom`; drawing a worker through one left the
+placeholder rows of the art (pink skin, light-blue clothes) visible. The
+original builds a 256-entry RGB table for every person when they are created
+(`src/cultures/person_colors.odin`):
+
+1. **Base type.** `MasterType`'s numbers are OR'd into flags: human 2, male 4,
+   female 8, child 16, baby 32; jobs add others (64, 128). A baby takes
+   `baby_male` when its age/sex bits (`flags & 0x3c`) are exactly male and
+   baby, else `baby_female`; a child takes `boy_00` or `girl_00` the same way;
+   an adult takes `civilian` if male, else `woman_01`.
+2. **Start.** The table starts as the base type's `RemapName` table read as
+   RGB: the CDF's 256 palette words (B, G, R, 0), not its 8-bit remap.
+3. **The base type's `RemapRandom` lines**, in file order. The format is
+   `RemapRandom <slot> <count> (<option> <weight>)*`; an option is a quoted
+   Remap16 name or a row number to copy as it stands. Row `slot & 15` is
+   replaced (women's lines use slots 17-29). Each line draws once, even with
+   one option: `r = rng() % total weight`, and the first option whose running
+   weight exceeds `r` wins. A missing option or weight weighs nothing; pairs
+   past the count are never read (one Indian line lists five behind a count
+   of 1).
+4. **Player colour.** The group `Player_<n>_Color_Man` or `_Woman` from
+   `ve_graphics/creatures/x_random_remaps.cif` runs next, `n` the player
+   (players from 10 on use 0). Men's row 7 takes `player<n>a` or `b`, and
+   rows 12 and 5 copy it; women's row 12 takes it and row 7 copies it.
+5. **Tribe colour.** A tribe with `ColorReplacement "<name>"` in `tribes.cif`
+   runs `<name>_Male` or `<name>_Female`; babies skip it. The Vikings have
+   none.
+6. **Carried goods.** An animation's `CarryGoodRemapTables A B` sets rows 14
+   and 15 to those Remap16 rows while it plays.
+
+A Remap16 is one 16-entry row of its own base table: `name base selector`
+gives row `selector` of `base`'s palette words. The draws use the Park-Miller
+generator (`x = 16807 x mod (2^31 - 1)`); the engine seeds it from the
+person's index in the mission script, so a map always shows the same people.
+
+Checked against the original: in a registered capture of a building
+constructor (frame 247), rows 5, 7 and 12 show one blue ramp, and that ramp is
+`player00b` scaled by a near-constant 0.69 across every entry and channel.
+That scale is the original's sprite lighting, which the engine does not model
+yet; the shoes group (row 6, on gaining shoes) is not modelled either.
+
 ## Requirements for a future decoder
 
 1. Establish exact record boundaries, string widths/length prefixes, array

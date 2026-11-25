@@ -175,6 +175,78 @@ have no per-state colour variation. The viewer resolves a control's pixels
 through the record for the state it draws (`gui_style_path_at`) and falls back
 to the first record for states without their own entry.
 
+## In-game windows
+
+The mission's own windows do not come from `data\gui` at all. Each is one whole
+sprite of `data_v\gg_menu\bobs\vg_gui_icons.bmd`, its buttons are sprites of the
+same library, and its text uses the `data_v\gg_menu\fonts` fonts
+(`viewer_ingame_gui.odin`, `viewer_settler_gui.odin`). Addresses below are
+Cultures.exe Build 227.
+
+- **Pixels.** Sprites resolve through the system palette
+  `data_v\gg_system\palette.pcx`, index 0 transparent, and land at the point plus
+  their signed hotspot. A button draws its shadow first: the sprite at the same
+  index of `vg_gui_icons_masked.bmd` (encoding 2), which halves the colour
+  beneath. Its icon follows, in the remap table of its kind (0x448212):
+  `gui_buttons_yellow`, `gui_buttons_green` and `gui_buttons_small`, each with
+  `_mouseover` and `_clicked` variants for the pointer states. The red kind's
+  `gui_buttons_red` is not in this installation's `remaptables.cdf`. Its sprite
+  (the Go to cross) is already red in the plain palette.
+- **Text.** A style (table 0x4b2528) names a font and a 256-entry ramp
+  (`data_v\gg_menu\palettes`):
+  - style 1 is `font00_7` with `weiss.pcx`; style 3 the same with
+    `darkgrey.pcx`; style 4 with `grey.pcx`, which holds a gold ramp; style 6
+    is `font00_10` with `weiss.pcx`.
+  - A glyph pixel of value v takes `palette[nearest(ramp[v])]`. Here nearest is
+    the system palette entry with the least (29|dR|)² + (65|dG|)² + (15|dB|)²,
+    and the first such entry wins (0x483a30).
+  - Glyph slot = byte − 32. `[` (slot 0x3b) is the master's crown, which every
+    master name ("[ Druid") starts with, and 0xa7 is the ↳ indent arrow.
+  - A glyph advances its width + 1. A space advances as wide as `i` (3 pixels in
+    `font00_7`).
+  - Styles 1–6 draw 3 pixels above the given point. There is no shadow or
+    blending.
+- **Bars** (0x4477f0):
+  - A one-pixel bevel: `background_00_dark.pcx` top and left,
+    `background_00_bright.pcx` right and bottom.
+  - The inner rectangle is tiled with the dark texture from its own corner.
+  - Then pct% of the inner width is filled column by column with
+    `colorbar_00.pcx`'s palette at `min(255, column share × 255)`. The bar is cut
+    off, not squeezed.
+  - A master's education bar is a solid fill with palette entry 235.
+- **Settler window** (0x44d3b0), at the screen's bottom-right corner:
+  - A man's (soldiers included) is sprite 123, 212x380. Everyone else's is
+    sprite 167, 212x240.
+  - Both carry a live view, a heart (sprite 256 + (100 − life%)/10), the name,
+    status icons (table 0x4b3790: lit/dark sprite pairs 203–224, shown by
+    class) and a function bar of 20x20 small buttons at (11 + 20i, h − 30).
+  - A man's adds the trade, the education bar at (94,54,51,5), info lines from
+    (27,97) 12 pixels apart, the diplomas list at (24,175,160,56), and four needs
+    rows at y = 252/272/292/312. Each needs row has a label, a bar, two status
+    icons, ten pips (286/287) and a "+" button (117).
+  - Then the bonus line at (22,334).
+- **Change Trade** (0x4418ee): sprite 173, 232x270, placed at the mouse
+  (x − 10, y + 20) and kept on the screen.
+  - A listbox at (18,30,196,218) with 12-pixel rows. The rows follow the order
+    table at 0x4b3d68 ({trainee, master, indent, flags}), not the technology
+    tree.
+  - The current trade is gold.
+  - A list longer than the box gets yellow arrows 170/171 and scrolls a third of
+    its height per step.
+- **Command ring** (0x44c030): a right-click on one of the player's settlers
+  centres the ring on the mouse.
+  - Coin k sits at (cx + sin(a)·r − 16, cy − 16 − cos(a)·r), the offsets
+    truncated, with a = 40°·k and r = 50. After a full circle the step becomes
+    30° and r grows by 35.
+  - The commands follow the list at 0x44c588.
+  - Go to (110, red) and Assign workplace (101, yellow) wait for a left-click on
+    the map, with a hint under the pointer ("Send to", "Choose a workplace").
+    A right-press gives the command up.
+
+Compared with the user's 1920x1080 captures the engine's windows are pixel-exact
+wherever the content is the same. The originals ran in 16-bit colour, so the
+comparison quantises the engine's frame to RGB565 first.
+
 ## Remaining unknowns
 
 - Runtime meaning of every control argument beyond the validated geometry,
@@ -184,7 +256,8 @@ to the first record for states without their own entry.
 - Mapping the repeated per-style palette records to ordinary/hover/pressed
   states (sprite selection is evidenced, palette selection is not).
 - Nine-part stretching/tiling and original hit-testing or focus behavior.
-- Text-manager indices, localized string loading, and font glyph/color mapping.
+- Text-manager indices, localized string loading, and font glyph/color mapping
+  for the front-end menus (the in-game styles are described above).
 - Exact screen appearance and interaction compared with the original renderer.
 
 These declarations provide a validated import foundation, not a claim that the

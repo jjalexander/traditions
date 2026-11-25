@@ -395,6 +395,15 @@ job_session_enroll :: proc(session: ^Job_Session, settler: int, workplace: int, 
 	return .Assigned
 }
 
+// job_session_school_has_seat: the settler already studies at this school, or
+// it has a free seat for him.
+job_session_school_has_seat :: proc(session: ^Job_Session, settler: int, workplace: int) -> bool {
+	if settler < 0 || settler >= len(session.settlers) || workplace < 0 || workplace >= len(session.workplaces) { return false }
+	entry := &session.settlers[settler]
+	if entry.workplace == workplace && entry.slot == .Student { return true }
+	return workplace_has_room(session, &session.workplaces[workplace], .Student)
+}
+
 // job_session_fitting_workplaces lists the settler's player's houses that
 // employ his job (or take him as their carrier) and have room, nearest first.
 job_session_fitting_workplaces :: proc(session: ^Job_Session, settler: int, list: ^[dynamic]int) {

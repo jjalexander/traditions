@@ -81,6 +81,9 @@ Tribe :: struct {
 	allowed_jobs:        [dynamic]Job_Range,
 	house_unlocks:       [dynamic]Job_House_Unlock,
 	house_prerequisites: [dynamic]House_Prerequisite,
+	// The x_random_remaps.cif group stem its people's colours end with; empty
+	// for the Vikings, who keep the base colours.
+	color_replacement:   string,
 }
 
 Tribe_Set :: struct {
@@ -374,6 +377,9 @@ parse_tribes :: proc(data: []u8, allocator := context.allocator) -> (Tribe_Set, 
 				ok = len(field.args) >= 2
 				for text in field.args { if text == "" { ok = false } }
 				if ok { append(&tribe.house_prerequisites, House_Prerequisite{field.args[0], field.args[1:]}) }
+			case "ColorReplacement":
+				ok = len(field.args) == 1 && field.args[0] != "" && tribe.color_replacement == ""
+				if ok { tribe.color_replacement = field.args[0] }
 			case:
 				set.unmodelled_fields += 1
 			}

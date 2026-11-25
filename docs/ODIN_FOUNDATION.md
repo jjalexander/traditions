@@ -199,9 +199,11 @@ targets are clamped to the map.
 The session runs one order at a time. A new order replaces the running one: the walker it
 interrupts stops where he is in his stand pose, anchored to the cell he is sorted at, and re-ordering the walker himself keeps the
 stand pose he had before his first order. The order goes out when the right button comes up
-within `ORDER_CLICK_SLOP` pixels of where it went down, so a right-drag only pans. Nothing
-behind the technology chart or an open job list takes orders, and another player's settler
-refuses them (`viewer_takes_walk_order`). Loading another mission drops a running order.
+within `ORDER_CLICK_SLOP` pixels of where it went down, so a right-drag only pans. A
+right-click on one of player 0's own settlers opens his command ring instead
+(`viewer_right_click`). Nothing behind the technology chart takes orders, and another
+player's settler refuses them (`viewer_takes_walk_order`). Loading another mission drops a
+running order.
 
 Visibility tests are viewport-relative (`map_triangle_visible`, the landscape item cull):
 the `MAP_VIEW_OFFSET_Y` strip belongs to positioning, and testing against it culled every
@@ -261,12 +263,20 @@ whose map is not installed (i_002/i_004 here) reports it in a notice instead of
 leaving the menu. `--smoke-test game` walks the real path (Tutorial screen, first
 row, start request, Escape back) and prints the map and object counts.
 
-The session runs the job system (`docs/JOB_SYSTEM.md`): clicking one of player 0's
-settlers shows his job panel, the only text over the mission. `B` changes his trade,
-`E` assigns a workplace or school, `1`-`4` spend a bonus point, and `F8` shows the
-technology chart. The lists also take the mouse: a left-click on a row chooses it.
-`--smoke-test game` plays these keys and clicks in Tutorial 1 and f_010 and prints
-`SMOKE GAME jobs ...` lines.
+The session runs the job system (`docs/JOB_SYSTEM.md`):
+- Clicking one of player 0's settlers shows the original's settler window, drawn
+  from the game's own GUI art.
+- Right-clicking him opens his command ring (Go to, Assign and Detach
+  workplace, Change profession).
+- `B` opens Change Trade at the mouse, `E` waits for a workplace, `1`-`4` spend
+  a bonus point, and `F8` shows the technology chart.
+
+The windows are drawn in window space at a whole-number scale (1 up to a
+1080-row window). The settler's live view renders into its own small target
+before the frame layer is bound again. It culls to that target
+(`map_cull_extent`) and uses its own visible-object list, so the main view's
+cached list survives. The temp allocator is reset once per frame. `--smoke-test game` plays these keys and
+clicks in Tutorial 1 and f_010 and prints `SMOKE GAME jobs ...` lines.
 
 `--smoke-test game` asserts that every mission it loads is fully supported
 (`smoke_require_supported_content`) and only then exercises the order loop on the heavy beginner

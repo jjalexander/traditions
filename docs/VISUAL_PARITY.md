@@ -141,7 +141,8 @@ The viewer now draws the scripted settlement:
 * creatures resolve `CreatureType` to `WalkType` to `WalkDataType`, take the
   vertical south animation (falling back to south-west, south-east, then any
   declared entry), and draw that animation's first frame with the type's
-  `RemapName`,
+  `RemapName`; people instead wear a colour table of their own (see
+  "Person colour tables" in `CULTURES_CDF_FORMAT.md`),
 * every world object (landscape placement, house, creature) is sorted into one
   depth order by cell, so a house is occluded by trees in front of it exactly
   like the original world pass,
