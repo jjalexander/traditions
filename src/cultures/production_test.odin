@@ -89,15 +89,28 @@ walker_timing_reads_the_creature_slots_and_animation_lengths :: proc(t: ^testing
 	near(t, timings[50].pick_up_seconds, 3 * 0.083)
 	near(t, timings[50].put_down_seconds, 2 * 0.083)
 	testing.expect_value(t, timings[50].search_steps, int(f32(30) * JOB_WALK_RANGE_STEPS))
-	// Workshop cycle: 2007, the 50-tick countdown (4.15 s), 2008; a trade
-	// without work animations waits the countdown only.
-	near(t, timings[59].cycle_seconds, 20 * 0.083 + 4.15 + 6 * 0.083)
-	near(t, timings[61].cycle_seconds, 4.15)
+	// Workshop cycle: 2007, the 50-tick countdown and 2 ticks of state changes,
+	// 2008; a trade without work animations takes the 52 ticks (4.316 s) the
+	// Ice Age mill measured.
+	near(t, timings[59].cycle_seconds, 20 * 0.083 + 52 * 0.083 + 6 * 0.083)
+	near(t, timings[61].cycle_seconds, 52 * 0.083)
 	testing.expect(t, timings[61].known)
 	testing.expect(t, !timings[62].known)
-	near(t, timings[62].cycle_seconds, 4.15)
+	near(t, timings[62].cycle_seconds, 52 * 0.083)
 	// The countdown is 249 sim steps at 60 Hz.
 	near(t, original_ticks_to_steps(WORKSHOP_COUNTDOWN_TICKS), 249)
+}
+
+@(test)
+a_cell_step_takes_ceil_256_over_walk_speed_ticks :: proc(t: ^testing.T) {
+	// Measured on the Ice Age miller: speed 24 → 11 ticks, 26 → 10, 22 → 12.
+	testing.expect(t, abs(walk_step_seconds(24) - f32(11 * 0.083)) < 1e-6)
+	testing.expect(t, abs(walk_step_seconds(26) - f32(10 * 0.083)) < 1e-6)
+	testing.expect(t, abs(walk_step_seconds(22) - f32(12 * 0.083)) < 1e-6)
+	testing.expect_value(t, walk_step_seconds(0), f32(0))
+	// Taking a good out of a house and putting one in: 3 and 5 ticks.
+	testing.expect(t, abs(TASK_TAKE_OUT_SECONDS - 3 * 0.083) < 1e-9)
+	testing.expect(t, abs(TASK_UNLOAD_SECONDS - 5 * 0.083) < 1e-9)
 }
 
 @(test)
@@ -177,8 +190,8 @@ workshop_turns_each_raw_material_into_one_product_and_stops :: proc(t: ^testing.
 	houses := &fixture.base.jobs.houses
 	wood :: 1
 	tools :: 12
-	// Each cycle is the 50-tick countdown of the default timing: 4.15 s, so the
-	// second ends 4.15 s after the first, to the step.
+	// Each cycle is the default timing's 52 ticks (4.316 s, as the Ice Age mill
+	// measured), so the second ends that long after the first, to the step.
 	finished: [2]f64
 	for economy.steps < 60 * 60 && economy.counts.cycles < 2 {
 		before := economy.counts.cycles
@@ -186,7 +199,7 @@ workshop_turns_each_raw_material_into_one_product_and_stops :: proc(t: ^testing.
 		if economy.counts.cycles > before { finished[before] = economy.seconds }
 	}
 	testing.expect_value(t, economy.counts.cycles, 2)
-	testing.expect(t, abs(finished[1] - finished[0] - 4.15) <= SIM_STEP)
+	testing.expect(t, abs(finished[1] - finished[0] - 52 * 0.083) <= SIM_STEP)
 	run_economy(&fixture, 30)
 	testing.expect_value(t, economy.pool.walkers[0].task.role, Walker_Role.Producer)
 	testing.expect_value(t, economy.counts.cycles, 2)
@@ -201,7 +214,7 @@ workshop_turns_each_raw_material_into_one_product_and_stops :: proc(t: ^testing.
 @(test)
 back_to_back_cycles_do_not_drift_from_the_original_clock :: proc(t: ^testing.T) {
 	// Twenty wood make twenty cycles back to back, and the twentieth ends 19 x
-	// 4.15 s after the first, within one step: each cycle starts with the last
+	// 52 ticks after the first, within one step: each cycle starts with the last
 	// one's remainder. Then the wood is gone and the tools' row is full.
 	fixture: Economy_World_Fixture
 	defer destroy_economy_world_fixture(&fixture)
@@ -226,7 +239,7 @@ back_to_back_cycles_do_not_drift_from_the_original_clock :: proc(t: ^testing.T) 
 		}
 	}
 	testing.expect_value(t, economy.counts.cycles, 20)
-	testing.expect(t, abs(last - first - 19 * 4.15) <= SIM_STEP)
+	testing.expect(t, abs(last - first - 19 * 52 * 0.083) <= SIM_STEP)
 	testing.expect_value(t, economy.stocks[0].tenths[12], 200)
 	testing.expect(t, stock_full(&economy.stocks[0], 12))
 }

@@ -49,7 +49,7 @@ build_economy_world :: proc(fixture: ^Economy_World_Fixture, mission_lines: []Ci
 	fixture.speeds = make([dynamic]f32)
 	for settler in fixture.base.session.settlers {
 		append(&fixture.cells, [2]int{settler.x, settler.y})
-		append(&fixture.speeds, 64)
+		append(&fixture.speeds, 0.5)
 	}
 	begin_economy_world(&fixture.base.economy, &fixture.base.session, &fixture.base.jobs.houses, &fixture.base.goods, Economy_World{
 		width = 80, height = 80,

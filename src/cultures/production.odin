@@ -24,14 +24,27 @@ package cultures
 // - Nothing scales the time by experience or tools; they only raise the
 //   quantity [M 11.10.3.1.1].
 
-// One original world tick (0x41b7b4: 0x53 ms).
+// One original world tick (0x41b7b4: 0x53 ms; measured 83.00 ms over 2447
+// ticks in Ice Age, tools/original_probe).
 ORIGINAL_TICK_SECONDS :: 0.083
-// How long a creature animation shows each frame [U: one frame per world tick
-// (`Speed 12`), or per 71 ms (ANIMATION_FRAME_SECONDS); the spec leaves it open
-// and the timing probe will settle it].
+// A creature animation, walking included, shows one frame per world tick
+// (measured: the frame index steps once a tick).
 CREATURE_FRAME_SECONDS :: ORIGINAL_TICK_SECONDS
-// The workshop countdown between the work animations (0x4570ce).
+// The workshop countdown between the work animations (0x4570ce), and the ticks
+// the job state machine adds round it. Measured on the Ice Age mill (no work
+// animation): grain leaves the input row and flour appears 52 ticks later, in
+// all four cycles timed.
 WORKSHOP_COUNTDOWN_TICKS :: 50
+WORKSHOP_CYCLE_OVERHEAD_TICKS :: 2
+// Taking a good out of a house or putting one in at its door plays no
+// animation; measured on the Ice Age miller: 3 ticks to take grain from the
+// headquarters, 5 to put it into the mill.
+HOUSE_PICK_UP_TICKS :: 3
+HOUSE_PUT_DOWN_TICKS :: 5
+// A walker crosses one cell, along a row or to the next row alike, in
+// ceil(256 / WalkSpeed) ticks: his step progress grows by WalkSpeed a tick and
+// the step ends at 256 (measured: speed 24 → 11 ticks, 26 → 10, 22 → 12).
+WALK_STEP_PROGRESS :: 256
 // Production line defaults when a house declares none [D houses.cif reader].
 PRODUCTION_DEFAULT_BASE :: 100
 PRODUCTION_DEFAULT_BONUS :: 25
@@ -105,9 +118,20 @@ animation_seconds :: proc(animation: ^Animation) -> f64 {
 }
 
 // cycle_seconds is one workshop cycle: animation 2007 (2001 without it), the
-// 50-tick countdown, then 2008 if any (0x457066, 0x457015) [I].
+// 50-tick countdown and the state machine's 2 ticks, then 2008 if any
+// (0x457066, 0x457015). Without animations it is the measured 52 ticks; how
+// the animations add to it is not yet measured [I].
 cycle_seconds :: proc(housework, housework_end: f64) -> f64 {
-	return housework + original_ticks_to_seconds(WORKSHOP_COUNTDOWN_TICKS) + housework_end
+	return housework + original_ticks_to_seconds(WORKSHOP_COUNTDOWN_TICKS + WORKSHOP_CYCLE_OVERHEAD_TICKS) + housework_end
+}
+
+// walk_step_seconds is how long a creature with this walk speed takes to cross
+// one cell, in any direction: ceil(256 / speed) world ticks. 0 when he cannot
+// walk.
+walk_step_seconds :: proc(walk_speed: int) -> f32 {
+	if walk_speed <= 0 { return 0 }
+	ticks := (WALK_STEP_PROGRESS + walk_speed - 1) / walk_speed
+	return f32(original_ticks_to_seconds(f64(ticks)))
 }
 
 @(private = "file")

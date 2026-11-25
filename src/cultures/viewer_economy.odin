@@ -85,7 +85,7 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		if draw < 0 { continue }
 		creature := &view.mission_creature_draws[draw]
 		cells[i] = {creature.x, creature.y}
-		if walk, found := find_walk_type(&view.walks, creature.walk_type); found { speeds[i] = walk_speed_pixels_per_second(walk) }
+		if walk, found := find_walk_type(&view.walks, creature.walk_type); found && walk.has_walk_speed { speeds[i] = walk_step_seconds(walk.walk_speed) }
 	}
 	timings := build_job_timings(&view.creature_set, &view.animations, context.temp_allocator)
 	begin_economy_world(&ve.economy, session, &view.house_set, &ve.goods, Economy_World{
@@ -337,8 +337,11 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 					rx, ry := int(economy.resources.x[task.resource]), int(economy.resources.y[task.resource])
 					direction = heading_direction(f32(map_cell_half_steps(rx, ry) - map_cell_half_steps(cell_x, cell_y)), f32(ry - cell_y))
 				}
-				if action := slot_animation(viewer, walker.settler, task.action, direction); action >= 0 { animation = action }
-				frame = int(max(task.action_seconds - task.timer, 0) / CREATURE_FRAME_SECONDS)
+				// A good passing a door (TASK_ACTION_DOOR) has no slot: he stands.
+				if action := slot_animation(viewer, walker.settler, task.action, direction); action >= 0 {
+					animation = action
+					frame = int(max(task.action_seconds - task.timer, 0) / CREATURE_FRAME_SECONDS)
+				}
 			}
 			if animation >= 0 { set_animation_frame(view, draw, animation, frame) }
 		}

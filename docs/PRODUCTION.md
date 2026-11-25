@@ -13,9 +13,25 @@ original duration is converted to seconds in one place
 (`ORIGINAL_TICK_SECONDS`, `original_ticks_to_seconds`, production.odin) and
 counted down every 60 Hz sim step. An action that follows another starts with
 the remainder of the step the last one ended in, so twenty back-to-back cycles
-end 19 x 4.15 s apart to within one step. Creature animation frames show for
-`CREATURE_FRAME_SECONDS` (one original tick [U]: 83 or 71 ms is not settled).
-These two constants are where measured values go.
+end 19 x 52 ticks apart to within one step. Creature animation frames, walking
+included, show for `CREATURE_FRAME_SECONDS`, one original tick.
+
+Measured on the original with `tools/original_probe` (Ice Age, f_009, the
+human's mill and miller, 2447 ticks) [V-measured]:
+
+| What | Original | Engine |
+|---|---|---|
+| World tick | 83.00 ms (timeGetTime and QPC agree) | `ORIGINAL_TICK_SECONDS` |
+| Animation frame | one per tick | `CREATURE_FRAME_SECONDS` |
+| Mill: grain consumed → flour (no work animation) | 52 ticks, 4.316 s, all 4 cycles | 50 + `WORKSHOP_CYCLE_OVERHEAD_TICKS` 2 |
+| Take a good out of a house at its door | 3 ticks, no animation | `HOUSE_PICK_UP_TICKS` |
+| Put a good into a house | 5 ticks, no animation | `HOUSE_PUT_DOWN_TICKS` |
+| One cell step, any direction | ceil(256 / WalkSpeed) ticks: 11 at 24, 10 at 26, 12 at 22 | `walk_step_seconds` |
+| Miller's loop (fetch from HQ, mill, back) | 514 ticks, 42.7 s | not compared yet |
+
+The original's walker also pauses a few ticks when turning or starting, and the
+miller steps out after each cycle for 65 ticks of short animations (639-643);
+neither is modelled.
 
 ## Goods and stock (economy.odin, goods.odin)
 
@@ -44,8 +60,10 @@ raw material adds exactly one good.
 ## Workshop cycle
 
 With one whole good in every incoming row: take one of each, play animation
-2007 (2001 without it), count 50 ticks (4.15 s), play 2008 if any, deposit,
-gain experience (0x456fb5, 0x45473f, 0x4570ce, 0x45b6f8) [V steps, I timing].
+2007 (2001 without it), count 50 ticks plus 2 of state changes (52 ticks,
+4.316 s, measured on the mill), play 2008 if any, deposit, gain experience
+(0x456fb5, 0x45473f, 0x4570ce, 0x45b6f8) [V steps; how the work animations add
+to the 52 ticks is not yet measured].
 `cycle_seconds` holds the duration. A cycle does not start while the product's
 row is full [I: the original's gate is not traced]. Nothing scales time by
 experience or tools [M 11.10.3.1.1].
@@ -75,7 +93,8 @@ materials from the nearest store or producer and takes products to the nearest
 store; a store's carrier collects products round his store (within his
 JobWalkRange); the barracks carrier fetches its kit [M 11.10.5.3]. Goods and
 room on their way are promised at both ends [A: the original does not
-coordinate]. Fixed waits: 2 s retry when idle, 0.5 s to load or unload [A].
+coordinate]. Taking a good out of a house takes 3 ticks and putting one in 5,
+with no animation [measured]; an idle walker looks again after 2 s [A].
 
 ## Walking (pathfinding.odin, walkers.odin)
 

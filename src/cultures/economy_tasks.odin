@@ -37,10 +37,15 @@ package cultures
 // good [A]. Huntsmen and fishermen (animals and fish), the shepherd (sheep) and
 // equipment are not modelled.
 
-// How long a walker who found nothing to do waits before looking again, and
-// how long a carrier takes to put a good into a house or take one out [A].
+// How long a walker who found nothing to do waits before looking again [A],
+// and how long anyone takes to put a good into a house or take one out at its
+// door (measured, HOUSE_PUT_DOWN_TICKS and HOUSE_PICK_UP_TICKS).
 TASK_RETRY_SECONDS :: 2.0
-TASK_UNLOAD_SECONDS :: 0.5
+TASK_UNLOAD_SECONDS :: HOUSE_PUT_DOWN_TICKS * ORIGINAL_TICK_SECONDS
+TASK_TAKE_OUT_SECONDS :: HOUSE_PICK_UP_TICKS * ORIGINAL_TICK_SECONDS
+// task.action while a good passes through a house's door: no creature slot, so
+// no animation plays, as in the original.
+TASK_ACTION_DOOR :: 1
 // Resources a gatherer could not reach, remembered so he looks elsewhere.
 TASK_UNREACHABLE_MEMORY :: 4
 
@@ -179,6 +184,20 @@ task_send_to_house :: proc(economy: ^Economy, index, workplace: int, phase: Task
 @(private = "file")
 task_send_home :: proc(economy: ^Economy, index: int) {
 	task_send_to_house(economy, index, economy.pool.walkers[index].task.workplace, .Going_Home)
+}
+
+// task_at_door times a good passing through a house's door: the step he
+// arrives in starts the wait, and it reports true once the wait is over.
+@(private = "file")
+task_at_door :: proc(task: ^Walker_Task, seconds, door_seconds: f64) -> bool {
+	if task.action != TASK_ACTION_DOOR {
+		task.action = TASK_ACTION_DOOR
+		task.action_seconds = door_seconds
+		task_wait(task, door_seconds)
+		return false
+	}
+	task.timer -= seconds
+	return task.timer <= 0
 }
 
 // task_wait sets the next timed phase, after the remainder of the last one.
@@ -470,6 +489,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			task_send_home(economy, index)
 			return
 		}
+		if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return }
 		source := &economy.stocks[task.source]
 		source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
 		if stock_take(source, task.good, 1) != 1 {
@@ -489,6 +509,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			task_send_home(economy, index)
 			return
 		}
+		if !task_at_door(task, seconds, TASK_UNLOAD_SECONDS) { return }
 		target := &economy.stocks[task.delivery]
 		target.promised_in[task.good] = max(target.promised_in[task.good] - 1, 0)
 		if stock_add(target, task.carry, 1) == 1 {

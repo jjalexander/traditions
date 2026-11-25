@@ -3,12 +3,12 @@ package cultures
 import "core:math"
 
 // Walkers: every settler the economy moves, each with his own cell, path and
-// step. A walker stands on a cell or steps from it to a neighbour; a step takes
-// its world length over his walk speed, so the drawn walk keeps the pace of the
-// declared WalkSpeed (walk_speed_pixels_per_second). Steps along a row are 32
-// world pixels long and steps to a neighbouring row 21.3 (16 across, 14 down,
-// the in-game projection) [A: per-direction timings of the original are not
-// known].
+// step. A walker stands on a cell or steps from it to a neighbour. As in the
+// original, every step takes the same time whatever its direction,
+// walk_step_seconds of his declared WalkSpeed (11 ticks, 0.91 s, at 24;
+// measured on the Ice Age miller), so a step along a row (32 world pixels) is
+// drawn faster than one to the next row (21.3 px). Turning and starting add a
+// few ticks in the original that are not modelled.
 //
 // Paths come from the one shared search (pathfinding.odin). Walkers that need
 // one wait in a queue, and each simulation step spends at most
@@ -19,8 +19,6 @@ import "core:math"
 // frames into the creature draws.
 
 PATH_BUDGET_PER_STEP :: 6000
-WALK_ROW_STEP_PIXELS :: f32(TERRAIN_HALF_WIDTH)
-WALK_DIAGONAL_STEP_PIXELS :: f32(21.2603) // sqrt(16^2 + 14^2)
 
 Walker_Motion :: enum u8 {
 	Standing,
@@ -37,7 +35,7 @@ Walker :: struct {
 	to_x, to_y: int,
 	step:       f32,
 	step_time:  f32,
-	// World pixels per second; 0 means he cannot walk.
+	// Seconds to cross one cell (walk_step_seconds); 0 means he cannot walk.
 	speed:      f32,
 	motion:     Walker_Motion,
 	path:       [dynamic]Path_Cell,
@@ -87,11 +85,6 @@ destroy_walker_pool :: proc(pool: ^Walker_Pool) {
 add_walker :: proc(pool: ^Walker_Pool, settler, x, y: int, speed: f32) -> int {
 	append(&pool.walkers, Walker{settler = settler, x = x, y = y, to_x = x, to_y = y, speed = speed})
 	return len(pool.walkers) - 1
-}
-
-// walker_step_length is the world length of a step between neighbours.
-walker_step_length :: proc(from_y, to_y: int) -> f32 {
-	return from_y == to_y ? WALK_ROW_STEP_PIXELS : WALK_DIAGONAL_STEP_PIXELS
 }
 
 // walker_send asks for a path to the goal. A walker already standing at the goal
@@ -173,7 +166,7 @@ walker_begin_step :: proc(walker: ^Walker, grid: ^Walk_Grid) -> bool {
 		if !is_goal && walk_grid_blocked(grid, nx, ny) { return false }
 		walker.to_x, walker.to_y = nx, ny
 		walker.step = 0
-		walker.step_time = walker_step_length(walker.y, ny) / walker.speed
+		walker.step_time = walker.speed
 		walker.path_next += 1
 		return true
 	}
@@ -293,5 +286,5 @@ walker_heading :: proc(walker: ^Walker) -> (dx, dy: f32) {
 // walker_frame is his walk animation frame after `clock` seconds of walking.
 walker_frame :: proc(clock: f32, frames: int) -> int {
 	if frames <= 0 { return 0 }
-	return int(math.floor(clock / f32(ANIMATION_FRAME_SECONDS))) % frames
+	return int(math.floor(clock / f32(CREATURE_FRAME_SECONDS))) % frames
 }

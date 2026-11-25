@@ -12,8 +12,8 @@ walkers_follow_their_paths_at_their_walk_speed :: proc(t: ^testing.T) {
 	defer destroy_walk_grid(&grid)
 	pool := make_walker_pool(30, 30)
 	defer destroy_walker_pool(&pool)
-	// 32 px per second: one row step a second.
-	a := add_walker(&pool, 0, 2, 10, 32)
+	// One cell step a second.
+	a := add_walker(&pool, 0, 2, 10, 1)
 	walker_send(&pool, a, Path_Goal{x = 6, y = 10})
 	testing.expect_value(t, pool.walkers[a].motion, Walker_Motion.Waiting_Path)
 	walkers_run(&pool, &grid, 1)
@@ -34,7 +34,8 @@ walkers_follow_their_paths_at_their_walk_speed :: proc(t: ^testing.T) {
 	dx, dy := walker_heading(&pool.walkers[a])
 	testing.expect_value(t, dx, 0)
 	testing.expect_value(t, dy, 0)
-	testing.expect_value(t, walker_frame(0.15, 12), 2)
+	// Walk frames step once per original tick (83 ms).
+	testing.expect_value(t, walker_frame(0.17, 12), 2)
 }
 
 @(test)
@@ -43,7 +44,7 @@ walkers_already_there_arrive_and_blocked_goals_fail :: proc(t: ^testing.T) {
 	defer destroy_walk_grid(&grid)
 	pool := make_walker_pool(20, 20)
 	defer destroy_walker_pool(&pool)
-	a := add_walker(&pool, 0, 5, 5, 40)
+	a := add_walker(&pool, 0, 5, 5, 0.8)
 	walker_send(&pool, a, Path_Goal{x = 6, y = 5, accept_adjacent = true})
 	testing.expect(t, pool.walkers[a].arrived)
 	testing.expect_value(t, pool.walkers[a].motion, Walker_Motion.Standing)
@@ -62,7 +63,7 @@ walkers_turn_onto_a_new_path_after_their_current_step :: proc(t: ^testing.T) {
 	defer destroy_walk_grid(&grid)
 	pool := make_walker_pool(30, 30)
 	defer destroy_walker_pool(&pool)
-	a := add_walker(&pool, 0, 10, 10, 32)
+	a := add_walker(&pool, 0, 10, 10, 1)
 	walker_send(&pool, a, Path_Goal{x = 20, y = 10})
 	walkers_run(&pool, &grid, 30)
 	testing.expect_value(t, pool.walkers[a].to_x, 11)
@@ -90,7 +91,7 @@ many_walkers_share_the_search_budget :: proc(t: ^testing.T) {
 	// A long wall makes every search expensive.
 	for y in 0 ..< 79 { grid.flags[y * 80 + 40] = WALK_BLOCKED }
 	for i in 0 ..< 20 {
-		index := add_walker(&pool, i, 2, i * 3, 64)
+		index := add_walker(&pool, i, 2, i * 3, 0.5)
 		walker_send(&pool, index, Path_Goal{x = 70, y = i * 3})
 	}
 	steps := 0

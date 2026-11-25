@@ -231,6 +231,7 @@ Economy_World :: struct {
 	element_for_name: []int,
 	// Per settler of the session.
 	cells:            [][2]int,
+	// Seconds per cell step (walk_step_seconds); 0 for one who cannot walk.
 	speeds:           []f32,
 	// Per job number (build_job_timings); empty gives every trade the defaults.
 	timings:          []Walker_Timing,
