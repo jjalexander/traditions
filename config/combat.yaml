@@ -50,15 +50,22 @@ blow:
   miss_out_of_reach: true
 
 engage:
-  # An idle soldier strikes an enemy within his idle radius once (Soldier_Guard, wait
-  # animation event 140, 0x45b614; SPEC 3.2-3.3), then looks again. A struck soldier
-  # answers only through this look: the hit has made his attacker an enemy.
+  # The idle cycle of a soldier without a workplace (r_combat2 findings 1): Waiting spreads
+  # him off a shared cell and waits wait_ticks with a wait animation whose Event 140 frames
+  # look for an enemy within reach (0x45b614); then one Soldier_Guard pass (0x4590f2):
+  # relocate (1 in relocate_one_in), strike an enemy in reach, or charge the nearest enemy
+  # within guard_radius (stance 1), else Waiting again. After a strike Guard runs again with
+  # no wait. A struck soldier answers through this cycle: the hit made his attacker an enemy.
   idle_engage: true
-  # reach (the original: AttackRange first value) or guard_radius (its second value, 12).
-  idle_radius: reach
-  # How often an idle soldier looks (s). [A] The original looks on wait frames 6, 14, 23
-  # of a 72-tick idle, after a turn back to SE (SPEC 3.2); 0.498 s = 6 ticks, the first look.
-  idle_check_seconds: 0.498
+  # Ticks one task state takes: a wait's end runs the selector 1 state later and Guard 1
+  # more; a failed Guard starts the next wait 3 states later; a strike starts 1 state after
+  # its face. [A] findings 1 infers these offsets (S+72 pop, S+73 selector, S+74 Guard).
+  state_ticks: 1
+  # How far the search for a free standing cell looks, in rings (0x455067 is passed 0x3c).
+  # [A] whether 0x3c counts rings or cells is not settled.
+  free_cell_rings: 60
+  # The selector's hungry message (food below 2500, no beer) repeats at most this often (s).
+  hungry_message_seconds: 3.000
 
 chase:
   # Follow a target that moves out of reach (Soldier_Attack_Creature follow mode, SPEC 3.4).
@@ -69,10 +76,9 @@ chase:
   repath_seconds: 0.249
 
 facing:
-  # Turn toward the target before a swing, one 60-degree step per turn_step_seconds
-  # (TurnSpeed 64: 4 ticks = 0.332 s per step, 0x417370).
+  # Turn toward the target before a swing, and to a wait animation's StartDirection; the
+  # ticks are the units' turn_hold_ticks and turn_ticks_per_step (0x423c7b).
   turn: true
-  turn_step_seconds: 0.332
 
 death:
   # Seconds the dead creature stays drawn before it is removed. The original removes it in
@@ -109,6 +115,13 @@ arrows:
 #   regen_life       extra life gained every regen_seconds; keep 0: the needs own the
 #                    original's +2 per 180 ticks when fed (SPEC 2.4, needs.odin).
 #   ranged           shoots an arrow at the impact frame instead of striking.
+#   wait_ticks       length of one idle wait in ticks (wait(6) -> 0x413f89(72)).
+#   relocate_one_in  Soldier_Guard leaves a shared cell when rand % n == 0 (rand & 3, 0x4590f2); 0 never.
+#   stance           1: Soldier_Guard charges the nearest enemy within guard_radius; 0: it does
+#                    not (no interface sets it; the original's soldiers are all 1).
+#   turn_hold_ticks, turn_ticks_per_step  a turn holds the old pose this many ticks, then steps
+#                    60 degrees every per-step ticks, each showing the new direction's walk frame 0:
+#                    256 / TurnSpeed per step, one less held (TurnSpeed 64: 3 and 4, 0x423c7b).
 #   inherits         take another unit's values, then override (heroes).
 #   creature         the creatures.cif Name a unit applies to (default: its key).
 #   named, mission   apply only to the individual SetCreatureName <x> <y> <row> names, in
@@ -117,6 +130,9 @@ defaults:
   loops: true
   regen_life: 0
   regen_seconds: 14.940
+  wait_ticks: 72
+  relocate_one_in: 4
+  stance: 1
 
 units:
   # A hero: a named individual based on soldier_c, with more life, a faster swing and two
@@ -143,6 +159,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: false
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   soldier_b:
     swing_seconds: 0.913    # how long one swing takes: 11 frames x 0.083 s [A]
@@ -158,6 +176,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: false
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   soldier_c:
     swing_seconds: 0.913    # how long one swing takes: 11 frames x 0.083 s [A]
@@ -173,6 +193,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: false
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   spearman_a:
     swing_seconds: 0.747    # how long one swing takes: 9 frames x 0.083 s [A]
@@ -188,6 +210,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: false
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   spearman_b:
     swing_seconds: 0.747    # how long one swing takes: 9 frames x 0.083 s [A]
@@ -203,6 +227,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: false
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   spearman_c:
     swing_seconds: 0.747    # how long one swing takes: 9 frames x 0.083 s [A]
@@ -218,6 +244,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: false
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   archer_a:
     swing_seconds: 2.158    # how long one swing takes: 26 frames x 0.083 s [A]
@@ -233,6 +261,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: true
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   archer_b:
     swing_seconds: 2.158    # how long one swing takes: 26 frames x 0.083 s [A]
@@ -248,6 +278,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: true
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   archer_c:
     swing_seconds: 2.158    # how long one swing takes: 26 frames x 0.083 s [A]
@@ -263,6 +295,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: true
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   "indian archer":
     swing_seconds: 3.403    # how long one swing takes: 41 frames x 0.083 s [A]
@@ -278,6 +312,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: true
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   "indian spearman":
     swing_seconds: 1.411    # how long one swing takes: 17 frames x 0.083 s [A]
@@ -293,6 +329,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: false
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   "indian soldier":
     swing_seconds: 1.328    # how long one swing takes: 16 frames x 0.083 s [A]
@@ -308,6 +346,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: false
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   "escimo spearman":
     swing_seconds: 1.411    # how long one swing takes: 17 frames x 0.083 s [A]
@@ -323,6 +363,8 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: false
+    turn_hold_ticks: 3    # TurnSpeed 64
+    turn_ticks_per_step: 4
 
   "escimo archer":
     swing_seconds: 3.237    # how long one swing takes: 39 frames x 0.083 s [A]
@@ -338,3 +380,5 @@ units:
     guard_radius: 12
     max_life: 200
     ranged: true
+    turn_hold_ticks: 1    # TurnSpeed 128
+    turn_ticks_per_step: 2

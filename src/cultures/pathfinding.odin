@@ -25,6 +25,23 @@ PATH_COST_DIAGONAL :: 21
 PATH_SEARCH_LIMIT :: 120_000
 
 WALK_BLOCKED :: u8(1)
+// A road cell (map layer `rtsm`: bit 0 set and bits 0x30 clear, 0x41f5b2):
+// cheaper and faster to step onto (needs.odin, walkers.odin). The path search
+// does not use it: the original's road-to-road step costs 1, the cheapest
+// terrain step, and the engine models no terrain costs (pathfinding is
+// otherwise unchanged).
+WALK_ROAD :: u8(2)
+
+// map_road_cell reads one `rtsm` value: a finished road (0x10 is a water
+// channel, 0x20 a snow path) [V 0x41f5b2].
+map_road_cell :: proc(value: u16) -> bool {
+	return value & 1 != 0 && value & 0x30 == 0
+}
+
+walk_grid_road :: proc(grid: ^Walk_Grid, x, y: int) -> bool {
+	if !walk_grid_inside(grid, x, y) { return false }
+	return grid.flags[y * grid.width + x] & WALK_ROAD != 0
+}
 
 Walk_Grid :: struct {
 	width, height: int,

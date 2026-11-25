@@ -110,12 +110,30 @@ Needs_Config :: struct {
 	home_conversation:         int,
 	home_religion:             int,
 	prayer_events:             int,
-	// Durations, seconds.
+	// Courtship (0x416c12, 0x416bca): affection per talk event, the value that
+	// makes "wants to marry", the decay per needs tick.
+	affection_per_event:       int,
+	affection_marry_at:        int,
+	affection_decay:           int,
+	// A failed housekeeping outdoors talks with chance 1 in this (0x45a601).
+	random_talk_one_in:        int,
+	// The favourite acquaintance is sought within the talk reach / this
+	// (table 0x4b5730, code 20).
+	favourite_reach_divisor:   int,
+	// Durations, seconds. nap_seconds and talk_seconds are used only for a
+	// creature whose animation data lacks the slot (Needs_Animation has them).
 	eat_seconds:               f64,
 	nap_seconds:               f64,
 	home_stay_seconds:         f64,
 	talk_seconds:              f64,
 	pray_seconds:              f64,
+	// Waiting (task 1) after a failed errand: 72 ticks.
+	wait_seconds:              f64,
+	// How far a nap looks for a free spot (0x45312b), in rings of cells.
+	nap_spot_rings:            int,
+	// Step speed onto a road cell: WalkSpeed x num / den (0x4172f1).
+	road_speed_num:            int,
+	road_speed_den:            int,
 	// Work cost per cycle: -1 reads the job level's jobdescription.cif value
 	// (Energy, Condition, Motivate), a number overrides it for every level.
 	work_food:                 int,
@@ -192,13 +210,24 @@ needs_default_config :: proc() -> Needs_Config {
 		home_conversation = 250,
 		home_religion = 250,
 		prayer_events = 3,
+		affection_per_event = 300,
+		affection_marry_at = 9000,
+		affection_decay = 1,
+		random_talk_one_in = 4,
+		favourite_reach_divisor = 3,
 		eat_seconds = 53 * ORIGINAL_TICK_SECONDS,
 		nap_seconds = 325 * ORIGINAL_TICK_SECONDS,
 		// [A] wait(10) inside the home read as 10 world ticks (0x452dbb; probe P3).
 		home_stay_seconds = 10 * ORIGINAL_TICK_SECONDS,
-		// [A] social_speak's 247 frames at one frame a tick (Speed 6 may halve the rate; probe P7).
-		talk_seconds = 247 * ORIGINAL_TICK_SECONDS,
+		// social_speak: 247 frames at Speed 6 = 2 ticks a frame = 494 ticks [D, O].
+		talk_seconds = 494 * ORIGINAL_TICK_SECONDS,
 		pray_seconds = 309 * ORIGINAL_TICK_SECONDS,
+		wait_seconds = 72 * ORIGINAL_TICK_SECONDS,
+		// [A] the reach of the free-spot search (0x45312b's limit is not read);
+		// combat's free-cell search uses the same 60 rings [A].
+		nap_spot_rings = 60,
+		road_speed_num = 6,
+		road_speed_den = 4,
 		work_food = -1,
 		work_sleep = -1,
 		work_conversation = -1,
@@ -251,6 +280,23 @@ Settler_Needs :: struct {
 	life_max:        int,
 	// Food fell below the hungry line and the notice went out (message 0).
 	hungry_noted:    bool,
+	// The equipment shopping cycle (P+0x13a): rand % 6 at creation, +1 each
+	// time a man reaches the equipment step (0x45acd1).
+	shopping:        int,
+	// Courtship (human record H+0x20 and its 4 acquaintance slots, 0x416c12):
+	// slot 0 holds the chosen one once wants_to_marry is set.
+	acquaintances:   [ACQUAINTANCE_SLOTS]Acquaintance,
+	wants_to_marry:  bool,
+	// The "wants to marry" notice went out (the engine shows it once [A]).
+	marry_noted:     bool,
+}
+
+ACQUAINTANCE_SLOTS :: 4
+
+Acquaintance :: struct {
+	used:      bool,
+	settler:   int,
+	affection: int,
 }
 
 // Needs_Profile is what the creature type and job level say about a person.
@@ -263,6 +309,32 @@ Needs_Profile :: struct {
 	controlled: bool,
 	merchant:   bool,
 	scout:      bool,
+	// The type's Equipment mask (CT+0x18c): 1 wooden tool, 2 iron tool, 4 shoes.
+	equipment:  int,
+}
+
+// needs_gear_allowed: the Equipment mask lets him fetch the item; shoes are
+// always allowed (0x45acd1).
+needs_gear_allowed :: proc(p: Needs_Profile, gear: Gear) -> bool {
+	switch gear {
+	case .Wooden_Tool: return p.equipment & 1 != 0
+	case .Iron_Tool: return p.equipment & 2 != 0
+	case .Shoes: return true
+	case .Beer:
+	}
+	return false
+}
+
+// needs_gear_good is the good an item is: wooden tool 12, iron tool 13, shoes
+// 16 (0x45acd1); beer 26.
+needs_gear_good :: proc(gear: Gear) -> int {
+	switch gear {
+	case .Wooden_Tool: return 12
+	case .Iron_Tool: return 13
+	case .Shoes: return 16
+	case .Beer: return 26
+	}
+	return -1
 }
 
 profile_human :: proc(p: Needs_Profile) -> bool { return p.flags & MASTER_TYPE_HUMAN != 0 }
@@ -301,9 +373,8 @@ needs_random :: proc(state: ^u32) -> u32 {
 
 // needs_init gives a new person his starting needs (0x45a058): a baby 1500
 // food and 4000 sleep, anyone else 3000 + rand%8000 and 8000 + rand%2000;
-// conversation and religion full. The characteristics belong to the job
-// system; whether scripted people get the 6 random points of 0x416450 is not
-// known (spec 1.2), so the needs roll none.
+// conversation and religion full; the shopping cycle at rand % 6 (P+0x13a).
+// The characteristics belong to the job system (needs_roll_characteristics).
 needs_init :: proc(config: ^Needs_Config, p: Needs_Profile, seed: ^u32) -> Settler_Needs {
 	n := Settler_Needs{tracked = true}
 	if profile_baby(p) {
@@ -315,7 +386,28 @@ needs_init :: proc(config: ^Needs_Config, p: Needs_Profile, seed: ^u32) -> Settl
 	n.food = clamp(n.food, 0, config.need_max)
 	n.sleep = clamp(n.sleep, 0, config.need_max)
 	for &value in n.social { value = config.social_start }
+	if seed != nil { n.shopping = int(needs_random(seed) % NEEDS_SHOPPING_CYCLE) }
 	return n
+}
+
+// The equipment step's cycle (P+0x13a mod 6): even steps look at wooden tool,
+// iron tool, shoes (0x45acd1).
+NEEDS_SHOPPING_CYCLE :: 6
+NEEDS_SHOPPING_ITEMS :: [3]Gear{.Wooden_Tool, .Iron_Tool, .Shoes}
+// The six random characteristic points every new human record gets (0x416450:
+// six times rand & 3, each +1 up to the cap 10, 0x416eaa) [V; O: every
+// scripted player-0 settler of Bone Valley summed to 6].
+NEEDS_CHARACTERISTIC_POINTS :: 6
+
+// needs_roll_characteristics is 0x416450's roll for a new human, scripted or
+// born.
+needs_roll_characteristics :: proc(seed: ^u32) -> [Characteristic]int {
+	c: [Characteristic]int
+	for _ in 0 ..< NEEDS_CHARACTERISTIC_POINTS {
+		which := Characteristic(needs_random(seed) & 3)
+		if c[which] < CHARACTERISTIC_MAX { c[which] += 1 }
+	}
+	return c
 }
 
 needs_add_food :: proc(config: ^Needs_Config, n: ^Settler_Needs, amount: int) {
@@ -453,16 +545,18 @@ needs_sleep_outdoors :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_
 
 // Home_Visit is what a stay inside the home finds (task 35).
 Home_Visit :: struct {
-	furniture:   bool,
-	fire_lit:    bool,
-	spouse_home: bool,
+	furniture: bool,
+	fire_lit:  bool,
+	// He is married (0x4124b5: H+0xc != -1), wherever the spouse is.
+	married:   bool,
 }
 
 // needs_home_visit is task 35 in the home (0x457e48): a meal if food < 7000
 // and the pantry has a unit (0x457ea7), sleep +5000 and +5000 more with
-// furniture, conversation full when the spouse is home (0x4124b5), religion
-// full when the home fire burns (0x457f42). It returns whether he ate; the
-// caller takes the unit from the pantry.
+// furniture, conversation full when he is married (0x4124b5), religion full
+// when the home fire burns (0x457f42). It returns whether he ate; the caller
+// takes the unit from the pantry. A home meal (task 23) is one unit and then
+// this whole visit (0x457915).
 needs_home_visit :: proc(config: ^Needs_Config, n: ^Settler_Needs, visit: Home_Visit, pantry_units: int) -> (ate: bool) {
 	if n.food < config.home_meal_below && pantry_units > 0 {
 		needs_eat(config, n, true)
@@ -470,7 +564,7 @@ needs_home_visit :: proc(config: ^Needs_Config, n: ^Settler_Needs, visit: Home_V
 	}
 	needs_add_sleep(config, n, config.home_sleep)
 	if visit.furniture { needs_add_sleep(config, n, config.furniture_sleep) }
-	if visit.spouse_home { needs_add_social(config, n, .Conversation, config.home_conversation) }
+	if visit.married { needs_add_social(config, n, .Conversation, config.home_conversation) }
 	if visit.fire_lit { needs_add_social(config, n, .Religion, config.home_religion) }
 	return
 }
@@ -481,10 +575,76 @@ needs_arrive_home :: proc(config: ^Needs_Config, n: ^Settler_Needs, married: boo
 	if married { needs_add_social(config, n, .Conversation, config.home_conversation) }
 }
 
-// needs_talk is one talk's event 130: +20 (0x45b441); the partner gets the
-// same through his own call (0x45b6b3).
+// needs_talk is one event 130 of the talk animation: +20 (0x45b441). A full
+// talk fires every event-130 frame of the speaker's social_speak (7 for a
+// woman, 10 for a man, 12 facing E [D]); the partner gets the same at each
+// event unless he is a child or a baby (0x45b6b3).
 needs_talk :: proc(config: ^Needs_Config, n: ^Settler_Needs) {
 	needs_add_social(config, n, .Conversation, config.talk_gain)
+}
+
+// needs_talk_partner_gains: the partner of a talk event gains too unless he is
+// a child or a baby (0x45b6b3).
+needs_talk_partner_gains :: proc(p: Needs_Profile) -> bool {
+	return profile_human(p) && !profile_child(p) && !profile_baby(p)
+}
+
+// needs_court is 0x416c12 at a talk event whose partner is of the other sex and
+// unmarried: an unmarried talker who does not yet want to marry gains +300
+// affection for a known acquaintance, or takes a free slot at 300 for a new
+// one (all 4 full: nothing). At 9000 he wants to marry, the partner moves to
+// slot 0 and message 5 goes out: it returns true then.
+needs_court :: proc(config: ^Needs_Config, n: ^Settler_Needs, married: bool, partner: int) -> (wants_now: bool) {
+	if married || n.wants_to_marry { return false }
+	slot, free := -1, -1
+	for a, i in n.acquaintances {
+		if a.used && a.settler == partner { slot = i }
+		if !a.used && free < 0 { free = i }
+	}
+	if slot >= 0 {
+		n.acquaintances[slot].affection += config.affection_per_event
+	} else if free >= 0 {
+		n.acquaintances[free] = Acquaintance{used = true, settler = partner, affection = config.affection_per_event}
+		slot = free
+	} else {
+		return false
+	}
+	if n.acquaintances[slot].affection < config.affection_marry_at { return false }
+	n.wants_to_marry = true
+	n.acquaintances[0], n.acquaintances[slot] = n.acquaintances[slot], n.acquaintances[0]
+	return true
+}
+
+// needs_affection_tick is 0x416bca for an unmarried human at the needs tick:
+// every acquaintance below 9000 loses 1, and is forgotten at 0.
+needs_affection_tick :: proc(config: ^Needs_Config, n: ^Settler_Needs) {
+	for &a in n.acquaintances {
+		if !a.used || a.affection >= config.affection_marry_at { continue }
+		a.affection -= config.affection_decay
+		if a.affection <= 0 { a = {} }
+	}
+}
+
+// needs_favourite is 0x416cca: the chosen one when he wants to marry, else the
+// acquaintance with the highest affection; false for none.
+needs_favourite :: proc(n: ^Settler_Needs) -> (settler: int, ok: bool) {
+	if n.wants_to_marry && n.acquaintances[0].used { return n.acquaintances[0].settler, true }
+	best := -1
+	for a, i in n.acquaintances {
+		if a.used && (best < 0 || a.affection > n.acquaintances[best].affection) { best = i }
+	}
+	if best < 0 { return -1, false }
+	return n.acquaintances[best].settler, true
+}
+
+// needs_forget drops a settler from the acquaintances (he died, 0x411203); a
+// "wants to marry" for him ends with him.
+needs_forget :: proc(n: ^Settler_Needs, settler: int) {
+	for &a, i in n.acquaintances {
+		if !a.used || a.settler != settler { continue }
+		if i == 0 && n.wants_to_marry { n.wants_to_marry = false; n.marry_noted = false }
+		a = {}
+	}
 }
 
 // needs_pray is one prayer: three events, each adding the site's
@@ -522,25 +682,17 @@ needs_social_choice :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_P
 // Work_Gate is what conversation and religion allow a working man at a task
 // boundary (spec section 0, R6).
 Work_Gate :: enum u8 {
-	// He works.
+	// He works: a man between his Motivate and 60 works too; the below-60
+	// check runs only after a failed errand (needs_failed_errand).
 	Work,
-	// Below 60: he first goes to talk or pray, then works.
-	Social_First,
 	// Below his level's Motivate (20): he does not start work but goes to talk
 	// or pray (0x45ac43).
 	Blocked,
 }
 
 needs_work_gate :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profile) -> (gate: Work_Gate, need: Social_Need) {
-	if !needs_social_met(config, n, p) {
-		need, _ = needs_social_choice(config, n, p)
-		return .Blocked, need
-	}
-	// A man's unused need is frozen at its start value, so only a need his
-	// level uses can fall below 60 here.
-	go: bool
-	need, go = needs_social_choice(config, n, p)
-	if go && !profile_soldier(p) { return .Social_First, need }
+	need, _ = needs_social_choice(config, n, p)
+	if !needs_social_met(config, n, p) { return .Blocked, need }
 	return .Work, need
 }
 
@@ -550,62 +702,124 @@ Need_Errand :: enum u8 {
 	Sleep,
 	Talk,
 	Pray,
+	// Task 36 (a woman's housework).
 	Housekeep,
+	// Task 20: fetch a tool or shoes.
+	Equip,
 	Work,
+	// Task 1, Waiting.
 	Idle,
+	// Task 34, Search_Free_Position: out of a house onto a free cell.
+	Step_Out,
 }
 
 Need_Decision :: struct {
-	errand:     Need_Errand,
-	// Message 0, "hungry": food below 1000 (0x45aa2a), or a controlled type
-	// still below 2500 after his beer.
-	hungry:     bool,
-	beer_drunk: int,
+	errand:      Need_Errand,
+	// Message 0, "hungry": an adult below 1000 (0x45aa2a, 0x412099), or a
+	// controlled type still below 2500 after his beer.
+	hungry:      bool,
+	beer_drunk:  int,
+	// The item an Equip errand fetches.
+	gear:        Gear,
+	// Message 5, "wants to marry", which a man re-sends at each decision.
+	wants_marry: bool,
+}
+
+@(private = "file")
+social_errand :: proc(need: Social_Need, go: bool) -> Need_Errand {
+	if !go { return .Idle }
+	return need == .Religion ? .Pray : .Talk
 }
 
 // needs_decide is the idle decision's needs part (0x45a4e4, spec section 3)
-// for a person with an empty task stack, in the original's order. A
-// controlled type drinks his beer here and falls through.
-needs_decide :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profile, has_workplace: bool) -> Need_Decision {
+// for a person with an empty task stack, run after every successful errand,
+// in the original's order. A controlled type drinks his beer here and falls
+// through; he never gets a social check. A woman always keeps house (task 36,
+// 0x45ab01: her Motivate is 0 0). A man below a Motivate goes to talk or pray
+// and does not work; otherwise the equipment step (`offer`: the items his
+// tribe has in stock and his Equipment mask allows, shoes always), then work,
+// else the social check. Message 5 goes out for a man who wants to marry.
+needs_decide :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profile, has_workplace: bool, offer: bit_set[Gear; u8] = {}) -> Need_Decision {
 	d: Need_Decision
+	adult := !profile_child(p) && !profile_baby(p)
 	if n.food < config.eat_below {
 		if p.controlled {
 			d.beer_drunk = needs_beer(config, n)
 			d.hungry = n.food < config.eat_below
 		} else if !profile_baby(p) {
 			d.errand = .Eat
-			d.hungry = n.food < config.hungry_below
+			d.hungry = adult && n.food < config.hungry_below
 			return d
 		}
 	}
 	if profile_baby(p) { return d }
 	if n.sleep < config.sleep_below { d.errand = .Sleep; return d }
 	if profile_child(p) { return d }
-	social_errand :: proc(need: Social_Need, go: bool) -> Need_Errand {
-		if !go { return .Idle }
-		return need == .Religion ? .Pray : .Talk
-	}
-	if profile_female(p) {
-		if needs_social_met(config, n, p) { d.errand = .Housekeep; return d }
-		d.errand = social_errand(needs_social_choice(config, n, p))
+	if p.controlled {
+		d.errand = has_workplace ? .Work : .Idle
 		return d
 	}
+	if profile_female(p) { d.errand = .Housekeep; return d }
+	d.wants_marry = n.wants_to_marry
 	if !needs_social_met(config, n, p) {
 		d.errand = social_errand(needs_social_choice(config, n, p))
 		return d
+	}
+	k := n.shopping % NEEDS_SHOPPING_CYCLE
+	n.shopping = (n.shopping + 1) % 256
+	if k % 2 == 0 {
+		items := NEEDS_SHOPPING_ITEMS
+		gear := items[k / 2]
+		if gear not_in n.gear && gear in offer { d.errand, d.gear = .Equip, gear; return d }
 	}
 	if has_workplace { d.errand = .Work; return d }
 	d.errand = social_errand(needs_social_choice(config, n, p))
 	return d
 }
 
-// needs_after_task is the busy branch when a task has ended (0x45a5cd): the
-// social check, excluding a need whose task just failed; soldiers skip it.
-needs_after_task :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profile, failed: Maybe(Social_Need) = nil) -> Need_Errand {
-	if profile_soldier(p) || profile_child(p) || profile_baby(p) { return .None }
-	need, go := needs_social_choice(config, n, p, failed)
-	if !go { return .None }
-	return need == .Religion ? .Pray : .Talk
+// Failed_Action is what the failed-root-task handler does (0x45a52e).
+Failed_Action :: struct {
+	// Talk, Pray, Step_Out or Idle (Waiting).
+	errand: Need_Errand,
+	// Message 0 after a failed meal (not for a baby).
+	hungry: bool,
+}
+
+// needs_failed_errand is the switch on the failed command P+0x100, which runs
+// only when a root errand failed, in the same tick (0x45a50e..0x45a632):
+// - work failed: inside a building step out (task 34), else the default;
+// - sleep failed: Waiting;
+// - eat failed: message 0 below 1000 (not a baby), then Waiting;
+// - talk or pray failed: the social check without that need (whose default
+//   index 0 still lets a level 2/3 man talk again), else Waiting;
+// - housekeeping failed: inside step out; else the social check; else 1 in 4
+//   (rand & 3 == 0) a talk whatever the conversation; else Waiting;
+// - anything else: the social check (not for a soldier), else Waiting.
+// `roll` stands for the original's rand().
+needs_failed_errand :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profile, failed: Need_Errand, inside: bool, roll: u32) -> Failed_Action {
+	a := Failed_Action{errand = .Idle}
+	social :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profile, exclude: Maybe(Social_Need) = nil) -> Need_Errand {
+		return social_errand(needs_social_choice(config, n, p, exclude))
+	}
+	#partial switch failed {
+	case .Sleep:
+	case .Eat:
+		a.hungry = !profile_baby(p) && n.food < config.hungry_below
+	case .Talk:
+		a.errand = social(config, n, p, Social_Need.Conversation)
+	case .Pray:
+		a.errand = social(config, n, p, Social_Need.Religion)
+	case .Housekeep:
+		if inside { a.errand = .Step_Out; break }
+		a.errand = social(config, n, p)
+		if a.errand == .Idle && config.random_talk_one_in > 0 && roll % u32(config.random_talk_one_in) == 0 { a.errand = .Talk }
+	case .Work:
+		if inside { a.errand = .Step_Out; break }
+		fallthrough
+	case:
+		if !profile_soldier(p) { a.errand = social(config, n, p) }
+	}
+	return a
 }
 
 // needs_gear_pickup equips a tool, shoes or beer: a tool or shoes start at 200
@@ -671,8 +885,9 @@ pantry_units_for :: proc(config: ^Needs_Config, comfort: ^House_Comfort, food: i
 }
 
 // needs_row_bonus is the window's bonus byte for a need row (0x45beec, R17).
-// The conversation row reads stamina, as the original does (0x45bfd5).
-needs_row_bonus :: proc(n: ^Settler_Needs, p: Needs_Profile, c: [Characteristic]int, row: int, has_home: bool, comfort: House_Comfort, spouse_home: bool) -> int {
+// The conversation row reads stamina, as the original does (0x45bfd5); it is
+// 100 for a married man with a home (0x4124b5: married, wherever the spouse).
+needs_row_bonus :: proc(n: ^Settler_Needs, p: Needs_Profile, c: [Characteristic]int, row: int, has_home: bool, comfort: House_Comfort, married: bool) -> int {
 	v := 0
 	shoes := .Shoes in n.gear
 	jd, ch := 0, 0
@@ -684,7 +899,7 @@ needs_row_bonus :: proc(n: ^Settler_Needs, p: Needs_Profile, c: [Characteristic]
 		v = (shoes ? 40 : 0) + (has_home ? 30 : 0) + (has_home && comfort.items[.Furniture] > 0 ? 30 : 0)
 		jd, ch = p.level.condition, c[.Stamina]
 	case 2:
-		v = spouse_home ? 100 : 0
+		v = married && has_home ? 100 : 0
 		jd, ch = social_motivate(p, .Conversation), c[.Stamina]
 	case 3:
 		v = has_home && comfort.fire_lit ? 100 : 0

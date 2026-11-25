@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:path/filepath"
 import "core:time"
@@ -28,6 +29,10 @@ Viewer_Combat :: struct {
 	posed:          [dynamic]bool,
 	creature_types: [dynamic]int,
 	shown_jobs:     [dynamic]int,
+	// Per settler: his walk type's wait animations, and when his hungry message
+	// last went out (sim seconds, -1 never).
+	waits:          [dynamic]Combat_Waits,
+	hungry_at:      [dynamic]f64,
 	// The file's last modification time, and when it was last looked at.
 	config_time:    time.Time,
 	config_checked: f64,
@@ -91,6 +96,13 @@ viewer_combat_refresh_settlers :: proc(viewer: ^Viewer) {
 		body.attack, body.defence, body.reach, body.guard = 0, 0, 1, 0
 		body.flags = 0
 		if job_type, known := job_type_for(&session.book, settler.jobs.job); known { body.flags = job_type.flags }
+		combat.waits[i] = {}
+		body.waits = &combat.waits[i]
+		if draw := settler_draw_index(viewer, i); draw >= 0 {
+			if walk, walk_found := find_walk_type(&view.walks, view.mission_creature_draws[draw].walk_type); walk_found {
+				combat.waits[i] = combat_resolve_waits(walk, &view.animations)
+			}
+		}
 		type_index, found := mission_creature_type_index(&view.creature_set, settler.jobs.job)
 		combat.creature_types[i] = found ? type_index : -1
 		if !found { continue }
@@ -121,6 +133,9 @@ begin_viewer_combat :: proc(viewer: ^Viewer) {
 	combat.posed = make([dynamic]bool, count)
 	combat.creature_types = make([dynamic]int, count)
 	combat.shown_jobs = make([dynamic]int, count)
+	combat.waits = make([dynamic]Combat_Waits, count)
+	combat.hungry_at = make([dynamic]f64, count)
+	for &at in combat.hungry_at { at = -1 }
 	for &body in combat.bodies { body = Combat_Body{unit = -1, heading = -1} }
 	viewer_combat_resolve(viewer)
 	viewer_combat_fill_bodies(viewer)
@@ -150,6 +165,8 @@ end_viewer_combat :: proc(viewer: ^Viewer) {
 	delete(combat.posed)
 	delete(combat.creature_types)
 	delete(combat.shown_jobs)
+	delete(combat.waits)
+	delete(combat.hungry_at)
 	if combat.has_config { destroy_combat_config(&combat.config) }
 	reloads := combat.reloads
 	combat^ = Viewer_Combat{reloads = reloads}
@@ -218,6 +235,22 @@ viewer_order_attack :: proc(viewer: ^Viewer, attacker, target: int) -> bool {
 	return true
 }
 
+// viewer_right_click_settler is what a right-click on one of the session's
+// settlers does with the current selection (combat_right_click): Select for
+// the local player's own, Attack when the selected soldier took the order,
+// Nothing otherwise. Without combat, only his own are selected.
+viewer_right_click_settler :: proc(viewer: ^Viewer, target: int) -> Combat_Click {
+	jobs := &viewer.jobs
+	combat := &jobs.combat
+	if target < 0 || target >= len(jobs.session.settlers) { return .Nothing }
+	if !combat.active { return jobs.session.settlers[target].player == LOCAL_PLAYER ? .Select : .Nothing }
+	viewer_combat_refresh_settlers(viewer)
+	viewer_combat_fill_bodies(viewer)
+	click := combat_right_click(&combat.state, &combat.config, combat.bodies[:], LOCAL_PLAYER, viewer_selected_settler(viewer), target)
+	if click == .Attack && !viewer_order_attack(viewer, viewer_selected_settler(viewer), target) { return .Nothing }
+	return click
+}
+
 // viewer_combat_fill_bodies reads every settler's cell and motion: the walker's
 // nearer cell, or the draw's while a walk order moves him.
 @(private = "file")
@@ -236,8 +269,15 @@ viewer_combat_fill_bodies :: proc(viewer: ^Viewer) {
 			continue
 		}
 		draw := &view.mission_creature_draws[draw_index]
+		entry := &viewer.jobs.session.settlers[i]
 		body.ordered = viewer.move.active && viewer.move.draw_index == draw_index
-		body.hidden = walker.hidden || draw.hidden || walker.dead || viewer.jobs.session.settlers[i].dead
+		body.hidden = walker.hidden || draw.hidden || walker.dead || entry.dead
+		body.workplace = entry.workplace >= 0
+		body.errand = walker.task.need != .None
+		body.asleep = walker.task.need == .Sleep
+		body.walk_failed = walker.path_failed
+		// A soldier in the idle cycle takes his decisions from combat's selector.
+		walker.combat_idle = combat.config.rules.idle_engage && body.unit >= 0 && body.flags & MASTER_TYPE_SOLDIER != 0 && !body.workplace
 		if body.ordered {
 			body.x, body.y = draw.x, draw.y
 			body.moving = true
@@ -254,12 +294,60 @@ viewer_combat_fill_bodies :: proc(viewer: ^Viewer) {
 	}
 }
 
+// viewer_combat_bind gives the rules the session's walk grid and the needs
+// the selector consults.
+@(private = "file")
+viewer_combat_bind :: proc(viewer: ^Viewer) {
+	combat := &viewer.jobs.combat
+	combat.state.grid = viewer.jobs.economy.active ? &viewer.jobs.economy.economy.grid : nil
+	combat.state.hooks = Combat_Hooks{user = viewer, feed = viewer_combat_feed, sleep = viewer_combat_sleep}
+}
+
+// viewer_combat_feed is the selector's food step for a soldier (findings 1):
+// below the eating line he drinks his beer (0x45a950); still below it, the
+// hungry message, at most once per hungry_message_seconds. Soldiers never
+// fetch food.
+@(private = "file")
+viewer_combat_feed :: proc(user: rawptr, settler: int) {
+	viewer := (^Viewer)(user)
+	combat := &viewer.jobs.combat
+	economy := &viewer.jobs.economy.economy
+	entry := &viewer.jobs.session.settlers[settler]
+	needs := &economy.needs
+	if !needs.active || entry.dead || !entry.needs.tracked || entry.needs.food >= needs.config.eat_below { return }
+	needs_beer(&needs.config, &entry.needs)
+	if entry.needs.food >= needs.config.eat_below { return }
+	last := combat.hungry_at[settler]
+	if last >= 0 && combat.state.seconds - last < combat.config.rules.hungry_message_seconds { return }
+	combat.hungry_at[settler] = combat.state.seconds
+	if entry.player == LOCAL_PLAYER { job_notice(&viewer.jobs, "%s is hungry", job_name(&viewer.jobs, entry.jobs.job)) }
+}
+
+// viewer_combat_sleep is the selector's rest step: below the sleep line the
+// needs' Sleep (task 24) starts: a soldier (WalkOn 256) naps on a free spot
+// near him, his own cell if free (needs_world.odin, economy_needs.odin).
+@(private = "file")
+viewer_combat_sleep :: proc(user: rawptr, settler: int) -> bool {
+	viewer := (^Viewer)(user)
+	economy := &viewer.jobs.economy.economy
+	entry := &viewer.jobs.session.settlers[settler]
+	needs := &economy.needs
+	if !needs.active || entry.dead || !entry.needs.tracked || entry.needs.sleep >= needs.config.sleep_below { return false }
+	index := economy.walker_of_settler[settler]
+	if index < 0 { return false }
+	walker := &economy.pool.walkers[index]
+	walker.fighting = false
+	task_need_start(economy, &viewer.jobs.session, index, .Sleep)
+	return walker.task.need == .Sleep
+}
+
 // viewer_combat_sim_step runs combat for one sim step, after the economy.
 viewer_combat_sim_step :: proc(viewer: ^Viewer) {
 	combat := &viewer.jobs.combat
 	if !combat.active { return }
 	viewer_combat_refresh_settlers(viewer)
 	viewer_combat_fill_bodies(viewer)
+	viewer_combat_bind(viewer)
 	combat_step(&combat.state, &combat.config, combat.attacks[:], combat.bodies[:], SIM_STEP)
 	economy := &viewer.jobs.economy.economy
 	pool := &economy.pool
@@ -270,7 +358,14 @@ viewer_combat_sim_step :: proc(viewer: ^Viewer) {
 		switch order.kind {
 		case .Walk:
 			walker.fighting = true
-			walker_send_within(pool, index, order.x, order.y, order.within)
+			if order.within > 0 {
+				walker_send_within(pool, index, order.x, order.y, order.within)
+			} else {
+				walker_send(pool, index, Path_Goal{x = order.x, y = order.y})
+			}
+		case .Wake:
+			// The needs' errand ends where he stands, without its gain.
+			if walker.task.need != .None { task_need_stop(economy, &viewer.jobs.session, index) }
 		case .Stop:
 			walker.fighting = false
 			// He finishes the step he is in and stands.
@@ -290,7 +385,7 @@ viewer_combat_sim_step :: proc(viewer: ^Viewer) {
 		}
 	}
 	for &fighter, i in combat.state.fighters {
-		if fighter.task == .None && !fighter.dead {
+		if fighter.task == .None && !fighter.walking && !fighter.dead {
 			if walker := viewer_combat_walker(viewer, i); walker != nil && walker.fighting && walker.motion == .Standing { walker.fighting = false }
 		}
 		viewer_combat_pose(viewer, i)
@@ -310,8 +405,12 @@ viewer_combat_pose :: proc(viewer: ^Viewer, settler: int) {
 	view := &viewer.map_view
 	draw := &view.mission_creature_draws[draw_index]
 	body := &combat.bodies[settler]
-	posing := !fighter.dead && fighter.task == .Attack && fighter.phase != .Approach && walker.motion == .Standing && !body.ordered && body.unit >= 0
-	if !posing {
+	standing := !fighter.dead && walker.motion == .Standing && !body.ordered && !body.hidden && body.unit >= 0
+	attacking := standing && fighter.task == .Attack && fighter.phase != .Approach
+	// The idle cycle owns his pose while he stands: the wait animation, its turn,
+	// and between waits the last frame shown (the original keeps it).
+	idling := standing && fighter.task == .None && (fighter.idle == .Wait || fighter.idle == .Brain)
+	if !attacking && !idling {
 		if combat.posed[settler] && walker.motion == .Standing && !body.ordered {
 			if walk := walk_animations(viewer, draw.walk_type); walk.ok && walk.stand >= 0 {
 				stand := &view.animations.animations[walk.stand]
@@ -322,18 +421,42 @@ viewer_combat_pose :: proc(viewer: ^Viewer, settler: int) {
 		combat.posed[settler] = false
 		return
 	}
-	attack := &combat.attacks[body.unit]
 	draw.offset_x, draw.offset_y = 0, 0
 	draw.interpolate = false
 	combat.posed[settler] = true
-	switch fighter.phase {
-	case .Approach:
-	case .Turn:
-		if walk := walk_animations(viewer, draw.walk_type); walk.ok && fighter.facing >= 0 && walk.walk[fighter.facing] >= 0 {
-			entry := &view.animations.animations[walk.walk[fighter.facing]]
-			draw.animation = walk.walk[fighter.facing]
-			draw.frame = entry.bob_offset + entry.bobs[0]
+	// While a turn has taken no step the old pose holds; each step shows walk
+	// frame 0 of the new direction (0x4140c2).
+	turn_pose :: proc(viewer: ^Viewer, draw: ^Mission_Creature_Draw, fighter: ^Combat_Fighter) {
+		if fighter.turn_done == 0 { return }
+		walk := walk_animations(viewer, draw.walk_type)
+		if !walk.ok || fighter.facing < 0 || walk.walk[fighter.facing] < 0 { return }
+		entry := &viewer.map_view.animations.animations[walk.walk[fighter.facing]]
+		draw.animation = walk.walk[fighter.facing]
+		draw.frame = entry.bob_offset + entry.bobs[0]
+	}
+	if idling {
+		if fighter.idle != .Wait { return }
+		if fighter.wait_elapsed + COMBAT_EPSILON < original_ticks_to_seconds(f64(fighter.wait_turn_ticks)) {
+			turn_pose(viewer, draw, fighter)
+			return
 		}
+		waits := &combat.waits[settler]
+		if fighter.wait_set < 0 || fighter.wait_set >= waits.count { return }
+		wait := &waits.sets[fighter.wait_set]
+		if wait.animation < 0 || wait.frames <= 0 { return }
+		entry := &view.animations.animations[wait.animation]
+		frame_seconds := f64(max(wait.ticks_per_frame, 1)) * ORIGINAL_TICK_SECONDS
+		played := max(int(math.floor(fighter.wait_anim / frame_seconds + COMBAT_EPSILON)), 0)
+		frame := wait.loops ? played % wait.frames : min(played, wait.frames - 1)
+		draw.animation = wait.animation
+		draw.frame = entry.bob_offset + entry.bobs[frame % len(entry.bobs)]
+		return
+	}
+	attack := &combat.attacks[body.unit]
+	switch fighter.phase {
+	case .Approach, .Ready:
+	case .Turn:
+		turn_pose(viewer, draw, fighter)
 	case .Swing, .Pause:
 		elapsed := fighter.phase == .Swing ? fighter.elapsed : attack.swing_seconds
 		draw.animation, draw.frame = combat_attack_bob(attack, fighter.facing, elapsed)
@@ -347,16 +470,10 @@ viewer_combat_pose :: proc(viewer: ^Viewer, settler: int) {
 viewer_combat_kill :: proc(viewer: ^Viewer, settler: int) {
 	jobs := &viewer.jobs
 	economy := &jobs.economy.economy
+	// The one death path (wounds or starvation): the session's links and the
+	// walker (job_session_kill, economy_release_dead_walker; both idempotent).
 	job_session_kill(&jobs.session, settler)
-	if index := economy.walker_of_settler[settler]; index >= 0 {
-		task_release(economy, index)
-		walker_stop(&economy.pool, index)
-		walker := &economy.pool.walkers[index]
-		walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1}
-		for &u in walker.task.unreachable { u = -1 }
-		walker.fighting = false
-		walker.dead = true
-	}
+	economy_release_dead_walker(economy, economy.walker_of_settler[settler])
 	draw := viewer_combat_draw(viewer, settler)
 	if draw < 0 { return }
 	if viewer.move.active && viewer.move.draw_index == draw { viewer_halt_move(viewer) }
@@ -449,6 +566,16 @@ smoke_combat :: proc(viewer: ^Viewer, capture: string) -> bool {
 	fmt.printfln("SMOKE GAME combat right-click ordered the attack on settler %d", target)
 	attacker_unit := combat.bodies[attacker].unit
 	attack := &combat.attacks[attacker_unit]
+	// His idle waits come from the game's walk and animation data: the
+	// swordsman's two play-once sets with their Event 140 frames.
+	waits := &combat.waits[attacker]
+	waits_ok := waits.count == 2
+	for &wait in waits.sets[:waits.count] {
+		waits_ok = waits_ok && !wait.loops && wait.start_direction == 1 && wait.check_count >= 2
+		fmt.printfln("SMOKE GAME combat wait %s frames=%d loops=%v start=%d end=%d event140=%v",
+			viewer.map_view.animations.animations[wait.animation].name, wait.frames, wait.loops, wait.start_direction, wait.end_direction, wait.checks[:wait.check_count])
+	}
+	if !waits_ok { fmt.eprintfln("SMOKE GAME combat: the swordsman's wait animations did not resolve (%d sets)", waits.count); return false }
 	cycle := attack.swing_seconds + attack.pause_seconds
 	impact := combat_impact_seconds(attack, 0)
 	fmt.printfln("SMOKE GAME combat map=%s attacker=%d (player %d, %s) at %d,%d target=%d (player %d) at %d,%d hostile=%v/%v %s",
@@ -475,6 +602,12 @@ smoke_combat :: proc(viewer: ^Viewer, capture: string) -> bool {
 				blows += 1
 			}
 			if event.kind == .Hit && event.attacker == target { append(&answer_lives, event.life) }
+			if event.kind == .Hit && event.victim == attacker {
+				fmt.printfln("SMOKE GAME combat answer by settler %d (player %d) at %.3f s life %d", event.attacker, session.settlers[event.attacker].player, event.seconds - first_swing, event.life)
+			}
+			if (event.kind == .Pursue || event.kind == .Engage) && event.attacker != attacker && first_swing >= 0 && session.settlers[event.attacker].player != LOCAL_PLAYER {
+				fmt.printfln("SMOKE GAME combat %v by settler %d at %.3f s", event.kind, event.attacker, event.seconds - first_swing)
+			}
 			if event.kind == .Miss && event.attacker == attacker { fmt.printfln("SMOKE GAME combat miss at %.3f s", event.seconds - first_swing) }
 			if event.kind == .Death { died = event.victim }
 		}

@@ -51,31 +51,33 @@ When a value is settled: put the measured number in its place, change its tag to
 
 | Value | Guess | Where | Settle by |
 |---|---|---|---|
-| Rest between two swings of an ordered attack (the original's task 43 revalidation, about 2 brain ticks plus a turn) | 0.33 s [A: coordinator's choice; original swing period unknown] | `ATTACK_RECOVER_SECONDS`, combat_config.odin; `pause_seconds` per unit, config/combat.yaml | Probe (SPEC 7 Q1): two swordsmen fighting; count ticks between consecutive entries of attack frame 9 in the creature log; pause = period - 11 ticks |
+| Rest between two swings of an ordered attack (the original's task 43 revalidation; findings 1 infers anim + 2 brain ticks plus a turn) | 0.33 s [A: coordinator's choice; original swing period unknown] | `ATTACK_RECOVER_SECONDS`, combat_config.odin; `pause_seconds` per unit, config/combat.yaml | Probe (SPEC 7 Q1): two swordsmen fighting; count ticks between consecutive entries of attack frame 9 in the creature log; pause = period - 11 ticks |
 | Swing length: one frame per tick (Speed 12) | 11 x 0.083 = 0.913 s swordsman, 9 frames spearman, 26 archer [A: coordinator's choice] | `ATTACK_FRAME_SECONDS`; `swing_seconds` per unit | Same log: ticks from attack frame 0 to the animation's end (SPEC 6.1 reads it as one tick per frame) |
 | Impact frame for a set without a blow Event | frame 9 | `ATTACK_IMPACT_FRAME` (the shipped sets all have their Event, read [D]) | None needed while every set has its Event |
-| How often an idle soldier looks for an enemy (event 140 on wait frames 6, 14, 23 after a turn back to SE) | every 0.498 s (6 ticks), no turn | `idle_check_seconds`, config/combat.yaml | Probe (SPEC 7 Q3): log an idle swordsman's animation and frame for 30 s with an enemy walking into reach |
-| Delay before a Soldier_Guard strikes again (pop, Waiting, turn to SE, wait frame 6) | 0.498 s after the swing ends | `idle_check_seconds` | Same log during a guard duel: ticks between the end of one strike and the next frame 0 |
+| Ticks per task state in the idle cycle (findings 1 infers S+72 pop, S+73 selector, S+74 Guard, S+77 next wait; the Guard swing period anim + 3 ticks) | 1 tick per state: Guard 2 ticks after a wait or a strike ends, the next wait 3 ticks after a failed Guard, a Guard swing 1 tick after its face | `engage.state_ticks`, config/combat.yaml | Probe: log a lone idle swordsman's animation and frame per tick for 20 s (wait start to wait start = 77 ticks?), then a guard duel: ticks from the end of one Guard swing to the next frame 0 (3?) |
+| Unit of the free-cell search limit 0x3c (0x455067) | 60 rings | `engage.free_cell_rings` | Disassembly of 0x455067's loop, or a probe: crowd soldiers on one cell and log how far the last one walks |
 | Starting attitude between player 0 and players the mission gives no SetDiplomacy | 30 (hostile) | `hostility.local_vs_computer` | Probe (SPEC 7 Q5): `peek` rel[a][b] at [P(a)+0x194+4b] at mission start in a mission whose AI lacks SetDiplomacy |
-| Facing of a soldier that has not walked yet | unknown, so his first swing starts unturned | `Combat_Fighter.facing` = -1, combat.odin | Probe: read the map object's direction nibble (+0x1c) of placed soldiers at mission start |
+| Facing of a soldier that has not walked or waited yet | unknown, so his first swing starts unturned and his first wait snaps to its StartDirection | `Combat_Fighter.facing` = -1, combat.odin | Probe: read the map object's direction nibble (+0x1c) of placed soldiers at mission start |
 | Interval between new paths toward a moving target | 0.249 s | `chase.repath_seconds` | Probe: log a chasing soldier's path target each tick (follow mode 2) |
 
 ## Needs (docs/NEEDS.md)
 
-Probe recipes P0-P16 are in `r_needs/spec_needs.md` section 6; P0 (the probe's needs columns and
+Probe recipes P0-P16 are in `research/needs/spec_needs.md` section 6 (more in `research/needs/left_out_mechanics.md`); the combat recipes (SPEC 7 Qn) are in `research/combat/SPEC.md`; P0 (the probe's needs columns and
 `pokep`/`pokeh`) comes first.
 
 | Value | Guess | Where | Settle by |
 |---|---|---|---|
 | Home stay inside (task 35's wait(10), executor ticks or world ticks) | 10 world ticks = 0.83 s | `home_stay_seconds`, needs.odin; needs.yaml `durations.home_stay_seconds`; NEEDS.md | P3: ticks from the husband turning hidden to visible, and the ai+0x106 counter |
-| Talk length (social_speak 247 frames at Speed 6: 247 or 494 ticks) | 247 ticks = 20.5 s | `talk_seconds`, needs.odin; needs.yaml `durations.talk_seconds`; NEEDS.md | P7: animation frame per step during task 29 param 0 |
 | Beer units after a barracks kit-out (slot P+0x13e) | 200 | `beer_units`, needs.odin; needs.yaml `eating.beer_units`; NEEDS.md | P10: slot value after kit-out, and -n per refill |
 | Phase of the needs, gear and house clocks (does t % 180 fire at tick 0?) | first tick one full period after the start | `Needs_Clocks`, needs.odin; NEEDS.md "Clock" | P1: food/age steps against the world tick from mission start |
 | When growth applies (the tick that crosses the age, or the next idle decision) | the crossing tick | `needs_step`, needs_world.odin; NEEDS.md | P9: job change step against the age +1 step |
-| Walking cost on roads (roads are not modelled; every step is charged off road) | 20 a step | `needs_charge_walk`, needs_world.odin; NEEDS.md | P2: food per step on and off a road; then model roads |
 | Time to install furniture, crockery or oil at home (task 38 at the door) | the measured put-down, 5 ticks = 0.415 s | `housework_install_seconds`, needs.odin; needs.yaml `housekeeping.install_seconds`; NEEDS.md | P15: steps from the wife reaching her door to house+0x6c = 40 |
-| Pause before a housekeeper retries when task 36 found nothing to do | 2 s | `housework_retry_seconds`, needs.odin; needs.yaml `housekeeping.retry_seconds`; NEEDS.md | P6: steps between her failed task 36 and the next one |
+| Pause before a housekeeper retries while the needs are off (with them on, a failed task 36 runs the failed handler) | 2 s | `housework_retry_seconds`, needs.odin; needs.yaml `housekeeping.retry_seconds`; NEEDS.md | None needed while the game always runs the needs; remove the key if that stays so |
 | What happens to a good a housekeeper carries when her errand is cancelled | lost | `housework_cancel`, needs_housekeeping.odin; NEEDS.md | P15: kill or reassign a wife carrying oil and watch the stocks |
+| How far a nap, or stepping out of a house (task 34), looks for a free standing cell (0x45312b's limit) | 60 rings | `nap_spot_rings`, needs.odin; needs.yaml `sleeping.nap_spot_rings`; NEEDS.md | Disassemble 0x45312b's loop bound, or probe: fill the cells round a homeless napper and watch where he lies down |
+| Which creature value the needs' two search radii hold (CT+0x166: food, tools; CT+0x168: talk partners, shoes, a woman's items) | 0x166 = WalkRange, 0x168 = JobWalkRange | `Needs_Animation`, needs_world.odin; NEEDS.md | Disassemble the creature-type loader's writes to +0x166 / +0x168, or probe: a talk partner just inside 100 against just inside 150 cells |
+| When in its frame an animation event (talk event 130) fires | at the frame's start, f x 2 ticks into social_speak | `build_needs_animations`, needs_world.odin; NEEDS.md | Probe: the tick of each +20 conversation step against the talk's first tick |
+| Message 5 ("wants to marry") shown as a notice once per chosen partner, though the original re-sends it at each of his decisions | once | `announce_needs_events`, viewer_needs.odin; NEEDS.md | Watch the original's message list while an unmarried man wants to marry: does it repeat or merge? |
 
 ## Interface
 

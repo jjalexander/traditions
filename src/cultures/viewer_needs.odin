@@ -13,13 +13,25 @@ announce_needs_events :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
 	for event in ve.economy.needs.events {
 		if event.kind == .Fire_Out || event.kind == .Ate { continue }
+		if event.kind == .Eliminated {
+			// Message 0x1b; the engine has no loss screen for the local player.
+			if event.index == LOCAL_PLAYER { job_notice(jobs, "You have lost: none of your people are left") } else { job_notice(jobs, "Player %d has been eliminated", event.index + 1) }
+			continue
+		}
 		if event.index < 0 || event.index >= len(jobs.session.settlers) || jobs.session.settlers[event.index].player != LOCAL_PLAYER { continue }
+		entry := &jobs.session.settlers[event.index]
 		who, named := job_settler_name(jobs, event.index)
 		if !named { who = "A settler" }
 		#partial switch event.kind {
 		case .Hungry: job_notice(jobs, "%s is hungry", who)
 		case .Starved: job_notice(jobs, "%s has starved to death", who)
 		case .Grew: job_notice(jobs, "%s has grown up", who)
+		case .Wants_Marry:
+			// Message 5 repeats at each of his decisions; the notice shows once [A].
+			if !entry.needs.marry_noted {
+				entry.needs.marry_noted = true
+				job_notice(jobs, "%s wants to marry", who)
+			}
 		}
 	}
 }

@@ -317,26 +317,29 @@ viewer_takes_walk_order :: proc(viewer: ^Viewer) -> bool {
 
 // viewer_right_click handles a right-click (released where it was pressed): on
 // one of player 0's settlers it selects him and opens his ring at the mouse
-// (0x44c1f3); on an enemy it orders the selected soldier to attack; elsewhere
-// it sends the selection walking and closes the ring.
+// (0x44c1f3); on an enemy it orders the selected soldier to attack; on any
+// other creature it does nothing, never a walk (0x4324b5 -> 0x4328b9); on the
+// ground or a landscape object it sends the selection walking and closes the
+// ring.
 viewer_right_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_height: i32) {
 	jobs := &viewer.jobs
 	view_width, view_height := game_view_size(viewer)
 	layer := game_pointer_to_layer(pointer, int(window_width), int(window_height), view_width, view_height)
 	if jobs.active && !jobs.chart {
 		if picked, ok := mission_creature_at(&viewer.map_view, layer, &viewer.camera); ok {
-			if settler, found := job_session_settler_for_source(&jobs.session, viewer.map_view.mission_creature_draws[picked].source); found && jobs.session.settlers[settler].player == LOCAL_PLAYER {
+			// A creature that is not one of the session's settlers (an animal, a
+			// critter) takes no order either (the original only clicks).
+			settler, found := job_session_settler_for_source(&jobs.session, viewer.map_view.mission_creature_draws[picked].source)
+			if !found { return }
+			switch viewer_right_click_settler(viewer, settler) {
+			case .Select:
 				viewer_select_creature(viewer, picked)
 				if job_gui_ready(viewer) { open_settler_ring(jobs, settler, pointer) }
-				return
-			} else if found {
-				// On another player's creature, the selected soldier attacks
-				// (0x434eb2); a refused target takes the walk order below.
-				if selected := viewer_selected_settler(viewer); selected >= 0 && jobs.session.settlers[selected].player == LOCAL_PLAYER && viewer_order_attack(viewer, selected, settler) {
-					jobs.ring.open = false
-					return
-				}
+			case .Attack:
+				jobs.ring.open = false
+			case .Nothing:
 			}
+			return
 		}
 		// A child takes no Go to; a right-click on the ground deselects him instead
 		// (0x4324b5).

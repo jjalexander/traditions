@@ -4,6 +4,10 @@ package cultures
 // sequences. Landscape placements use the same timer, so they are not given an
 // independent cadence.
 ANIMATION_FRAME_SECONDS :: 0.071
+// AnimationType `Mode`: 0 loops, anything else plays once and holds the last
+// frame; 1 is the default when the line is absent (0x4019c5, 0x414b97).
+ANIMATION_MODE_LOOP :: 0
+ANIMATION_MODE_ONCE :: 1
 
 Animation_Error :: enum {
 	None,
@@ -129,8 +133,11 @@ build_animation :: proc(section: ^Definition_Section, allocator := context.alloc
 	if !ok {
 		return Animation{}, .Invalid_Value
 	}
+	// Without a Mode line an animation plays once and holds its last frame: the
+	// original's parser sets 1 before reading the section (0x4019c5); only a
+	// written `Mode 0` loops (stepper 0x414b97).
 	mode_text, has_mode := one_animation_value(section, "MODE")
-	animation.mode = 0
+	animation.mode = ANIMATION_MODE_ONCE
 	if has_mode {
 		animation.mode, ok = definition_integer(mode_text)
 		if !ok {

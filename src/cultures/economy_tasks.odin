@@ -110,6 +110,14 @@ Walker_Task :: struct {
 	need_house:   int,
 	need_partner: int,
 	need_home:    bool,
+	// Its stage once there; a talk's partner cell, facing and next event; the
+	// item an Equip fetches; the bush or food pile a meal is picked from (-1).
+	need_stage:     Need_Stage,
+	need_cell:      [2]int,
+	need_direction: int,
+	need_event:     int,
+	need_gear:      Gear,
+	need_resource:  int,
 	// A housekeeper's errand (needs_housekeeping.odin), and her rolls.
 	housework:    Housework,
 	rolls:        u32,
@@ -372,7 +380,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		walker_stop(&economy.pool, index)
 		walker.hidden = false
 		carry := task.carry
-		task^ = Walker_Task{role = role, workplace = workplace, carry = carry, good = -1, source = -1, delivery = -1, resource = -1, need_house = -1, need_partner = -1, rolls = u32(index) + 1}
+		task^ = Walker_Task{role = role, workplace = workplace, carry = carry, good = -1, source = -1, delivery = -1, resource = -1, need_house = -1, need_partner = -1, need_resource = -1, rolls = u32(index) + 1}
 		for &u in task.unreachable { u = -1 }
 		if role == .None { task.phase = .Idle; return }
 		task_send_home(economy, index)
@@ -396,9 +404,11 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 	timing := job_timing(economy, session.settlers[settler].jobs.job)
 	switch task.phase {
 	case .Idle:
-		// Waiting outside after a failed walk home, then trying again.
+		// Waiting outside after a failed walk home, then trying again; a
+		// housekeeper decides where she is (task 36 starts from anywhere).
 		task.timer -= seconds
 		if task.timer > 0 { return }
+		if task.role == .Housekeeper { task_housekeeper_decide(economy, session, index); return }
 		task_send_home(economy, index)
 	case .Going_Home:
 		if walker.motion != .Standing { return }

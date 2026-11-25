@@ -74,11 +74,13 @@ manual for this document.
   10000), a visit home +50%, and +50% more with furniture. A settler sleeps when rest is below 25%
   and naps again while it stays below, so the manual's "30% in the open, 50% at home, full with
   furniture" is roughly what one sees [M p.19, 21; V 0x457a8f, 0x457f13; docs/NEEDS.md]. The
-  homeless sleep where they stand.
+  homeless, soldiers and scouts sleep where they stand.
 - Settlers talk with someone beside them or with family at home. Religion is a need of men only,
   and only of job levels 4 and 5 (the smiths, bowmaker, brewer, goldsmith); levels 2 and 3 need
   conversation only [D jobdescription.cif Motivate]. Below 20 such a man does not start work;
-  below 60 he goes to pray or talk at each task boundary, then works [V 0x45b845, 0x45b941].
+  between 20 and 60 he works on, and goes to pray or talk only when an errand failed or he has
+  no work [V 0x45b845, 0x45b941, 0x45a52e]. A talk lasts about 41 s and gives +20 at each of its
+  7 (woman) or 10 (man) speaking moments [V 0x45b441; D].
   Prayer sites are the main warehouse's Sacred Fire, the temple (and graveyard), and his own home
   while its Sacred Fire burns [M p.18-21, 27, 28; V 0x457f42].
 - Each characteristic lowers one need's cost per work cycle: strength food, stamina rest,

@@ -212,6 +212,8 @@ Economy :: struct {
 	counts: Economy_Counts,
 	// Resource changes already applied to the walk grid.
 	grid_changes: int,
+	// Road cells read from the map (WALK_ROAD).
+	road_cells:   int,
 	// Per job number: the trade's timing (production.odin); empty for defaults.
 	timings: []Walker_Timing,
 	// Sim steps run, and the game seconds they make.
@@ -230,6 +232,9 @@ Economy_World :: struct {
 	// [D: the running game's flag layer 0x4bd044, CULTURES_HOUSE_FORMAT.md; in
 	// the file it is clear exactly on water]. Empty means all land.
 	ground:           []u8,
+	// Per cell the map's `rtsm` layer as stored (u16 little-endian per cell):
+	// roads (map_road_cell). Empty means no roads.
+	roads:            []u8,
 	landscape:        ^Landscape_Set,
 	placements:       []Landscape_Placement,
 	element_for_name: []int,
@@ -237,6 +242,8 @@ Economy_World :: struct {
 	cells:            [][2]int,
 	// Seconds per cell step (walk_step_seconds); 0 for one who cannot walk.
 	speeds:           []f32,
+	// Seconds per step onto a road cell; empty or 0 uses speeds.
+	road_speeds:      []f32,
 	// Per job number (build_job_timings); empty gives every trade the defaults.
 	timings:          []Walker_Timing,
 }
@@ -277,6 +284,12 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 	if len(world.ground) == world.width * world.height {
 		for flags, i in world.ground {
 			if flags & GROUND_LAND == 0 { economy.grid.flags[i] = WALK_BLOCKED }
+		}
+	}
+	if len(world.roads) == world.width * world.height * 2 {
+		for i in 0 ..< world.width * world.height {
+			value := u16(world.roads[2 * i]) | u16(world.roads[2 * i + 1]) << 8
+			if map_road_cell(value) { economy.grid.flags[i] |= WALK_ROAD; economy.road_cells += 1 }
 		}
 	}
 	set := world.landscape
@@ -330,7 +343,8 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		cell := world.cells[settler]
 		walker_index = add_walker(&economy.pool, settler, cell[0], cell[1], world.speeds[settler])
 		walker := &economy.pool.walkers[walker_index]
-		walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1}
+		if settler < len(world.road_speeds) { walker.road_speed = world.road_speeds[settler] }
+		walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1, need_house = -1, need_partner = -1, need_resource = -1}
 		for &u in walker.task.unreachable { u = -1 }
 	}
 	economy.has_world = true
@@ -354,8 +368,15 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	if economy.needs.active {
 		// Every completed cell step costs food and sleep (0x4122e6), then the
 		// periodic needs, gear and house ticks run (needs_world.odin).
-		for &walker in economy.pool.walkers { needs_charge_walk(&economy.needs, session, walker.settler, walker.steps_done) }
+		for &walker in economy.pool.walkers { needs_charge_walk(&economy.needs, session, walker.settler, walker.steps_done, walker.road_steps_done) }
 		needs_step(&economy.needs, session, economy.stocks[:], SIM_STEP)
+		// A settler starved (job_session_kill ran): his walker stops for good and
+		// what he carried or had claimed is lost (combat, when it runs, also
+		// removes his draw).
+		for event in economy.needs.events {
+			if event.kind != .Starved || event.index < 0 || event.index >= len(economy.walker_of_settler) { continue }
+			economy_release_dead_walker(economy, economy.walker_of_settler[event.index])
+		}
 	}
 	// A felled tree or a picked-up stone changes the ground it covers.
 	for change in economy.resources.changes[economy.grid_changes:] {
@@ -364,6 +385,19 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 		if change.to >= 0 { stamp_area(&economy.grid, landscape, landscape.elements[change.to].base_area, x, y, true) }
 	}
 	economy.grid_changes = len(economy.resources.changes)
+}
+
+// economy_release_dead_walker stops a dead settler's walker for good: what he
+// had claimed or promised is released, what he carried is lost (0x411203).
+economy_release_dead_walker :: proc(economy: ^Economy, index: int) {
+	if index < 0 || index >= len(economy.pool.walkers) { return }
+	task_release(economy, index)
+	walker_stop(&economy.pool, index)
+	walker := &economy.pool.walkers[index]
+	walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1, need_house = -1, need_partner = -1}
+	for &u in walker.task.unreachable { u = -1 }
+	walker.fighting = false
+	walker.dead = true
 }
 
 // economy_clear_changes forgets the resource changes once the viewer has drawn

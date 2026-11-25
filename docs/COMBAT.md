@@ -2,18 +2,21 @@
 
 A soldier of player 0, selected, attacks another player's creature on a
 right-click. He walks next to the target, turns to face him, and swings his
-attack set until the target dies; an idle enemy soldier within reach answers,
-so two swordsmen duel. Life, damage and death follow the original as read in
-the combat research (`r_combat/SPEC.md`, cited below as SPEC; it lives in the
-research scratchpad, not in this repository). Every value is
-in `config/combat.yaml`, which the game re-reads while it runs.
+attack set until the target dies. Idle soldiers run the original's idle cycle
+(Waiting with its wait animation, then one Soldier_Guard pass), so they strike
+enemies in reach, charge enemies within 12 cells and answer attackers. Life,
+damage and death follow the original as read in the combat research
+([research/combat/SPEC.md](research/combat/SPEC.md), cited below as SPEC, and
+its corrections [research/combat/remaining_mechanics.md](research/combat/remaining_mechanics.md),
+cited as findings). Every value is in `config/combat.yaml`,
+which the game re-reads while it runs.
 
 | File | Contents |
 |---|---|
-| `src/cultures/combat.odin` | Pure rules and per-creature state: damage, hostility, targeting, facing, the attack state machine, blows, arrows, death. |
+| `src/cultures/combat.odin` | Pure rules and per-creature state: damage, hostility, targeting, facing and turning, the attack state machine, the idle cycle (Waiting, the selector, Soldier_Guard), Stop, the right-click decision, blows, arrows, death. |
 | `src/cultures/combat_config.odin` | `Combat_Config`, its built-in defaults, the YAML loader with inheritance, the attack resolved against the animation data, and the exporter. |
 | `src/cultures/yaml.odin` | A strict reader for our config YAML subset and the typed `Config_Reader` getters (reusable for other configs). |
-| `src/cultures/viewer_combat.odin` | Session glue: bodies from walkers, orders to walkers, attack poses, death, hearts, reload, the smoke case. |
+| `src/cultures/viewer_combat.odin` | Session glue: bodies from walkers, wait animations from the walk data, orders to walkers, the selector's needs (beer, hungry message, Sleep), attack, turn and wait poses, death, hearts, reload, the smoke case. |
 | `config/combat.yaml` | Every combat value, commented. |
 
 ## Timing: the coordinator's choices
@@ -51,8 +54,10 @@ cycle 1.243 s`.
   the needs both read and write: combat sets it to the unit's `max_life` when
   the mission starts, a blow subtracts the damage (`combat_hit`), the needs'
   `needs_tick` heals and starves it (+2 / -5 per 180 ticks, SPEC 2.4), and
-  any rule that brings it to 0 (a blow, starvation) is a death that combat
-  carries out on its next step (`combat_step`, the single death path).
+  any rule that brings it to 0 (a blow, starvation) is a death. Both run the
+  same release (0x411203): `job_session_kill` (home, partner, gear,
+  acquaintances) and `economy_release_dead_walker`, both idempotent; the needs
+  call them in the needs tick, combat on its next step (`combat_step`).
   Combat writes the unit's `max_life` into `Settler_Needs.life_max` each step,
   so a hero with more life also heals up to it.
 - **Damage** = attack x (100 - defence) / 100, integer division, no randomness;
@@ -74,21 +79,84 @@ cycle 1.243 s`.
   between player 0 and everyone else (0x41be60, the kind-1 vs kind-2 rule,
   which is [P] in SPEC 1.3). Every hit lowers the victim's attitude toward the attacker
   by 100 (0x45bd38), so a struck neutral answers.
-- **Attack task** (Soldier_Attack_Creature, SPEC 3.4): in reach, face, swing,
-  repeat; out of reach, follow through the walker pool and pathfinding, with a
-  per-cell "stop within reach" intent in walkers.odin; target dead, stop and
-  stand. No time or distance limit. A started swing always plays to its last
-  frame: the brain does not run during the animation (SPEC 3.4), so the
-  target's death or flight is noticed only when the swing ends.
-- **Facing** by the 0x423d6c sector formula, turning one 60-degree step per 4
-  ticks (0.332 s) while showing walk frame 0 of the new direction (SPEC 6.2).
-- **Fighting back** (Soldier_Guard, SPEC 3.2-3.3): an idle soldier looks for
-  an enemy within his reach (wait event 140, 0x45b614), every 0.498 s [A];
-  finding one, he faces him and strikes exactly once, without chasing, then
-  idles and looks again. A struck soldier is not made to answer directly (the
-  original only wakes him, 0x45bd1c step 10): the hit lowers his side's
-  attitude, so his next look finds the attacker. Two swordsmen therefore duel,
-  the ordered one swinging every 1.243 s, the answering one every 1.411 s.
+- **Attack task** (Soldier_Attack_Creature, task 43, SPEC 3.4): in reach,
+  face, swing, repeat; out of reach, follow through the walker pool and
+  pathfinding, with a per-cell "stop within reach" intent in walkers.odin. No
+  time or distance limit. A started swing always plays to its last frame: the
+  brain does not run during the animation (SPEC 3.4), so the target's death or
+  flight is noticed only when the swing ends. The target gone is a failure
+  pop, so he starts Waiting where he stands (findings 0). Standing on the
+  target's own cell he is not in reach (0x455799) and the follow skips the
+  centre cell: he stands and tests again, no swing, no step aside (findings 3).
+  A sleeper (Sleep on his stack) refuses the order (0x455208).
+- **Facing** by the 0x423d6c sector formula. A turn (0x423c7b: the
+  accumulator gains TurnSpeed 64 a tick and steps at 256) holds the old pose
+  for 3 ticks, then steps 60 degrees every 4 ticks (ticks 4, 8, 12 for 180
+  degrees), each step showing walk frame 0 of the new direction, restarted;
+  already facing, no delay (SPEC 6.2, findings 2). The ticks are per unit
+  (`turn_hold_ticks`, `turn_ticks_per_step`), from each walk type's TurnSpeed:
+  the Eskimo archer walks as a civilian (BaseCharacter_Walk, TurnSpeed 128):
+  1 and 2.
+- **The idle cycle** (findings 1) of a soldier without a workplace. The brain
+  runs one task state per tick: a success pop runs the selector the next tick
+  and the task it pushes the tick after; a failure pop pushes Waiting in the
+  same tick.
+  - *Waiting*: state 0, then state 1 the next tick: on a shared or blocked
+    cell (not a free standing cell, 0x4563d3) he walks to the nearest free
+    one; then state 2 starts the wait: 72 ticks with a wait animation picked
+    by sim rand % the walk type's `WaitAnimation` count. A set with a
+    `StartDirection` other than his facing turns him first; then it plays one
+    frame per tick (frame f at turn end + f - 1 after a turn). The Viking sets
+    have no `Mode` line, so they play once and hold the last frame (the
+    animation reader now defaults Mode to 1, 0x4019c5), and the facing snaps
+    to `EndDirection` when they end; the Indian and Eskimo sets are `Mode 0`
+    and loop, a looping set chosen again carrying on. The 72-tick counter runs
+    through the turn and the animation. Entering a frame with Event 140 looks
+    for an enemy within AttackRange (action 21, 0x45b614): one found ends the
+    wait and Soldier_Guard runs next tick. The wait's end is a success pop.
+    The sets, frames, Speed, Mode, directions and events are read from the
+    game's walk and animation data at run time.
+  - *Selector* (0x45a4e4, soldier part): food below 2500: he drinks his beer
+    (needs_beer), still below it, the hungry message at most once per 3 s
+    (`hungry_message_seconds`); soldiers never fetch food. A blocked cell:
+    Search_Free_Position, a walk to the nearest free standing cell. Rest below
+    2500: the needs' Sleep (task 24; a soldier, a controlled type, never goes
+    home but naps where he stands, +10000). Else
+    Soldier_Guard.
+  - *Soldier_Guard* state 0 (0x4590f2): first the relocation roll, rand & 3 ==
+    0 on a cell that is not free standing: a walk to the nearest free standing
+    cell, a success on arrival. Else an enemy within AttackRange: store his
+    cell, face him, and strike the tick after the face (state 2). Else, stance
+    1 (every soldier; no interface changes it): the nearest hostile soldier
+    within the guard radius (12), else the nearest hostile adult, and a walk to
+    the nearest free standing cell next to him that stops as soon as any enemy
+    is within AttackRange (intent 4, checked at each cell); after it (state 1)
+    an enemy in reach is struck, else a failure. Else a failure: Waiting. A
+    failed walk retries state 0 (0xff -> 0). A strike or a relocation is a
+    success pop, so Guard runs again 2 ticks later: no wait animation between
+    strikes; a Guard swing repeats every swing + 3 ticks.
+  - The search (0x4555ab) takes the nearest hostile soldier, else the nearest
+    hostile adult; archers (AttackRange above 2) also take one on their own
+    cell. Ties keep settler order.
+  - *Entry points*: a new soldier (empty stack: the selector at once); every
+    Waiting end; after a strike or a relocation; the arrival of a Go to
+    (Goto_Position's success: the selector, so he charges anything within 12
+    on arrival, and answered nothing on the way); after Stop! (below); a struck
+    sleeper (his stack is cleared: the selector puts him back to sleep below
+    2500 rest, else he gets up into Soldier_Guard).
+  - A struck soldier is not made to answer directly (0x45bd1c only wakes a
+    sleeper): the hit lowers his side's attitude, so his next Event 140 frame
+    or Guard pass finds the attacker.
+- **Stop!** (0x455428): refused for a non-soldier and a sleeper. He stops where
+  he is; next tick Soldier_Guard runs its state 1 only (AttackRange), so the
+  12-cell chase is skipped once (`combat_stop`).
+- **Right-clicks** (findings 3, 0x4324b5 -> 0x4328b9): a creature under the
+  cursor never turns the click into a walk. One of his own settlers is
+  selected (and his ring opens); with a soldier of his selected, a hostile
+  adult is attacked; an enemy baby is accepted and the attack ends at once at
+  task 43's adult test; a neutral, a friend, an animal, a critter, an enemy
+  child, or any creature with no soldier selected: nothing. Only the ground or
+  a landscape object takes the walk (`combat_right_click`).
 - **Death** at life 0, at once (0x45a2ad, 0x411203): the settler is marked dead
   in the job session, his workplace place is freed, his walker releases what it
   had claimed and stops for good, his draw is hidden, and the selection, ring
@@ -127,11 +195,15 @@ units:
 Global sections: `damage` (divisor 100, missing attack 10), `life` (200 for
 creatures without a unit), `hostility` (threshold 30, starting attitudes, drop
 per hit, clamp), `targets` (children, babies, animals, own side, non-hostile),
-`blow` (`captured_cell` or `target`, miss out of reach), `engage` (idle
-engage on or off, `reach` or `guard_radius`, check period), `chase` (follow, give
-up after, repath period), `facing` (turn, seconds per step), `death` (corpse
-seconds), `arrows` (flight formula), `defaults` (keys every unit inherits).
-Every key is commented in the file with its unit and source.
+`blow` (`captured_cell` or `target`, miss out of reach), `engage` (the idle
+cycle on or off, `state_ticks` per task state, `free_cell_rings`,
+`hungry_message_seconds`), `chase` (follow, give up after, repath period),
+`facing` (turn on or off), `death` (corpse seconds), `arrows` (flight
+formula), `defaults` (keys every unit inherits). The idle cycle's per-unit
+keys are `wait_ticks` (72), `relocate_one_in` (4), `stance` (1),
+`guard_radius` (12), `turn_hold_ticks` (3) and `turn_ticks_per_step` (4); a
+hero block with `inherits` takes them from its parent. Every key is commented
+in the file with its unit and source.
 
 Rules of the file:
 
@@ -158,7 +230,9 @@ Rules of the file:
 creatures.cif and z_animation_descriptions.cif through the engine's readers and
 writes a unit for every creature type with `AttackDefense`/`AttackRange` and a
 six-direction attack set (14 types), with swing = frames x ticks per frame
-(max(1, 12 / Speed)) x 0.083 s and pause 0.33 s. It writes only the path given.
+(max(1, 12 / Speed)) x 0.083 s and pause 0.33 s, and the turn ticks from its
+walk type's TurnSpeed (z_walkdata_descriptions.cif). It writes only the path
+given.
 The shipped `config/combat.yaml` is exactly that export of the GOG
 installation, and it equals the built-in defaults (test
 `combat_shipped_config_equals_the_built_in_defaults`).
@@ -196,9 +270,23 @@ on top there (in c1_10 settler 34 stands over 33), and it runs sim steps until
 one dies. It checks each blow's time against the config (first swing +
 0.747 s + k x 1.243 s, within one step), the target's life falling
 200 -> 175 -> 150 ..., the answer blows (player 2 answers through his idle
-look once the first hit has made player 0 his enemy), the death and release,
-and that the hearts change. `test-tmp/game-combat.png` is captured on frame 5 of the second
-swing.
+cycle once the first hit has made player 0 his enemy), the death and release,
+and that the hearts change. It also checks that the swordsman's two wait sets
+resolved from the game's data (wait_Infantry_1 and _2: play once, StartDirection
+SE, Event 140 on frames 6, 14, 23 and 6, 14). `test-tmp/game-combat.png` is
+captured on frame 5 of the second swing.
+
+With the idle cycle the fight ends the other way round than in the first
+slice. Every soldier's cycle starts at mission start, so player 2's soldiers
+run their Guard passes in step. At the first hit (0.75 s after the first
+swing) the target's wait had already passed its Event 140 frames, so he
+answers only at his next Guard pass, 4.40 s, landing his first blow at
+5.57 s (a one-step turn, the face tick, frame 9) and then every swing + 3
+ticks (1.162 s). The same Guard pass sends two more player-2 swordsmen near
+him (settlers 33 and 35) charging, since the first hit made all of player 2
+hostile to player 0; they join in from 6.23 s. Player 0's swordsman lands 7
+blows and dies at 8.57 s (target 3 blows, settler 33 three, settler 35 two;
+the smoke prints each). The attacker's blow times are unchanged.
 
 ## Differences from the original
 
@@ -213,31 +301,93 @@ swing.
   is removed without one (`corpse_seconds` can keep him drawn).
 - No hit dip, blood splat, minimap marker, sounds (Infantry swing, ManHit,
   Jingle_Horn) or death message.
-- Idle engagement is a periodic check [A], not the wait animations' event-140
-  frames, and the idle soldier does not turn back to SE or play a wait
-  animation between strikes. Among enemies in reach he takes soldiers first,
-  then the nearest; the original's ring-scan order for ties is not modelled.
+- The idle cycle's tick offsets (one tick per task state: the selector 1 tick
+  after a pop, Guard 1 more, the next wait 3 ticks after a failed Guard, a
+  Guard strike 1 tick after its face) are inferred from the transitions, which
+  are read from the code; findings 1 lists the exact offsets as unknown
+  (`state_ticks` [A]).
+- The free-standing-cell search looks outward ring by ring up to 60 rings (the
+  0x3c passed to 0x455067, read as rings [A]); among cells of one ring it
+  takes the first in row order, not the original's scan order. The test
+  counts the settlers the engine knows (not critters) and the walk grid's
+  blocked cells.
+- Among enemies in a search he takes soldiers first, then the nearest; the
+  original's ring-scan order for ties is not modelled.
+- A wait animation without a `StartDirection`, or a soldier whose facing is
+  not known yet (he has not walked), takes no turn [A: the facing of placed
+  soldiers is not read]; the first wait snaps him to its StartDirection.
+- The Search_Free_Position walk (task 34) and the Waiting spread end like the
+  other walks: arrival goes on, a failed walk starts Waiting again; what task
+  34 and Waiting do on a failed walk is not researched beyond the generic
+  failure pop.
+- The selector's hungry message reuses the needs' notice text; the original's
+  message 0 sound and wording are not modelled.
 - Left out as not researched or not yet built (mechanics, not guessed): the
-  1-in-4 Soldier_Guard relocation and the guard-radius pursuit after a stack
-  clear (SPEC 3.3); what follow mode does when the attacker stands on the
-  target's own cell (he waits); the turn-draw variant without head and cap.
+  turn-draw variant without head and cap (findings 2 leaves it unknown);
+  `WaitAnimationX` (directional waits) and `TurnFrames` in the walk data,
+  which no researched mechanic uses; the generic click sound and the "ok" /
+  "no" voices of the click and order paths (the engine plays no sounds yet).
+- Stop! exists as `combat_stop` with its test, but the settler ring has no Stop
+  command yet, so nothing in the interface calls it.
+- A right-click on a house still takes the walk order. The original refuses
+  it too (a foreign house: nothing; an own house: order 0x1e per creature, the
+  barracks and stationing orders), which belongs with the buildings below.
 - Archers are configured and shoot an arrow that lands after the original's
   flight time on the captured cell (SPEC 4.1), but no arrow is drawn; this path
   has no smoke coverage yet.
 - One selected soldier at a time; no groups, double-click class selection or
   box selection.
-- Facing after a walk comes from his last step; a soldier who has not walked
-  has no known facing [A], so his first swing is not delayed by a turn.
-- A right-click on another player's creature that the order refuses (not
-  hostile, a child) falls through to the engine's existing walk order; what
-  the original does with such a click is not researched.
+- Facing after a walk comes from his last step, after a wait from its
+  EndDirection; a soldier who has done neither has no known facing [A], so his
+  first swing is not delayed by a turn.
 
 ## Left for later stages
 
 Archers' projectiles and drawing, towers and defensible buildings (garrison,
 the alarm bell, Civil_defense), attacks on buildings and milestones, building
 damage and destruction, the computer player's soldiers and its AI tasks,
-groups and group moves, the help call (rings 7..29), civilian flight, needs and
-regeneration, the stat block and life text in the settler window, the
-skeleton's one-shot animation, and the original's Mode default (play once) in
-the animation reader.
+groups and group moves, the help call (rings 7..29), civilian flight, the stat
+block and life text in the settler window, and the skeleton's one-shot
+animation.
+
+Researched mechanics waiting for those parts (findings 1, 4, 5):
+
+- **Selector for soldiers with a house**: a built barracks sends him there
+  (Goto_Workhouse, task 33), any other house to Guard_House (47); while
+  assigned he gets no Soldier_Guard, only Event 140. Barracks recruits:
+  assignment clears the workplace and pushes Stay_in_barracks (51): he walks
+  in, never searches enemies, and leaves when food or rest falls below 2500
+  (message 0x12 for food). Kitting (options 0..8, 0x415e03) leaves his stack
+  alone. He leaves by a Go to (arrival: Guard), Leave barracks (option 11:
+  stack cleared; a blocked door cell gives task 34, else Guard; [U] whether
+  the entry cells carry map bit 0), or hunger and fatigue. Ejected from a
+  house with no workplace: Guard.
+- **Unfinished defensible houses**: stationing (0x415d09) checks the house's
+  State 0x80, an archer-class job (40, 44, 79-81) and a free slot, not the
+  finished flag; Guard_House pushes Goto_Workhouse, whose 0x412277 fails for a
+  flag-4 house before any walk, so he cycles Waiting and walks in on the
+  first cycle after completion. Entering needs flag 8.
+- **Occupants**: they stay on the map at the entry cell (0x4126d6 sets 0x48
+  and links the list; only 0x411f1d, on removal, unlinks), the searches do not
+  skip them, so they can be targeted. Melee (0x45b101) tests a hostile house
+  before creatures on all 7 cells, so it never hurts an occupant; an arrow
+  (0x43192e) tests the house on the centre cell only, so on a neighbour cell
+  it hits the first hostile adult, and an entry cell next to the aimed cell
+  can wound an occupant. A destroyed house ejects everyone alive with an empty
+  stack.
+- **Right-clicks on houses**: a foreign house that is not hostile: nothing;
+  an own house: order 0x1e per creature, an "ok" voice per success and a "no"
+  voice per failure (m1no..m4no by id & 3, f1no/f2no); a barracks gives
+  Stay_in_barracks, a State-128 house with a free slot gives an archer-class
+  soldier Guard_House, a melee soldier into a tower is refused. No refusal
+  cursor; click_fail is not used for these.
+- **Where life is shown** (person+0x170+0x12a, 0..200): the heart over the
+  selected creature (0x413ab3, draw flags bit 0; the mini views 0x10/0x14 draw
+  none; 0x448572 and 0x44ff13 unresolved); the settler window modes 1 and 2,
+  heart at (101,35) with a "%d%%" tooltip over (94,28,14x14); the selection
+  rows (mode 3) at (+0x7b,+0x1f) and the grid (mode 4) at (x+2,y-40); the
+  minimised settler window (0x444198, 188x66, at most 5, y = 0x19 + i x 0x37)
+  heart at (0x3f,0x2d); the F7 List of Characters (0x442211, 646x556) heart at
+  (+0x55,+0x1e); the barracks window's 50x8 life bar with a "%d%%" tooltip.
+  Never for enemies, house tooltips or occupant lists. The minimised window,
+  F7 and the barracks bar do not exist in the engine yet.

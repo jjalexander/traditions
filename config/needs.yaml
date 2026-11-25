@@ -54,7 +54,8 @@ thresholds:
   hungry_below: 1000
   # He sleeps when sleep is below this (0x45aa81) [V].
   sleep_below: 2500
-  # At a task boundary he goes to talk or pray when the chosen need is below this (0x45b941) [V].
+  # The social check (0x45b941): he goes to talk or pray when the chosen need is below this. It
+  # runs only after a failed errand, or at the idle decision of a man without work [V].
   social_below: 60
   # On a home visit he eats one pantry unit when food is below this (0x457ea7) [V].
   home_meal_below: 7000
@@ -77,30 +78,50 @@ sleeping:
   outdoor_sleep: 1000
   outdoor_sleep_soldier: 10000
   outdoor_sleep_scout: 5000
+  # [A] How far, in rings of cells, a nap (and stepping out of a house) looks for a free
+  # standing cell (0x45312b; its limit is not read). Settle by the probe recipe in TO_MEASURE.md.
+  nap_spot_rings: 60
 
 social:
-  # One talk: each of the two gains this (event 130, 0x45b441, 0x45b6b3) [V].
+  # At every event-130 frame of the talker's social_speak (7 for a woman, 10 for a man, 12
+  # facing E [D]) the talker gains this, and the partner too unless a child or baby
+  # (0x45b441, 0x45b6b3) [V].
   talk_gain: 20
-  # Full conversation at home with the spouse there, full religion with the home fire lit
+  # Full conversation at home when married, full religion with the home fire lit
   # (0x4124b5, 0x457f42) [V].
   home_conversation: 250
   home_religion: 250
   # Events per prayer, each adding the site's MotivateReligion (temple and headquarters 50,
   # graveyard 100 [D]; frames 100, 200, 300 of Motivate_Religion [D]).
   prayer_events: 3
+  # Courtship at a talk event with an unmarried partner of the other sex (0x416c12) [V]:
+  # affection gained, the value at which he wants to marry (message 5), and the decay per
+  # needs tick of each acquaintance below that value (0x416bca).
+  affection_per_event: 300
+  affection_marry_at: 9000
+  affection_decay: 1
+  # A woman whose housework failed outdoors, with no social need, talks anyway with chance
+  # 1 in this (rand & 3 == 0, 0x45a601) [V].
+  random_talk_one_in: 4
+  # An unmarried adult looks for his favourite acquaintance within his talk reach divided by
+  # this (table 0x4b5730, code 20) [V]; the nearest partner within the whole reach.
+  favourite_reach_divisor: 3
 
 durations:
   # Eating: BaseCharacter_Work_DoEat, 53 frames x 0.083 s [D]. s.
   eat_seconds: 4.399
-  # A nap outdoors: Work_Sleep, 325 frames [D]. s.
+  # A nap outdoors: the man's Work_Sleep, 325 frames [D]. Used only for a creature whose data
+  # lacks slot 1001; otherwise its own animation's length (women 440, children 477 frames). s.
   nap_seconds: 26.975
   # [A] Inside the home: wait(10) read as 10 world ticks (0x452dbb). Settle by probe P3. s.
   home_stay_seconds: 0.830
-  # [A] A talk: social_speak, 247 frames at one frame a tick (Speed 6 may make it 494). Settle by
-  # probe P7. s.
-  talk_seconds: 20.501
+  # A talk: social_speak, 247 frames at Speed 6 = 2 ticks a frame = 494 ticks [D, O]. Used only
+  # for a creature whose data lacks slot 1007; otherwise its own animation and events. s.
+  talk_seconds: 41.002
   # A prayer: Motivate_Religion, 309 frames [D]. s.
   pray_seconds: 25.647
+  # Waiting (task 1) after a failed errand: 72 ticks (Waiting state 2, docs/COMBAT.md) [V]. s.
+  wait_seconds: 5.976
 
 work:
   # Cost of one work cycle (0x45b872): from_cif reads the job level's jobdescription.cif value
@@ -116,12 +137,15 @@ work:
   social_urgent: from_cif
 
 walking:
-  # Food and sleep per completed cell step (0x4122e6, 0x41d3bf) [V]. Roads are not modelled yet,
-  # so every step costs the off-road value.
+  # Food and sleep per completed cell step onto a road (the map's rtsm layer, bit 0 set and
+  # bits 0x30 clear) and off it (0x4122e6, 0x41d3bf, 0x41f5b2) [V].
   cost_road: 10
   cost_off_road: 20
   # Soldiers, merchants and anyone with shoes divide the cost by this (0x45baab) [V].
   cost_divisor: 2
+  # A step onto a road cell is walked at WalkSpeed x num / den (0x4172f1) [V].
+  road_speed_num: 6
+  road_speed_den: 4
 
 wear:
   # An installed crockery, furniture or oil starts at this (0x41a551) [V] and loses house_wear per
@@ -161,6 +185,6 @@ housekeeping:
   put_seconds: 0.415
   # [A] Installing furniture, crockery or oil at home, taken as the put-down. Settle by probe P15. s.
   install_seconds: 0.415
-  # [A] Pause before she tries again when there was nothing to do (everything installed, no source);
-  # the original retries at its next decision. Settle by probe P6. s.
+  # [A] Pause before she tries again while the needs are off; with them on, a failed task 36 runs
+  # the failed-errand handler (step out, talk or Waiting, 0x45a52e). s.
   retry_seconds: 2.000

@@ -15,12 +15,19 @@ package cultures
 //   stocked (0x453da6: a store or a producer's outgoing row, e.g. the temple's
 //   oil), carries it home and installs it (0x41a551: wear 40; oil lights the
 //   Sacred Fire). Only this task installs oil: the druid does not deliver it.
-// - Bring food (task 37, 0x457c86): one food from the nearest source becomes 2
-//   pantry units, 4 with crockery (0x457d48); the deposit does not clamp
-//   (0x41a1b9). Whether her search stops at a full pantry is not known (SPEC
-//   open question 7), so no stop is modelled.
-// - A homeless woman does not keep house (message 8 when a free home exists is
-//   not modelled yet).
+// - Bring food (task 37, 0x457c86): she walks home first (Goto_Home), then
+//   task 9's search checks the pantry: full (stored >= the row's capacity,
+//   0x419b44) fails the task, so no food run. Otherwise one food from the
+//   nearest house holding it within her WalkRange becomes 2 pantry units, 4
+//   with crockery (0x457d48); the deposit does not clamp (0x41a1b9), so she
+//   overfills by at most one delivery [V, O].
+// - A failed task 36 runs the failed-root-task handler (economy_needs.odin):
+//   inside a house she steps out, else the social check, else a 1-in-4 talk,
+//   else Waiting. A homeless woman's task 36 fails at once, which is how she
+//   comes to talk. Message 8 (a homeless woman finding a free home) is not
+//   modelled.
+// - Berry gathering for the pantry (task 9 at a bush, [I] in the research) is
+//   not modelled: her sources are houses.
 
 Housework_Kind :: enum u8 {
 	None,
@@ -32,6 +39,8 @@ Housework_Kind :: enum u8 {
 
 Housework_Phase :: enum u8 {
 	Idle,
+	// Task 37's first walk home, before the room check.
+	Home_First,
 	// Walking to the source's door.
 	To_Source,
 	// Walking home with the good.
@@ -85,16 +94,35 @@ housework_choose :: proc(world: ^Needs_World, session: ^Job_Session, settler: in
 	return .Equip, item
 }
 
-// housework_begin chooses her errand and its source, promises the good there,
-// and returns the errand; she then walks to economy.doors[work.source].
-housework_begin :: proc(economy: ^Economy, session: ^Job_Session, settler: int, roll: u32, from_x, from_y: int) -> (work: Housework, ok: bool) {
+// housework_begin chooses her errand (task 36). Bring food away from home
+// first walks home (phase Home_First); otherwise the source is found and its
+// good promised (housework_find_source) and she walks to
+// economy.doors[work.source]. False: task 36 failed (nothing missing, a full
+// pantry, no source in reach).
+housework_begin :: proc(economy: ^Economy, session: ^Job_Session, settler: int, roll: u32, from_x, from_y: int, at_home: bool) -> (work: Housework, ok: bool) {
 	kind, good := housework_choose(&economy.needs, session, settler, roll)
 	if kind == .None { return {}, false }
-	home := session.settlers[settler].home
-	source := nearest_supply(economy, session, session.settlers[settler].player, good, home, from_x, from_y)
-	if source < 0 { return {}, false }
-	economy.stocks[source].promised_out[good] += 1
-	return Housework{kind = kind, phase = .To_Source, good = good, source = source, home = home}, true
+	work = Housework{kind = kind, phase = .Home_First, good = good, source = -1, home = session.settlers[settler].home}
+	if kind == .Bring_Food && !at_home { return work, true }
+	if !housework_find_source(economy, session, settler, &work, from_x, from_y) { return {}, false }
+	return work, true
+}
+
+// housework_find_source finds and promises the good's source: the nearest
+// house of her player holding it within her WalkRange for food, her
+// JobWalkRange for an item (0x453ddf) [I: which field is which]. For food it
+// first checks the pantry's room (0x419b44): full fails.
+housework_find_source :: proc(economy: ^Economy, session: ^Job_Session, settler: int, work: ^Housework, from_x, from_y: int) -> bool {
+	if work.home < 0 || work.home >= len(economy.stocks) { return false }
+	if work.kind == .Bring_Food && stock_full(&economy.stocks[work.home], GOOD_FOOD) { return false }
+	anim := needs_animation(&economy.needs, session, settler)
+	reach := work.kind == .Bring_Food ? anim.walk_range_steps : anim.job_range_steps
+	source := nearest_supply_within(economy, session, session.settlers[settler].player, work.good, work.home, from_x, from_y, reach)
+	if source < 0 { return false }
+	economy.stocks[source].promised_out[work.good] += 1
+	work.source = source
+	work.phase = .To_Source
+	return true
 }
 
 // housework_take is her arrival at the source's door, after the pick-up

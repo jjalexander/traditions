@@ -78,18 +78,24 @@ load_needs_config :: proc(text: string, reader: ^Config_Reader) -> Needs_Config 
 	needs_read_ints(reader, doc, "sleeping", {
 		{"home_sleep", &c.home_sleep, 0, BIG}, {"furniture_sleep", &c.furniture_sleep, 0, BIG}, {"outdoor_sleep", &c.outdoor_sleep, 0, BIG},
 		{"outdoor_sleep_soldier", &c.outdoor_sleep_soldier, 0, BIG}, {"outdoor_sleep_scout", &c.outdoor_sleep_scout, 0, BIG},
+		{"nap_spot_rings", &c.nap_spot_rings, 0, 1000},
 	})
 	needs_read_ints(reader, doc, "social", {
 		{"talk_gain", &c.talk_gain, 0, BIG}, {"home_conversation", &c.home_conversation, 0, BIG},
 		{"home_religion", &c.home_religion, 0, BIG}, {"prayer_events", &c.prayer_events, 0, BIG},
+		{"affection_per_event", &c.affection_per_event, 0, BIG}, {"affection_marry_at", &c.affection_marry_at, 1, BIG},
+		{"affection_decay", &c.affection_decay, 0, BIG}, {"random_talk_one_in", &c.random_talk_one_in, 0, BIG},
+		{"favourite_reach_divisor", &c.favourite_reach_divisor, 1, BIG},
 	})
 	if node, found := yaml_get(doc, "durations"); found {
-		config_keys(reader, node, {"eat_seconds", "nap_seconds", "home_stay_seconds", "talk_seconds", "pray_seconds"})
+		config_keys(reader, node, {"eat_seconds", "nap_seconds", "home_stay_seconds", "talk_seconds", "pray_seconds", "wait_seconds"})
 		config_float(reader, node, "eat_seconds", &c.eat_seconds, 0, 86400)
 		config_float(reader, node, "nap_seconds", &c.nap_seconds, 0, 86400)
 		config_float(reader, node, "home_stay_seconds", &c.home_stay_seconds, 0, 86400)
 		config_float(reader, node, "talk_seconds", &c.talk_seconds, 0, 86400)
 		config_float(reader, node, "pray_seconds", &c.pray_seconds, 0, 86400)
+		// Above 0, so a failed errand never retries within the step.
+		config_float(reader, node, "wait_seconds", &c.wait_seconds, 0.001, 86400)
 	}
 	if node, found := yaml_get(doc, "work"); found {
 		config_keys(reader, node, {"food", "sleep", "conversation", "religion", "social_urgent"})
@@ -101,6 +107,7 @@ load_needs_config :: proc(text: string, reader: ^Config_Reader) -> Needs_Config 
 	}
 	needs_read_ints(reader, doc, "walking", {
 		{"cost_road", &c.walk_cost_road, 0, BIG}, {"cost_off_road", &c.walk_cost_off_road, 0, BIG}, {"cost_divisor", &c.walk_cost_divisor, 1, BIG},
+		{"road_speed_num", &c.road_speed_num, 1, 100}, {"road_speed_den", &c.road_speed_den, 1, 100},
 	})
 	needs_read_ints(reader, doc, "wear", {
 		{"house_item_life", &c.house_item_life, 0, 255}, {"house_wear", &c.house_wear, 0, 255}, {"gear_full", &c.gear_full, 0, 255},

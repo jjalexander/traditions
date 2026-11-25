@@ -48,11 +48,25 @@ Combat_Blow_Target :: enum u8 {
 }
 COMBAT_BLOW_TARGET_NAMES :: []string{"captured_cell", "target"}
 
-Combat_Idle_Radius :: enum u8 {
-	Reach,
-	Guard_Radius,
+// The idle cycle's values read from the code (r_combat2/findings.md): a
+// 72-tick wait (wait(6) -> 0x413f89(72)), relocation when rand & 3 == 0
+// (0x4590f2), stance 1 (no interface changes it), and turns of TurnSpeed 64
+// (one step per 256 / 64 = 4 ticks, the old pose held 3 ticks, 0x423c7b).
+COMBAT_WAIT_TICKS :: 72
+COMBAT_RELOCATE_ONE_IN :: 4
+COMBAT_STANCE :: 1
+COMBAT_TURN_SPEED :: 64
+// The search limit of the free-cell walk (0x455067 is passed 0x3c), read as
+// rings [A: whether 0x3c counts rings or cells is not settled].
+COMBAT_FREE_CELL_RINGS :: 0x3c
+
+// turn_ticks_for is one turn step's ticks for a TurnSpeed: the accumulator
+// gains TurnSpeed a tick and steps at 256; the old pose holds one tick less.
+turn_ticks_for :: proc(turn_speed: int) -> (per_step, hold: int) {
+	speed := turn_speed > 0 ? turn_speed : COMBAT_TURN_SPEED
+	per_step = max((COMBAT_TURN_PROGRESS + speed - 1) / speed, 1)
+	return per_step, per_step - 1
 }
-COMBAT_IDLE_RADIUS_NAMES :: []string{"reach", "guard_radius"}
 
 // One attacking unit: a creature type of creatures.cif, or a hero that names
 // one by `creature` and picks a mission's individual by `named`.
@@ -91,6 +105,14 @@ Combat_Unit :: struct {
 	regen_life:                   int,
 	regen_seconds:                f64,
 	ranged:                       bool,
+	// The idle cycle: the wait's length in ticks, the relocation odds (1 in n,
+	// 0 never), the stance (1 charges within the guard radius, 0 does not), and
+	// the turn: ticks the old pose holds and ticks per 60-degree step.
+	wait_ticks:                   int,
+	relocate_one_in:              int,
+	stance:                       int,
+	turn_hold_ticks:              int,
+	turn_ticks_per_step:          int,
 }
 
 Combat_Rules :: struct {
@@ -112,14 +134,19 @@ Combat_Rules :: struct {
 	target_non_hostile:         bool,
 	blow_lands_on:              Combat_Blow_Target,
 	miss_out_of_reach:          bool,
+	// The idle cycle runs (Waiting and Soldier_Guard); off, idle soldiers stand.
 	idle_engage:                bool,
-	idle_radius:                Combat_Idle_Radius,
-	idle_check_seconds:         f64,
+	// Ticks one task state takes: a success pop's selector runs this much
+	// later, and the task it pushes as much again.
+	state_ticks:                int,
+	// How far the free-standing-cell search looks, in rings.
+	free_cell_rings:            int,
+	// The hungry message repeats at most this often (s).
+	hungry_message_seconds:     f64,
 	follow:                     bool,
 	give_up_seconds:            f64,
 	repath_seconds:             f64,
 	turn:                       bool,
-	turn_step_seconds:          f64,
 	corpse_seconds:             f64,
 	tick_seconds:               f64,
 	flight_min_ticks:           int,
@@ -146,7 +173,8 @@ destroy_combat_config :: proc(config: ^Combat_Config) {
 // combat_default_rules holds every rule's built-in value; the comments in
 // config/combat.yaml give the original's source of each. Guessed values, [A]
 // in docs/TO_MEASURE.md: attitude_local_vs_computer (SPEC 1.3 [P]),
-// idle_check_seconds (6 ticks, the first event-140 frame) and repath_seconds.
+// repath_seconds, state_ticks (findings 1 infers the idle cycle's tick offsets
+// from its transitions) and free_cell_rings (the unit of 0x3c).
 combat_default_rules :: proc() -> Combat_Rules {
 	return Combat_Rules{
 		max_life = 200,
@@ -162,13 +190,13 @@ combat_default_rules :: proc() -> Combat_Rules {
 		blow_lands_on = .Captured_Cell,
 		miss_out_of_reach = true,
 		idle_engage = true,
-		idle_radius = .Reach,
-		idle_check_seconds = 6 * ATTACK_FRAME_SECONDS,
+		state_ticks = 1,
+		free_cell_rings = COMBAT_FREE_CELL_RINGS,
+		hungry_message_seconds = 3.0,
 		follow = true,
 		give_up_seconds = 0,
 		repath_seconds = 3 * ATTACK_FRAME_SECONDS,
 		turn = true,
-		turn_step_seconds = 4 * ATTACK_FRAME_SECONDS,
 		corpse_seconds = 0,
 		tick_seconds = ATTACK_FRAME_SECONDS,
 		flight_min_ticks = 3,
@@ -179,8 +207,14 @@ combat_default_rules :: proc() -> Combat_Rules {
 }
 
 @(private = "file")
-default_unit :: proc(name, animation: string, frames: []int, impact, attack, defence, reach: int, blocks: [6]int, sprites: int, ranged := false) -> Combat_Unit {
+default_unit :: proc(name, animation: string, frames: []int, impact, attack, defence, reach: int, blocks: [6]int, sprites: int, ranged := false, turn_speed := COMBAT_TURN_SPEED) -> Combat_Unit {
+	per_step, hold := turn_ticks_for(turn_speed)
 	unit := Combat_Unit{
+		wait_ticks = COMBAT_WAIT_TICKS,
+		relocate_one_in = COMBAT_RELOCATE_ONE_IN,
+		stance = COMBAT_STANCE,
+		turn_hold_ticks = hold,
+		turn_ticks_per_step = per_step,
 		name = name, creature = name, named = -1, animation = animation,
 		swing_seconds = f64(len(frames)) * ATTACK_FRAME_SECONDS,
 		pause_seconds = ATTACK_RECOVER_SECONDS,
@@ -203,7 +237,9 @@ default_unit :: proc(name, animation: string, frames: []int, impact, attack, def
 
 // combat_default_config is the built-in config: every soldier type of
 // creatures.cif (AttackDefense, AttackRange, AnimationX 2000) with its attack
-// set's Bobs, BobOffsets and blow event, and the coordinator's timings.
+// set's Bobs, BobOffsets and blow event, its walk type's TurnSpeed (64; the
+// Eskimo archer walks as a civilian, BaseCharacter_Walk, 128), and the
+// coordinator's timings.
 combat_default_config :: proc(allocator := context.allocator) -> Combat_Config {
 	config := Combat_Config{rules = combat_default_rules(), units = make([dynamic]Combat_Unit, allocator)}
 	infantry := []int{8, 9, 10, 11, 12, 13, 14, 0, 2, 4, 6}
@@ -242,7 +278,7 @@ combat_default_config :: proc(allocator := context.allocator) -> Combat_Config {
 		default_unit("indian spearman", "BaseCharacter_attack_pikeman_indianer", wrap_pike[:], 2, 20, 20, 2, {7038, 7055, 6970, 6987, 7004, 7021}, 17),
 		default_unit("indian soldier", "BaseCharacter_attack_infantry_indianer", wrap_infantry[:], 11, 60, 30, 1, {7307, 7323, 7243, 7259, 7275, 7291}, 16),
 		default_unit("escimo spearman", "BaseCharacter_attack_pikeman_eskimo", wrap_pike[:], 2, 25, 30, 2, {6936, 6953, 6873, 6890, 6907, 6970}, 17),
-		default_unit("escimo archer", "BaseCharacter_Attack_SnowBall_Eskimo", snowball[:], 23, 1, 20, 8, {8100, 8138, 7948, 7986, 8024, 8062}, 39, true),
+		default_unit("escimo archer", "BaseCharacter_Attack_SnowBall_Eskimo", snowball[:], 23, 1, 20, 8, {8100, 8138, 7948, 7986, 8024, 8062}, 39, true, 128),
 	)
 	return config
 }
@@ -293,7 +329,8 @@ combat_unit_summary :: proc(unit: ^Combat_Unit) -> string {
 COMBAT_UNIT_KEYS :: []string{
 	"creature", "named", "mission", "inherits", "swing_seconds", "pause_seconds", "loops", "animation", "frames",
 	"impact_frame", "direction_blocks", "block_sprites", "attack", "defence", "reach", "guard_radius", "max_life",
-	"regen_life", "regen_seconds", "ranged",
+	"regen_life", "regen_seconds", "ranged", "wait_ticks", "relocate_one_in", "stance", "turn_hold_ticks",
+	"turn_ticks_per_step",
 }
 
 // load_combat_config reads a combat file's text over the built-in defaults.
@@ -345,11 +382,11 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 		config_bool(reader, node, "miss_out_of_reach", &rules.miss_out_of_reach)
 	}
 	if node, found := yaml_get(doc, "engage"); found {
-		config_keys(reader, node, {"idle_engage", "idle_radius", "idle_check_seconds"})
+		config_keys(reader, node, {"idle_engage", "state_ticks", "free_cell_rings", "hungry_message_seconds"})
 		config_bool(reader, node, "idle_engage", &rules.idle_engage)
-		choice := int(rules.idle_radius)
-		if config_choice(reader, node, "idle_radius", &choice, COMBAT_IDLE_RADIUS_NAMES) { rules.idle_radius = Combat_Idle_Radius(choice) }
-		config_float(reader, node, "idle_check_seconds", &rules.idle_check_seconds, 0, 3600)
+		config_int(reader, node, "state_ticks", &rules.state_ticks, 1, 1000)
+		config_int(reader, node, "free_cell_rings", &rules.free_cell_rings, 1, 255)
+		config_float(reader, node, "hungry_message_seconds", &rules.hungry_message_seconds, 0, 86400)
 	}
 	if node, found := yaml_get(doc, "chase"); found {
 		config_keys(reader, node, {"follow", "give_up_seconds", "repath_seconds"})
@@ -358,9 +395,8 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 		config_float(reader, node, "repath_seconds", &rules.repath_seconds, 0, 3600)
 	}
 	if node, found := yaml_get(doc, "facing"); found {
-		config_keys(reader, node, {"turn", "turn_step_seconds"})
+		config_keys(reader, node, {"turn"})
 		config_bool(reader, node, "turn", &rules.turn)
-		config_float(reader, node, "turn_step_seconds", &rules.turn_step_seconds, 0, 60)
 	}
 	if node, found := yaml_get(doc, "death"); found {
 		config_keys(reader, node, {"corpse_seconds"})
@@ -489,6 +525,11 @@ apply_unit_keys :: proc(reader: ^Config_Reader, unit: ^Combat_Unit, node: ^Yaml_
 	config_int(reader, node, "regen_life", &unit.regen_life, 0, 100000)
 	config_float(reader, node, "regen_seconds", &unit.regen_seconds, 0.001, 86400)
 	config_bool(reader, node, "ranged", &unit.ranged)
+	config_int(reader, node, "wait_ticks", &unit.wait_ticks, 1, 100000)
+	config_int(reader, node, "relocate_one_in", &unit.relocate_one_in, 0, 1 << 20)
+	config_int(reader, node, "stance", &unit.stance, 0, 1)
+	config_int(reader, node, "turn_hold_ticks", &unit.turn_hold_ticks, 0, 1000)
+	config_int(reader, node, "turn_ticks_per_step", &unit.turn_ticks_per_step, 1, 1000)
 }
 
 // validate_unit checks what one block's values say about each other: frames
@@ -552,6 +593,36 @@ combat_blow_event :: proc(animation: ^Animation) -> (frame: int, ok: bool) {
 		if event.value == COMBAT_EVENT_MELEE || event.value == COMBAT_EVENT_PIKE || event.value == COMBAT_EVENT_ARROW { return event.frame, true }
 	}
 	return 0, false
+}
+
+// combat_resolve_waits reads a walk type's WaitAnimation sets from the
+// animation data: their frames, Speed, Mode, StartDirection, EndDirection and
+// Event 140 frames. A set the animation data lacks is skipped.
+combat_resolve_waits :: proc(walk: ^Walk_Type, animations: ^Animation_Set) -> Combat_Waits {
+	waits: Combat_Waits
+	if walk == nil || animations == nil { return waits }
+	for name in walk.wait_animations[:walk.wait_animation_count] {
+		index := combat_animation_index(animations, name)
+		if index < 0 { continue }
+		animation := &animations.animations[index]
+		wait := Combat_Wait{
+			animation = index,
+			frames = len(animation.bobs),
+			ticks_per_frame = max(1, 12 / max(animation.speed, 1)),
+			loops = animation.mode == ANIMATION_MODE_LOOP,
+			start_direction = animation.has_start_direction ? combat_animation_direction(animation.start_direction) : -1,
+			end_direction = animation.has_end_direction ? combat_animation_direction(animation.end_direction) : -1,
+		}
+		for event in animation.events {
+			if event.value == COMBAT_EVENT_WAIT_CHECK && wait.check_count < COMBAT_MAX_WAIT_CHECKS {
+				wait.checks[wait.check_count] = event.frame
+				wait.check_count += 1
+			}
+		}
+		waits.sets[waits.count] = wait
+		waits.count += 1
+	}
+	return waits
 }
 
 // combat_block_sprites is a set's direction block size: the smallest gap
@@ -666,10 +737,10 @@ combat_impact_seconds :: proc(attack: ^Combat_Attack, impact: int) -> f64 {
 
 // combat_export_config builds the config an installation implies: one unit per
 // creature type with AttackDefense or AttackRange and an AnimationX 2000 set,
-// its values read from creatures.cif and z_animation_descriptions.cif, and
-// the coordinator's timings (swing = frames x ticks per frame x 0.083 s, ticks
+// its values read from creatures.cif, z_animation_descriptions.cif and (for
+// the turn) z_walkdata_descriptions.cif, and the coordinator's timings (swing = frames x ticks per frame x 0.083 s, ticks
 // per frame = max(1, 12 / Speed), 0x413d74).
-combat_export_config :: proc(creatures: ^Creature_Set, animations: ^Animation_Set, allocator := context.allocator) -> (Combat_Config, int) {
+combat_export_config :: proc(creatures: ^Creature_Set, animations: ^Animation_Set, walks: ^Walk_Set = nil, allocator := context.allocator) -> (Combat_Config, int) {
 	config := Combat_Config{rules = combat_default_rules(), units = make([dynamic]Combat_Unit, allocator)}
 	skipped := 0
 	for &creature in creatures.types {
@@ -693,6 +764,10 @@ combat_export_config :: proc(creatures: ^Creature_Set, animations: ^Animation_Se
 		unit := default_unit(creature.name, base, east.bobs[:frames], has_impact ? impact : ATTACK_IMPACT_FRAME, creature.attack, creature.defence, max(creature.attack_range, 1), blocks, combat_block_sprites(animations, indexes))
 		unit.guard_radius = creature.guard_range
 		unit.ranged = has_impact && impact >= 0 && combat_event_is_arrow(east)
+		// Turns follow the creature's walk type's TurnSpeed.
+		if walk, found := find_walk_type(walks, creature.walk_type); found && walk.turn_speed > 0 {
+			unit.turn_ticks_per_step, unit.turn_hold_ticks = turn_ticks_for(walk.turn_speed)
+		}
 		ticks_per_frame := max(1, 12 / max(east.speed, 1))
 		unit.swing_seconds = f64(frames * ticks_per_frame) * ATTACK_FRAME_SECONDS
 		append(&config.units, unit)
@@ -722,7 +797,13 @@ export_combat_config :: proc(installation: ^Installation, path: string) -> bool 
 	animations, animation_error := parse_animations(animation_bytes)
 	defer destroy_animations(&animations)
 	if creature_error != .None || animation_error != .None { fmt.eprintfln("EXPORT: tables rejected (%v, %v)", creature_error, animation_error); return false }
-	config, skipped := combat_export_config(&creatures, &animations)
+	walks: Walk_Set
+	defer destroy_walk_set(&walks)
+	if walk_bytes, walk_found := archive_read(&visuals, MAP_WALK_DATA_PATH); walk_found {
+		parsed, walk_error := parse_walk_data(walk_bytes)
+		if walk_error == .None { walks = parsed } else { fmt.eprintfln("EXPORT: walk table rejected (%v); turns keep TurnSpeed %d", walk_error, COMBAT_TURN_SPEED) }
+	}
+	config, skipped := combat_export_config(&creatures, &animations, &walks)
 	defer destroy_combat_config(&config)
 	text := combat_config_yaml(&config)
 	defer delete(text)
@@ -790,16 +871,22 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  miss_out_of_reach: %v", r.miss_out_of_reach)
 	w(&b, "")
 	w(&b, "engage:")
-	w(&b, "  # An idle soldier strikes an enemy within his idle radius once (Soldier_Guard, wait")
-	w(&b, "  # animation event 140, 0x45b614; SPEC 3.2-3.3), then looks again. A struck soldier")
-	w(&b, "  # answers only through this look: the hit has made his attacker an enemy.")
+	w(&b, "  # The idle cycle of a soldier without a workplace (r_combat2 findings 1): Waiting spreads")
+	w(&b, "  # him off a shared cell and waits wait_ticks with a wait animation whose Event 140 frames")
+	w(&b, "  # look for an enemy within reach (0x45b614); then one Soldier_Guard pass (0x4590f2):")
+	w(&b, "  # relocate (1 in relocate_one_in), strike an enemy in reach, or charge the nearest enemy")
+	w(&b, "  # within guard_radius (stance 1), else Waiting again. After a strike Guard runs again with")
+	w(&b, "  # no wait. A struck soldier answers through this cycle: the hit made his attacker an enemy.")
 	w(&b, "  idle_engage: %v", r.idle_engage)
-	w(&b, "  # reach (the original: AttackRange first value) or guard_radius (its second value, 12).")
-	radius_names := COMBAT_IDLE_RADIUS_NAMES
-	w(&b, "  idle_radius: %s", radius_names[int(r.idle_radius)])
-	w(&b, "  # How often an idle soldier looks (s). [A] The original looks on wait frames 6, 14, 23")
-	w(&b, "  # of a 72-tick idle, after a turn back to SE (SPEC 3.2); 0.498 s = 6 ticks, the first look.")
-	w(&b, "  idle_check_seconds: %.3f", r.idle_check_seconds)
+	w(&b, "  # Ticks one task state takes: a wait's end runs the selector 1 state later and Guard 1")
+	w(&b, "  # more; a failed Guard starts the next wait 3 states later; a strike starts 1 state after")
+	w(&b, "  # its face. [A] findings 1 infers these offsets (S+72 pop, S+73 selector, S+74 Guard).")
+	w(&b, "  state_ticks: %d", r.state_ticks)
+	w(&b, "  # How far the search for a free standing cell looks, in rings (0x455067 is passed 0x3c).")
+	w(&b, "  # [A] whether 0x3c counts rings or cells is not settled.")
+	w(&b, "  free_cell_rings: %d", r.free_cell_rings)
+	w(&b, "  # The selector's hungry message (food below 2500, no beer) repeats at most this often (s).")
+	w(&b, "  hungry_message_seconds: %.3f", r.hungry_message_seconds)
 	w(&b, "")
 	w(&b, "chase:")
 	w(&b, "  # Follow a target that moves out of reach (Soldier_Attack_Creature follow mode, SPEC 3.4).")
@@ -810,10 +897,9 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  repath_seconds: %.3f", r.repath_seconds)
 	w(&b, "")
 	w(&b, "facing:")
-	w(&b, "  # Turn toward the target before a swing, one 60-degree step per turn_step_seconds")
-	w(&b, "  # (TurnSpeed 64: 4 ticks = 0.332 s per step, 0x417370).")
+	w(&b, "  # Turn toward the target before a swing, and to a wait animation's StartDirection; the")
+	w(&b, "  # ticks are the units' turn_hold_ticks and turn_ticks_per_step (0x423c7b).")
 	w(&b, "  turn: %v", r.turn)
-	w(&b, "  turn_step_seconds: %.3f", r.turn_step_seconds)
 	w(&b, "")
 	w(&b, "death:")
 	w(&b, "  # Seconds the dead creature stays drawn before it is removed. The original removes it in")
@@ -850,6 +936,13 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "#   regen_life       extra life gained every regen_seconds; keep 0: the needs own the")
 	w(&b, "#                    original's +2 per 180 ticks when fed (SPEC 2.4, needs.odin).")
 	w(&b, "#   ranged           shoots an arrow at the impact frame instead of striking.")
+	w(&b, "#   wait_ticks       length of one idle wait in ticks (wait(6) -> 0x413f89(72)).")
+	w(&b, "#   relocate_one_in  Soldier_Guard leaves a shared cell when rand %% n == 0 (rand & 3, 0x4590f2); 0 never.")
+	w(&b, "#   stance           1: Soldier_Guard charges the nearest enemy within guard_radius; 0: it does")
+	w(&b, "#                    not (no interface sets it; the original's soldiers are all 1).")
+	w(&b, "#   turn_hold_ticks, turn_ticks_per_step  a turn holds the old pose this many ticks, then steps")
+	w(&b, "#                    60 degrees every per-step ticks, each showing the new direction's walk frame 0:")
+	w(&b, "#                    256 / TurnSpeed per step, one less held (TurnSpeed 64: 3 and 4, 0x423c7b).")
 	w(&b, "#   inherits         take another unit's values, then override (heroes).")
 	w(&b, "#   creature         the creatures.cif Name a unit applies to (default: its key).")
 	w(&b, "#   named, mission   apply only to the individual SetCreatureName <x> <y> <row> names, in")
@@ -858,6 +951,9 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  loops: true")
 	w(&b, "  regen_life: 0")
 	w(&b, "  regen_seconds: %.3f", 180 * ATTACK_FRAME_SECONDS)
+	w(&b, "  wait_ticks: %d", COMBAT_WAIT_TICKS)
+	w(&b, "  relocate_one_in: %d", COMBAT_RELOCATE_ONE_IN)
+	w(&b, "  stance: %d", COMBAT_STANCE)
 	w(&b, "")
 	w(&b, "units:")
 	w(&b, "  # A hero: a named individual based on soldier_c, with more life, a faster swing and two")
@@ -892,6 +988,8 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 		w(&b, "    guard_radius: %d", unit.guard_radius)
 		w(&b, "    max_life: %d", unit.max_life)
 		w(&b, "    ranged: %v", unit.ranged)
+		w(&b, "    turn_hold_ticks: %d    # TurnSpeed %d", unit.turn_hold_ticks, COMBAT_TURN_PROGRESS / max(unit.turn_ticks_per_step, 1))
+		w(&b, "    turn_ticks_per_step: %d", unit.turn_ticks_per_step)
 	}
 	return strings.to_string(b)
 }

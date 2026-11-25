@@ -4,30 +4,66 @@ package cultures
 // economy_tasks.odin once Economy.needs.active is set (the game sets it; a bare
 // economy, as in the economy tests, keeps its walkers working as before).
 //
-// - At a task boundary (task_decide; every TASK_RETRY_SECONDS for a walker
-//   without a role) needs_decide picks, in the original's order (0x45a4e4):
-//   eat below 2500, sleep below 2500, an urgent talk or prayer, else work; at
-//   work boundaries the below-60 social check follows (needs_after_task). A
-//   running errand is never broken off (SPEC R11).
-// - Eat (task 21): the home pantry if it holds a unit (+5000, task 23), else
-//   the nearest store or producer's outgoing row holding food (+2000, task
-//   22); the eat animation (53 ticks) at the door. Berry bushes are not used
-//   yet. With no food anywhere he does not work: he tries again after a pause
-//   (the original retries at each decision).
-// - Sleep (task 24): home if he has one (walk home, conversation full if
-//   married, 0x416732; then task 35 inside), else a nap where he stands
-//   (+1000, 325 ticks; soldiers +10000, scouts +5000).
+// - At a task boundary (task_decide; after every successful errand; at the
+//   end of a Waiting) needs_decide picks, in the original's order (0x45a4e4):
+//   eat below 2500, sleep below 2500, a woman's housework, a man's urgent
+//   talk or prayer, the equipment step, else work. A running errand is never
+//   broken off (SPEC R11).
+// - When an errand fails, the failed-root-task handler runs at once
+//   (needs_failed_errand, task_need_fail): the other social need, stepping
+//   out of a house (task 34), a woman's 1-in-4 talk, or Waiting (task 1, 72
+//   ticks). This is the only place the below-60 social check runs.
+// - Eat (task 21): home first (task 23: walk home, one pantry unit +5000, then
+//   the whole home visit of task 35; no eat animation); if he has no home, its
+//   pantry is empty or the way fails, the nearest source within his WalkRange:
+//   a house holding food (one good, +2000) or a ripe berry bush or food pile
+//   (Mode 35: the pick-up, the bush steps down a stage, +2000); then the eat
+//   animation (53 ticks). Nothing found: the meal fails.
+// - Sleep (task 24): a controlled type (WalkOn 256) naps on a free spot near
+//   him (his own cell if free; +10000, a scout +5000). Anyone else walks home
+//   (task 32: conversation full on arrival if married, 0x416732; then task 35
+//   inside); homeless, or when the way home fails, a nap on a free spot near
+//   him (+1000) for his own sleep animation's length (men 325 ticks, women
+//   440, children 477 [D]).
 // - Pray (task 29 param 1): the nearest house whose element has
-//   MotivateReligion > 0 (temple, headquarters, graveyard); the prayer
-//   animation (309 ticks), +3 x its value. A lit home fire is not a prayer
-//   site: it gives religion on each visit home (0x457f42).
-// - Talk (task 29 param 0): the nearest settler of his player out of doors;
-//   social_speak, +20 to each (0x45b441, 0x45b6b3).
-// - Afterwards he goes back to his workplace (or home) and decides afresh: the
-//   original restarts from the decision, not mid-trip.
+//   MotivateReligion > 0; the prayer animation (309 ticks), +3 x its value.
+// - Talk (task 29 param 0): the partner (0x454cf6): an unmarried adult's
+//   favourite acquaintance within a third of his JobWalkRange if a free cell
+//   stands next to him, else the nearest settler of his player out of doors
+//   within his JobWalkRange. The talk plays his social_speak; at each of its
+//   event-130 frames the talk ends (fails) if the partner left his cell, else
+//   +20 to each and the courtship (needs_settler_talk_event). No partner or no
+//   prayer site: Waiting, then the errand fails (state 5's idle child).
+// - Equip (task 20): the nearest house holding the tool or shoes, take one,
+//   equip it there (slot 200).
+// - Afterwards a worker or carrier goes back to his workplace and decides
+//   afresh; anyone else (a housekeeper too) decides where he is.
+// - A soldier in combat's idle cycle (walker.combat_idle) takes these
+//   decisions from combat's selector instead (beer, the hungry message, Sleep;
+//   combat.odin); the economy only runs the Sleep errand it starts.
+
+// Where an errand is once its walk is over (task.need_stage).
+Need_Stage :: enum u8 {
+	None,
+	// Waiting (task 1) after a failed errand: its end is a success.
+	Waiting,
+	// Waiting before an errand fails: no talk partner or prayer site.
+	Wait_Fail,
+	// Picking a berry or a lying food (slot 1002).
+	Pick_Up,
+	// Taking a tool or shoes at a door.
+	Taking,
+	Eating,
+	// Inside the home (task 35's stay).
+	Home_Stay,
+	Napping,
+	Talking,
+	Praying,
+}
 
 // task_need_check runs the needs decision at a boundary; true when it started
-// an errand or a wait, so the walker does not work now.
+// an errand or a wait, so the walker does not work now. A housekeeper's
+// housework (false with Housekeep) is the caller's.
 task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> bool {
 	needs := &economy.needs
 	if !needs.active { return false }
@@ -37,90 +73,287 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	entry := &session.settlers[settler]
 	if entry.dead || !entry.needs.tracked { return false }
 	p := needs_profile(session, settler)
-	d := needs_decide(&needs.config, &entry.needs, p, entry.workplace >= 0)
+	d := needs_decide(&needs.config, &entry.needs, p, entry.workplace >= 0, task_gear_offer(economy, session, settler, p))
+	if d.hungry { needs_note_hungry(needs, settler, &entry.needs) }
+	if d.wants_marry { needs_note(needs, .Wants_Marry, settler, entry.needs.acquaintances[0].settler) }
 	#partial switch d.errand {
 	case .Eat, .Sleep, .Talk, .Pray:
-		if task_need_start(economy, session, index, d.errand) { return true }
-		gate, _ := needs_work_gate(&needs.config, &entry.needs, p)
-		// Hungry with no food, or below the urgent social line with nowhere to
-		// go: he does not work (0x45ac43), and tries again later.
-		if d.errand == .Eat || gate == .Blocked {
-			task_need_pause(economy, index)
-			return true
-		}
-	case .Work, .Housekeep:
-		if after := needs_after_task(&needs.config, &entry.needs, p); after != .None {
-			return task_need_start(economy, session, index, after)
-		}
+		task_need_start(economy, session, index, d.errand)
+		return true
+	case .Equip:
+		task_need_start(economy, session, index, .Equip, d.gear)
+		return true
+	case .Housekeep:
+		if walker.task.role == .Housekeeper { return false }
+		// A homeless woman's task 36 fails at once (0x457bc8).
+		task_need_fail(economy, session, index, .Housekeep)
+		return true
+	case .Idle:
+		task_need_wait(economy, session, index)
+		return true
 	}
 	return false
 }
 
-// task_need_pause waits before the next decision: inside his house, or where
-// he stands without one.
-@(private = "file")
-task_need_pause :: proc(economy: ^Economy, index: int) {
-	walker := &economy.pool.walkers[index]
-	if walker.task.workplace >= 0 {
-		task_wait_inside(walker, TASK_RETRY_SECONDS)
-		return
+// task_gear_offer is what the equipment step may fetch: the items his
+// Equipment mask allows (shoes always) of which his tribe holds any (the
+// tribe statistic 0x42bdad, read as the sum of his player's house stocks [I]).
+task_gear_offer :: proc(economy: ^Economy, session: ^Job_Session, settler: int, p: Needs_Profile) -> bit_set[Gear; u8] {
+	offer: bit_set[Gear; u8]
+	player := session.settlers[settler].player
+	items := NEEDS_SHOPPING_ITEMS
+	for gear in items {
+		if !needs_gear_allowed(p, gear) { continue }
+		good := needs_gear_good(gear)
+		for &place, i in session.workplaces {
+			if place.player == player && i < len(economy.stocks) && stock_units(&economy.stocks[i], good) > 0 { offer += {gear}; break }
+		}
 	}
-	walker.task.phase = .Idle
-	walker.task.action = 0
-	task_wait(&walker.task, TASK_RETRY_SECONDS)
+	return offer
 }
 
-// task_need_start sends the walker on an errand; false when it has no target.
-task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, errand: Need_Errand) -> bool {
+// task_need_clear forgets the errand's fields.
+@(private = "file")
+task_need_clear :: proc(task: ^Walker_Task) {
+	task.need = .None
+	task.need_stage = .None
+	task.need_home = false
+	task.need_partner = -1
+	task.need_resource = -1
+	task.need_event = 0
+	task.action = 0
+}
+
+// task_need_begin_walk sends him to a cell for an errand.
+@(private = "file")
+task_need_begin_walk :: proc(economy: ^Economy, index: int, errand: Need_Errand, goal: Path_Goal) {
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	task.need = errand
+	task.need_stage = .None
+	walker.hidden = false
+	task.phase = .Need_Walk
+	task.action = 0
+	task.timer = 0
+	walker_send(&economy.pool, index, goal)
+}
+
+// task_need_act starts an errand's timed stage where he is.
+@(private = "file")
+task_need_act :: proc(walker: ^Walker, stage: Need_Stage, slot: int, seconds: f64) {
+	task := &walker.task
+	task.phase = .Need_Act
+	task.need_stage = stage
+	task.timer = 0
+	if slot != 0 { task_play(task, slot, seconds) } else { task.action = 0; task_wait(task, seconds) }
+}
+
+// task_need_wait is Waiting (task 1) where he is, inside a house or out.
+task_need_wait :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
+	walker := &economy.pool.walkers[index]
+	walker_stop(&economy.pool, index)
+	task_need_clear(&walker.task)
+	walker.task.need = .Idle
+	task_need_act(walker, .Waiting, 0, economy.needs.config.wait_seconds)
+}
+
+// task_need_start sends the walker on an errand. One that finds no target
+// fails (task_need_fail) or, for a talk or a prayer, waits and then fails.
+task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, errand: Need_Errand, gear := Gear.Wooden_Tool) {
 	walker := &economy.pool.walkers[index]
 	task := &walker.task
 	settler := walker.settler
 	entry := &session.settlers[settler]
-	config := &economy.needs.config
-	target := -1
-	home := false
-	#partial switch errand {
+	task_need_release(economy, index)
+	task_need_clear(task)
+	switch errand {
 	case .Eat:
 		if pantry, ok := needs_home_pantry(session, economy.stocks[:], settler); ok && entry.home < len(economy.doors) && stock_units(pantry, GOOD_FOOD) > 0 {
-			target, home = entry.home, true
-		} else {
-			target = nearest_supply(economy, session, entry.player, GOOD_FOOD, -1, walker.x, walker.y)
-			if target < 0 { return false }
-			economy.stocks[target].promised_out[GOOD_FOOD] += 1
+			task.need_home = true
+			task.need_house = entry.home
+			door := economy.doors[entry.home]
+			task_need_begin_walk(economy, index, .Eat, Path_Goal{x = door[0], y = door[1]})
+			return
 		}
+		task_eat_away(economy, session, index)
 	case .Sleep:
-		if entry.has_home && entry.home >= 0 && entry.home < len(economy.doors) {
-			target, home = entry.home, true
-		} else {
-			// No home: a nap where he stands (task 24 state 4).
-			task.need, task.need_house, task.need_home = .Sleep, -1, false
-			walker_stop(&economy.pool, index)
-			walker.hidden = false
-			task.phase = .Need_Act
-			task.timer = 0
-			task_play(task, SLOT_NAP, config.nap_seconds)
-			return true
+		p := needs_profile(session, settler)
+		if !p.controlled && entry.has_home && entry.home >= 0 && entry.home < len(economy.doors) {
+			task.need_home = true
+			task.need_house = entry.home
+			door := economy.doors[entry.home]
+			task_need_begin_walk(economy, index, .Sleep, Path_Goal{x = door[0], y = door[1]})
+			return
 		}
+		task_nap(economy, session, index)
 	case .Pray:
-		target = nearest_prayer_site(economy, walker.x, walker.y)
-		if target < 0 { return false }
+		target := nearest_prayer_site(economy, walker.x, walker.y)
+		if target < 0 {
+			task.need = .Pray
+			task_need_act(walker, .Wait_Fail, 0, economy.needs.config.wait_seconds)
+			return
+		}
+		task.need_house = target
+		door := economy.doors[target]
+		task_need_begin_walk(economy, index, .Pray, Path_Goal{x = door[0], y = door[1]})
 	case .Talk:
-		partner := nearest_talk_partner(economy, session, index)
-		if partner < 0 { return false }
-		other := &economy.pool.walkers[partner]
-		task.need, task.need_house, task.need_partner, task.need_home = .Talk, -1, partner, false
-		walker.hidden = false
-		task.phase = .Need_Walk
-		task.action = 0
-		task.timer = 0
-		walker_send(&economy.pool, index, Path_Goal{x = other.x, y = other.y, accept_adjacent = true})
-		return true
-	case:
-		return false
+		partner, cell, found := task_find_talk_partner(economy, session, index)
+		if !found {
+			task.need = .Talk
+			task_need_act(walker, .Wait_Fail, 0, economy.needs.config.wait_seconds)
+			return
+		}
+		task.need_partner = partner
+		task.need_cell = cell
+		task_need_begin_walk(economy, index, .Talk, Path_Goal{x = cell[0], y = cell[1], accept_adjacent = true})
+	case .Equip:
+		good := needs_gear_good(gear)
+		anim := needs_animation(&economy.needs, session, settler)
+		// Tools are searched within WalkRange, shoes within JobWalkRange (0x453ddf) [A].
+		reach := gear == .Shoes ? anim.job_range_steps : anim.walk_range_steps
+		source := nearest_supply_within(economy, session, entry.player, good, -1, walker.x, walker.y, reach)
+		if source < 0 { task_need_fail(economy, session, index, .Equip); return }
+		economy.stocks[source].promised_out[good] += 1
+		task.need_house = source
+		task.need_gear = gear
+		door := economy.doors[source]
+		task_need_begin_walk(economy, index, .Equip, Path_Goal{x = door[0], y = door[1]})
+	case .Step_Out:
+		x, y, ok := economy_free_cell(economy, index, walker.x, walker.y, economy.needs.config.nap_spot_rings, false)
+		if !ok { task_need_fail(economy, session, index, .Step_Out); return }
+		task_need_begin_walk(economy, index, .Step_Out, Path_Goal{x = x, y = y})
+	case .Idle:
+		task_need_wait(economy, session, index)
+	case .None, .Housekeep, .Work:
 	}
-	task.need, task.need_house, task.need_home = errand, target, home
-	task_send_to_house(economy, index, target, .Need_Walk)
-	return true
+}
+
+// task_eat_away is task 21's search (0x453da6, good 2): the nearest house
+// holding food or ripe bush or food pile within his WalkRange; none fails the
+// meal.
+@(private = "file")
+task_eat_away :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	house, placement := task_food_source(economy, session, index)
+	if house >= 0 {
+		economy.stocks[house].promised_out[GOOD_FOOD] += 1
+		task.need_house = house
+		task.need_home = false
+		door := economy.doors[house]
+		task_need_begin_walk(economy, index, .Eat, Path_Goal{x = door[0], y = door[1]})
+		return
+	}
+	if placement >= 0 {
+		economy.resources.claimed[placement] = i32(index)
+		task.need_resource = placement
+		task.need_house = -1
+		task.need_home = false
+		task_need_begin_walk(economy, index, .Eat, Path_Goal{x = int(economy.resources.x[placement]), y = int(economy.resources.y[placement]), accept_adjacent = true})
+		return
+	}
+	task_need_fail(economy, session, index, .Eat)
+}
+
+// task_food_source is the nearest food within his WalkRange: a house of his
+// player holding food (a store or a producer's outgoing row), or an unclaimed
+// landscape element lying as food (Mode 35: a ripe berry bush, a food pile).
+task_food_source :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> (house, placement: int) {
+	walker := &economy.pool.walkers[index]
+	entry := &session.settlers[walker.settler]
+	reach := needs_animation(&economy.needs, session, walker.settler).walk_range_steps
+	house, placement = -1, -1
+	best := max(int)
+	house = nearest_supply_within(economy, session, entry.player, GOOD_FOOD, -1, walker.x, walker.y, reach)
+	if house >= 0 {
+		door := economy.doors[house]
+		best = cell_distance(walker.x, walker.y, door[0], door[1])
+	}
+	field := &economy.resources
+	for i in economy.resource_list {
+		if field.claimed[i] >= 0 || field.timer[i] > 0 { continue }
+		element := field.element[i]
+		if element < 0 || int(field.lies_as[element]) != GOOD_FOOD { continue }
+		x, y := int(field.x[i]), int(field.y[i])
+		if cell_steps(walker.x, walker.y, x, y) > reach { continue }
+		distance := cell_distance(walker.x, walker.y, x, y)
+		if distance < best { best, placement, house = distance, i, -1 }
+	}
+	return
+}
+
+// task_nap is task 24 state 4: a nap on a free spot near him (0x45312b), his
+// own cell if it is free.
+@(private = "file")
+task_nap :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	task.need = .Sleep
+	task.need_home = false
+	task.need_house = -1
+	x, y, ok := economy_free_cell(economy, index, walker.x, walker.y, economy.needs.config.nap_spot_rings, true)
+	if !ok || (x == walker.x && y == walker.y && walker.motion == .Standing) {
+		task_nap_here(economy, session, index)
+		return
+	}
+	task_need_begin_walk(economy, index, .Sleep, Path_Goal{x = x, y = y})
+}
+
+@(private = "file")
+task_nap_here :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
+	walker := &economy.pool.walkers[index]
+	walker_stop(&economy.pool, index)
+	walker.hidden = false
+	walker.task.need = .Sleep
+	walker.task.need_home = false
+	task_need_act(walker, .Napping, SLOT_NAP, needs_animation(&economy.needs, session, walker.settler).nap_seconds)
+}
+
+// economy_free_cell is the nearest free standing cell within `rings` steps of
+// a cell (0x4563d3: not blocked, nobody else standing there), his own cell
+// only with allow_own; false for none.
+economy_free_cell :: proc(economy: ^Economy, index, from_x, from_y, rings: int, allow_own: bool) -> (x, y: int, ok: bool) {
+	grid := &economy.grid
+	occupied := make(map[[2]int]bool, context.temp_allocator)
+	for &other, i in economy.pool.walkers {
+		if i == index || other.hidden || other.dead { continue }
+		cx, cy := walker_nearest_cell(&other)
+		occupied[{cx, cy}] = true
+	}
+	free :: proc(grid: ^Walk_Grid, occupied: ^map[[2]int]bool, x, y: int) -> bool {
+		return !walk_grid_blocked(grid, x, y) && !occupied[{x, y}]
+	}
+	if allow_own && free(grid, &occupied, from_x, from_y) { return from_x, from_y, true }
+	best := max(int)
+	for dy in -rings ..= rings {
+		cy := from_y + dy
+		if cy < 0 || cy >= grid.height { continue }
+		for dx in -rings ..= rings {
+			cx := from_x + dx
+			if cx < 0 || cx >= grid.width || (cx == from_x && cy == from_y) { continue }
+			if cell_steps(from_x, from_y, cx, cy) > rings || !free(grid, &occupied, cx, cy) { continue }
+			distance := cell_distance(from_x, from_y, cx, cy)
+			if distance < best { best, x, y, ok = distance, cx, cy, true }
+		}
+	}
+	return
+}
+
+// nearest_supply_within is nearest_supply limited to houses whose door is
+// within `reach` cell steps.
+nearest_supply_within :: proc(economy: ^Economy, session: ^Job_Session, player, good, except, from_x, from_y, reach: int) -> int {
+	best, best_distance := -1, max(int)
+	for &place, i in session.workplaces {
+		if i == except || place.player != player || i >= len(economy.stocks) || i >= len(economy.doors) { continue }
+		stock := &economy.stocks[i]
+		if !stock.storage && good not_in stock.outgoing { continue }
+		if stock_available(stock, good) <= 0 { continue }
+		door := economy.doors[i]
+		if cell_steps(from_x, from_y, door[0], door[1]) > reach { continue }
+		distance := cell_distance(from_x, from_y, door[0], door[1])
+		if distance < best_distance { best, best_distance = i, distance }
+	}
+	return best
 }
 
 // nearest_prayer_site is the nearest house whose element has MotivateReligion
@@ -136,115 +369,216 @@ nearest_prayer_site :: proc(economy: ^Economy, from_x, from_y: int) -> int {
 	return best
 }
 
-// nearest_talk_partner is the nearest walker of his player who is out of
-// doors, alive and not fighting (0x45627a), -1 for none.
-nearest_talk_partner :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> int {
-	walker := &economy.pool.walkers[index]
-	player := session.settlers[walker.settler].player
-	best, best_distance := -1, max(int)
-	for &other, i in economy.pool.walkers {
-		if i == index || other.hidden || other.dead || other.fighting { continue }
-		if other.settler < 0 || other.settler >= len(session.settlers) { continue }
-		entry := &session.settlers[other.settler]
-		if entry.dead || entry.player != player || !entry.needs.tracked { continue }
-		distance := cell_distance(walker.x, walker.y, other.x, other.y)
-		if distance < best_distance { best, best_distance = i, distance }
-	}
-	return best
+// task_talk_candidate: a walker he may talk to (0x45627a): alive, of his
+// player, out of doors, not himself.
+@(private = "file")
+task_talk_candidate :: proc(economy: ^Economy, session: ^Job_Session, index, other_index, player: int) -> bool {
+	if other_index < 0 || other_index >= len(economy.pool.walkers) || other_index == index { return false }
+	other := &economy.pool.walkers[other_index]
+	if other.hidden || other.dead || other.settler < 0 || other.settler >= len(session.settlers) { return false }
+	entry := &session.settlers[other.settler]
+	return !entry.dead && entry.player == player && entry.needs.tracked
 }
 
-// task_need_update runs an errand's walk and its timed action.
+// task_find_talk_partner is 0x454cf6 param 0: an unmarried adult's favourite
+// acquaintance (0x416cca) within his talk reach / favourite_reach_divisor (3)
+// when a free cell stands next to him; else the nearest settler of his player
+// out of doors within his talk reach (a busy worker counts). The talk reach
+// (CT+0x168) is read as his JobWalkRange [A]. Signposts are not modelled. It returns
+// the partner's walker and the cell he stands on.
+task_find_talk_partner :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> (partner: int, cell: [2]int, ok: bool) {
+	walker := &economy.pool.walkers[index]
+	entry := &session.settlers[walker.settler]
+	reach := needs_animation(&economy.needs, session, walker.settler).job_range_steps
+	p := needs_profile(session, walker.settler)
+	if !entry.has_partner && !profile_child(p) && !profile_baby(p) {
+		if favourite, has := needs_favourite(&entry.needs); has && favourite < len(economy.walker_of_settler) {
+			other_index := economy.walker_of_settler[favourite]
+			if task_talk_candidate(economy, session, index, other_index, entry.player) {
+				other := &economy.pool.walkers[other_index]
+				ox, oy := walker_nearest_cell(other)
+				if cell_steps(walker.x, walker.y, ox, oy) <= reach / max(economy.needs.config.favourite_reach_divisor, 1) {
+					for n in cell_neighbours(ox, oy) {
+						if n[0] == walker.x && n[1] == walker.y || !walk_grid_blocked(&economy.grid, n[0], n[1]) { return other_index, {ox, oy}, true }
+					}
+				}
+			}
+		}
+	}
+	best, best_distance := -1, max(int)
+	best_cell: [2]int
+	for _, i in economy.pool.walkers {
+		if !task_talk_candidate(economy, session, index, i, entry.player) { continue }
+		ox, oy := walker_nearest_cell(&economy.pool.walkers[i])
+		if cell_steps(walker.x, walker.y, ox, oy) > reach { continue }
+		distance := cell_distance(walker.x, walker.y, ox, oy)
+		if distance < best_distance { best, best_distance, best_cell = i, distance, {ox, oy} }
+	}
+	return best, best_cell, best >= 0
+}
+
+// task_need_update runs an errand's walk and its timed stages.
 task_need_update :: proc(economy: ^Economy, session: ^Job_Session, index: int, seconds: f64) {
 	walker := &economy.pool.walkers[index]
 	task := &walker.task
 	config := &economy.needs.config
 	entry := &session.settlers[walker.settler]
-	switch task.phase {
+	settler := walker.settler
+	#partial switch task.phase {
 	case .Need_Walk:
 		if walker.motion != .Standing { return }
 		if !walker.arrived {
 			economy.counts.path_failures += 1
-			task_need_end(economy, index)
+			switch {
+			case task.need == .Eat && task.need_home:
+				// The way home failed (task 23): the search for food (task 21 state 3).
+				task_eat_away(economy, session, index)
+			case task.need == .Sleep:
+				// Task 32 failed: the nap where he is (task 24 state 4).
+				task_nap_here(economy, session, index)
+			case:
+				task_need_fail(economy, session, index, task.need)
+			}
 			return
 		}
 		#partial switch task.need {
 		case .Eat:
-			if !task.need_home {
-				// One good taken at the store's or producer's door.
+			if task.need_home {
+				needs_arrive_home(config, &entry.needs, entry.has_partner)
+				walker.hidden = true
+				// Task 23: one pantry unit, then the home visit; an empty pantry
+				// sends him on to the search.
+				if !needs_settler_eat(&economy.needs, session, economy.stocks[:], settler, true) {
+					walker.hidden = false
+					task_eat_away(economy, session, index)
+					return
+				}
+				task_need_act(walker, .Home_Stay, 0, config.home_stay_seconds)
+			} else if task.need_resource >= 0 {
+				task_need_act(walker, .Pick_Up, SLOT_PICK_UP, job_timing(economy, entry.jobs.job).pick_up_seconds)
+			} else {
+				// One good taken at the house's door (+2000), then the eat animation.
 				stock := &economy.stocks[task.need_house]
 				stock.promised_out[GOOD_FOOD] = max(stock.promised_out[GOOD_FOOD] - 1, 0)
 				taken := stock_take(stock, GOOD_FOOD, 1)
 				task.need_house = -1
-				if taken != 1 { task_need_end(economy, index); return }
+				if taken != 1 { task_need_fail(economy, session, index, .Eat); return }
+				needs_settler_eat(&economy.needs, session, economy.stocks[:], settler, false)
+				task_need_act(walker, .Eating, SLOT_EAT, config.eat_seconds)
 			}
-			task_play(task, SLOT_EAT, config.eat_seconds)
-		case .Sleep:
-			needs_arrive_home(config, &entry.needs, entry.has_partner)
-			walker.hidden = true
-			task.action = 0
-			task_wait(task, config.home_stay_seconds)
-		case .Pray:
-			task_play(task, SLOT_PRAY, config.pray_seconds)
-		case .Talk:
-			task_play(task, SLOT_SPEAK, config.talk_seconds)
-		case:
-			task_need_end(economy, index)
-			return
-		}
-		task.phase = .Need_Act
-	case .Need_Act:
-		task.timer -= seconds
-		if task.timer > 0 { return }
-		#partial switch task.need {
-		case .Eat:
-			needs_settler_eat(&economy.needs, session, economy.stocks[:], walker.settler, task.need_home)
 		case .Sleep:
 			if task.need_home {
-				needs_settler_home_visit(&economy.needs, session, economy.stocks[:], walker.settler, task_spouse_home(economy, session, walker.settler))
+				needs_arrive_home(config, &entry.needs, entry.has_partner)
+				walker.hidden = true
+				task_need_act(walker, .Home_Stay, 0, config.home_stay_seconds)
 			} else {
-				needs_sleep_outdoors(config, &entry.needs, needs_profile(session, walker.settler))
+				task_nap_here(economy, session, index)
 			}
 		case .Pray:
+			task_need_act(walker, .Praying, SLOT_PRAY, config.pray_seconds)
+		case .Talk:
+			cx, cy := task.need_cell[0], task.need_cell[1]
+			task.need_direction = heading_direction(f32(map_cell_half_steps(cx, cy) - map_cell_half_steps(walker.x, walker.y)), f32(cy - walker.y))
+			task.need_event = 0
+			task_need_act(walker, .Talking, SLOT_SPEAK, needs_animation(&economy.needs, session, settler).talk_seconds)
+		case .Equip:
+			task_need_act(walker, .Taking, 0, config.housework_take_seconds)
+		case .Step_Out:
+			task_need_end(economy, session, index)
+		case:
+			task_need_end(economy, session, index)
+		}
+	case .Need_Act:
+		task.timer -= seconds
+		if task.need_stage == .Talking {
+			if !task_talk_events(economy, session, index) { return }
+		}
+		if task.timer > 0 { return }
+		#partial switch task.need_stage {
+		case .Waiting:
+			task_need_end(economy, session, index)
+		case .Wait_Fail:
+			task_need_fail(economy, session, index, task.need)
+		case .Pick_Up:
+			placement := task.need_resource
+			good := -1
+			if placement >= 0 && placement < len(economy.resources.claimed) {
+				if economy.resources.claimed[placement] == i32(index) { economy.resources.claimed[placement] = -1 }
+				// The bush steps down a stage (its event 2 successor).
+				if taken, ok := resource_take(&economy.resources, placement); ok { good = taken }
+			}
+			task.need_resource = -1
+			if good != GOOD_FOOD { task_need_fail(economy, session, index, .Eat); return }
+			needs_settler_eat(&economy.needs, session, economy.stocks[:], settler, false)
+			task_need_act(walker, .Eating, SLOT_EAT, config.eat_seconds)
+		case .Taking:
+			stock := &economy.stocks[task.need_house]
+			good := needs_gear_good(task.need_gear)
+			stock.promised_out[good] = max(stock.promised_out[good] - 1, 0)
+			task.need_house = -1
+			if stock_take(stock, good, 1) != 1 { task_need_fail(economy, session, index, .Equip); return }
+			needs_gear_pickup(config, &entry.needs, task.need_gear)
+			task_need_end(economy, session, index)
+		case .Eating:
+			task_need_end(economy, session, index)
+		case .Home_Stay:
+			needs_settler_home_visit(&economy.needs, session, economy.stocks[:], settler)
+			task_need_end(economy, session, index)
+		case .Napping:
+			needs_sleep_outdoors(config, &entry.needs, needs_profile(session, settler))
+			task_need_end(economy, session, index)
+		case .Praying:
 			if task.need_house >= 0 && task.need_house < len(economy.needs.site_value) {
 				needs_pray(config, &entry.needs, economy.needs.site_value[task.need_house])
 			}
-		case .Talk:
-			needs_talk(config, &entry.needs)
-			if task.need_partner >= 0 && task.need_partner < len(economy.pool.walkers) {
-				partner := &session.settlers[economy.pool.walkers[task.need_partner].settler]
-				if !partner.dead && partner.needs.tracked { needs_talk(config, &partner.needs) }
-			}
+			task_need_end(economy, session, index)
+		case .Talking:
+			task_need_end(economy, session, index)
+		case:
+			task_need_end(economy, session, index)
 		}
-		task_need_end(economy, index)
-	case .Idle, .Going_Home, .Unloading, .Inside, .Producing, .To_Resource, .At_Resource, .To_Source, .To_Delivery, .Housework_Walk:
 	}
 }
 
-// task_spouse_home: his partner is inside their home now.
+// task_talk_events fires the talk's event-130 frames that the animation has
+// reached; false when the partner had left his cell, which failed the talk.
 @(private = "file")
-task_spouse_home :: proc(economy: ^Economy, session: ^Job_Session, settler: int) -> bool {
-	entry := &session.settlers[settler]
-	if !entry.has_partner || entry.partner < 0 || entry.partner >= len(economy.walker_of_settler) { return false }
-	partner := economy.walker_of_settler[entry.partner]
-	if partner < 0 { return false }
-	other := &economy.pool.walkers[partner]
-	if !other.hidden || other.dead || !entry.has_home { return false }
-	door := economy.doors[entry.home]
-	return other.x == door[0] && other.y == door[1]
+task_talk_events :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> bool {
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	anim := needs_animation(&economy.needs, session, walker.settler)
+	direction := clamp(task.need_direction, 0, 5)
+	elapsed := task.action_seconds - task.timer
+	for task.need_event < anim.talk_event_count[direction] && anim.talk_events[direction][task.need_event] <= elapsed + 1e-9 {
+		task.need_event += 1
+		partner := task.need_partner
+		gone := partner < 0 || partner >= len(economy.pool.walkers)
+		if !gone {
+			other := &economy.pool.walkers[partner]
+			ox, oy := walker_nearest_cell(other)
+			gone = other.dead || session.settlers[other.settler].dead || ox != task.need_cell[0] || oy != task.need_cell[1]
+		}
+		// 0x452ce8: the partner is not on the target cell, the talk is broken off.
+		if gone { task_need_fail(economy, session, index, .Talk); return false }
+		needs_settler_talk_event(&economy.needs, session, walker.settler, economy.pool.walkers[partner].settler)
+	}
+	return true
 }
 
-// task_need_end closes an errand and sends him back to his workplace (or
-// home), or leaves him where he is without one.
-task_need_end :: proc(economy: ^Economy, index: int) {
+// task_need_end closes an errand that succeeded. A worker or carrier goes back
+// to his workplace and decides there; anyone else decides where he is, at
+// the next step (inside a house: from the house).
+task_need_end :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	task_need_release(economy, index)
 	walker := &economy.pool.walkers[index]
 	task := &walker.task
-	task.need = .None
-	task.need_home = false
-	task.need_partner = -1
-	task.action = 0
-	if task.workplace >= 0 {
+	task_need_clear(task)
+	if task.workplace >= 0 && task.role != .Housekeeper {
 		task_send_home(economy, index)
+		return
+	}
+	if task.role == .Housekeeper && walker.hidden {
+		task_wait_inside(walker, 0)
 		return
 	}
 	walker.hidden = false
@@ -252,79 +586,143 @@ task_need_end :: proc(economy: ^Economy, index: int) {
 	task.timer = 0
 }
 
+// task_need_stop ends an errand without its gain or a failure (combat's Wake,
+// a role change): he decides afresh.
+task_need_stop :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
+	task_need_end(economy, session, index)
+}
+
+// task_need_fail is the failed-root-task handler (needs_failed_errand) for
+// an errand that failed: message 0 after a failed meal, then the other social
+// need, stepping out, a woman's random talk, or Waiting. A soldier in combat's
+// idle cycle goes back to its selector instead.
+task_need_fail :: proc(economy: ^Economy, session: ^Job_Session, index: int, failed: Need_Errand) {
+	task_need_release(economy, index)
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	task_need_clear(task)
+	settler := walker.settler
+	entry := &session.settlers[settler]
+	if walker.combat_idle || entry.dead || !entry.needs.tracked {
+		walker.hidden = false
+		task.phase = .Idle
+		task.timer = 0
+		return
+	}
+	config := &economy.needs.config
+	action := needs_failed_errand(config, &entry.needs, needs_profile(session, settler), failed, walker.hidden, needs_random(&task.rolls))
+	if action.hungry { needs_note_hungry(&economy.needs, settler, &entry.needs) }
+	#partial switch action.errand {
+	case .Talk, .Pray, .Step_Out:
+		task_need_start(economy, session, index, action.errand)
+	case:
+		task_need_wait(economy, session, index)
+	}
+}
+
 // task_need_release gives back food promised at a store for an errand not yet
-// there, and drops a housekeeper's errand.
+// there, a claimed bush, a tool's promise, and drops a housekeeper's errand.
 task_need_release :: proc(economy: ^Economy, index: int) {
 	task := &economy.pool.walkers[index].task
-	if task.need == .Eat && !task.need_home && task.phase == .Need_Walk && task.need_house >= 0 && task.need_house < len(economy.stocks) {
+	if task.need_house >= 0 && task.need_house < len(economy.stocks) {
 		stock := &economy.stocks[task.need_house]
-		stock.promised_out[GOOD_FOOD] = max(stock.promised_out[GOOD_FOOD] - 1, 0)
+		if task.need == .Eat && !task.need_home && task.phase == .Need_Walk {
+			stock.promised_out[GOOD_FOOD] = max(stock.promised_out[GOOD_FOOD] - 1, 0)
+		}
+		if task.need == .Equip && (task.phase == .Need_Walk || task.need_stage == .Taking) {
+			good := needs_gear_good(task.need_gear)
+			stock.promised_out[good] = max(stock.promised_out[good] - 1, 0)
+		}
 	}
+	if task.need_resource >= 0 && task.need_resource < len(economy.resources.claimed) && economy.resources.claimed[task.need_resource] == i32(index) {
+		economy.resources.claimed[task.need_resource] = -1
+	}
+	task.need_resource = -1
 	task.need_house = -1
 	if task.housework.kind != .None { housework_cancel(economy, &task.housework) }
 }
 
-// task_need_idle drives a walker without a role (the unemployed, children):
-// his errands, and a needs decision every TASK_RETRY_SECONDS.
+// task_need_idle drives a walker without a role (the unemployed, children,
+// homeless women): his errands, and a needs decision when he has none.
 task_need_idle :: proc(economy: ^Economy, session: ^Job_Session, index: int, seconds: f64) {
 	if !economy.needs.active { return }
-	task := &economy.pool.walkers[index].task
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
 	if task.phase == .Need_Walk || task.phase == .Need_Act {
 		task_need_update(economy, session, index, seconds)
 		return
 	}
+	// A soldier in combat's idle cycle: its selector decides (combat.odin).
+	if walker.combat_idle { return }
 	task.timer -= seconds
 	if task.timer > 0 { return }
 	if !task_need_check(economy, session, index) { task_wait(task, TASK_RETRY_SECONDS) }
 }
 
-// task_housekeeper_decide is a housekeeper's boundary in her home: her own
-// needs first, then housekeeping (task 36).
+// task_housekeeper_decide is a housekeeper's boundary, inside her home or
+// out: her own needs first, then housekeeping (task 36). A task 36 that
+// fails (nothing to install, a full pantry, no source) runs the failed
+// handler: inside she steps out; outdoors the social check, a 1-in-4 talk or
+// Waiting.
 task_housekeeper_decide :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	walker := &economy.pool.walkers[index]
 	task := &walker.task
-	config := &economy.needs.config
 	if task_need_check(economy, session, index) { return }
 	settler := walker.settler
-	entry := &session.settlers[settler]
-	if needs_decide(config, &entry.needs, needs_profile(session, settler), false).errand != .Housekeep {
-		task_wait_inside(walker, config.housework_retry_seconds)
-		return
-	}
-	work, ok := housework_begin(economy, session, settler, needs_random(&task.rolls), walker.x, walker.y)
+	if !economy.needs.active { task_wait_inside(walker, economy.needs.config.housework_retry_seconds); return }
+	work, ok := housework_begin(economy, session, settler, needs_random(&task.rolls), walker.x, walker.y, walker.hidden)
 	if !ok {
-		task_wait_inside(walker, config.housework_retry_seconds)
+		task_need_fail(economy, session, index, .Housekeep)
 		return
 	}
 	task.housework = work
+	if work.phase == .Home_First {
+		task_send_to_house(economy, index, work.home, .Housework_Walk)
+		return
+	}
 	task_send_to_house(economy, index, work.source, .Housework_Walk)
 }
 
-// task_housework_update walks her to the source and home again.
+// task_housework_update walks her home first (task 37), to the source and
+// home again.
 task_housework_update :: proc(economy: ^Economy, session: ^Job_Session, index: int, seconds: f64) {
 	walker := &economy.pool.walkers[index]
 	task := &walker.task
 	config := &economy.needs.config
+	entry := &session.settlers[walker.settler]
 	if walker.motion != .Standing { return }
 	if !walker.arrived {
 		economy.counts.path_failures += 1
 		housework_cancel(economy, &task.housework)
 		task.carry = -1
-		task_send_home(economy, index)
+		task_need_fail(economy, session, index, .Housekeep)
 		return
 	}
-	if task.housework.phase == .To_Source {
+	switch task.housework.phase {
+	case .Idle:
+		task_wait_inside(walker, 0)
+	case .Home_First:
+		// Task 32's arrival, then task 9's room check: a full pantry fails.
+		needs_arrive_home(config, &entry.needs, entry.has_partner)
+		walker.hidden = true
+		if !housework_find_source(economy, session, walker.settler, &task.housework, walker.x, walker.y) {
+			task_need_fail(economy, session, index, .Housekeep)
+			return
+		}
+		task_send_to_house(economy, index, task.housework.source, .Housework_Walk)
+	case .To_Source:
 		if !task_at_door(task, seconds, housework_take_seconds(config)) { return }
 		if !housework_take(economy, &task.housework) {
-			task_send_home(economy, index)
+			task_need_fail(economy, session, index, .Housekeep)
 			return
 		}
 		task.carry = task.housework.good
 		task_send_to_house(economy, index, task.housework.home, .Housework_Walk)
-		return
+	case .To_Home:
+		if task.action != TASK_ACTION_DOOR { needs_arrive_home(config, &entry.needs, entry.has_partner) }
+		if !task_at_door(task, seconds, housework_put_seconds(config, &task.housework)) { return }
+		housework_deliver(economy, &task.housework)
+		task.carry = -1
+		task_wait_inside(walker, 0)
 	}
-	if !task_at_door(task, seconds, housework_put_seconds(config, &task.housework)) { return }
-	housework_deliver(economy, &task.housework)
-	task.carry = -1
-	task_wait_inside(walker, 0)
 }

@@ -37,6 +37,9 @@ Walker :: struct {
 	step_time:  f32,
 	// Seconds to cross one cell (walk_step_seconds); 0 means he cannot walk.
 	speed:      f32,
+	// Seconds for a step onto a road cell (WalkSpeed x 6/4, 0x4172f1); 0 uses
+	// speed.
+	road_speed: f32,
 	motion:     Walker_Motion,
 	path:       [dynamic]Path_Cell,
 	path_next:  int,
@@ -53,6 +56,10 @@ Walker :: struct {
 	ordered:     bool,
 	// Set while combat moves him (combat.odin): the economy gives him no task.
 	fighting:    bool,
+	// A soldier whose idle decisions combat's selector makes (the idle cycle):
+	// the economy runs only the errands it starts (Sleep), not its own needs
+	// decision.
+	combat_idle: bool,
 	// Dead (combat.odin): never moves or works again; his index stays.
 	dead:        bool,
 	// Stop on arriving at a cell within this many steps of stop_x, stop_y
@@ -64,6 +71,8 @@ Walker :: struct {
 	// Cell steps completed since he was added: each costs food and sleep
 	// (0x4122e6 at a completed step; needs_charge_walk).
 	steps_done:  int,
+	// How many of them ended on a road cell (cheaper, 0x41d3bf).
+	road_steps_done: int,
 	// What he does (economy_tasks.odin).
 	task:        Walker_Task,
 }
@@ -181,6 +190,8 @@ walker_begin_step :: proc(walker: ^Walker, grid: ^Walk_Grid) -> bool {
 		walker.to_x, walker.to_y = nx, ny
 		walker.step = 0
 		walker.step_time = walker.speed
+		// A step onto a road is faster (0x4172f1).
+		if walker.road_speed > 0 && walk_grid_road(grid, nx, ny) { walker.step_time = walker.road_speed }
 		walker.path_next += 1
 		return true
 	}
@@ -266,6 +277,7 @@ walker_advance :: proc(walker: ^Walker, grid: ^Walk_Grid, seconds: f32) {
 				walker.x, walker.y = walker.to_x, walker.to_y
 				walker.step = 0
 				walker.steps_done += 1
+				if walk_grid_road(grid, walker.x, walker.y) { walker.road_steps_done += 1 }
 			}
 			if walker_reach_stop(walker) { return }
 			if walker.path_failed {
@@ -293,6 +305,7 @@ walker_advance :: proc(walker: ^Walker, grid: ^Walk_Grid, seconds: f32) {
 			walker.x, walker.y = walker.to_x, walker.to_y
 			walker.step = 0
 			walker.steps_done += 1
+			if walk_grid_road(grid, walker.x, walker.y) { walker.road_steps_done += 1 }
 			if walker_reach_stop(walker) { return }
 			if walker.path_next >= len(walker.path) {
 				walker.motion = .Standing

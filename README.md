@@ -21,7 +21,8 @@ In a mission: double-click a scenario row to start it, **left-click a creature o
 a building to select it** (empty ground clears the selection; a creature in
 front of a building wins), **right-click a cell to send the selected creature
 there** (another player's settler, or anything behind the chart, takes no
-order), WASD or right-drag to pan, the wheel to zoom, Home to recentre, `+`/`-`
+order; a right-click on a creature never sends anyone walking: it selects your
+own, has a selected soldier attack an enemy, and otherwise does nothing), WASD or right-drag to pan, the wheel to zoom, Home to recentre, `+`/`-`
 to change the game speed (x0.25 to x8, Backspace back to x1), `G` to
 show each house's footprint, clear ring and door, and Escape to go back a
 screen. A selected creature shows the original's heart above its head; a

@@ -32,6 +32,9 @@ Creature_Type :: struct {
 	// marks a directly controlled type: beer instead of eating, naps outdoors
 	// (0x455147; needs.odin).
 	walk_on:        int,
+	// `Equipment` values ORed together (CT+0x18c): 1 wooden tool, 2 iron tool,
+	// 4 shoes; what the equipment step lets him fetch (0x45acd1; shoes always).
+	equipment:      int,
 	// `AttackDefense A D` (type+0x1c2/+0x1c3) and `AttackRange R G`
 	// (+0x1c4/+0x1c5): attack, defence in percent, attack radius and guard radius
 	// in hex cells. Only the 14 soldier types declare them (combat_config.odin).
@@ -149,6 +152,12 @@ parse_creatures :: proc(data: []u8, allocator := context.allocator) -> (Creature
 					if !value_ok || value < 0 { set.unmodelled_fields += 1; continue }
 					creature.walk_on |= value
 				}
+			case "Equipment":
+				for arg in field.args {
+					value, value_ok := definition_integer(arg)
+					if !value_ok || value < 0 { set.unmodelled_fields += 1; continue }
+					creature.equipment |= value
+				}
 			case "AttackDefense", "AttackRange":
 				first, first_ok := definition_integer(len(field.args) == 2 ? field.args[0] : "")
 				second, second_ok := definition_integer(len(field.args) == 2 ? field.args[1] : "")
@@ -218,12 +227,19 @@ Walk_Type :: struct {
 	name:          string,
 	horizontal:    [6]string,
 	vertical:      [2]string,
-	// Declared by the walk table itself; the mission reads WalkSpeed to move a creature and
-	// TurnSpeed stays unmodelled until turning exists.
+	// Declared by the walk table itself; the mission reads WalkSpeed to move a creature, and
+	// combat's turns follow TurnSpeed (turn_ticks_for, combat_config.odin).
 	walk_speed:     int,
 	has_walk_speed: bool,
 	turn_speed:     int,
+	// `WaitAnimation <name>` lines, in file order: the idle wait picks one by
+	// sim rand % count (0x408968). `WaitAnimationX` (directional waits) and
+	// `TurnFrames` are not read: no researched mechanic uses them yet.
+	wait_animations:     [WALK_MAX_WAIT_ANIMATIONS]string,
+	wait_animation_count: int,
 }
+
+WALK_MAX_WAIT_ANIMATIONS :: 8
 
 Walk_Set :: struct {
 	definition: Definition,
@@ -282,6 +298,12 @@ parse_walk_data :: proc(data: []u8, allocator := context.allocator) -> (Walk_Set
 				turn, turn_ok := strconv.parse_int(field.args[0])
 				if !turn_ok || turn < 0 { return Walk_Set{}, .Invalid_Field }
 				walk.turn_speed = turn
+			case "WaitAnimation":
+				if len(field.args) != 1 { return Walk_Set{}, .Invalid_Field }
+				if walk.wait_animation_count < WALK_MAX_WAIT_ANIMATIONS {
+					walk.wait_animations[walk.wait_animation_count] = field.args[0]
+					walk.wait_animation_count += 1
+				}
 			case "WalkAnimation6", "WalkAnimation8":
 				return Walk_Set{}, .Invalid_Field
 			}

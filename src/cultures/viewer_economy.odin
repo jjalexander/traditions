@@ -77,30 +77,43 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 	ground, ground_error := map_decode_layer(view, "sfgm")
 	defer delete(ground)
 	if ground_error != .None { ground = nil }
+	// Roads: the map's `rtsm` layer, u16 per cell (0x4bd048).
+	roads, roads_error := map_decode_layer(view, "rtsm")
+	defer delete(roads)
+	if roads_error != .None { roads = nil }
+	// The needs run in the game (config/needs.yaml over the built-in values).
+	needs_config := read_needs_config_file()
 	cells := make([][2]int, len(session.settlers), context.temp_allocator)
 	speeds := make([]f32, len(session.settlers), context.temp_allocator)
+	road_speeds := make([]f32, len(session.settlers), context.temp_allocator)
 	for settler, i in session.settlers {
 		cells[i] = {settler.x, settler.y}
 		draw := settler_draw_index(viewer, i)
 		if draw < 0 { continue }
 		creature := &view.mission_creature_draws[draw]
 		cells[i] = {creature.x, creature.y}
-		if walk, found := find_walk_type(&view.walks, creature.walk_type); found && walk.has_walk_speed { speeds[i] = walk_step_seconds(walk.walk_speed) }
+		if walk, found := find_walk_type(&view.walks, creature.walk_type); found && walk.has_walk_speed {
+			speeds[i] = walk_step_seconds(walk.walk_speed)
+			// A step onto a road: WalkSpeed x 6/4 (0x4172f1).
+			road_speeds[i] = walk_step_seconds(walk.walk_speed * needs_config.road_speed_num / max(needs_config.road_speed_den, 1))
+		}
 	}
 	timings := build_job_timings(&view.creature_set, &view.animations, context.temp_allocator)
 	begin_economy_world(&ve.economy, session, &view.house_set, &ve.goods, Economy_World{
 		width = int(view.parsed.width),
 		height = int(view.parsed.depth),
 		ground = ground,
+		roads = roads,
 		landscape = &view.landscape,
 		placements = view.placements.placements[:],
 		element_for_name = view.element_for_name,
 		cells = cells,
 		speeds = speeds,
+		road_speeds = road_speeds,
 		timings = timings,
 	})
-	// The needs run in the game (config/needs.yaml over the built-in values).
-	needs_set_config(&ve.economy.needs, session, read_needs_config_file(), true)
+	needs_set_config(&ve.economy.needs, session, needs_config, true)
+	needs_set_animations(&ve.economy.needs, build_needs_animations(&view.creature_set, &view.animations, &ve.economy.needs.config))
 	ve.economy.needs.active = true
 	ve.looks = make([dynamic]Walker_Look)
 	for walker in ve.economy.pool.walkers {
@@ -337,10 +350,13 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 			if task.action != 0 {
 				// Working faces the resource; the frame follows the action's ticks.
 				direction := 0
-				if task.resource >= 0 {
-					rx, ry := int(economy.resources.x[task.resource]), int(economy.resources.y[task.resource])
+				if task.resource >= 0 || task.need_resource >= 0 {
+					placement := task.resource >= 0 ? task.resource : task.need_resource
+					rx, ry := int(economy.resources.x[placement]), int(economy.resources.y[placement])
 					direction = heading_direction(f32(map_cell_half_steps(rx, ry) - map_cell_half_steps(cell_x, cell_y)), f32(ry - cell_y))
 				}
+				// A talk faces the partner (its events follow that facing).
+				if task.need == .Talk { direction = clamp(task.need_direction, 0, 5) }
 				// A good passing a door (TASK_ACTION_DOOR) has no slot: he stands.
 				if action := slot_animation(viewer, walker.settler, task.action, direction); action >= 0 {
 					animation = action

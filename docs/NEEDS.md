@@ -2,8 +2,10 @@
 
 Settlers get hungry and tired, men of the higher trades need conversation and religion, and food
 at or near zero drains life until the settler dies. The rules follow the original as read in the
-needs research (`r_needs/spec_needs.md`, cited as SPEC with its rule numbers R1-R17; the raw
-evidence log is `r_needs/notes.md`). Every value is in `config/needs.yaml`.
+needs research ([research/needs/spec_needs.md](research/needs/spec_needs.md), cited as SPEC with
+its rule numbers R1-R17; the raw evidence log is [research/needs/notes.md](research/needs/notes.md);
+its verification is [research/needs/spec_needs_verify.md](research/needs/spec_needs_verify.md) and
+the left-out mechanics are in [research/needs/left_out_mechanics.md](research/needs/left_out_mechanics.md)). Every value is in `config/needs.yaml`.
 
 Evidence tags: **[V]** read in Cultures.exe (GOG Build 227, addresses as 0x...), **[D]** read from
 the installed data, **[M]** the manual, **[I]** inferred from the code's structure, **[A]** an
@@ -56,24 +58,34 @@ tick runs in turn. The first tick fires one full period after the mission starts
 |---|---|---|
 | Needs tick (R1) | Everyone but babies: food and sleep -10. Humans: life +2 while food > 50, else -5 (death at 0); age +1. Adults: conversation and religion -1, except a man's need his level has no Motivate for ("frozen"; women decay both). | 0x45a3a7, 0x45a3f4, 0x45a465 [V] |
 | Only hunger kills | Sleep, conversation and religion at 0 cost no life. Regen 0 → 200: 100 ticks = 1,494 s = 24.9 min. Starvation 200 → 0: 40 ticks = 597.6 s. | 0x45a2ad callers [V] |
-| Walking (R2) | Per completed cell step, food and sleep -20 off road, -10 on a road, halved for soldiers, merchants and anyone with shoes. Full food to 25% walking continuously off road: 375 steps. | 0x4122e6, 0x41d3bf, 0x45baab [V] |
+| Walking (R2) | Per completed cell step, food and sleep -20 off road, -10 on a road, halved for soldiers, merchants and anyone with shoes; babies pay it too. Full food to 25% walking continuously off road: 375 steps. | 0x4122e6, 0x41d3bf, 0x45baab [V] |
 | Work (R3) | Per work cycle: food -(Energy - strength), sleep -(Condition - stamina), conversation -(Motivate[1] - rhetoric) at levels 2-5, religion -(Motivate[0] - piety) at levels 4-5, each at least 0. Energy and Condition are 20 at every level [D]. | 0x45b872 [V] |
-| Eating (R4) | Below 2500 at a task boundary he eats one unit: +5000 from the home pantry, +2000 at a store, producer or berry bush. Below 1000 he sends message 0. Babies never eat. | 0x45a92b, 0x45796e, 0x457b6a [V] |
+| Eating (R4) | Below 2500 at a task boundary he eats one unit. With a unit in his home pantry he walks home and the meal is a full home visit (task 35: +5000, plus the visit's sleep, conversation and religion, no eat animation). Otherwise +2000 at the nearest store, producer or ripe berry bush within his WalkRange (53-tick eat animation). Message 0 below 1000 only for an adult at the idle decision, or after a failed meal (not a baby). Babies never eat but pay the walking cost. | 0x45a92b, 0x45796e, 0x457b6a, 0x45319e, 0x45aa2a [V] |
 | Beer (R5) | A directly controlled type (WalkOn 256: soldiers, scouts, foreign warriors) below 2500 drinks n = min((10000 - food) / 400, units) and reports hunger if still below; he never looks for food himself. | 0x45a950 [V] |
-| Sleeping (R7) | Below 2500: a visit home adds +5000 (+5000 more with furniture); a nap outdoors (26.98 s) +1000, a soldier +10000, a scout +5000. Additive, not "to a level". | 0x457a8f, 0x457f13 [V] |
-| Home visit (task 35) | A meal if food < 7000 and the pantry has a unit; the sleep above; conversation full when the spouse is home; religion full when the home fire burns. Walking home gives a married man full conversation on arrival. | 0x457e48, 0x4124b5, 0x457f42, 0x416732 [V] |
-| Conversation and religion (R6) | Urgent below the level's Motivate (20): a man does not start work but goes to talk or pray. Below 60 at any task boundary he first goes, then resumes. One talk +20 to each; one prayer three events of the site's MotivateReligion (temple, headquarters 50, graveyard 100) = +150. Women never pray (Motivate 0 0). | 0x45b845, 0x45b941, 0x45ac43, 0x45b441, 0x45b578 [V] |
-| Religion gate | `needs_work_gate`: Blocked below Motivate, Social_First below 60, else Work. The pairing is crosswise: conversation reads Motivate[1], religion Motivate[0], so a level 2/3 man (Motivate 0 20) is gated by conversation only. No rate, certificate or experience penalty: he just stops working. | 0x45b845, 0x45a475 [V] |
-| Decision order (section 3) | `needs_decide`: food (eat, or beer then on), baby stops, sleep, child stops, woman: housekeeping or social; man: urgent social, work, else social or idle. `needs_after_task`: the social check after a task, excluding a need whose task just failed; soldiers skip it. | 0x45a4e4 [V structure] |
+| Sleeping (R7) | Below 2500: a visit home adds +5000 (+5000 more with furniture); a nap outdoors +1000, a soldier +10000, a scout +5000. Additive, not "to a level". The nap is the creature's own Work_Sleep animation (slot 1001): man 325 frames, woman 440, child 477 [D]. A controlled type (WalkOn 256) or a homeless settler naps: where he stands outdoors, or on the nearest free cell after stepping out of a house. | 0x457a8f, 0x457f13, 0x45312b [V] |
+| Home visit (task 35) | A meal if food < 7000 and the pantry has a unit; the sleep above; conversation full when he is married (has a partner and a home); religion full when the home fire burns. Walking home gives a married man full conversation on arrival. | 0x457e48, 0x4124b5, 0x457f42, 0x416732 [V] |
+| Conversation and religion (R6) | Urgent below the level's Motivate (20): a man does not start work but goes to talk or pray. The below-60 check runs only at the idle decision when he has no workplace, and after a failed errand (the failed handler below). One prayer: three events of the site's MotivateReligion (temple, headquarters 50, graveyard 100) = +150. Women never pray (Motivate 0 0). | 0x45b845, 0x45b941, 0x45ac43, 0x45b578 [V] |
+| Talk (task 29) | The partner: an unmarried adult's favourite acquaintance if within a third of his talk reach with a free cell beside him, else the nearest settler of his player out of doors within the reach (read as JobWalkRange [A]). He walks next to him and plays his own social_speak (slot 1007; 247 frames at Speed 6 = 494 ticks [D, O]). At each frame with event 130 (7 for a woman, 10 for a man, 12 facing E [D]) he gains +20 and the partner too unless a child or baby. An event that finds the partner gone from his cell ends the talk as failed. No partner: Waiting (72 ticks), then the talk fails. | 0x45b441, 0x45b6b3, 0x413d74 [V] |
+| Courtship | At a talk event with an unmarried partner of the other sex, an unmarried talker gains +300 affection (a new acquaintance takes a free slot of 4 at 300; all full: nothing). At 9000 he wants to marry: the partner moves to slot 0 and message 5 goes out at each of his decisions. Every needs tick each acquaintance below 9000 loses 1 and is forgotten at 0; a dead settler is forgotten by all. | 0x416c12, 0x416bca, 0x416cca, 0x411203 [V] |
+| Religion gate | `needs_work_gate`: Blocked below Motivate, else Work. The pairing is crosswise: conversation reads Motivate[1], religion Motivate[0], so a level 2/3 man (Motivate 0 20) is gated by conversation only. No rate, certificate or experience penalty: he just stops working. | 0x45b845, 0x45a475 [V] |
+| Decision order (section 3) | `needs_decide`, the idle decision after every successful errand: food (eat; a controlled type drinks beer and goes on), baby stops, sleep, child stops, controlled type: work or Waiting; woman: always housekeeping (task 36); man: message 5 if he wants to marry, urgent social, the equipment step, work, else the social check or Waiting. | 0x45a4e4 [V structure] |
+| Failed handler | `needs_failed_errand`, in the same tick a root errand fails, by the failed command: work inside a house: step out (task 34); sleep: Waiting; eat: message 0 below 1000 (not a baby), Waiting; talk or pray: the social check without that need, else Waiting; housework inside: step out, outdoors the social check, else a talk 1 in 4 (rand & 3 == 0), else Waiting; anything else: the social check (not a soldier), else Waiting. Waiting is 72 ticks. | 0x45a52e..0x45a632 [V] |
+| Equipment (R9) | The idle decision's equipment step P+0x13a mod 6 (seeded at random, +1 each decision): steps 0, 2, 4 look at a wooden tool (good 12), an iron tool (13), shoes (16). He fetches it if he lacks it, his type's `Equipment` mask allows it (1 wooden, 2 iron, 4 shoes; shoes always) and his tribe holds one; tools come from a house within his WalkRange, shoes within his JobWalkRange [A]. | 0x45acd1, 0x45ba91, 0x453ddf [V] |
+| Characteristics | Every human gets 6 random points (six times rand & 3, each +1 up to 10) when he is created, scripted settlers too. | 0x416450, 0x416eaa [V; O: Bone Valley's scripted settlers sum to 6] |
+| Death | A settler who starves or is killed frees his home (a married partner keeps it), loses his partner link and gear, and is forgotten by every acquaintance; the starved count of his player rises. | 0x411203, 0x45c129 [V] |
+| Elimination | Every house tick from the second (tick > 720), a player who had people and has none left is eliminated (message 0x1b). | 0x41b92d [V] |
+| Roads | A map cell is a road when its `rtsm` value has bit 0 set and bits 0x30 clear. A step onto a road costs 10 instead of 20 and is walked at WalkSpeed x 6/4. | 0x4122e6, 0x4172f1 [V] |
 | Gear wear (R10) | Every 29.88 s: wooden tools and shoes -2 (gone at <= 1), iron tools -1 (gone at 0), beer none. Pickup 200. | 0x45bc44, 0x45ba91 [V] |
 | House wear (R10) | Every 59.76 s, non-store houses: crockery, furniture and oil -1 each. An installed item starts at 40, so one lasts 40 x 59.76 s = 2,390 s = 39.8 min; oil at 0 puts the fire out. | 0x4198fe, 0x41993a, 0x41a551 [V] |
 | Pantry (R8) | One carried food becomes 2 units, 4 with crockery; deposits do not clamp to the row's capacity. A birth needs >= 4 units. | 0x457d48, 0x41a1b9, 0x457c0a [V] |
 | Growth (R12) | A baby older than 18 needs ticks becomes a boy or girl (jobs 2, 3); a child older than 42 a civilian or woman (0, 1). Age is never reset, so a scripted child grows up 642 s into the mission. | 0x45a662, 0x45a702 [V] |
-| Row bonus (R17) | `needs_row_bonus`: the window's per-row bonus value (shoes, home, crockery/furniture, spouse, fire, characteristics); the conversation row reads stamina as the original does. | 0x45beec, 0x45bfd5 [V] |
+| Row bonus (R17) | `needs_row_bonus`: the window's per-row bonus value (shoes, home, crockery/furniture, married with a home, fire, characteristics); the conversation row reads stamina as the original does. | 0x45beec, 0x45bfd5 [V] |
 
 ## Housekeeping (needs_housekeeping.odin)
 
-An adult woman with a home and no urgent need keeps house (task 36, 0x457bb2; SPEC R8). The procs
+An adult woman with no food or sleep need always keeps house (task 36, 0x457bb2; SPEC R8); she
+talks only when task 36 fails (the failed handler above). A homeless woman's task 36 fails at once
+(0x457bc8). The procs
 make the decisions and the stock changes; the walker's walking and waiting run in
 `economy_needs.odin` (`task_housekeeper_decide`, `task_housework_update`).
 
@@ -86,15 +98,20 @@ make the decisions and the stock changes; the walker's walking and waiting run i
   task installs oil; no druid delivery was found.
 - **Bring food** (task 37, 0x457c86) [V]: one food from the nearest source becomes 2 pantry units,
   4 with crockery (0x457d48), unclamped (0x41a1b9).
-- **Steps**: `housework_begin` (choose, find the source, promise the good) → walk to the source →
-  `housework_take` after `housework_take_seconds` (3 ticks, measured) → walk home →
+- **Full pantry** (Q2) [V]: a food run fails when the pantry row is full.
+- **Reach**: food is searched within her WalkRange, items within her JobWalkRange [A].
+- **Steps**: `housework_begin` (choose, find the source, promise the good). Started outdoors, she
+  first walks home (`Home_First`, which gives the walk-home bonus and re-checks the room) → walk to
+  the source → `housework_take` after `housework_take_seconds` (3 ticks, measured) → walk home →
   `housework_deliver` after `housework_put_seconds` (5 ticks, measured) or
   `housework_install_seconds` [A] → the next decision. `housework_cancel` releases a promise.
-  With nothing to do she waits `housework_retry_seconds` [A] before trying again.
-- **Left out**: births (the birth branch of task 36, which needs >= 4 pantry units), whether her
-  food search stops at a full pantry (SPEC open question 7, probe P6), berry gathering for the
-  pantry, the player-specific flag at [0x4bce17 + player*0x33] that forces food runs, and homeless
-  women asking for a home (message 8).
+  Nothing to do, no source, a full pantry or a failed path: the failed handler (inside she steps
+  out, outdoors the social check, a 1-in-4 talk or Waiting). `housework_retry_seconds` [A] is only
+  the pause when the needs are off.
+- **Left out**: births (the birth branch of task 36, which needs >= 4 pantry units), berry
+  gathering for the pantry (the engine has no gathering of bush food into a carried good [I]), the
+  player-specific flag at [0x4bce17 + player*0x33] that forces food runs, and homeless women asking
+  for a home (message 8).
 
 ## Corrections to earlier docs
 
@@ -119,29 +136,59 @@ Each is tagged where it is defined and has a row in `docs/TO_MEASURE.md` under "
 | Value | Guess | Where |
 |---|---|---|
 | Home stay inside (task 35's wait(10)) | 10 world ticks = 0.83 s | `home_stay_seconds`, needs.yaml `durations` |
-| Talk length (social_speak, 247 frames, Speed 6) | 247 ticks = 20.5 s | `talk_seconds`, needs.yaml `durations` |
 | Beer units per kit-out | 200 | `beer_units`, needs.yaml `eating` |
 | Phase of the three clocks | first tick one full period after the start | `Needs_Clocks`, needs.odin |
 | Growth applied at the needs tick that crosses the age, not at the next idle decision | same tick | `needs_step`, needs_world.odin |
-| Every step off road (roads not modelled) | cost 20 | `needs_charge_walk`, needs_world.odin |
 | Installing an item at home | 0.415 s (the put-down) | `housework_install_seconds`, needs.yaml `housekeeping` |
-| Housekeeper's retry pause with nothing to do | 2 s | `housework_retry_seconds`, needs.yaml `housekeeping` |
+| Housekeeper's pause when the needs are off | 2 s | `housework_retry_seconds`, needs.yaml `housekeeping` |
 | A carried good when her errand is cancelled | lost | `housework_cancel` |
+| How far a nap, or stepping out of a house, looks for a free cell | 60 rings | `nap_spot_rings`, needs.yaml `sleeping` |
+| Message 5 ("wants to marry") as a notice | shown once per chosen partner, though the original sends it at each decision | `announce_needs_events`, viewer_needs.odin |
+| Which creature value the two search radii hold (CT+0x166 for food and tools, CT+0x168 for talk partners, shoes and a woman's items) | 0x166 = WalkRange, 0x168 = JobWalkRange (left_out_mechanics.md "Guessed values") | `Needs_Animation.walk_range_steps` / `job_range_steps`, needs_world.odin |
+| When in its frame an animation event fires | at the frame's start: frame f fires f x ticks-per-frame ticks in | `build_needs_animations`, needs_world.odin |
+
+Inference [I]: the tribe holds a tool when any house of his player stocks it (the statistic
+0x42bdad, not read further). The radii come from the creature's data (150 and 100 when it has
+none) and are converted to steps as the job system converts JobWalkRange.
+
+Structural constants, not configurable: the 6 characteristic points and their rand & 3 (rolled by
+the job session before the needs config loads; [V] like the cap 10), the equipment cycle of 6 over
+3 items, and the elimination starting at the second house tick (tick > 720).
 
 ## Left out (mechanics the evidence does not settle)
 
-- **Characteristic roll for scripted settlers**: new human records roll 6 random points (0x416450),
-  but which creation paths call it is unknown (SPEC 1.2, open question 12). Scripted settlers
-  start with no points, so they pay the full work cost.
-- **The decision cooldown P+0x124**: only its init and decrement were found; not modelled.
-- **Druid oil delivery to homes**: no code found; only the woman's task 38 installs oil (0x458b8d,
-  0x41a562). The druid makes oil at the temple and nothing more is modelled for him.
-- **Corpse or grave after death**, widowed spouses and orphans (SPEC R14 open): the dead settler is
-  removed by combat's death path; his home and partner links stay unread.
-- **Whether a soldier at his post ever reaches the idle decision** (auto-sleep, SPEC R15): not
+- **The decision cooldown P+0x124** (Q6): nothing but its init writes it, so it is always 0; not
   modelled.
+- **Druid oil delivery to homes** (Q1): no code found; only the woman's task 38 installs oil (0x458b8d,
+  0x41a562). The druid makes oil at the temple and nothing more is modelled for him.
+- **The skeleton after death** (Q3): the original leaves a 13-frame skeleton played once; the
+  engine's landscape drawer loops every element, so it is not drawn (as docs/COMBAT.md notes).
+  Orphans are not handled: no birth or child link exists.
+- **Soldier rest** (Q4): a soldier without a workplace takes his food and rest decisions from
+  combat's selector, once per idle cycle (docs/COMBAT.md, "The idle cycle"): beer or the hungry
+  message, then Sleep below 2500, a nap where he stands (+10000). The player's "Sleep!" and
+  "Eat!" orders are left out: the ring has no such commands yet.
+- **Marriage, births, homes** (Q11): wanting to marry is modelled up to message 5; the wedding
+  (task 26 "Look for spouse"), births (task 46) and the homeless woman's message 8 and dwelling
+  assignment have no hooks in the engine (no player family commands, no child creation, no home
+  assignment), so they are left out.
+- **Beer kit-out** (Q10): there is no barracks window to kit soldiers out; beer is drunk only when
+  a script gives it.
+- **Tools at work** (Q9): men fetch tools and shoes, and shoes halve the walking cost, but the
+  production tool bonus is not wired to the fetched tools: production rates already take tool
+  flags and the economy passes none.
+- **Women gathering berries** for the pantry (Q8): the engine has bush food only as a place to eat
+  [I], so this is left out; a hungry settler does eat at a ripe bush within his WalkRange.
+- **Roads, the rest** (Q13): path costs are unchanged (road to road would cost 1, already the
+  cheapest, and the engine has no terrain costs); slopes (+-2) and signposts are not modelled.
+- **Elimination, the rest** (Q12): it counts the living settlers, not a statistics sample; the
+  contact condition on message 0x1b, switching the AI off and the loss screen are not modelled.
+  A notice is all.
+- **Waiting** is not drawn: a civilian waiting stands still without the original's wait animation.
+- **Work failures**: no work errand fails in the engine, so the handler's work branch (step out of
+  the house) runs only from tests.
 - **"MotivateCulture" sites** (`bigrock01`, Olmec heads) for talking: not used (SPEC R6 open).
-- **Message texts** (ids 0, 7, 8, 0x19): the notices carry the id only.
+- **Message texts** (ids 0, 5, 7, 8, 0x19, 0x1b): the notices carry their own short text.
 
 ## In the game
 
@@ -151,40 +198,46 @@ Each is tagged where it is defined and has a row in `docs/TO_MEASURE.md` under "
   `walker_advance`) and runs `needs_step`. `task_credit_work` charges the work cost with the
   settler's characteristics from the job system (`Settler_Jobs.characteristics`). A bare economy
   (the economy tests) keeps `active` off and behaves as before.
-- **Errands** (`economy_needs.odin`), at every task boundary of a worker or carrier (top of
-  `task_decide`), every 2 s for a walker without a role (the unemployed, children), and before
-  housework: eat (home pantry if it holds a unit, else the nearest store or producer holding food;
-  53-tick eat animation), sleep (home: hidden for the stay, then task 35; homeless: a 325-tick nap
-  where he stands), pray (the nearest house whose element has `MotivateReligion`, now read into
-  `Landscape_Element.motivate_religion`; 309-tick prayer, +3 x its value), talk (the nearest
-  settler of his player out of doors; +20 to each). A hungry man with no food anywhere, or a man
-  below his urgent social line with nowhere to go, does not work and tries again every 2 s; one
-  between 20 and 60 whose prayer finds no site works on. Afterwards he goes back to his house and
-  decides afresh. Fighting, ordered and dead walkers run no errands (update_walker_task returns
-  first).
+- **Errands** (`economy_needs.odin`): `task_need_check` runs `needs_decide` at every task boundary
+  of a worker or carrier (top of `task_decide`), for a walker without a role (the unemployed,
+  children, homeless women) whenever he has nothing to do, and at a housekeeper's every decision.
+  Eat (home: walk home, then the home visit; else the nearest store, producer or ripe bush within
+  reach: take, eat), sleep (home: hidden for the stay, then task 35; controlled or homeless: a nap),
+  pray (the nearest house whose element has `MotivateReligion`, read into
+  `Landscape_Element.motivate_religion`; 309-tick prayer, +3 x its value), talk (the events above),
+  equip (walk to the source, take, equip on the spot), Waiting (72 ticks where he is). An errand
+  that fails (no source, a failed path, the partner gone) runs `task_need_fail`, the failed handler.
+  A finished errand sends a worker back to his house; a housekeeper inside her home decides there.
+  Fighting, ordered and dead walkers run no errands (update_walker_task returns first). The
+  animation lengths and talk events come from each creature's own data
+  (`build_needs_animations`, `Needs_World.animations`).
+- **Roads**: `begin_viewer_economy` reads the map's `rtsm` layer into `WALK_ROAD` cells; the
+  walker steps onto a road at the road speed and counts it in `Walker.road_steps_done`, which
+  `needs_charge_walk` charges at 10.
+- **Death**: a starved settler goes through `job_session_kill` (home, partner, gear,
+  acquaintances), as combat's kills now do, and the economy releases his walker
+  (`economy_release_dead_walker`).
 - **Housekeepers**: a woman with a home (and no worker's or carrier's place) gets the
   `.Housekeeper` role, her home as her house, and runs task 36 through `Walker_Task.housework`.
 - **Window**: the man's four need bars and the woman's or child's food and sleep bars show the
   values (value x 100 / max); the status icons light for gear, home, partner and the home's
   crockery, furniture and burning oil; the heart is combat's (`Job_Settler.life`).
-- **Notices**: hungry, starved and grown up for player 0's settlers (`announce_needs_events`).
+- **Notices**: hungry, starved, grown up and wants to marry for player 0's settlers, and a
+  player's elimination (`announce_needs_events`).
 - **Smoke** (case 9, after the c1_01 captures): `SMOKE GAME needs map=data_m/c1_01.map settler=0
   food=4809->4799 over one needs tick (14.95 s) hungry_forced=2400 ate settler=7 food=4340
-  after_s=8.2 meals=1 housekeepers=0 workers=0 idle=32`. The f_010 job and production smoke runs
-  with the needs on. Its woodcutter is homeless, so he naps outdoors (+1000 a nap), and he walks
-  44 steps to the main stock house for each meal (+2000), which costs 880 food and sleep. He
-  therefore fills his hut about 2.6 times slower: his first wood reaches the store after 1,379 s
-  instead of 456 s, and the case allows 40 game minutes. The certificate part is unchanged (5
-  deliveries, 131 s).
+  after_s=5.8 meals=1 housekeepers=0 workers=0 idle=32`. The f_010 job and production smoke runs
+  with the needs on. Its woodcutter is homeless, so he naps outdoors (+1000 a nap) and walks to
+  the main stock house for each meal (+2000). His first wood reaches the store after 1,288 s
+  (84 deliveries) instead of 456 s without needs, and the case allows 40 game minutes. The
+  certificate part is unchanged (5 deliveries, 131 s).
 
 ## Left for later stages
 
-- Berry bushes as a food source (task 22 at a bush, +2000) and women gathering berries.
-- Equipment shopping (R9: tools and shoes from stores) and beer kit-out at the barracks; gear wear
-  already runs on whatever a settler holds.
-- Births (task 46, >= 4 pantry units), the homeless woman's message 8 and a player command to
-  assign a dwelling.
-- Soldiers' own rest and the "Eat" / "Sleep" commands (R15).
+- Women gathering berries for the pantry.
+- Beer kit-out at the barracks, and the tool bonus at work.
+- Marriage, births (task 46, >= 4 pantry units), the homeless woman's message 8 and a player
+  command to assign a dwelling.
+- The "Eat" / "Sleep" commands (R15).
 - The minimised window's bars and the row-bonus tooltips (`needs_row_bonus` is ready).
-- The player-elimination check every 720 ticks (R14).
-- Roads (walking cost 10 instead of 20).
+- The skeleton after death, and the loss screen.

@@ -42,7 +42,19 @@ Combat_Test_World :: struct {
 	reader:     Config_Reader,
 	// The settlers' life fields (Job_Settler.life in the game).
 	lives:      [32]int,
+	// Walk orders being carried out (combat_test_step_walking).
+	walks:      [32]Combat_Test_Walk,
 }
+
+@(private = "file")
+Combat_Test_Walk :: struct {
+	active:       bool,
+	x, y, within: int,
+	timer:        int,
+}
+
+// Steps one test walker takes per cell.
+COMBAT_TEST_STEPS_PER_CELL :: 6
 
 INFANTRY_TEST_BOBS :: []int{8, 9, 10, 11, 12, 13, 14, 0, 2, 4, 6}
 PIKEMAN_TEST_BOBS :: []int{9, 10, 11, 12, 13, 15, 0, 2, 4}
@@ -100,6 +112,64 @@ combat_test_begin :: proc(world: ^Combat_Test_World) {
 combat_test_step :: proc(world: ^Combat_Test_World) {
 	combat_step(&world.state, &world.config, world.attacks[:], world.bodies[:], SIM_STEP)
 }
+
+// combat_test_step_walking runs a step, then carries out its walk orders as the
+// walker pool would: one cell per COMBAT_TEST_STEPS_PER_CELL steps toward the
+// goal on an empty grid, stopping at once on a Stop.
+@(private = "file")
+combat_test_step_walking :: proc(world: ^Combat_Test_World) {
+	combat_test_step(world)
+	for order in world.state.orders {
+		walk := &world.walks[order.settler]
+		body := &world.bodies[order.settler]
+		#partial switch order.kind {
+		case .Walk:
+			walk^ = Combat_Test_Walk{active = true, x = order.x, y = order.y, within = order.within}
+			body.moving = true
+			body.walk_failed = false
+		case .Stop:
+			walk.active = false
+			body.moving = false
+		}
+	}
+	for &walk, i in world.walks[:len(world.bodies)] {
+		if !walk.active { continue }
+		body := &world.bodies[i]
+		d := cell_steps(body.x, body.y, walk.x, walk.y)
+		if walk.within > 0 && d >= 1 && d <= walk.within || walk.within == 0 && d == 0 {
+			walk.active = false
+			body.moving = false
+			continue
+		}
+		walk.timer += 1
+		if walk.timer < COMBAT_TEST_STEPS_PER_CELL { continue }
+		walk.timer = 0
+		best := cell_neighbours(body.x, body.y)[0]
+		for n in cell_neighbours(body.x, body.y) {
+			if cell_steps(n[0], n[1], walk.x, walk.y) < cell_steps(best[0], best[1], walk.x, walk.y) { best = n }
+		}
+		body.heading = combat_facing(body.x, body.y, best[0], best[1])
+		body.x, body.y = best[0], best[1]
+	}
+}
+
+// combat_test_waits is a walk type with one play-once wait set like
+// wait_Infantry_1: 28 frames, Event 140 on frames 6, 14 and 23, turning to SE
+// first and ending SE.
+@(private = "file")
+combat_test_waits :: proc() -> Combat_Waits {
+	waits: Combat_Waits
+	waits.sets[0] = Combat_Wait{animation = -1, frames = 28, ticks_per_frame = 1, loops = false, start_direction = 1, end_direction = 1, checks = {6, 14, 23, 0, 0, 0, 0, 0}, check_count = 3}
+	waits.count = 1
+	return waits
+}
+
+@(private = "file")
+combat_test_near :: proc(seconds, want: f64) -> bool {
+	return math.abs(seconds - want) <= SIM_STEP + 1e-9
+}
+
+COMBAT_TEST_TICK :: ORIGINAL_TICK_SECONDS
 
 @(test)
 combat_damage_follows_the_original_table :: proc(t: ^testing.T) {
@@ -181,48 +251,431 @@ combat_duel_lands_blows_at_the_impact_times_until_one_dies :: proc(t: ^testing.T
 		if died >= 0 { break }
 		_ = step
 	}
-	testing.expect_value(t, len(lives), 8)
 	if len(lives) >= 2 {
 		testing.expect_value(t, lives[0], 175)
 		testing.expect_value(t, lives[1], 150)
 	}
-	// The defender answers through his idle check, one Soldier_Guard swing per
-	// look (0.913 + 0.498 s), so he lands 7 blows before the attacker's eighth.
-	testing.expect_value(t, died, b)
-	testing.expect_value(t, world.lives[a], 25)
-	testing.expect(t, world.state.fighters[b].dead)
-	// He finishes the swing (frames 9 and 10), then stops.
-	combat_test_step(&world)
-	testing.expect_value(t, world.state.fighters[a].task, Combat_Task.Attack)
-	for _ in 0 ..< 15 { combat_test_step(&world) }
-	testing.expect_value(t, world.state.fighters[a].task, Combat_Task.None)
+	// Player 1 rates player 0 at 30 from the start, so the defender's first
+	// Guard pass (2 ticks in) strikes, and Guard strikes again every swing + 3
+	// ticks (1.162 s) against the attacker's 1.243 s: he lands his eighth blow
+	// first.
+	testing.expect_value(t, died, a)
+	testing.expect_value(t, len(lives), 7)
+	testing.expect_value(t, world.lives[b], 25)
+	testing.expect(t, world.state.fighters[a].dead)
+	// The defender finishes his swing, then his next Guard pass finds nobody:
+	// Waiting.
+	for _ in 0 ..< 30 { combat_test_step(&world) }
+	testing.expect_value(t, world.state.fighters[b].task, Combat_Task.None)
 }
 
+// A lone soldier's idle cycle: Waiting, a 72-tick wait, the selector, one
+// Soldier_Guard pass that fails, Waiting again (findings 1: period 77 ticks).
 @(test)
-combat_guard_strikes_once_and_never_chases :: proc(t: ^testing.T) {
+combat_idle_cycle_waits_72_ticks_then_runs_a_guard_pass :: proc(t: ^testing.T) {
 	world: Combat_Test_World
 	combat_test_world(&world)
 	defer combat_test_destroy(&world)
-	guard := combat_test_add(&world, "soldier_a", 1, 10, 10)
-	enemy := combat_test_add(&world, "", 0, 11, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	g := combat_test_add(&world, "soldier_a", 0, 10, 10)
 	combat_test_begin(&world)
-	engaged, swings, walks := 0, 0, 0
-	for step in 0 ..< 90 {
+	guards := make([dynamic]f64, context.temp_allocator)
+	waits := make([dynamic]f64, context.temp_allocator)
+	for _ in 0 ..< 60 * 14 {
 		combat_test_step(&world)
 		for event in world.state.events {
-			if event.kind == .Engage && event.attacker == guard { engaged += 1 }
-			if event.kind == .Swing && event.attacker == guard { swings += 1 }
+			if event.attacker != g { continue }
+			if event.kind == .Guard { append(&guards, event.seconds) }
+			if event.kind == .Wait { append(&waits, event.seconds) }
 		}
-		for order in world.state.orders { if order.kind == .Walk { walks += 1 } }
-		// After his first swing the enemy walks off, out of reach.
-		if swings == 1 && world.state.fighters[guard].task == .None { world.bodies[enemy].x = 14 }
-		_ = step
 	}
-	testing.expect_value(t, swings, 1)
-	testing.expect_value(t, engaged, 1)
-	testing.expect_value(t, walks, 0)
-	testing.expect(t, world.state.fighters[guard].guard)
-	testing.expect_value(t, world.lives[enemy], 200 - 50)
+	testing.expect(t, len(guards) >= 3 && len(waits) >= 3)
+	if len(guards) < 3 || len(waits) < 3 { return }
+	start := SIM_STEP
+	// A new creature: the selector next tick, Guard the tick after.
+	testing.expectf(t, combat_test_near(guards[0], start + 2 * COMBAT_TEST_TICK), "first guard pass at %.3f", guards[0])
+	for k in 0 ..< 2 {
+		// Guard fails: Waiting state 0 next tick, the spread test, the wait.
+		testing.expectf(t, combat_test_near(waits[k], guards[k] + 3 * COMBAT_TEST_TICK), "wait %d at %.3f after guard %.3f", k, waits[k], guards[k])
+		// 72 ticks, the pop, the selector, Guard.
+		testing.expectf(t, combat_test_near(guards[k + 1], waits[k] + 74 * COMBAT_TEST_TICK), "guard %d at %.3f after wait %.3f", k + 1, guards[k + 1], waits[k])
+		testing.expectf(t, combat_test_near(guards[k + 1] - guards[k], 77 * COMBAT_TEST_TICK), "period %.3f", guards[k + 1] - guards[k])
+	}
+}
+
+// Event 140 on a wait frame finds an enemy within reach: the wait ends and
+// Soldier_Guard runs the next tick. The play-once set turns to SE first and
+// faces EndDirection at its end.
+@(test)
+combat_wait_event_140_starts_guard_the_next_tick :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	waits := combat_test_waits()
+	g := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	enemy := combat_test_add(&world, "", 1, 20, 20, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	world.bodies[g].waits = &waits
+	combat_test_begin(&world)
+	// He faces W, so the wait turns him two steps to SE first: 8 ticks.
+	world.state.fighters[g].facing = 3
+	wait_start, guard := -1.0, -1.0
+	for _ in 0 ..< 60 * 4 {
+		combat_test_step(&world)
+		for event in world.state.events {
+			if event.attacker != g { continue }
+			if event.kind == .Wait && wait_start < 0 { wait_start = event.seconds }
+			if event.kind == .Guard && wait_start >= 0 && guard < 0 { guard = event.seconds }
+		}
+		// The enemy steps next to him after frame 6 has passed (turn 8 ticks,
+		// frame 6 at 8 + 5 ticks), before frame 14.
+		if wait_start >= 0 && world.state.seconds > wait_start + 16 * COMBAT_TEST_TICK { world.bodies[enemy].x, world.bodies[enemy].y = 11, 10 }
+		if guard >= 0 { break }
+	}
+	testing.expect(t, wait_start >= 0 && guard >= 0)
+	// Frame 14 enters at turn end + 13 ticks = 21 ticks; Guard one tick later.
+	testing.expectf(t, combat_test_near(guard, wait_start + 22 * COMBAT_TEST_TICK), "guard at %.3f, wait at %.3f", guard, wait_start)
+	// It struck him without a wait in between.
+	struck := false
+	for _ in 0 ..< 60 * 2 {
+		combat_test_step(&world)
+		for event in world.state.events { if event.kind == .Hit && event.attacker == g { struck = true } }
+	}
+	testing.expect(t, struck)
+	// A wait with no enemy: the set ends after its 28 frames facing SE.
+	lone: Combat_Test_World
+	combat_test_world(&lone)
+	defer combat_test_destroy(&lone)
+	h := combat_test_add(&lone, "soldier_a", 0, 10, 10)
+	lone.bodies[h].waits = &waits
+	combat_test_begin(&lone)
+	lone.state.fighters[h].facing = 0
+	for _ in 0 ..< 60 * 4 { combat_test_step(&lone) }
+	testing.expect_value(t, lone.state.fighters[h].idle, Combat_Idle.Wait)
+	testing.expect(t, lone.state.fighters[h].wait_done)
+	testing.expect_value(t, lone.state.fighters[h].facing, 1)
+}
+
+// Soldier_Guard rolls its relocation before the enemy test: on a shared cell,
+// with the roll made certain, he walks off first and strikes on the next pass.
+@(test)
+combat_guard_relocation_roll_comes_before_the_strike :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world, "units:\n  soldier_a:\n    relocate_one_in: 1\n")
+	defer combat_test_destroy(&world)
+	g := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	_ = combat_test_add(&world, "", 0, 10, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	enemy := combat_test_add(&world, "", 1, 11, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	order: [dynamic]Combat_Event_Kind
+	order.allocator = context.temp_allocator
+	for _ in 0 ..< 60 * 4 {
+		combat_test_step_walking(&world)
+		for event in world.state.events {
+			if event.attacker == g && (event.kind == .Relocate || event.kind == .Swing) { append(&order, event.kind) }
+		}
+	}
+	testing.expect(t, len(order) >= 2)
+	if len(order) >= 2 {
+		testing.expect_value(t, order[0], Combat_Event_Kind.Relocate)
+		testing.expect_value(t, order[1], Combat_Event_Kind.Swing)
+	}
+	testing.expect(t, world.bodies[g].x != 10 || world.bodies[g].y != 10)
+	testing.expect(t, world.lives[enemy] < 200)
+}
+
+// Soldier_Guard charges the nearest enemy soldier within 12 cells and stops as
+// soon as any enemy is within AttackRange, then strikes that one.
+@(test)
+combat_guard_pursuit_stops_at_attack_range :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	g := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	// An enemy soldier (no unit, so he stands) 10 cells east is preferred over
+	// the adult on the way.
+	soldier := combat_test_add(&world, "", 1, 20, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE | MASTER_TYPE_SOLDIER)
+	adult := combat_test_add(&world, "", 1, 15, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	pursued, stopped, struck := -1, false, -1
+	goal_x := -1
+	for _ in 0 ..< 60 * 10 {
+		combat_test_step_walking(&world)
+		for event in world.state.events {
+			if event.attacker != g { continue }
+			if event.kind == .Pursue && pursued < 0 { pursued = event.victim; goal_x = world.state.fighters[g].goal_x }
+			if event.kind == .Swing && struck < 0 { struck = event.victim }
+		}
+		for order in world.state.orders { if order.kind == .Stop && order.settler == g { stopped = true } }
+		if struck >= 0 { break }
+	}
+	testing.expect_value(t, pursued, soldier)
+	testing.expect(t, stopped)
+	testing.expect_value(t, struck, adult)
+	testing.expect(t, combat_in_reach(&world.bodies[g], &world.bodies[adult], 1))
+	testing.expect(t, world.bodies[g].x < goal_x)
+}
+
+// After a Soldier_Guard strike the selector gives Guard again: the next swing
+// starts swing + 3 ticks later, with no wait animation between.
+@(test)
+combat_guard_strikes_again_without_a_wait :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	g := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	enemy := combat_test_add(&world, "", 1, 11, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	// Full defence: his blows do no damage, so the target stays.
+	world.bodies[enemy].defence = 100
+	swings := make([dynamic]f64, context.temp_allocator)
+	waits_between := 0
+	for _ in 0 ..< 60 * 6 {
+		combat_test_step(&world)
+		for event in world.state.events {
+			if event.attacker != g { continue }
+			if event.kind == .Swing { append(&swings, event.seconds) }
+			if event.kind == .Wait && len(swings) > 0 { waits_between += 1 }
+		}
+	}
+	attack := &world.attacks[world.bodies[g].unit]
+	testing.expect(t, len(swings) >= 4)
+	for k in 1 ..< len(swings) {
+		testing.expectf(t, combat_test_near(swings[k] - swings[k - 1], attack.swing_seconds + 3 * COMBAT_TEST_TICK), "swing %d after %.3f s", k, swings[k] - swings[k - 1])
+	}
+	testing.expect_value(t, waits_between, 0)
+}
+
+// Stop! skips the guard-radius chase once: the next tick only the AttackRange
+// test runs, and the chase comes with the Guard pass after the next wait.
+@(test)
+combat_stop_skips_the_guard_radius_scan_once :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	g := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	_ = combat_test_add(&world, "", 1, 15, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	civilian := combat_test_add(&world, "", 0, 4, 4, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	testing.expect(t, !combat_stop(&world.state, &world.config, world.bodies[:], civilian))
+	testing.expect(t, combat_stop(&world.state, &world.config, world.bodies[:], g))
+	first_pursuit, first_wait := -1.0, -1.0
+	for _ in 0 ..< 60 * 10 {
+		combat_test_step(&world)
+		for event in world.state.events {
+			if event.attacker != g { continue }
+			if event.kind == .Pursue && first_pursuit < 0 { first_pursuit = event.seconds }
+			if event.kind == .Wait && first_wait < 0 { first_wait = event.seconds }
+		}
+		if first_pursuit >= 0 { break }
+	}
+	// Stop -> state 1 next tick (fails: nobody in reach) -> Waiting -> the wait
+	// 3 ticks later; the chase only at the Guard pass 74 ticks after that.
+	testing.expectf(t, combat_test_near(first_wait, SIM_STEP + 4 * COMBAT_TEST_TICK), "wait at %.3f", first_wait)
+	testing.expectf(t, first_pursuit >= 0 && combat_test_near(first_pursuit, first_wait + 74 * COMBAT_TEST_TICK), "pursuit at %.3f", first_pursuit)
+}
+
+// A Go to answers nothing on the way; its arrival runs the selector, and the
+// Guard pass after it charges an enemy within 12 cells.
+@(test)
+combat_go_to_arrival_runs_a_guard_pass :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	g := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	enemy := combat_test_add(&world, "", 1, 30, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	// He walks by the player's order past the enemy, who is within reach on the way.
+	world.bodies[g].ordered = true
+	world.bodies[g].moving = true
+	world.bodies[enemy].x = 11
+	early := false
+	for _ in 0 ..< 60 {
+		combat_test_step(&world)
+		for event in world.state.events { if event.attacker == g && (event.kind == .Guard || event.kind == .Engage) { early = true } }
+	}
+	testing.expect(t, !early)
+	// He arrives 5 cells from the enemy.
+	world.bodies[g].ordered = false
+	world.bodies[g].moving = false
+	world.bodies[enemy].x = 15
+	arrived := world.state.seconds
+	guard, pursued := -1.0, false
+	for _ in 0 ..< 30 {
+		combat_test_step(&world)
+		for event in world.state.events {
+			if event.attacker != g { continue }
+			if event.kind == .Guard && guard < 0 { guard = event.seconds }
+			if event.kind == .Pursue && event.victim == enemy { pursued = true }
+		}
+	}
+	testing.expectf(t, combat_test_near(guard, arrived + SIM_STEP + 2 * COMBAT_TEST_TICK), "guard at %.3f after arrival %.3f", guard, arrived)
+	testing.expect(t, pursued)
+}
+
+@(private = "file")
+Combat_Test_Sleep :: struct {
+	calls:    int,
+	low_rest: bool,
+}
+
+// A struck sleeper's stack is cleared: the selector puts him back to sleep
+// below 2500 rest, else he gets up (the errand ends) into Soldier_Guard.
+@(test)
+combat_struck_sleeper_sleeps_on_or_gets_up :: proc(t: ^testing.T) {
+	for low_rest in ([]bool{true, false}) {
+		world: Combat_Test_World
+		combat_test_world(&world)
+		defer combat_test_destroy(&world)
+		g := combat_test_add(&world, "soldier_a", 0, 10, 10)
+		attacker := combat_test_add(&world, "soldier_a", 1, 11, 10)
+		combat_test_begin(&world)
+		sleep := Combat_Test_Sleep{low_rest = true}
+		world.state.hooks = Combat_Hooks{user = &sleep, sleep = proc(user: rawptr, settler: int) -> bool {
+			s := (^Combat_Test_Sleep)(user)
+			s.calls += 1
+			return s.low_rest
+		}}
+		world.bodies[g].errand, world.bodies[g].asleep = true, true
+		// His first selector sends him to sleep.
+		for _ in 0 ..< 10 { combat_test_step(&world) }
+		testing.expect_value(t, world.state.fighters[g].idle, Combat_Idle.Errand)
+		calls := sleep.calls
+		sleep.low_rest = low_rest
+		testing.expect(t, !combat_order_attack(&world.state, &world.config, world.bodies[:], g, attacker))
+		combat_cancel(&world.state, attacker)
+		testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], attacker, g))
+		woke, struck_back := false, false
+		for _ in 0 ..< 60 * 3 {
+			combat_test_step(&world)
+			for order in world.state.orders {
+				if order.kind == .Wake && order.settler == g {
+					woke = true
+					world.bodies[g].errand, world.bodies[g].asleep = false, false
+				}
+			}
+			for event in world.state.events { if event.kind == .Swing && event.attacker == g { struck_back = true } }
+		}
+		testing.expect(t, sleep.calls > calls)
+		testing.expectf(t, woke == !low_rest && struck_back == !low_rest, "low rest %v: woke %v struck back %v", low_rest, woke, struck_back)
+		if low_rest { testing.expect_value(t, world.state.fighters[g].idle, Combat_Idle.Errand) }
+	}
+}
+
+// Turning holds the old pose 3 ticks, then steps 60 degrees every 4 ticks;
+// facing the target already, the swing starts at once.
+@(test)
+combat_turn_holds_three_ticks_then_steps_every_four :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world, "engage:\n  idle_engage: false\n")
+	defer combat_test_destroy(&world)
+	unit := &world.config.units[combat_find_unit(&world.config, "soldier_a")]
+	testing.expect_value(t, combat_turn_ticks(unit, 0), 0)
+	testing.expect_value(t, combat_turn_ticks(unit, 1), 4)
+	testing.expect_value(t, combat_turn_ticks(unit, 3), 12)
+	eskimo := &world.config.units[combat_find_unit(&world.config, "escimo archer")]
+	testing.expect_value(t, combat_turn_ticks(eskimo, 3), 6)
+	a := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	b := combat_test_add(&world, "soldier_a", 1, 9, 10)
+	combat_test_begin(&world)
+	world.state.fighters[a].facing = 0
+	testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], a, b))
+	steps_at: [3]f64 = {-1, -1, -1}
+	swing := -1.0
+	held := true
+	for _ in 0 ..< 120 {
+		combat_test_step(&world)
+		fighter := &world.state.fighters[a]
+		if world.state.seconds < 3 * COMBAT_TEST_TICK + SIM_STEP / 2 && (fighter.turn_done != 0 || fighter.facing != 0) { held = false }
+		if fighter.turn_done >= 1 && fighter.turn_done <= 3 && steps_at[fighter.turn_done - 1] < 0 { steps_at[fighter.turn_done - 1] = world.state.seconds }
+		for event in world.state.events { if event.kind == .Swing && event.attacker == a && swing < 0 { swing = event.seconds } }
+		if swing >= 0 { break }
+	}
+	testing.expect(t, held)
+	order := SIM_STEP
+	for k in 0 ..< 3 {
+		testing.expectf(t, combat_test_near(steps_at[k], order + f64(4 * (k + 1)) * COMBAT_TEST_TICK), "step %d at %.3f", k + 1, steps_at[k])
+	}
+	testing.expectf(t, combat_test_near(swing, order + 12 * COMBAT_TEST_TICK), "swing at %.3f", swing)
+	testing.expect_value(t, world.state.fighters[a].facing, 3)
+	// Already facing him: the next order swings in its first step.
+	combat_cancel(&world.state, a)
+	testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], a, b))
+	before := world.state.seconds
+	combat_test_step(&world)
+	swung := false
+	for event in world.state.events { if event.kind == .Swing && event.attacker == a { swung = true } }
+	testing.expect(t, swung && world.state.seconds - before < SIM_STEP + 1e-9)
+}
+
+// A right-click on a creature the selected soldier may not attack does
+// nothing (never a walk); his own unit is selected; an enemy baby is accepted
+// and the attack ends at the adult test.
+@(test)
+combat_right_click_on_a_neutral_never_walks :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	soldier := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	own := combat_test_add(&world, "soldier_a", 0, 30, 30)
+	neutral := combat_test_add(&world, "", 2, 12, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	child := combat_test_add(&world, "", 1, 14, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_CHILD)
+	animal := combat_test_add(&world, "", 1, 16, 10, MASTER_TYPE_ANIMAL)
+	baby := combat_test_add(&world, "", 1, 11, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_BABY)
+	enemy := combat_test_add(&world, "", 1, 40, 40, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	combat_set_attitude(&world.state, 0, 2, 50)
+	click :: proc(world: ^Combat_Test_World, selected, target: int) -> Combat_Click {
+		return combat_right_click(&world.state, &world.config, world.bodies[:], 0, selected, target)
+	}
+	testing.expect_value(t, click(&world, soldier, neutral), Combat_Click.Nothing)
+	testing.expect_value(t, click(&world, soldier, child), Combat_Click.Nothing)
+	testing.expect_value(t, click(&world, soldier, animal), Combat_Click.Nothing)
+	testing.expect_value(t, click(&world, soldier, own), Combat_Click.Select)
+	testing.expect_value(t, click(&world, -1, enemy), Combat_Click.Nothing)
+	testing.expect_value(t, click(&world, soldier, enemy), Combat_Click.Attack)
+	testing.expect_value(t, click(&world, soldier, baby), Combat_Click.Attack)
+	// The baby order is taken and ends at once, without a blow or a walk.
+	testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], soldier, baby))
+	walked := false
+	combat_test_step(&world)
+	for order in world.state.orders { if order.kind == .Walk && order.settler == soldier { walked = true } }
+	testing.expect_value(t, world.state.fighters[soldier].task, Combat_Task.None)
+	testing.expect(t, !walked)
+	testing.expect_value(t, world.lives[baby], 200)
+}
+
+// An ordered attacker on his target's own cell stands and tests again (no
+// swing, no step aside); an idle soldier on a shared cell steps aside.
+@(test)
+combat_attacker_on_the_targets_cell_waits :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world, "engage:\n  idle_engage: false\n")
+	defer combat_test_destroy(&world)
+	a := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	b := combat_test_add(&world, "", 1, 10, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], a, b))
+	moved := false
+	for _ in 0 ..< 60 {
+		combat_test_step(&world)
+		for order in world.state.orders { if order.settler == a && order.kind == .Walk { moved = true } }
+		for event in world.state.events { testing.expect(t, event.kind != .Swing) }
+	}
+	testing.expect(t, !moved)
+	testing.expect_value(t, world.state.fighters[a].task, Combat_Task.Attack)
+	// Idle, on a cell he shares with a friend, he walks to a free one.
+	idle: Combat_Test_World
+	combat_test_world(&idle)
+	defer combat_test_destroy(&idle)
+	g := combat_test_add(&idle, "soldier_a", 0, 10, 10)
+	_ = combat_test_add(&idle, "", 0, 10, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&idle)
+	stepped := false
+	for _ in 0 ..< 30 {
+		combat_test_step_walking(&idle)
+		for order in idle.state.orders { if order.settler == g && order.kind == .Walk && (order.x != 10 || order.y != 10) { stepped = true } }
+	}
+	testing.expect(t, stepped)
+	testing.expect(t, idle.bodies[g].x != 10 || idle.bodies[g].y != 10)
 }
 
 @(test)
@@ -308,9 +761,13 @@ combat_never_targets_own_side_animals_or_children :: proc(t: ^testing.T) {
 	critter := combat_test_add(&world, "", 255, 11, 11, MASTER_TYPE_HUMAN)
 	enemy := combat_test_add(&world, "", 1, 12, 12, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
 	combat_test_begin(&world)
-	for target in ([]int{own, child, baby, animal, critter}) {
+	for target in ([]int{own, child, animal, critter}) {
 		testing.expectf(t, !combat_order_attack(&world.state, &world.config, world.bodies[:], a, target), "target %d accepted", target)
 	}
+	// A baby passes the click filter (0x434eb2); task 43 drops it at its adult
+	// test, and no blow ever hits it.
+	testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], a, baby))
+	combat_cancel(&world.state, a)
 	testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], a, enemy))
 	combat_cancel(&world.state, a)
 	// Idle, he engages none of his neighbours, and nobody loses life.
@@ -406,7 +863,7 @@ combat_shipped_config_equals_the_built_in_defaults :: proc(t: ^testing.T) {
 combat_test_expect_rules :: proc(t: ^testing.T, got, want: ^Combat_Rules) {
 	a, b := got^, want^
 	// Seconds are written to the file with three decimals.
-	for pair in ([][2]^f64{{&a.idle_check_seconds, &b.idle_check_seconds}, {&a.give_up_seconds, &b.give_up_seconds}, {&a.repath_seconds, &b.repath_seconds}, {&a.turn_step_seconds, &b.turn_step_seconds}, {&a.corpse_seconds, &b.corpse_seconds}, {&a.tick_seconds, &b.tick_seconds}}) {
+	for pair in ([][2]^f64{{&a.hungry_message_seconds, &b.hungry_message_seconds}, {&a.give_up_seconds, &b.give_up_seconds}, {&a.repath_seconds, &b.repath_seconds}, {&a.corpse_seconds, &b.corpse_seconds}, {&a.tick_seconds, &b.tick_seconds}}) {
 		testing.expectf(t, math.abs(pair[0]^ - pair[1]^) < 5e-4, "rule seconds %v, want %v", pair[0]^, pair[1]^)
 		pair[0]^ = pair[1]^
 	}
@@ -436,8 +893,14 @@ units:
     swing_seconds: 0.5
     pause_seconds: 0.1
     attack: 99
+    wait_ticks: 50
+    stance: 0
+    relocate_one_in: 0
   spearman_a:
     reach: 3
+engage:
+  state_ticks: 2
+  free_cell_rings: 10
 `
 	reader := Config_Reader{file = "test"}
 	defer destroy_config_reader(&reader)
@@ -451,6 +914,16 @@ units:
 	testing.expect_value(t, b.pause_seconds, 0.1)
 	testing.expect_value(t, b.attack, 99)
 	testing.expect_value(t, b.defence, 55)
+	// The idle cycle's keys per unit and globally; the others keep the original's.
+	testing.expect_value(t, b.wait_ticks, 50)
+	testing.expect_value(t, b.stance, 0)
+	testing.expect_value(t, b.relocate_one_in, 0)
+	testing.expect_value(t, config.rules.state_ticks, 2)
+	testing.expect_value(t, config.rules.free_cell_rings, 10)
+	a := &config.units[combat_find_unit(&config, "soldier_a")]
+	testing.expect(t, a.wait_ticks == 72 && a.stance == 1 && a.relocate_one_in == 4 && a.turn_hold_ticks == 3 && a.turn_ticks_per_step == 4)
+	eskimo := &config.units[combat_find_unit(&config, "escimo archer")]
+	testing.expect(t, eskimo.turn_hold_ticks == 1 && eskimo.turn_ticks_per_step == 2)
 	// Each kind and rank keeps its own creatures.cif values.
 	expect := [?]struct {
 		name:                         string,
@@ -479,6 +952,7 @@ units:
   soldier_a:
     swing_seconds: -1
     frames: [8, 9, 99]
+    stance: 2
   soldier_b:
     impact_frame: 40
 blow:
@@ -497,8 +971,9 @@ blow:
 	b := &config.units[combat_find_unit(&config, "soldier_b")]
 	testing.expect_value(t, b.impact_count, 1)
 	testing.expect(t, b.impact_frames[0] == 40 && b.impact_from_event || b.impact_frames[0] == 9)
-	// divisor, typo_key, swing_seconds, frames, impact_frame, lands_on.
-	testing.expect_value(t, len(reader.warnings), 6)
+	// divisor, typo_key, swing_seconds, frames, stance, impact_frame, lands_on.
+	testing.expect_value(t, len(reader.warnings), 7)
+	testing.expect_value(t, a.stance, 1)
 	// A broken file keeps every built-in value.
 	broken := Config_Reader{file = "broken"}
 	defer destroy_config_reader(&broken)
@@ -547,6 +1022,9 @@ combat_config_inherits_heroes_and_reports_cycles :: proc(t: ^testing.T) {
     mission: c1_10
     max_life: 400
     swing_seconds: 0.7
+  soldier_c:
+    wait_ticks: 60
+    turn_ticks_per_step: 5
   loop_a:
     inherits: loop_b
   loop_b:
@@ -565,6 +1043,11 @@ combat_config_inherits_heroes_and_reports_cycles :: proc(t: ^testing.T) {
 	testing.expect_value(t, hero.max_life, 400)
 	testing.expect_value(t, hero.swing_seconds, 0.7)
 	testing.expect_value(t, hero.frame_count, 11)
+	// The idle cycle's keys come through inherits from the file's soldier_c.
+	testing.expect_value(t, hero.wait_ticks, 60)
+	testing.expect_value(t, hero.turn_ticks_per_step, 5)
+	testing.expect_value(t, hero.turn_hold_ticks, 3)
+	testing.expect_value(t, hero.stance, 1)
 	// The hero answers only for his named individual in c1_10.
 	testing.expect_value(t, combat_unit_for(&config, "soldier_c", 20, true, "c1_10"), combat_find_unit(&config, "hero"))
 	testing.expect_value(t, combat_unit_for(&config, "soldier_c", 20, true, "c1_11"), combat_find_unit(&config, "soldier_c"))

@@ -122,8 +122,10 @@ Job_Session :: struct {
 	// last of them, numbered across updates.
 	events:     [dynamic]Job_Event,
 	last_event: Job_Event,
-	// Per job book type (the Creature_Set order): its WalkOn mask (needs.odin).
-	type_walk_on: [dynamic]int,
+	// Per job book type (the Creature_Set order): its WalkOn mask and its
+	// Equipment mask (needs.odin).
+	type_walk_on:   [dynamic]int,
+	type_equipment: [dynamic]int,
 }
 
 Assign_Result :: enum {
@@ -141,6 +143,7 @@ destroy_job_session :: proc(session: ^Job_Session) {
 	delete(session.workplaces)
 	delete(session.events)
 	delete(session.type_walk_on)
+	delete(session.type_equipment)
 	for &tribe in session.tribes { destroy_tribe_jobs(&tribe) }
 	destroy_job_book(&session.book)
 	session^ = Job_Session{}
@@ -155,7 +158,11 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 	session.settlers = make([dynamic]Job_Settler, allocator)
 	session.workplaces = make([dynamic]Job_Workplace, allocator)
 	session.type_walk_on = make([dynamic]int, allocator)
-	for &creature in creatures.types { append(&session.type_walk_on, creature.walk_on) }
+	session.type_equipment = make([dynamic]int, allocator)
+	for &creature in creatures.types {
+		append(&session.type_walk_on, creature.walk_on)
+		append(&session.type_equipment, creature.equipment)
+	}
 	for &tribe in session.tribes {
 		tribe.forbidden_houses = make([dynamic]string, allocator)
 		tribe.allowed_houses = make([dynamic]string, allocator)
@@ -167,6 +174,10 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 		if !known || job_type.flags & MASTER_TYPE_HUMAN == 0 { continue }
 		settler := Job_Settler{source = source, player = creature.player, x = creature.x, y = creature.y, workplace = -1, place = JOB_WORKPLACE_PLACES, life = SETTLER_FULL_LIFE}
 		settler.jobs.job = creature.creature_type
+		// Every new human record rolls six random characteristic points, a
+		// scripted settler as well as a newborn (0x416450, needs.odin).
+		roll := u32(source + 1) * 2246822519 + 0x27d4eb2f
+		settler.jobs.characteristics = needs_roll_characteristics(&roll)
 		if job_is_master(&session.book, creature.creature_type) {
 			grant_certificate(&session.tribes[creature.player], &settler.jobs, creature.creature_type)
 			session.report.masters += 1
@@ -468,14 +479,26 @@ job_session_change_trade :: proc(session: ^Job_Session, settler: int, job: int) 
 	return true
 }
 
-// job_session_kill removes a dead settler from the session: his workplace place
-// (and a school seat) is freed at once (0x411203 clears home and workplace
-// links), and he is marked dead rather than removed, so every index stays.
+// job_session_kill removes a dead settler from the session, whatever killed
+// him (wounds or starvation; 0x411203): his workplace place (and a school
+// seat) and his home are freed at once; his spouse becomes single and keeps
+// the home; everyone forgets him as an acquaintance and as the one they want
+// to marry; his gear is lost. He is marked dead rather than removed, so every
+// index stays. Child-mother links do not exist in the engine (no births).
 job_session_kill :: proc(session: ^Job_Session, settler: int) {
 	if settler < 0 || settler >= len(session.settlers) { return }
 	entry := &session.settlers[settler]
 	release_workplace(session, entry)
 	entry.dead = true
+	entry.home, entry.has_home = -1, false
+	if entry.has_partner && entry.partner >= 0 && entry.partner < len(session.settlers) {
+		spouse := &session.settlers[entry.partner]
+		if spouse.has_partner && spouse.partner == settler { spouse.partner, spouse.has_partner = -1, false }
+	}
+	entry.partner, entry.has_partner = -1, false
+	entry.needs.gear = {}
+	entry.needs.gear_slots = {}
+	for &other in session.settlers { needs_forget(&other.needs, settler) }
 }
 
 job_session_release :: proc(session: ^Job_Session, settler: int) -> bool {
