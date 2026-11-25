@@ -929,6 +929,8 @@ viewer_select_creature :: proc(viewer: ^Viewer, index: int) {
 
 // viewer_select_house selects a house (-1 for none) and deselects the creature.
 viewer_select_house :: proc(viewer: ^Viewer, index: int) {
+	// A new selection opens a fresh house window (0x450615).
+	if index != viewer.selected_house { viewer.jobs.house.house = -1 }
 	viewer.selected_house = index
 	if index >= 0 { viewer.selected_creature = -1 }
 }

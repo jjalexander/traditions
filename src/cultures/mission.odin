@@ -269,6 +269,18 @@ find_house :: proc(set: ^House_Set, name: string) -> (int, bool) {
 	return 0, false
 }
 
+// house_state_flags ORs a State line's numbers into the type's flags (+0x48).
+// 0x403e99 loops while the next token is a number and stops quietly at the
+// first that is not; a negative number ends it as well.
+house_state_flags :: proc(args: []string) -> (state: int) {
+	for text in args {
+		flag, ok := definition_integer(text)
+		if !ok || flag < 0 { break }
+		state |= flag
+	}
+	return
+}
+
 parse_houses :: proc(data: []u8, allocator := context.allocator) -> (House_Set, Definition_Error) {
 	definition, definition_error := parse_definition(data, allocator)
 	if definition_error != .None { return House_Set{}, definition_error }
@@ -305,12 +317,7 @@ parse_houses :: proc(data: []u8, allocator := context.allocator) -> (House_Set, 
 			house.sign_x, house.sign_y, house.has_sign = x, y, true
 		}
 		for field in section.fields {
-			if field.key != "State" { continue }
-			for text in field.args {
-				flag, ok := definition_integer(text)
-				if !ok || flag < 0 { return House_Set{}, .Invalid_Field }
-				house.state |= flag
-			}
+			if field.key == "State" { house.state |= house_state_flags(field.args[:]) }
 		}
 		for field in section.fields {
 			switch field.key {

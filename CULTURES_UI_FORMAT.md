@@ -245,7 +245,8 @@ Cultures.exe Build 227.
 - **House window** (0x450615), at the screen's bottom-right corner
   (`viewer_house_gui.odin`):
   - The kind follows the house type's `State` flags in `houses.cif` (parser
-    0x403e99, ORed into type +0x48), tested in this order (0x44cc5c): a
+    0x403e99, ORed into type +0x48 up to the first token that is not a
+    number), tested in this order (0x44cc5c): a
     construction site (house byte & 4); 8 storage, the player's own or
     another's; 32 school; 64 barracks; 1 dwelling; 2 workshop; anything else.
     The other flags are 16 fountain and 128 defended.
@@ -277,27 +278,52 @@ Cultures.exe Build 227.
     Toggle defence mode (153) on a defended house, Trade offers (154) on a
     storage once trading is open, Jump to house (125), Online help (288) and
     Burn (144). Another player's house lists only Jump to house.
-  - The people box (control 0x4483e9) shows one figure per place taken in the
-    house. Places sort by rank (0x448995): residents by level, then workers
-    (100), carriers (200), students (300), others (500) and visitors (1000). The
-    sort is stable. Figure i stands at x = 20 + i·step, with step =
+  - The people box (control 0x4483e9) shows one figure per person at the
+    house, at most 50 (0x448a8f), filled in this order (0x448995): the house's
+    places 0..11, then on a storage the player's people whose home list names
+    it (0x448aa2, flags 0x10000), then the house's visitor list (0x448bd1).
+    A stable bubble sort then orders them by rank: storage residents (0),
+    residents by home number (10·(n + 1) + 0..2, n from 0x4187df), workers
+    (flag 0x08, 100),
+    carriers (0x40, 200), trainees (0x20, 300), constructors (0x10, 500) and
+    visitors (1000). Figure i stands at x = 20 + i·step, with step =
     min((w − 40)/(n − 1), 30) summed as a float and truncated, and its feet at
-    h − 15. Hovering one gives its name and, for a man, his trade (0x448686);
-    a click selects one of the player's own people (0x44b503).
+    h − 15. The box takes the mouse only inside its rect, where its figures
+    are drawn clipped, and tests the body and a second bob by pixel (0x4485c5,
+    0x487bf0), the last figure first. The engine tests body, head and cap by
+    opaque pixel.
+  - Hovering a figure gives (0x448686) its name; for a man ", ", his trade and
+    two spaces; then " (", the roles each after a space, ")": Worker (text
+    389), Constructor (390), Trainee (391), Carrier (392), lib 1 text 10 for
+    flag 0x10000 and " %s %d" with text 393 ("lives in home number %d") and
+    n + 1 for a resident. Without flags it ends " (Visitor)" (394). A click selects one of
+    the player's own people (0x44b503).
   - The school adds a listbox at (107,151,162,170) of the master trades the
     owner's tribe knows, crowned and sorted ignoring case (0x4492ad,
-    `_stricmp`). A row is gold (style 4) when the selected pupil may learn it,
-    else white. Up to three pupil slots sit at (34, 148 + 61k, 63, 58), each
-    with a study bar at (44, 195 + 61k, 45, 8) and the pupil at
-    (55, 190 + 61k). The hovered slot is outlined in grey (palette entry 56)
-    and the selected one in white (entry 48).
+    `_stricmp`). A row is gold (style 4) when the chosen pupil may learn it,
+    else white. The list keeps a pixel offset: rows sit at y + offset + 12·row,
+    clipped to the box, and a wheel step or arrow click moves it h/3 pixels
+    (0x448dd4, 0x448e0f), clamped to [h − total − 1, 0] (0x4493bd). Up to
+    three pupil slots sit at (34, 148 + 61k, 63, 58), each with a study bar at
+    (44, 195 + 61k, 45, 8) and the pupil at (55, 190 + 61k). The hovered slot
+    is outlined in grey (palette entry 56) and the chosen one in white (entry
+    48), its pupil lit.
+  - A left click on the school window's own area chooses the pupil whose slot
+    it hits, or none (0x44b711, 0x450e5e); with none chosen the first is shown
+    (0x451030). A click on a course row outlines it in white (0x448e3a) and
+    sends command 0x22 (house, chosen pupil, job, 0x44b377), which starts that
+    course. The row index (+0x70) is cleared by every rebuild of the rows
+    (0x4492ec), and the content routine rebuilds them whenever it draws with a
+    house selected (0x44fd10); how that interleaves with the list's own draw
+    was not traced. The engine keeps the row until another pupil is chosen.
   - Other kinds draw their data with the same parts: a condition bar under the
     name (0x44f1a8), goods rows with an icon, name, right-aligned "%d/%d" and
     arrow (0x44efe5), the dwelling's household icons (0x44f27e), "Production:"
     with - / + buttons (0x450862), a storage's required goods, goods list and
     limit buttons (0x44f6f2, 0x450b47), the trade window's offers (0x44faaf)
     and the barracks' recruits (0x44ff38). The engine leaves these out, because
-    nothing it models fills them yet.
+    nothing it models fills them yet; the same holds for the people box's
+    residents and constructors, whom the session does not keep.
 
 Compared with the user's 1920x1080 captures, the engine's windows are
 pixel-exact wherever the content is the same. The originals ran in 16-bit

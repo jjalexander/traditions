@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:math"
 import rl "vendor:raylib"
 
 // The original's window for a selected house, drawn with its own art at the
@@ -20,7 +21,8 @@ import rl "vendor:raylib"
 // Every kind has the close box, a live view of the house, the house's name and
 // a function bar; most add a box of figures, one per person holding a place in
 // the house (people control 0x4483e9). The player's storage adds its capacity,
-// the school its pupils and the trades it teaches.
+// the school its pupils and the trades it teaches. A click on a pupil's slot
+// chooses him, and a click on a course has him study that trade.
 //
 // Left out, because the session does not model what they show: the condition
 // bar under the name (house +0x52 over a maximum by house level, 0x44f1a8), the
@@ -28,7 +30,8 @@ import rl "vendor:raylib"
 // goods icons (0x44f27e), Production with its - / + buttons (0x450862),
 // "Required goods" and the storage's goods list and limit buttons (0x44f6f2,
 // 0x450b47), the defence-mode icon and line (0x44f16c, 0x44f124), the
-// trade window's offers (0x44faaf) and the barracks' recruits (0x44ff38). Of the
+// trade window's offers (0x44faaf), the barracks' recruits (0x44ff38), and the
+// people box's residents and constructors (0x448a21, 0x448aa2). Of the
 // function bar only Jump to house is carried out (a click on the live view does
 // the same); the defence, trade offers, online help and burn buttons leave
 // their slots empty.
@@ -152,15 +155,14 @@ house_window_buttons :: proc(kind: House_Window_Kind, local: bool, state: int) -
 }
 
 // Ingame_List is a listbox's rectangle (0x448c90). Rows are 12 pixels from its
-// top; a list longer than the box is narrowed by 20 for the arrows and scrolls
-// a third of its height per arrow click or wheel step (0x448e0f, 0x448dd4).
+// top; a list longer than the box is narrowed by 20 for the arrows. The trade
+// list keeps a first shown row (TRADE_SCROLL_ROWS); the school list keeps the
+// listbox's own pixel offset (ingame_list_scroll_offset).
 Ingame_List :: struct {
 	x, y, w, h: int,
 }
 
 ingame_list_visible_rows :: proc(list: Ingame_List) -> int { return list.h / INGAME_ROW }
-
-ingame_list_scroll_rows :: proc(list: Ingame_List) -> int { return list.h / 3 / INGAME_ROW }
 
 ingame_list_row_width :: proc(list: Ingame_List, count: int) -> int {
 	return count > ingame_list_visible_rows(list) ? list.w - 20 : list.w
@@ -182,27 +184,48 @@ ingame_list_arrows :: proc(list: Ingame_List) -> (up, down: [2]int) {
 	return {list.x + list.w - 10, list.y + 10}, {list.x + list.w - 10, list.y + list.h - 10}
 }
 
-// ingame_list_scroll applies a wheel step or a click on an arrow to the first
-// shown row; it reports whether the pointer used an arrow or the wheel.
-ingame_list_scroll :: proc(list: Ingame_List, first: ^int, count: int, origin: rl.Vector2, scale: i32, pointer: Game_Pointer) -> bool {
-	if count <= ingame_list_visible_rows(list) || !panel_hit(origin, scale, list.x, list.y, list.w, list.h, pointer.position) { return false }
-	step := ingame_list_scroll_rows(list)
+// ingame_list_clamp_offset keeps a listbox's pixel offset (+0x80) in range as
+// 0x4493bd does: 0 when the rows fit (total <= h, 0x4493a2), at most 0, and
+// h - total - 1 once it reaches h - total.
+ingame_list_clamp_offset :: proc(list: Ingame_List, offset, count: int) -> int {
+	total := count * INGAME_ROW
+	if total <= list.h || offset > 0 { return 0 }
+	if offset <= list.h - total { return list.h - total - 1 }
+	return offset
+}
+
+// ingame_list_row_at_offset is the row under a window point in a list drawn
+// from a pixel offset, if a row is there inside the box.
+ingame_list_row_at_offset :: proc(list: Ingame_List, origin: rl.Vector2, scale: i32, offset, count: int, pointer: rl.Vector2) -> (row: int, ok: bool) {
+	if count <= 0 || !panel_hit(origin, scale, list.x, list.y, ingame_list_row_width(list, count), list.h, pointer) { return -1, false }
+	y := int(math.floor((pointer.y - origin.y) / f32(scale))) - list.y - offset
+	if y < 0 || y / INGAME_ROW >= count { return -1, false }
+	return y / INGAME_ROW, true
+}
+
+// ingame_list_scroll_offset applies a wheel step or a click on an arrow to the
+// pixel offset: h/3 pixels, up for a wheel step away from the user or the upper
+// arrow (0x448dd4, 0x448e0f). It reports whether the pointer used either.
+ingame_list_scroll_offset :: proc(list: Ingame_List, offset: ^int, count: int, origin: rl.Vector2, scale: i32, pointer: Game_Pointer) -> bool {
+	if count * INGAME_ROW <= list.h || !panel_hit(origin, scale, list.x, list.y, list.w, list.h, pointer.position) { return false }
+	step := list.h / 3
 	if pointer.wheel != 0 {
-		first^ = ingame_list_clamp_first(list, first^ + (pointer.wheel > 0 ? -step : step), count)
+		offset^ = ingame_list_clamp_offset(list, offset^ + (pointer.wheel > 0 ? step : -step), count)
 		return true
 	}
 	if !pointer.left_pressed { return false }
 	up, down := ingame_list_arrows(list)
 	switch {
-	case panel_hit(origin, scale, up[0] - 8, up[1] - 8, 16, 16, pointer.position): first^ = ingame_list_clamp_first(list, first^ - step, count)
-	case panel_hit(origin, scale, down[0] - 8, down[1] - 8, 16, 16, pointer.position): first^ = ingame_list_clamp_first(list, first^ + step, count)
+	case panel_hit(origin, scale, up[0] - 8, up[1] - 8, 16, 16, pointer.position): offset^ = ingame_list_clamp_offset(list, offset^ + step, count)
+	case panel_hit(origin, scale, down[0] - 8, down[1] - 8, 16, 16, pointer.position): offset^ = ingame_list_clamp_offset(list, offset^ - step, count)
 	case: return false
 	}
 	return true
 }
 
 // The school's course list (0x450955), its pupils' slots and the figures in
-// them (0x44fce9): at most three pupils, the first one selected (0x451030).
+// them (0x44fce9): at most three pupils, the one clicked selected (0x44b711),
+// else the first (0x451030).
 HOUSE_SCHOOL_LIST :: Ingame_List{107, 151, 162, 170}
 HOUSE_SCHOOL_PUPILS :: 3
 HOUSE_SCHOOL_SLOT := [4]int{34, 148, 63, 58}
@@ -235,9 +258,11 @@ house_person_rank :: proc(slot: Workplace_Slot) -> int {
 	return 1000
 }
 
-// house_people lists the settlers at a workplace in the box's order: by rank,
-// then by the place each holds, then by settler, as the original's bubble sort
-// keeps its place order among equals.
+// house_people lists the settlers at a workplace in the box's order. 0x448995
+// fills the house's places 0..11 first, then a storage's residents (rank 0,
+// 0x448aa2; the session keeps no homes, so there are none), then the visitors
+// (0x448bd1), stopping at 50 (0x448a8f), and bubble-sorts the list by rank,
+// which keeps the fill order among equals: by rank, then place, then settler.
 house_people :: proc(settlers: []Job_Settler, workplace: int, list: ^[dynamic]int) {
 	clear(list)
 	if workplace < 0 { return }
@@ -248,13 +273,28 @@ house_people :: proc(settlers: []Job_Settler, workplace: int, list: ^[dynamic]in
 		return a_index < b_index
 	}
 	for &settler, i in settlers {
-		if settler.workplace != workplace || len(list) >= HOUSE_PEOPLE_MAX { continue }
+		if settler.workplace != workplace || settler.slot == .Visitor || settler.slot == .None || len(list) >= HOUSE_PEOPLE_MAX { continue }
 		append(list, i)
 		for j := len(list) - 1; j > 0; j -= 1 {
 			if !before(&settlers[list[j]], &settlers[list[j - 1]], list[j], list[j - 1]) { break }
 			list[j], list[j - 1] = list[j - 1], list[j]
 		}
 	}
+	for &settler, i in settlers {
+		if len(list) >= HOUSE_PEOPLE_MAX { break }
+		if settler.workplace == workplace && (settler.slot == .Visitor || settler.slot == .None) { append(list, i) }
+	}
+}
+
+// house_school_pupil_slot is the slot of the pupil the school shows as chosen:
+// the one clicked while he still studies there, else the first (0x451030),
+// -1 without pupils.
+house_school_pupil_slot :: proc(pupils: []int, selected: int, has_selected: bool) -> int {
+	if len(pupils) == 0 { return -1 }
+	if has_selected {
+		for pupil, k in pupils { if pupil == selected { return k } }
+	}
+	return 0
 }
 
 // house_person_x is a figure's x in the people box (0x448ca5): the first at 20,
@@ -269,21 +309,42 @@ house_person_x :: proc(index, count, width: int) -> int {
 	return int(x)
 }
 
-// House_Window keeps the school list's scroll for the house it was opened on.
+// House_Window keeps, for the house it was opened on, the school list's pixel
+// offset (+0x80), the pupil clicked (+0x10a) and the course row clicked (+0x70,
+// set at 0x448e54). The original clears that row on every rebuild of the rows
+// (0x4492ec), which its school content routine runs whenever it draws with a
+// house selected (0x44fd10); how that interleaves with the list's own draw was
+// not traced. Here the row stays until another pupil is chosen.
 House_Window :: struct {
-	house: int,
-	first: int,
+	house:      int,
+	offset:     int,
+	pupil:      int,
+	has_pupil:  bool,
+	course:     int,
+	has_course: bool,
 }
 
 // viewer_house_window names the selected house when its window is shown: in a
-// running session, outside the technology chart.
+// running session, outside the technology chart. The window is built anew for
+// each selection (0x450615), so another house, or the same one after the
+// selection cleared, starts afresh.
 viewer_house_window :: proc(viewer: ^Viewer) -> (index: int, ok: bool) {
 	jobs := &viewer.jobs
 	if viewer.mode != .Game || !jobs.active || jobs.chart || viewer.loading { return -1, false }
 	index = viewer.selected_house
-	if index < 0 || index >= len(viewer.map_view.mission_houses) { return -1, false }
+	if index < 0 || index >= len(viewer.map_view.mission_houses) {
+		jobs.house.house = -1
+		return -1, false
+	}
 	if jobs.house.house != index { jobs.house = House_Window{house = index} }
 	return index, true
+}
+
+// house_select_pupil chooses a pupil, or none; a change clears the course row.
+house_select_pupil :: proc(window: ^House_Window, pupil: int, has_pupil: bool) {
+	if window.has_pupil == has_pupil && (!has_pupil || window.pupil == pupil) { return }
+	window.pupil, window.has_pupil = pupil, has_pupil
+	window.has_course = false
 }
 
 house_state :: proc(viewer: ^Viewer, index: int) -> int {
@@ -370,8 +431,18 @@ house_pupils :: proc(settlers: []Job_Settler, people: []int) -> (pupils: [HOUSE_
 	return
 }
 
-// house_person_label is a figure's hover text (0x448686): the name, and for a
-// man ", " and his trade.
+// The hover text's roles (0x448738-0x44893d): Worker (place flag 0x08),
+// Constructor (0x10), Trainee (0x20), Carrier (0x40); Visitor without flags.
+TEXT_HOUSE_WORKER :: 389
+TEXT_HOUSE_TRAINEE :: 391
+TEXT_HOUSE_CARRIER :: 392
+TEXT_HOUSE_VISITOR :: 394
+
+// house_person_label is a figure's hover text (0x448686): the name; for a man
+// ", ", his trade and "  " (0x4b2bd0, 0x4b1e6c); then " (" and ")" (0x4b1268,
+// 0x4b126c) around the roles, each after a space (0x4b0a68), or around Visitor
+// when he holds no place. Constructors and residents (" %s %d", text 393) are
+// not modelled by the session.
 house_person_label :: proc(jobs: ^Job_View, settler: int) -> string {
 	entry := &jobs.session.settlers[settler]
 	class := settler_class(&jobs.session.book, entry.jobs.job)
@@ -383,8 +454,16 @@ house_person_label :: proc(jobs: ^Job_View, settler: int) -> string {
 		case .Child: name = ingame_text(&jobs.gui, .Misc, TEXT_CHILD)
 		}
 	}
-	if class == .Man || class == .Soldier { return fmt.tprintf("%s, %s", name, job_raw_name(jobs, entry.jobs.job)) }
-	return name
+	if class == .Man || class == .Soldier { name = fmt.tprintf("%s, %s  ", name, job_raw_name(jobs, entry.jobs.job)) }
+	role := -1
+	switch entry.slot {
+	case .Worker: role = TEXT_HOUSE_WORKER
+	case .Student: role = TEXT_HOUSE_TRAINEE
+	case .Carrier: role = TEXT_HOUSE_CARRIER
+	case .Visitor, .None:
+		return fmt.tprintf("%s (%s)", name, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_VISITOR))
+	}
+	return fmt.tprintf("%s ( %s)", name, ingame_text(&jobs.gui, .Misc, role))
 }
 
 // house_figure_point is the window point a figure stands on: its feet 15
@@ -425,14 +504,45 @@ draw_house_figure :: proc(viewer: ^Viewer, settler: int, point: rl.Vector2, scal
 	}
 }
 
-// house_figure_at is the figure under a window point, the last drawn first
-// (0x4485c5 tests from the last entry), by its body's rectangle.
+// house_figure_covers reports whether a drawn layer of the figure, body, head
+// or cap, has an opaque pixel under the point: 0x4485c5 runs the sprite pixel
+// test 0x487bf0 on the body and then the second bob. Layers not drawn are not
+// tested, as in mission_creature_at.
 @(private = "file")
-house_figure_at :: proc(viewer: ^Viewer, settlers: []int, points: []rl.Vector2, scale: i32, pointer: rl.Vector2) -> (settler: int, ok: bool) {
+house_figure_covers :: proc(viewer: ^Viewer, settler: int, point: rl.Vector2, scale: i32, pointer: rl.Vector2) -> bool {
+	view := &viewer.map_view
+	assets := &viewer.assets
+	draw_index, body, ok := house_figure_texture(viewer, settler)
+	if !ok { return false }
+	draw := &view.mission_creature_draws[draw_index]
+	zoom := f32(scale)
+	covers :: proc(view: ^Map_View, assets: ^Render_Assets, library_name: string, frame: int, point: rl.Vector2, zoom: f32, pointer: rl.Vector2) -> bool {
+		library_index, found, decode_error := map_find_animation_library(view, assets, library_name)
+		if decode_error != .None || !found { return false }
+		sprite, sprite_ok := bmd_bob(&assets.animation_libraries[library_index].library, frame)
+		return sprite_ok && sprite_covers_layer_point(sprite, point, zoom, pointer)
+	}
+	if rl.CheckCollisionPointRec(pointer, mission_creature_rect(&view.textures[body], point, zoom)) {
+		if covers(view, assets, view.animations.animations[draw.animation].bob_library, draw.frame, point, zoom, pointer) { return true }
+	}
+	for layer in ([2]u8{MAP_LAYER_HEAD, MAP_LAYER_CAP}) {
+		texture, drawn := creature_overlay_texture(view, assets, draw_index, draw.frame, layer)
+		if !drawn || !rl.CheckCollisionPointRec(pointer, mission_creature_rect(&view.textures[texture], point, zoom)) { continue }
+		overlay, head, overlay_ok := creature_overlay_index(draw, layer)
+		if overlay_ok && covers(view, assets, overlay_library_name(head, overlay), draw.frame, point, zoom, pointer) { return true }
+	}
+	return false
+}
+
+// house_figure_at is the people box's figure under a window point, the last
+// drawn first (0x4485c5 tests from the last entry). The box is a child control
+// whose figures are drawn clipped to it, so it only answers inside its rect.
+@(private = "file")
+house_figure_at :: proc(viewer: ^Viewer, panel: House_Panel, origin: rl.Vector2, settlers: []int, points: []rl.Vector2, scale: i32, pointer: rl.Vector2) -> (settler: int, ok: bool) {
+	box := panel.people
+	if !panel.has_people || !panel_hit(origin, scale, box[0], box[1], box[2], box[3], pointer) { return -1, false }
 	for i := len(settlers) - 1; i >= 0; i -= 1 {
-		_, body, found := house_figure_texture(viewer, settlers[i])
-		if !found { continue }
-		if rl.CheckCollisionPointRec(pointer, mission_creature_rect(&viewer.map_view.textures[body], points[i], f32(scale))) { return settlers[i], true }
+		if house_figure_covers(viewer, settlers[i], points[i], scale, pointer) { return settlers[i], true }
 	}
 	return -1, false
 }
@@ -483,12 +593,31 @@ house_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 	position := pointer.position
 	if !panel_hit(origin, scale, 0, 0, panel.width, panel.height, position) { return false }
 	house := viewer.map_view.mission_houses[index]
+	rows := make([dynamic]int, context.temp_allocator)
 	if kind == .School {
-		rows := make([dynamic]int, context.temp_allocator)
 		house_school_rows(jobs, house.player, &rows)
-		if ingame_list_scroll(HOUSE_SCHOOL_LIST, &jobs.house.first, len(rows), origin, scale, pointer) { return true }
+		if ingame_list_scroll_offset(HOUSE_SCHOOL_LIST, &jobs.house.offset, len(rows), origin, scale, pointer) { return true }
 	}
 	if !pointer.left_pressed { return true }
+	figures, people := house_figures(viewer, index, origin, scale)
+	if kind == .School {
+		// A click on a course row outlines it (+0x70, 0x448e3a) and has the
+		// chosen pupil study that trade (command 0x22, 0x44b377), as the settler
+		// window's school list does (job_session_enroll).
+		list := HOUSE_SCHOOL_LIST
+		jobs.house.offset = ingame_list_clamp_offset(list, jobs.house.offset, len(rows))
+		if row, on_row := ingame_list_row_at_offset(list, origin, scale, jobs.house.offset, len(rows), position); on_row {
+			jobs.house.course, jobs.house.has_course = rows[row], true
+			pupils, pupil_count := house_pupils(jobs.session.settlers[:], people[:])
+			if k := house_school_pupil_slot(pupils[:pupil_count], jobs.house.pupil, jobs.house.has_pupil); k >= 0 {
+				trainee, known := job_trainee(&jobs.session.book, rows[row])
+				result := known ? job_session_enroll(&jobs.session, pupils[k], house_workplace(viewer, index), trainee) : Assign_Result.Cannot_Study
+				if result == .Assigned { job_notice(jobs, "Studies %s at school", job_name(jobs, trainee)) } else { job_notice(jobs, "Cannot study: %v", result) }
+			}
+			return true
+		}
+		if panel_hit(origin, scale, list.x, list.y, list.w, list.h, position) { return true }
+	}
 	list := house_window_buttons(kind, house.player == LOCAL_PLAYER, house_state(viewer, index))
 	for button in list.buttons[:list.count] {
 		if !panel_hit(origin, scale, button.x, button.y, button.w, button.h, position) { continue }
@@ -506,12 +635,33 @@ house_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 		viewer_centre_on_world(viewer, centre.x, centre.y)
 		return true
 	}
-	// A click on one of the player's people selects him (0x44b503).
-	figures, _ := house_figures(viewer, index, origin, scale)
-	if settler, on_figure := house_figure_at(viewer, figures.settlers[:], figures.points[:], scale, position); on_figure {
+	// A click on one of the player's people in the box selects him (0x44b503).
+	box_count := panel.has_people ? len(people) : 0
+	if settler, on_figure := house_figure_at(viewer, panel, origin, figures.settlers[:box_count], figures.points[:box_count], scale, position); on_figure {
 		if jobs.session.settlers[settler].player == LOCAL_PLAYER { viewer_select_creature(viewer, settler_draw_index(viewer, settler)) }
+		return true
+	}
+	box := panel.people
+	if panel.has_people && panel_hit(origin, scale, box[0], box[1], box[2], box[3], position) { return true }
+	// A click elsewhere on the school chooses the pupil whose slot it hits, or
+	// none, which shows the first again (0x44b711-0x44b741, 0x450e5e).
+	if kind == .School {
+		pupils, pupil_count := house_pupils(jobs.session.settlers[:], people[:])
+		slot := house_school_slot_at(origin, scale, pupil_count, position)
+		house_select_pupil(&jobs.house, slot >= 0 ? pupils[max(slot, 0)] : -1, slot >= 0)
 	}
 	return true
+}
+
+// house_school_slot_at is the pupil slot under a window point (0x450e5e), -1
+// for none.
+@(private = "file")
+house_school_slot_at :: proc(origin: rl.Vector2, scale: i32, count: int, pointer: rl.Vector2) -> int {
+	slot := HOUSE_SCHOOL_SLOT
+	for k in 0 ..< count {
+		if panel_hit(origin, scale, slot[0], slot[1] + HOUSE_SCHOOL_SLOT_STEP * k, slot[2], slot[3], pointer) { return k }
+	}
+	return -1
 }
 
 // prepare_house_gui renders the selected house's live view and readies its
@@ -576,15 +726,17 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 
 	figures, people := house_figures(viewer, index, origin, scale)
 	session := &jobs.session
+	chosen := -1
 	if kind == .School {
 		pupils, pupil_count := house_pupils(session.settlers[:], people[:])
-		// Pupil slots: the one under the pointer outlined grey, the selected (first)
-		// one white, then each pupil's study bar (0x44fd88-0x44feea).
+		chosen = house_school_pupil_slot(pupils[:pupil_count], jobs.house.pupil, jobs.house.has_pupil)
+		// Pupil slots: the one under the pointer outlined grey, the chosen one
+		// white, then each pupil's study bar (0x44fd88-0x44feea).
 		for k in 0 ..< pupil_count {
 			slot := HOUSE_SCHOOL_SLOT
 			y := slot[1] + HOUSE_SCHOOL_SLOT_STEP * k
 			if panel_hit(origin, scale, slot[0], y, slot[2], slot[3], pointer) { draw_ingame_outline(origin, slot[0], y, slot[2], slot[3], scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX]) }
-			if k == 0 { draw_ingame_outline(origin, slot[0], y, slot[2], slot[3], scale, gui.palette[INGAME_SELECTED_OUTLINE_INDEX]) }
+			if k == chosen { draw_ingame_outline(origin, slot[0], y, slot[2], slot[3], scale, gui.palette[INGAME_SELECTED_OUTLINE_INDEX]) }
 			entry := &session.settlers[pupils[k]]
 			if entry.jobs.studying {
 				bar := HOUSE_SCHOOL_BAR
@@ -592,26 +744,31 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 			}
 		}
 
-		// The course list: crowned master names, gold where the selected pupil may
-		// learn the trade (row flag, style 4), white otherwise (0x448fe8).
+		// The course list: crowned master names, gold where the chosen pupil may
+		// learn the trade (row flag, style 4), white otherwise (0x448fe8). Rows
+		// sit at the pixel offset, clipped to the box (0x448ed6); the row under
+		// the pointer is outlined grey, the one clicked white (0x448f32).
 		rows := make([dynamic]int, context.temp_allocator)
 		house_school_rows(jobs, house.player, &rows)
 		list := HOUSE_SCHOOL_LIST
 		count := len(rows)
-		jobs.house.first = ingame_list_clamp_first(list, jobs.house.first, count)
+		jobs.house.offset = ingame_list_clamp_offset(list, jobs.house.offset, count)
 		width := ingame_list_row_width(list, count)
-		hovered, on_row := ingame_list_row_at(list, origin, scale, jobs.house.first, count, pointer)
+		hovered, on_row := ingame_list_row_at_offset(list, origin, scale, jobs.house.offset, count, pointer)
 		tribe := &session.tribes[clamp(house.player, 0, MAX_JOB_PLAYERS - 1)]
-		for row in jobs.house.first ..< min(count, jobs.house.first + ingame_list_visible_rows(list)) {
-			master := rows[row]
+		rl.BeginScissorMode(i32(origin.x + f32(list.x) * s), i32(origin.y + f32(list.y) * s), i32(f32(width) * s), i32(f32(list.h) * s))
+		for master, row in rows {
+			y := list.y + jobs.house.offset + row * INGAME_ROW
+			if y + INGAME_ROW <= list.y || y >= list.y + list.h { continue }
 			gold := false
-			if pupil_count > 0 {
-				if trainee, ok := job_trainee(&session.book, master); ok { gold = school_teaches(&session.book, tribe, &session.settlers[pupils[0]].jobs, trainee) }
+			if chosen >= 0 {
+				if trainee, ok := job_trainee(&session.book, master); ok { gold = school_teaches(&session.book, tribe, &session.settlers[pupils[chosen]].jobs, trainee) }
 			}
-			y := list.y + (row - jobs.house.first) * INGAME_ROW
 			_ = draw_ingame_text(gui, .Small, gold ? .Gold : .White, origin, list.x + 3, y + 1, job_raw_name(jobs, master), scale)
 			if on_row && row == hovered { draw_ingame_outline(origin, list.x, y, width, INGAME_ROW, scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX]) }
+			if jobs.house.has_course && master == jobs.house.course { draw_ingame_outline(origin, list.x, y, width, INGAME_ROW, scale, gui.palette[INGAME_SELECTED_OUTLINE_INDEX]) }
 		}
+		rl.EndScissorMode()
 		if count > ingame_list_visible_rows(list) {
 			up, down := ingame_list_arrows(list)
 			for arrow, i in ([2][2]int{up, down}) {
@@ -624,16 +781,16 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 	}
 
 	// Figures: the people box, clipped to it, the one under the pointer lit
-	// (0x448537); then the pupils in their slots, the selected one lit (0x44fef6).
+	// (0x448537); then the pupils in their slots, the chosen one lit (0x44fef6).
 	box_count := panel.has_people ? len(people) : 0
-	hovered, on_figure := house_figure_at(viewer, figures.settlers[:box_count], figures.points[:box_count], scale, pointer)
+	hovered, on_figure := house_figure_at(viewer, panel, origin, figures.settlers[:box_count], figures.points[:box_count], scale, pointer)
 	if box_count > 0 {
 		box := panel.people
 		rl.BeginScissorMode(i32(origin.x + f32(box[0]) * s), i32(origin.y + f32(box[1]) * s), i32(f32(box[2]) * s), i32(f32(box[3]) * s))
 		for i in 0 ..< box_count { draw_house_figure(viewer, figures.settlers[i], figures.points[i], scale, on_figure && figures.settlers[i] == hovered) }
 		rl.EndScissorMode()
 	}
-	for i in box_count ..< len(figures.settlers) { draw_house_figure(viewer, figures.settlers[i], figures.points[i], scale, i == box_count) }
+	for i in box_count ..< len(figures.settlers) { draw_house_figure(viewer, figures.settlers[i], figures.points[i], scale, i - box_count == chosen) }
 
 	list := house_window_buttons(kind, house.player == LOCAL_PLAYER, house_state(viewer, index))
 	for button in list.buttons[:list.count] {
@@ -641,10 +798,10 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 		draw_ingame_button(gui, assets, button.sprite, origin, button.x, button.y, button.w, button.h, scale, .Small, state)
 	}
 
-	// The hover text of the figure under the pointer.
-	if settler, on_figure := house_figure_at(viewer, figures.settlers[:], figures.points[:], scale, pointer); on_figure {
-		draw_ingame_tooltip(gui, house_person_label(jobs, settler), pointer, screen_width, screen_height, scale)
-	}
+	// The hover text of the box's figure under the pointer, the people
+	// control's (0x448686). Hover is limited to the box, so the pupils the
+	// window draws in their slots (0x44fef6) get none here.
+	if on_figure { draw_ingame_tooltip(gui, house_person_label(jobs, hovered), pointer, screen_width, screen_height, scale) }
 }
 
 // draw_ingame_tooltip writes a hover text in the tooltip style (style 6) at
@@ -702,6 +859,31 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 
 	scale := ingame_gui_scale(height)
 	origin := house_window_origin(kind, width, height, scale)
+	// The first figure in the box answers on one of its opaque pixels, and not
+	// just above the box, where it is clipped away.
+	figure_check := "none"
+	figure_ok := true
+	if panel.has_people && len(people) > 0 {
+		figures, _ := house_figures(viewer, index, origin, scale)
+		settler, point := figures.settlers[0], figures.points[0]
+		hit, hit_at := false, rl.Vector2{}
+		if _, body, found := house_figure_texture(viewer, settler); found {
+			rect := mission_creature_rect(&viewer.map_view.textures[body], point, f32(scale))
+			scan: for y := rect.y; y < rect.y + rect.height; y += 1 {
+				for x := rect.x; x < rect.x + rect.width; x += 1 {
+					at := rl.Vector2{x + 0.5, y + 0.5}
+					if picked, on := house_figure_at(viewer, panel, origin, figures.settlers[:len(people)], figures.points[:len(people)], scale, at); on && picked == settler {
+						hit, hit_at = true, at
+						break scan
+					}
+				}
+			}
+		}
+		above := rl.Vector2{hit_at.x, origin.y + f32(panel.people[1]) * f32(scale) - 1}
+		_, above_hit := house_figure_at(viewer, panel, origin, figures.settlers[:len(people)], figures.points[:len(people)], scale, above)
+		figure_ok = hit && !above_hit
+		figure_check = fmt.tprintf("hit=%v at=%.0f,%.0f above box=%v", hit, hit_at.x - origin.x, hit_at.y - origin.y, above_hit)
+	}
 	click :: proc(viewer: ^Viewer, point: rl.Vector2, width, height: i32) -> bool {
 		return viewer_game_pointer(viewer, Game_Pointer{position = point, left_pressed = true, left_down = true}, width, height)
 	}
@@ -713,10 +895,28 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 	close_clears := close_taken && viewer.selected_house < 0 && viewer.selected_creature < 0
 	viewer_select_house(viewer, index)
 	escape_clears := viewer_jobs_take_escape(viewer) && viewer.selected_house < 0
-	fmt.printfln("SMOKE GAME house window %s house=%d cell=%d,%d player=%d kind=%v name=%q info=%q frame=%d size=%dx%d shown=%v people=%d [%s] school rows=%d body click taken=%v selection kept=%v close taken=%v deselects=%v escape closes=%v",
+	// A school with two pupils: a click on the second's slot chooses him inside
+	// the window, which stays open (0x44b711).
+	pupil_check := "none"
+	pupil_ok := true
+	if kind == .School {
+		pupils, pupil_count := house_pupils(jobs.session.settlers[:], people[:])
+		if pupil_count < 2 {
+			pupil_check = fmt.tprintf("skipped (%d pupils)", pupil_count)
+		} else {
+			viewer_select_house(viewer, index)
+			slot := HOUSE_SCHOOL_SLOT
+			point := origin + rl.Vector2{f32(slot[0] + slot[2] / 2), f32(slot[1] + HOUSE_SCHOOL_SLOT_STEP + slot[3] / 2)} * f32(scale)
+			taken := click(viewer, point, width, height)
+			chosen := house_school_pupil_slot(pupils[:pupil_count], jobs.house.pupil, jobs.house.has_pupil)
+			pupil_ok = taken && viewer.selected_house == index && viewer.selected_creature < 0 && chosen == 1
+			pupil_check = fmt.tprintf("taken=%v open=%v chosen=%d", taken, viewer.selected_house == index, chosen)
+		}
+	}
+	fmt.printfln("SMOKE GAME house window %s house=%d cell=%d,%d player=%d kind=%v name=%q info=%q frame=%d size=%dx%d shown=%v people=%d [%s] school rows=%d body click taken=%v selection kept=%v close taken=%v deselects=%v escape closes=%v second pupil click %s figure %s",
 		path, index, house.x, house.y, house.player, kind, house_display_name(viewer, index), info, panel.sprite, panel.width, panel.height, shown,
-		len(people), string(labels[:]), len(rows), body_taken, body_kept, close_taken, close_clears, escape_clears)
-	return shown && len(people) >= min_people && body_kept && close_clears && escape_clears && (kind != .School || len(rows) > 0) && (kind != .Storage || info != "")
+		len(people), string(labels[:]), len(rows), body_taken, body_kept, close_taken, close_clears, escape_clears, pupil_check, figure_check)
+	return shown && len(people) >= min_people && body_kept && close_clears && escape_clears && pupil_ok && figure_ok && (kind != .School || len(rows) > 0) && (kind != .Storage || info != "")
 }
 
 // smoke_busy_house returns the local player's house of a window kind with the

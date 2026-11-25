@@ -115,6 +115,29 @@ house_definitions_map_types_to_their_landscape_artwork :: proc(t: ^testing.T) {
 }
 
 @(test)
+house_state_stops_at_the_first_token_that_is_not_a_number :: proc(t: ^testing.T) {
+	testing.expect_value(t, house_state_flags([]string{"2", "4", "8", "128"}), 2 | 4 | 8 | 128)
+	testing.expect_value(t, house_state_flags([]string{"2", "x", "8"}), 2)
+	testing.expect_value(t, house_state_flags([]string{"1", "-4", "8"}), 1)
+	testing.expect_value(t, house_state_flags([]string{"x"}), 0)
+	testing.expect_value(t, house_state_flags([]string{}), 0)
+
+	// Such a line no longer rejects houses.cif (0x403e99 ends the loop).
+	lines := []Cif_Line{
+		{kind = 1, text = "House"},
+		{kind = 2, text = "Name \"odd_house\""},
+		{kind = 2, text = "State 2 \"word\" 8"},
+	}
+	data := make_cif_text_fixture(lines)
+	defer delete(data)
+	set, error := parse_houses(data[:])
+	defer destroy_house_set(&set)
+	testing.expect_value(t, error, Definition_Error.None)
+	testing.expect_value(t, len(set.houses), 1)
+	if len(set.houses) == 1 { testing.expect_value(t, set.houses[0].state, 2) }
+}
+
+@(test)
 mission_script_accepts_installed_arity_variants :: proc(t: ^testing.T) {
 	// Installed scripts omit the state on some houses and append one integer to
 	// StartPos; both variants must parse with the extra values preserved as

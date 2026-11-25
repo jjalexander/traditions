@@ -145,6 +145,7 @@ end_viewer_jobs :: proc(viewer: ^Viewer) {
 	jobs.has_texts = false
 	jobs.chart = false
 	close_job_windows(jobs)
+	jobs.house = House_Window{house = -1}
 	jobs.notice_until = 0
 }
 
@@ -277,8 +278,9 @@ announce_job_events :: proc(jobs: ^Job_View) {
 }
 
 // viewer_jobs_take_escape closes, in turn, the technology chart, the trade
-// list, a command waiting for its target and the ring, instead of leaving the
-// mission [A]. It reports whether Escape was used.
+// list, a command waiting for its target, the ring and a house window that is
+// drawn (selection and GUI art in place), instead of leaving the mission [A].
+// It reports whether Escape was used.
 viewer_jobs_take_escape :: proc(viewer: ^Viewer) -> bool {
 	jobs := &viewer.jobs
 	if !jobs.active { return false }
@@ -289,7 +291,7 @@ viewer_jobs_take_escape :: proc(viewer: ^Viewer) -> bool {
 	case jobs.ring.open: jobs.ring.open = false
 	case viewer.selected_house >= 0:
 		// Last, the selected house's window, which closes with the selection.
-		if _, shown := viewer_house_window(viewer); !shown { return false }
+		if _, shown := viewer_house_window(viewer); !shown || !job_gui_ready(viewer) { return false }
 		viewer_select_house(viewer, -1)
 	case: return false
 	}

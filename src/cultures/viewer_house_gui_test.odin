@@ -80,10 +80,53 @@ house_people_rank_workers_carriers_pupils_then_visitors :: proc(t: ^testing.T) {
 }
 
 @(test)
+house_people_fill_places_before_visitors_up_to_fifty :: proc(t: ^testing.T) {
+	// 55 visitors come before three workers in settler order; the places are
+	// filled first (0x4489bc), so the cap of 50 drops visitors only.
+	settlers := make([]Job_Settler, 58)
+	defer delete(settlers)
+	for &settler in settlers[:55] { settler = Job_Settler{workplace = 3, slot = .Visitor, place = JOB_WORKPLACE_PLACES} }
+	settlers[55] = Job_Settler{workplace = 3, slot = .Worker, place = 2}
+	settlers[56] = Job_Settler{workplace = 3, slot = .Carrier, place = 0}
+	settlers[57] = Job_Settler{workplace = 3, slot = .Worker, place = 1}
+	list := make([dynamic]int)
+	defer delete(list)
+	house_people(settlers, 3, &list)
+	testing.expect_value(t, len(list), HOUSE_PEOPLE_MAX)
+	testing.expect_value(t, list[0], 57)
+	testing.expect_value(t, list[1], 55)
+	testing.expect_value(t, list[2], 56)
+	// Then the visitors in their order, the last five left out.
+	for i in 3 ..< HOUSE_PEOPLE_MAX { testing.expect_value(t, list[i], i - 3) }
+}
+
+@(test)
+school_pupil_falls_back_to_the_first :: proc(t: ^testing.T) {
+	pupils := []int{12, 7, 30}
+	testing.expect_value(t, house_school_pupil_slot(pupils, 7, true), 1)
+	testing.expect_value(t, house_school_pupil_slot(pupils, 30, true), 2)
+	// None chosen, or the chosen one no longer studies here: the first.
+	testing.expect_value(t, house_school_pupil_slot(pupils, 0, false), 0)
+	testing.expect_value(t, house_school_pupil_slot(pupils, 5, true), 0)
+	testing.expect_value(t, house_school_pupil_slot([]int{}, 7, true), -1)
+
+	// A new pupil clears the course row; the same one keeps it.
+	window := House_Window{house = 4, pupil = 7, has_pupil = true, course = 16, has_course = true}
+	house_select_pupil(&window, 7, true)
+	testing.expect(t, window.has_course)
+	house_select_pupil(&window, 12, true)
+	testing.expect(t, !window.has_course)
+	testing.expect_value(t, window.pupil, 12)
+	window.has_course = true
+	house_select_pupil(&window, -1, false)
+	testing.expect(t, !window.has_pupil)
+	testing.expect(t, !window.has_course)
+}
+
+@(test)
 ingame_list_geometry_of_the_school_list :: proc(t: ^testing.T) {
 	list := HOUSE_SCHOOL_LIST
 	testing.expect_value(t, ingame_list_visible_rows(list), 14)
-	testing.expect_value(t, ingame_list_scroll_rows(list), 4)
 	testing.expect_value(t, ingame_list_row_width(list, 14), 162)
 	testing.expect_value(t, ingame_list_row_width(list, 15), 142)
 	testing.expect_value(t, ingame_list_clamp_first(list, 9, 20), 6)
@@ -98,13 +141,42 @@ ingame_list_geometry_of_the_school_list :: proc(t: ^testing.T) {
 	testing.expect_value(t, up, [2]int{259, 161})
 	testing.expect_value(t, down, [2]int{259, 311})
 
-	// A wheel step over the box scrolls a third of it; an arrow click as well.
-	first := 0
-	testing.expect(t, ingame_list_scroll(list, &first, 20, origin, 1, Game_Pointer{position = origin + rl.Vector2{150, 200}, wheel = -1}))
-	testing.expect_value(t, first, 4)
-	testing.expect(t, ingame_list_scroll(list, &first, 20, origin, 1, Game_Pointer{position = origin + rl.Vector2{f32(down[0]), f32(down[1])}, left_pressed = true}))
-	testing.expect_value(t, first, 6)
-	testing.expect(t, !ingame_list_scroll(list, &first, 10, origin, 1, Game_Pointer{position = origin + rl.Vector2{150, 200}, wheel = 1}))
+}
+
+@(test)
+school_list_scrolls_by_pixels :: proc(t: ^testing.T) {
+	list := HOUSE_SCHOOL_LIST
+	// 20 rows are 240 pixels in a 170-pixel box: the offset runs from 0 down
+	// to h - total - 1 = -71 (0x4493bd), and h - total itself becomes -71.
+	testing.expect_value(t, ingame_list_clamp_offset(list, 5, 20), 0)
+	testing.expect_value(t, ingame_list_clamp_offset(list, -69, 20), -69)
+	testing.expect_value(t, ingame_list_clamp_offset(list, -70, 20), -71)
+	testing.expect_value(t, ingame_list_clamp_offset(list, -200, 20), -71)
+	// Rows that fit keep it at 0 (0x4493a2).
+	testing.expect_value(t, ingame_list_clamp_offset(list, -30, 14), 0)
+
+	// A wheel step or arrow click moves h/3 = 56 pixels (0x448dd4, 0x448e0f).
+	origin := rl.Vector2{500, 150}
+	offset := 0
+	testing.expect(t, ingame_list_scroll_offset(list, &offset, 20, origin, 1, Game_Pointer{position = origin + rl.Vector2{150, 200}, wheel = -1}))
+	testing.expect_value(t, offset, -56)
+	_, down := ingame_list_arrows(list)
+	testing.expect(t, ingame_list_scroll_offset(list, &offset, 20, origin, 1, Game_Pointer{position = origin + rl.Vector2{f32(down[0]), f32(down[1])}, left_pressed = true}))
+	testing.expect_value(t, offset, -71)
+	testing.expect(t, ingame_list_scroll_offset(list, &offset, 20, origin, 1, Game_Pointer{position = origin + rl.Vector2{150, 200}, wheel = 1}))
+	testing.expect_value(t, offset, -15)
+	testing.expect(t, !ingame_list_scroll_offset(list, &offset, 14, origin, 1, Game_Pointer{position = origin + rl.Vector2{150, 200}, wheel = 1}))
+
+	// Rows are hit through the offset: at -15 row 0 is hidden and row 1 starts
+	// 3 pixels above the box.
+	row, ok := ingame_list_row_at_offset(list, origin, 1, -15, 20, origin + rl.Vector2{120, 151 + 2})
+	testing.expect(t, ok)
+	testing.expect_value(t, row, 1)
+	row, ok = ingame_list_row_at_offset(list, origin, 1, 0, 20, origin + rl.Vector2{120, 151 + 12 * 3 + 5})
+	testing.expect(t, ok)
+	testing.expect_value(t, row, 3)
+	_, ok = ingame_list_row_at_offset(list, origin, 1, 0, 3, origin + rl.Vector2{120, 151 + 12 * 3 + 5})
+	testing.expect(t, !ok)
 }
 
 @(test)
