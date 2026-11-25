@@ -23,11 +23,21 @@ logging).
 | Command | Effect |
 | --- | --- |
 | `click X Y`, `rclick X Y`, `move X Y`, `key VK`, `wait MS` | Queue virtual input in 800x600 game coordinates (menus and map) |
-| `log start NAME` / `log stop` | Write `NAME_ticks.csv` (step, timeGetTime, QPC, game speed), `NAME_creatures.csv` (cell, step progress and speed, animation and frame, job command and countdown, carried good), `NAME_houses.csv` (stock rows in tenths) and the other logs |
+| `log start NAME` / `log stop` | Write `NAME_ticks.csv` (step, timeGetTime, QPC, game speed), `NAME_creatures.csv` (cell, step progress and speed, animation and frame, job command and countdown, carried good, and the needs and family columns below), `NAME_houses.csv` (stock rows in tenths, crockery/furniture/oil wear, family count) and the other logs |
 | `watch all [PLAYER]`, `watch I J ...` | Which creatures the creature log covers |
 | `setstock HOUSE ROW TENTHS` | Set a house's stock row |
 | `speed N` | Game steps per 83 ms tick (1 = normal) |
 | `peek ADDR [N]`, `poke ADDR SIZE VALUE`, `dump WHAT` | Read or write game memory |
+| `pokep IDX OFF SIZE VALUE` | Write creature IDX's person block + OFF (decimal; a negative OFF reaches the human record, -368 = its start) |
+| `pokeh HOUSE OFF SIZE VALUE` | Write house HOUSE + OFF |
+
+Needs and family columns of the creature log: `food` (person+0x126), `sleep` (+0x128), `life` (+0x12a),
+`conv` and `relig` (+0x130, +0x131), `freeze` (+0x124), `failed` (+0x100, the last failed task),
+`order` (+0x11c, 53 = none), `gear` (+0x138 bits: 1 wooden tool, 2 iron tool, 4 shoes, 8 beer),
+`beer` (+0x13e), and from the human record (person-0x170): `home` (+4), `work` (+6), `spouse` (+0xc),
+`link` (+0xe, mother/child), `wants` (+0x20, wants to marry), `birth` (+0x22, birth order) and
+`chars` (+0x25..+0x29 as hex: strength, stamina, rhetoric, piety, unspent points). The house log adds
+`crockery6a`, `furniture6b`, `oil6c` and `families4c`.
 | `shot NAME` | Save the frame as `NAME.bmp` |
 | `mark TEXT` | Note a line in the marks log |
 

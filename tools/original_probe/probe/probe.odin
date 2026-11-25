@@ -174,8 +174,8 @@ LOG_COUNT :: 7
 LOG_SUFFIX := [LOG_COUNT]string{"_ticks.csv", "_creatures.csv", "_houses.csv", "_frames.csv", "_raw.txt", "_cells.csv", "_marks.csv"}
 LOG_HEADER := [LOG_COUNT]string{
 	"step,t_ms,qpc_us,timer_ticks,deadline_ms,speed,frame",
-	"step,t_ms,idx,ctype,job,player,f0,f1,st2,pend,pend_a,pend_b,x,y,fflags,fdir,fspeed,fturn,fprog,ap_state,ap_anim,ap_sub,ap_frame,act_anim,act_plays,act_count,c40,c44,house,ai_mode,ai_arg,ai_done,ai_tx,ai_ty,k,cmd,sub,saved,cnt,carry,carry_n,land_at_target",
-	"step,t_ms,idx,flags,type,s0,s1,s2,s3,s4,s5,s6,s7,anim64,idle6e,count70",
+	"step,t_ms,idx,ctype,job,player,f0,f1,st2,pend,pend_a,pend_b,x,y,fflags,fdir,fspeed,fturn,fprog,ap_state,ap_anim,ap_sub,ap_frame,act_anim,act_plays,act_count,c40,c44,house,ai_mode,ai_arg,ai_done,ai_tx,ai_ty,k,cmd,sub,saved,cnt,carry,carry_n,land_at_target,food,sleep,life,conv,relig,freeze,failed,order,gear,beer,home,work,spouse,link,wants,birth,chars",
+	"step,t_ms,idx,flags,type,s0,s1,s2,s3,s4,s5,s6,s7,anim64,idle6e,count70,crockery6a,furniture6b,oil6c,families4c",
 	"frame,t_ms,qpc_us,step,speed,w0,anim0,sub0,frame0,prog0,x0,y0,w1,anim1,sub1,frame1,prog1,x1,y1,w2,anim2,sub2,frame2,prog2,x2,y2,w3,anim3,sub3,frame3,prog3,x3,y3",
 	"# step idx creature=<hex> figure=<hex> person=<hex from elem+0x170>",
 	"step,t_ms,x,y,old,new",
@@ -283,6 +283,9 @@ House_Snap :: struct {
 	anim:   u32,
 	idle:   u16,
 	count:  u32,
+	wear:   u32, // +0x68: +0x6a crockery, +0x6b furniture (+0x6c oil is in the next word)
+	oil:    u8,  // +0x6c
+	families: u8, // +0x4c
 	active: bool,
 }
 house_cache: [MAX_HOUSES]House_Snap
@@ -343,6 +346,25 @@ creature_row :: proc(step, t: u32, idx: int, c: uintptr) {
 	ai_mode, ai_arg, ai_done, ai_tx, ai_ty := -1, -1, -1, -1, -1
 	k, cmd, sub, saved, cnt, carry, carry_n := -1, -1, -1, -1, -1, -1, -1
 	land := -1
+	// Needs and family columns (r_needs2): person +0x126 food, +0x128 sleep, +0x12a life,
+	// +0x130/+0x131 conversation/religion, +0x124 freeze, ai+0xfc failed command, +0x11c
+	// pending order, +0x138 gear bits, +0x13e beer units; human record H = elem: +4 home,
+	// +6 workplace, +0xc spouse, +0xe mother/child link, +0x20 wants to marry, +0x22 birth
+	// order, +0x25..0x29 characteristics and bonus points (hex).
+	food, sleep, life, conv, relig, freeze, failed, order, gear, beer := -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+	home, work, spouse, link, wants, birth := -1, -1, -1, -1, -1, -1
+	chars: [16]u8
+	chars_s := "-"
+	if elem != 0 {
+		person := elem + 0x170
+		food = int(peek(u16, person + 0x126)); sleep = int(peek(u16, person + 0x128)); life = int(peek(u8, person + 0x12a))
+		conv = int(peek(u8, person + 0x130)); relig = int(peek(u8, person + 0x131)); freeze = int(peek(u16, person + 0x124))
+		failed = int(peek(i32, person + 0x100)); order = int(peek(i32, person + 0x11c))
+		gear = int(peek(u16, person + 0x138)); beer = int(peek(u8, person + 0x13e))
+		home = int(peek(u16, elem + 4)); work = int(peek(u16, elem + 6)); spouse = int(peek(u16, elem + 0xc))
+		link = int(peek(u16, elem + 0xe)); wants = int(peek(u8, elem + 0x20)); birth = int(peek(u16, elem + 0x22))
+		chars_s = hex_string(elem + 0x25, 5, chars[:])
+	}
 	if elem != 0 {
 		person := elem + 0x170
 		ai := elem + 0x174
@@ -362,13 +384,14 @@ creature_row :: proc(step, t: u32, idx: int, c: uintptr) {
 		carry = int(peek(u8, person + 0x151)); carry_n = int(peek(u8, person + 0x152))
 		land = marks_at(ai_tx, ai_ty)
 	}
-	log_printf(&logs[L_CREATURES], "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+	log_printf(&logs[L_CREATURES], "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%s",
 		step, t, idx, peek(u16, c + 4), peek(u16, c + 6), peek(u8, c + 3), peek(u8, c), peek(u8, c + 1), peek(u8, c + 2),
 		peek(u8, c + 0x24), peek(u16, c + 0x28), peek(u16, c + 0x2a),
 		fx, fy, fflags, fdir, fspeed, fturn, fprog,
 		peek(u8, c + 0xe), peek(u16, c + 0x10), peek(u16, c + 0x12), peek(u16, c + 0x14),
 		peek(u16, c + 0x30), peek(u16, c + 0x32), peek(u16, c + 0x34), peek(u16, c + 0x40), peek(u8, c + 0x44), peek(u16, c + 0x46),
-		ai_mode, ai_arg, ai_done, ai_tx, ai_ty, k, cmd, sub, saved, cnt, carry, carry_n, land)
+		ai_mode, ai_arg, ai_done, ai_tx, ai_ty, k, cmd, sub, saved, cnt, carry, carry_n, land,
+		food, sleep, life, conv, relig, freeze, failed, order, gear, beer, home, work, spouse, link, wants, birth, chars_s)
 	if raw_on {
 		l := &logs[L_RAW]
 		cp, _ := creature_pool()
@@ -401,12 +424,14 @@ house_rows :: proc(step, t: u32) {
 			s.flags = peek(u8, h); s.type = peek(u16, h + 2)
 			for r in 0 ..< 8 { s.stock[r] = peek(u16, h + 0x54 + uintptr(2 * r)) }
 			s.anim = peek(u32, h + 0x64); s.idle = peek(u16, h + 0x6e); s.count = peek(u32, h + 0x70)
+			s.wear = peek(u32, h + 0x68); s.oil = peek(u8, h + 0x6c); s.families = peek(u8, h + 0x4c)
 		}
 		if s != house_cache[i] || (house_snapshot_due && s.active) {
 			house_cache[i] = s
-			log_printf(&logs[L_HOUSES], "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
+			log_printf(&logs[L_HOUSES], "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
 				step, t, i, s.flags, s.type, s.stock[0], s.stock[1], s.stock[2], s.stock[3],
-				s.stock[4], s.stock[5], s.stock[6], s.stock[7], s.anim, s.idle, s.count)
+				s.stock[4], s.stock[5], s.stock[6], s.stock[7], s.anim, s.idle, s.count,
+				(s.wear >> 16) & 0xff, s.wear >> 24, s.oil, s.families)
 		}
 	}
 	house_snapshot_due = false
@@ -909,6 +934,26 @@ command :: proc(text: string) {
 			case: poke(u32, address, u32(value))
 			}
 		}
+	case "pokep", "pokeh":
+		// pokep IDX OFF SIZE VALUE: creature IDX's person block (human elem + 0x170) + OFF; a
+		// negative OFF reaches the human record (OFF -0x170 = elem). pokeh HOUSE OFF SIZE VALUE.
+		idx := number(&rest, -1); off := number(&rest); size := number(&rest, 4); value := number(&rest)
+		base: uintptr
+		if word == "pokep" {
+			if cp, ok := creature_pool(); ok && idx >= 0 && idx <= cp.max {
+				if elem := person_elem(pool_at(cp, idx)); elem != 0 { base = elem + 0x170 }
+			}
+		} else if p, ok := indirect_pool(HOUSES); ok && idx >= 0 && idx <= p.max {
+			base = pool_at(p, idx)
+		}
+		if base == 0 { out_line("%s: no such object %d", word, idx); break }
+		address := uintptr(int(base) + off)
+		switch size {
+		case 1: poke(u8, address, u8(value))
+		case 2: poke(u16, address, u16(value))
+		case: poke(u32, address, u32(value))
+		}
+		out_line("%s %d 0x%x -> 0x%08x = %d", word, idx, off, address, value)
 	case "peek":
 		address := uintptr(number(&rest)); count := min(number(&rest, 16), 1024)
 		if address >= 0x10000 {
