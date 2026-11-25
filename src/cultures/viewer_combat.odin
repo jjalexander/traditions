@@ -33,6 +33,12 @@ Viewer_Combat :: struct {
 	// last went out (sim seconds, -1 never).
 	waits:          [dynamic]Combat_Waits,
 	hungry_at:      [dynamic]f64,
+	// Per workplace (combat.state.houses): its mission house draw, -1 for none.
+	house_draws:    [dynamic]int,
+	// The latest step's ejections: how many came out of a house closed by the
+	// forced exit or by its fall, and of which houses (for the smoke).
+	ejected:        int,
+	ejected_houses: [dynamic]int,
 	// The file's last modification time, and when it was last looked at.
 	config_time:    time.Time,
 	config_checked: f64,
@@ -140,6 +146,18 @@ begin_viewer_combat :: proc(viewer: ^Viewer) {
 	viewer_combat_resolve(viewer)
 	viewer_combat_fill_bodies(viewer)
 	begin_combat_state(&combat.state, &combat.config, combat.bodies[:], LOCAL_PLAYER)
+	// Every placed house, finished and at full condition, with its door.
+	combat.house_draws = make([dynamic]int)
+	combat.ejected_houses = make([dynamic]int)
+	economy := &viewer.jobs.economy.economy
+	for &place, w in viewer.jobs.session.workplaces {
+		door := [2]int{place.x, place.y}
+		if w < len(economy.doors) { door = economy.doors[w] }
+		set := 0
+		if viewer.map_view.has_house_set && place.house >= 0 && place.house < len(viewer.map_view.house_set.houses) { set = viewer.map_view.house_set.houses[place.house].construction_set }
+		combat_add_house(&combat.state, &combat.config.rules, place.player, place.x, place.y, door[0], door[1], set)
+		append(&combat.house_draws, mission_house_at(&viewer.map_view, place.x, place.y))
+	}
 	diplomacy := 0
 	in_startup := false
 	for line in viewer.map_view.mission.cif.lines {
@@ -167,6 +185,8 @@ end_viewer_combat :: proc(viewer: ^Viewer) {
 	delete(combat.shown_jobs)
 	delete(combat.waits)
 	delete(combat.hungry_at)
+	delete(combat.house_draws)
+	delete(combat.ejected_houses)
 	if combat.has_config { destroy_combat_config(&combat.config) }
 	reloads := combat.reloads
 	combat^ = Viewer_Combat{reloads = reloads}
@@ -193,6 +213,7 @@ viewer_combat_reload_if_changed :: proc(viewer: ^Viewer) -> bool {
 	viewer_combat_load_config(combat, "reloaded")
 	combat.reloads += 1
 	viewer_combat_resolve(viewer)
+	combat_rebind_houses(&combat.state, &combat.config.rules)
 	return true
 }
 
@@ -358,7 +379,11 @@ viewer_combat_sim_step :: proc(viewer: ^Viewer) {
 		switch order.kind {
 		case .Walk:
 			walker.fighting = true
-			if order.within > 0 {
+			if order.stop_near {
+				// Toward x, y, stopping at the first cell within reach of stop_x, stop_y.
+				walker_send(pool, index, Path_Goal{x = order.x, y = order.y})
+				walker.stop_within, walker.stop_x, walker.stop_y = order.within, order.stop_x, order.stop_y
+			} else if order.within > 0 {
 				walker_send_within(pool, index, order.x, order.y, order.within)
 			} else {
 				walker_send(pool, index, Path_Goal{x = order.x, y = order.y})
@@ -390,6 +415,109 @@ viewer_combat_sim_step :: proc(viewer: ^Viewer) {
 		}
 		viewer_combat_pose(viewer, i)
 	}
+	viewer_combat_houses(viewer)
+}
+
+// viewer_combat_houses applies the step's house changes: a fallen house leaves
+// the economy and the map (viewer_destroy_house); then every house's closed
+// state (combat_house_closed: fallen, or the user's forced exit below
+// forced_exit_below) goes to the economy, which refuses entry while it lasts,
+// and anyone found inside a closed house is put out alive. The fire stage goes
+// to the house's draw.
+@(private = "file")
+viewer_combat_houses :: proc(viewer: ^Viewer) {
+	combat := &viewer.jobs.combat
+	economy := &viewer.jobs.economy.economy
+	combat.ejected = 0
+	clear(&combat.ejected_houses)
+	rules := &combat.config.rules
+	for &house, w in combat.state.houses {
+		// A house fallen this step (by state, not by event, so a fall from
+		// outside combat_step is taken out too).
+		workplaces := viewer.jobs.session.workplaces[:]
+		if house.destroyed && w < len(workplaces) && !workplaces[w].destroyed {
+			if out := viewer_destroy_house(viewer, w); out > 0 {
+				combat.ejected += out
+				append(&combat.ejected_houses, w)
+			}
+		}
+		closed := combat_house_closed(rules, &house)
+		economy_set_house_closed(economy, w, closed)
+		if closed {
+			if out := economy_eject_house(economy, w); out > 0 {
+				combat.ejected += out
+				append(&combat.ejected_houses, w)
+			}
+		}
+		if w < len(combat.house_draws) && combat.house_draws[w] >= 0 && combat.house_draws[w] < len(viewer.map_view.mission_houses) {
+			draw := &viewer.map_view.mission_houses[combat.house_draws[w]]
+			draw.fire_stage = combat_house_fire_stage(rules, &house)
+			draw.destroyed = house.destroyed
+		}
+	}
+}
+
+// viewer_destroy_house takes a fallen house out of the world (0x4184f4): the
+// economy (occupants out alive, links, errands, goods, its ground), its draw,
+// the selection and its window, and a message to its owner. The ruin, the dust
+// and the BuildingDown sound are not built (docs/COMBAT.md). Returns how many
+// came out.
+viewer_destroy_house :: proc(viewer: ^Viewer, workplace: int) -> int {
+	jobs := &viewer.jobs
+	combat := &jobs.combat
+	view := &viewer.map_view
+	if workplace < 0 || workplace >= len(jobs.session.workplaces) { return 0 }
+	place := &jobs.session.workplaces[workplace]
+	name := job_workplace_name(jobs, workplace)
+	ejected := economy_destroy_house(&jobs.economy.economy, &jobs.session, view.has_house_set ? &view.house_set : nil, &view.landscape, workplace)
+	if workplace < len(combat.house_draws) {
+		if draw := combat.house_draws[workplace]; draw >= 0 && draw < len(view.mission_houses) {
+			view.mission_houses[draw].destroyed = true
+			if viewer.selected_house == draw {
+				viewer.selected_house = -1
+				close_job_windows(jobs)
+			}
+		}
+	}
+	// The owner's message (0x42f976); its wording is not researched.
+	if place.player == LOCAL_PLAYER { job_notice(jobs, "%s was destroyed", name) }
+	return ejected
+}
+
+// viewer_order_attack_house is the right-click attack order of the selected
+// soldier on a house (0x434f77, task 44).
+viewer_order_attack_house :: proc(viewer: ^Viewer, attacker, house: int) -> bool {
+	combat := &viewer.jobs.combat
+	if !combat.active { return false }
+	viewer_combat_refresh_settlers(viewer)
+	viewer_combat_fill_bodies(viewer)
+	if !combat_order_attack_house(&combat.state, &combat.config, combat.bodies[:], attacker, house) { return false }
+	if draw := viewer_combat_draw(viewer, attacker); draw >= 0 && viewer.move.active && viewer.move.draw_index == draw { viewer_halt_move(viewer) }
+	return true
+}
+
+// viewer_right_click_house is what a right-click on a placed house does with
+// the current selection (combat_right_click_house); never a walk.
+viewer_right_click_house :: proc(viewer: ^Viewer, house: int) -> Combat_Click {
+	combat := &viewer.jobs.combat
+	if !combat.active { return .Nothing }
+	viewer_combat_refresh_settlers(viewer)
+	viewer_combat_fill_bodies(viewer)
+	selected := viewer_selected_settler(viewer)
+	click := combat_right_click_house(&combat.state, &combat.config, combat.bodies[:], LOCAL_PLAYER, selected, house)
+	if click == .Attack && !viewer_order_attack_house(viewer, selected, house) { return .Nothing }
+	return click
+}
+
+// viewer_workplace_of_house is the workplace placed where mission house draw
+// `draw` stands, -1 for none.
+viewer_workplace_of_house :: proc(viewer: ^Viewer, draw: int) -> int {
+	if draw < 0 || draw >= len(viewer.map_view.mission_houses) { return -1 }
+	house := viewer.map_view.mission_houses[draw]
+	for &place, i in viewer.jobs.session.workplaces {
+		if place.x == house.x && place.y == house.y { return i }
+	}
+	return -1
 }
 
 // viewer_combat_pose draws a fighter who stands: the attack frame of his
@@ -406,7 +534,7 @@ viewer_combat_pose :: proc(viewer: ^Viewer, settler: int) {
 	draw := &view.mission_creature_draws[draw_index]
 	body := &combat.bodies[settler]
 	standing := !fighter.dead && walker.motion == .Standing && !body.ordered && !body.hidden && body.unit >= 0
-	attacking := standing && fighter.task == .Attack && fighter.phase != .Approach
+	attacking := standing && fighter.task != .None && fighter.phase != .Approach
 	// The idle cycle owns his pose while he stands: the wait animation, its turn,
 	// and between waits the last frame shown (the original keeps it).
 	idling := standing && fighter.task == .None && (fighter.idle == .Wait || fighter.idle == .Brain)
@@ -636,4 +764,258 @@ smoke_combat :: proc(viewer: ^Viewer, capture: string) -> bool {
 	falls := len(lives) >= 2 && lives[0] == 175 && lives[1] == 150
 	hearts := heart_after != heart_before || target_heart_after != target_heart_before
 	return timing_ok && falls && died >= 0 && released && hearts && captured && len(answer_lives) > 0
+}
+
+// smoke_house_pointer is a window point on a visible pixel of mission house
+// draw `draw` that no creature covers, after centring the camera on it.
+@(private = "file")
+smoke_house_pointer :: proc(viewer: ^Viewer, draw: int) -> (pointer: rl.Vector2, ok: bool) {
+	view := &viewer.map_view
+	house := view.mission_houses[draw]
+	if house.element < 0 || house.element >= len(view.landscape.elements) { return }
+	element := &view.landscape.elements[house.element]
+	if !element.has_graphics { return }
+	entry_index, loaded := landscape_texture(view, &viewer.assets, house.element, element.first_bob, false)
+	if !loaded { return }
+	world := map_cell_world(view, house.x, house.y)
+	body := view.textures[entry_index]
+	viewer_centre_on_world(viewer, f32(world.x) + f32(body.hotspot.x + body.width / 2), f32(world.y) + f32(body.hotspot.y + body.height / 2))
+	cell := Landscape_Placement{x = u16(house.x), y = u16(house.y)}
+	rect := mission_creature_rect(&view.textures[entry_index], landscape_position(view, &cell, &viewer.camera), viewer.camera.zoom)
+	view_width, view_height := game_view_size(viewer)
+	centre := rl.Vector2{rect.x + rect.width / 2, rect.y + rect.height / 2}
+	best := max(f32)
+	layer := rl.Vector2{}
+	for y := rect.y + 1; y < rect.y + rect.height; y += 3 {
+		for x := rect.x + 1; x < rect.x + rect.width; x += 3 {
+			point := rl.Vector2{x, y}
+			if x < 0 || y < 0 || x >= f32(view_width) || y >= f32(view_height) { continue }
+			delta := point - centre
+			distance := delta.x * delta.x + delta.y * delta.y
+			if distance >= best { continue }
+			if picked, on_house := mission_house_at_layer(view, &viewer.assets, point, &viewer.camera); !on_house || picked != draw { continue }
+			if _, on_creature := mission_creature_at(view, point, &viewer.camera); on_creature { continue }
+			layer, ok, best = point, true, distance
+		}
+	}
+	if !ok { return }
+	width, height := rl.GetScreenWidth(), rl.GetScreenHeight()
+	fit := aspect_cover_rect(int(width), int(height), view_width, view_height)
+	scale := fit.width / f32(view_width)
+	return rl.Vector2{fit.x + layer.x * scale, fit.y + layer.y * scale}, true
+}
+
+// smoke_combat_house_occupied closes and then brings down one of player 0's
+// houses with somebody inside, with the needs running, through the combat
+// state the viewer reads each step: the forced exit must put the occupants out
+// alive and keep everyone out for a minute while the house keeps its people;
+// the fall must leave nothing naming it and the session running for a minute.
+smoke_combat_house_occupied :: proc(viewer: ^Viewer) -> bool {
+	jobs := &viewer.jobs
+	combat := &jobs.combat
+	session := &jobs.session
+	economy := &jobs.economy.economy
+	rules := &combat.config.rules
+	inside_of :: proc(economy: ^Economy, house: int) -> int {
+		n := 0
+		for &walker in economy.pool.walkers { if !walker.dead && walker.hidden && walker.inside == house { n += 1 } }
+		return n
+	}
+	chosen := -1
+	waited := 0
+	for step := 0; step < 60 * 120 && chosen < 0; step += 1 {
+		for &house, w in combat.state.houses {
+			if !house.destroyed && house.player == LOCAL_PLAYER && inside_of(economy, w) > 0 { chosen = w; break }
+		}
+		if chosen < 0 { viewer_jobs_sim_step(viewer); waited += 1 }
+	}
+	if chosen < 0 { fmt.eprintln("SMOKE GAME occupied house: nobody went into any of player 0's houses in 120 s"); return false }
+	house := &combat.state.houses[chosen]
+	occupant_walkers := make([dynamic]int, context.temp_allocator)
+	for &walker, w in economy.pool.walkers { if !walker.dead && walker.hidden && walker.inside == chosen { append(&occupant_walkers, w) } }
+	links_before := 0
+	for &entry in session.settlers {
+		if entry.workplace == chosen { links_before += 1 }
+		if entry.has_home && entry.home == chosen { links_before += 1 }
+	}
+	fmt.printfln("SMOKE GAME occupied house %d (%s) at %d,%d after %.1f s: inside %d, links %d, needs %v",
+		chosen, job_workplace_name(jobs, chosen), house.x, house.y, f64(waited) * SIM_STEP, len(occupant_walkers), links_before, economy.needs.active)
+	// Below the threshold: the next step closes it and puts everyone out.
+	house.condition = int(math.ceil(rules.forced_exit_below * f64(house.max_condition))) - 1
+	ejected, entered := 0, 0
+	for step := 0; step < 60 * 60; step += 1 {
+		viewer_jobs_sim_step(viewer)
+		for h in combat.ejected_houses { if h == chosen { ejected += combat.ejected } }
+		if inside_of(economy, chosen) > 0 { entered += 1 }
+	}
+	alive := true
+	for w in occupant_walkers { if economy.pool.walkers[w].dead { alive = false } }
+	links_kept := 0
+	for &entry in session.settlers {
+		if entry.workplace == chosen { links_kept += 1 }
+		if entry.has_home && entry.home == chosen { links_kept += 1 }
+	}
+	closed := economy_house_closed(economy, chosen)
+	fmt.printfln("SMOKE GAME occupied house forced exit: ejected %d, entered_while_closed %d steps, alive %v, links %d -> %d, closed %v",
+		ejected, entered, alive, links_before, links_kept, closed)
+	// The fall, through the same path a blow takes.
+	for !house.destroyed { combat_hit_house(&combat.state, &combat.config, 1, -1, chosen, 1000) }
+	for step := 0; step < 60 * 60; step += 1 { viewer_jobs_sim_step(viewer) }
+	references := economy_house_references(economy, session, chosen)
+	for w in occupant_walkers { if economy.pool.walkers[w].dead { alive = false } }
+	draw := chosen < len(combat.house_draws) ? combat.house_draws[chosen] : -1
+	drawn_destroyed := draw >= 0 && viewer.map_view.mission_houses[draw].destroyed
+	fmt.printfln("SMOKE GAME occupied house fallen: references %d, alive %v, drawn_destroyed %v, inside %d", references, alive, drawn_destroyed, inside_of(economy, chosen))
+	return ejected >= len(occupant_walkers) && entered == 0 && alive && closed && links_kept == links_before &&
+		references == 0 && drawn_destroyed && inside_of(economy, chosen) == 0
+}
+
+// smoke_combat_house has one of player 0's soldiers attack a hostile house of
+// c1_10, ordered by a right-click on its sprite, until the user's forced exit
+// (buildings.forced_exit_below) puts its occupants out and bars the door, then
+// until it falls: the hits land for attack / 10, the occupants come out alive,
+// nobody enters while it is closed, and once fallen nothing names it and it is
+// no longer drawn. The house's condition starts a few hits above the threshold
+// so the run stays short.
+smoke_combat_house :: proc(viewer: ^Viewer) -> bool {
+	jobs := &viewer.jobs
+	combat := &jobs.combat
+	session := &jobs.session
+	economy := &jobs.economy.economy
+	if !combat.active { fmt.eprintln("SMOKE GAME house attack: no combat for the session"); return false }
+	rules := &combat.config.rules
+	if rules.forced_exit_below <= 0 { fmt.eprintln("SMOKE GAME house attack: buildings.forced_exit_below is 0 in config/combat.yaml"); return false }
+	viewer_combat_refresh_settlers(viewer)
+	viewer_combat_fill_bodies(viewer)
+	inside_of :: proc(economy: ^Economy, house: int) -> int {
+		n := 0
+		for &walker in economy.pool.walkers { if !walker.dead && walker.hidden && walker.inside == house { n += 1 } }
+		return n
+	}
+	// The hostile house farthest from any of its side's soldiers, preferring one
+	// with somebody inside.
+	chosen, chosen_score := -1, min(int)
+	for &house, w in combat.state.houses {
+		if house.destroyed || house.player == LOCAL_PLAYER || !combat_hostile(&combat.state, rules, LOCAL_PLAYER, house.player) { continue }
+		if w >= len(combat.house_draws) || combat.house_draws[w] < 0 { continue }
+		nearest := 1 << 20
+		for &body, i in combat.bodies {
+			if combat.state.fighters[i].dead || body.unit < 0 || body.player == LOCAL_PLAYER || body.flags & MASTER_TYPE_SOLDIER == 0 { continue }
+			nearest = min(nearest, max(abs(body.x - house.x), abs(body.y - house.y)))
+		}
+		score := min(nearest, 1000) + (inside_of(economy, w) > 0 ? 10000 : 0)
+		if score > chosen_score { chosen, chosen_score = w, score }
+	}
+	if chosen < 0 { fmt.eprintln("SMOKE GAME house attack: no hostile house on the map"); return false }
+	house := &combat.state.houses[chosen]
+	// A melee soldier of player 0, alive and idle.
+	attacker := -1
+	for &body, i in combat.bodies {
+		fighter := &combat.state.fighters[i]
+		if fighter.dead || fighter.task != .None || body.player != LOCAL_PLAYER || body.unit < 0 || body.flags & MASTER_TYPE_SOLDIER == 0 || body.hidden { continue }
+		if body.reach > 1 || combat.config.units[body.unit].ranged { continue }
+		attacker = i
+		break
+	}
+	if attacker < 0 { fmt.eprintln("SMOKE GAME house attack: player 0 has no idle melee soldier"); return false }
+	attacker_walker := economy.walker_of_settler[attacker]
+	// A few cells from the door with a path to it, so he walks there himself.
+	place_x, place_y := house.door_x, house.door_y
+	found_cell := false
+	path_search := make_path_search(economy.grid.width, economy.grid.height, context.temp_allocator)
+	path := make([dynamic]Path_Cell, context.temp_allocator)
+	search: for radius in 3 ..< 8 {
+		for dy in -radius ..= radius {
+			for dx in -radius ..= radius {
+				if max(abs(dx), abs(dy)) != radius { continue }
+				x, y := house.door_x + dx, house.door_y + dy
+				if x < 0 || y < 0 || x >= economy.grid.width || y >= economy.grid.height || walk_grid_blocked(&economy.grid, x, y) { continue }
+				if !find_path(&path_search, &economy.grid, x, y, Path_Goal{x = house.door_x, y = house.door_y}, &path) { continue }
+				place_x, place_y, found_cell = x, y, true
+				break search
+			}
+		}
+	}
+	if !found_cell { fmt.eprintfln("SMOKE GAME house attack: no free cell near the door %d,%d with a path to it", house.door_x, house.door_y); return false }
+	walker_place(&economy.pool, attacker_walker, place_x, place_y)
+	attacker_draw := viewer_combat_draw(viewer, attacker)
+	if attacker_draw >= 0 {
+		d := &viewer.map_view.mission_creature_draws[attacker_draw]
+		d.x, d.y = place_x, place_y
+		d.interpolate = true
+	}
+	unit := combat.bodies[attacker].unit
+	damage := combat_house_damage(rules, combat.bodies[attacker].attack)
+	threshold := int(math.ceil(rules.forced_exit_below * f64(house.max_condition)))
+	house.condition = threshold + 3 * damage - 1
+	start_condition := house.condition
+	occupants := inside_of(economy, chosen)
+	occupant_walkers := make([dynamic]int, context.temp_allocator)
+	for &walker, w in economy.pool.walkers { if !walker.dead && walker.hidden && walker.inside == chosen { append(&occupant_walkers, w) } }
+	// The order goes through the player's right-click on the house's sprite.
+	draw := combat.house_draws[chosen]
+	pointer, pointed := smoke_house_pointer(viewer, draw)
+	if !pointed { fmt.eprintfln("SMOKE GAME house attack: no clickable pixel on house %d", chosen); return false }
+	viewer_select_creature(viewer, attacker_draw)
+	viewer_right_click(viewer, pointer, rl.GetScreenWidth(), rl.GetScreenHeight())
+	fighter := &combat.state.fighters[attacker]
+	if fighter.task != .Attack_House || fighter.house != chosen {
+		fmt.eprintfln("SMOKE GAME house attack: the right-click gave no house order (task %v house %d)", fighter.task, fighter.house)
+		return false
+	}
+	fmt.printfln("SMOKE GAME house attack attacker=%d (%s, attack %d, damage %d) at %d,%d house=%d (player %d) at %d,%d door %d,%d condition %d/%d threshold %d occupants=%d",
+		attacker, combat.config.units[unit].name, combat.bodies[attacker].attack, damage, place_x, place_y, chosen, house.player, house.x, house.y, house.door_x, house.door_y,
+		house.condition, house.max_condition, threshold, occupants)
+	hits, wrong_damage := 0, 0
+	closed_at, destroyed_at := -1.0, -1.0
+	ejected := 0
+	entered := 0
+	refused_ok := true
+	fire_rows := 0
+	start := combat.state.seconds
+	for step := 0; step < 60 * 180 && destroyed_at < 0; step += 1 {
+		viewer_jobs_sim_step(viewer)
+		for event in combat.state.events {
+			if event.kind == .House_Hit && event.house == chosen {
+				hits += 1
+				if event.damage != damage { wrong_damage += 1 }
+			}
+			if event.kind == .House_Destroyed && event.house == chosen { destroyed_at = event.seconds - start }
+		}
+		for h in combat.ejected_houses { if h == chosen { ejected += combat.ejected } }
+		if closed_at < 0 && combat_house_closed(rules, house) {
+			closed_at = combat.state.seconds - start
+			fmt.printfln("SMOKE GAME house attack forced exit at %.3f s after %d hits: condition %d < %d, ejected %d, inside now %d, economy closed %v",
+				closed_at, hits, house.condition, threshold, ejected, inside_of(economy, chosen), economy_house_closed(economy, chosen))
+			refused_ok = refused_ok && economy_house_closed(economy, chosen)
+			// The fire at its last stage, drawn from the house type's Overlay rows.
+			house_draw := viewer.map_view.mission_houses[draw]
+			width, height := game_view_size(viewer)
+			viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, house_draw.x, house_draw.y), 2.0, width, height)
+			capture_mission_layer(viewer, "test-tmp/game-house-fire.png")
+			drawn := 0
+			if viewer.map_view.has_house_set && house_draw.house >= 0 && house_draw.house < len(viewer.map_view.house_set.houses) {
+				definition := &viewer.map_view.house_set.houses[house_draw.house]
+				bits := combat_house_fire_bits(house_draw.fire_stage)
+				for row in definition.overlays[:definition.overlay_count] { if row.mode == 1 && row.flags & bits != 0 && row.landscape >= 0 { drawn += 1 } }
+			}
+			fire_rows = drawn
+			fmt.printfln("SMOKE GAME house attack fire stage %d, %d overlay rows drawn, capture test-tmp/game-house-fire.png", house_draw.fire_stage, drawn)
+		}
+		if closed_at >= 0 && inside_of(economy, chosen) > 0 { entered += 1 }
+	}
+	// The fall is noticed when his swing and pause end (state 2 again): a
+	// failure pop, and he waits.
+	for step := 0; step < 60 * 3 && fighter.task != .None; step += 1 { viewer_jobs_sim_step(viewer) }
+	references := economy_house_references(economy, session, chosen)
+	drawn_destroyed := draw >= 0 && viewer.map_view.mission_houses[draw].destroyed
+	survivors_ok := true
+	for &walker in economy.pool.walkers { if walker.inside == chosen { survivors_ok = false } }
+	for w in occupant_walkers { if economy.pool.walkers[w].dead { survivors_ok = false } }
+	fmt.printfln("SMOKE GAME house attack destroyed at %.3f s after %d hits (from %d) wrong_damage=%d ejected=%d entered_while_closed=%d references=%d drawn_destroyed=%v counter=%d task=%v",
+		destroyed_at, hits, start_condition, wrong_damage, ejected, entered, references, drawn_destroyed, combat.state.houses_destroyed[house.player][LOCAL_PLAYER], fighter.task)
+	expected_hits := (start_condition + damage - 1) / damage
+	return closed_at >= 0 && destroyed_at > closed_at && refused_ok && fire_rows > 0 && entered == 0 && wrong_damage == 0 && hits == expected_hits &&
+		ejected >= occupants && references == 0 && drawn_destroyed && survivors_ok && house.destroyed &&
+		combat.state.houses_destroyed[house.player][LOCAL_PLAYER] >= 1 && fighter.task == .None
 }

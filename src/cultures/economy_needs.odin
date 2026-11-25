@@ -131,7 +131,7 @@ task_need_begin_walk :: proc(economy: ^Economy, index: int, errand: Need_Errand,
 	task := &walker.task
 	task.need = errand
 	task.need_stage = .None
-	walker.hidden = false
+	walker_go_outside(walker)
 	task.phase = .Need_Walk
 	task.action = 0
 	task.timer = 0
@@ -168,7 +168,9 @@ task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, er
 	task_need_clear(task)
 	switch errand {
 	case .Eat:
-		if pantry, ok := needs_home_pantry(session, economy.stocks[:], settler); ok && entry.home < len(economy.doors) && stock_units(pantry, GOOD_FOOD) > 0 {
+		// A closed home (fallen, or below the forced exit) takes nobody in: the
+		// search for food instead, as when the way home fails.
+		if pantry, ok := needs_home_pantry(session, economy.stocks[:], settler); ok && entry.home < len(economy.doors) && stock_units(pantry, GOOD_FOOD) > 0 && !economy_house_closed(economy, entry.home) {
 			task.need_home = true
 			task.need_house = entry.home
 			door := economy.doors[entry.home]
@@ -178,7 +180,8 @@ task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, er
 		task_eat_away(economy, session, index)
 	case .Sleep:
 		p := needs_profile(session, settler)
-		if !p.controlled && entry.has_home && entry.home >= 0 && entry.home < len(economy.doors) {
+		// A closed home: the nap, as when the way home fails.
+		if !p.controlled && entry.has_home && entry.home >= 0 && entry.home < len(economy.doors) && !economy_house_closed(economy, entry.home) {
 			task.need_home = true
 			task.need_house = entry.home
 			door := economy.doors[entry.home]
@@ -303,7 +306,7 @@ task_nap :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 task_nap_here :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	walker := &economy.pool.walkers[index]
 	walker_stop(&economy.pool, index)
-	walker.hidden = false
+	walker_go_outside(walker)
 	walker.task.need = .Sleep
 	walker.task.need_home = false
 	task_need_act(walker, .Napping, SLOT_NAP, needs_animation(&economy.needs, session, walker.settler).nap_seconds)
@@ -444,12 +447,17 @@ task_need_update :: proc(economy: ^Economy, session: ^Job_Session, index: int, s
 		#partial switch task.need {
 		case .Eat:
 			if task.need_home {
+				// Closed while he walked home: he does not go in (the search).
+				if economy_house_closed(economy, task.need_house) {
+					task_eat_away(economy, session, index)
+					return
+				}
 				needs_arrive_home(config, &entry.needs, entry.has_partner)
-				walker.hidden = true
+				walker_go_inside(walker, task.need_house)
 				// Task 23: one pantry unit, then the home visit; an empty pantry
 				// sends him on to the search.
 				if !needs_settler_eat(&economy.needs, session, economy.stocks[:], settler, true) {
-					walker.hidden = false
+					walker_go_outside(walker)
 					task_eat_away(economy, session, index)
 					return
 				}
@@ -467,9 +475,12 @@ task_need_update :: proc(economy: ^Economy, session: ^Job_Session, index: int, s
 				task_need_act(walker, .Eating, SLOT_EAT, config.eat_seconds)
 			}
 		case .Sleep:
-			if task.need_home {
+			if task.need_home && economy_house_closed(economy, task.need_house) {
+				// Closed while he walked home: the nap where he is.
+				task_nap_here(economy, session, index)
+			} else if task.need_home {
 				needs_arrive_home(config, &entry.needs, entry.has_partner)
-				walker.hidden = true
+				walker_go_inside(walker, task.need_house)
 				task_need_act(walker, .Home_Stay, 0, config.home_stay_seconds)
 			} else {
 				task_nap_here(economy, session, index)
@@ -574,14 +585,14 @@ task_need_end :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	task := &walker.task
 	task_need_clear(task)
 	if task.workplace >= 0 && task.role != .Housekeeper {
-		task_send_home(economy, index)
+		task_send_home(economy, session, index)
 		return
 	}
 	if task.role == .Housekeeper && walker.hidden {
 		task_wait_inside(walker, 0)
 		return
 	}
-	walker.hidden = false
+	walker_go_outside(walker)
 	task.phase = .Idle
 	task.timer = 0
 }
@@ -604,7 +615,7 @@ task_need_fail :: proc(economy: ^Economy, session: ^Job_Session, index: int, fai
 	settler := walker.settler
 	entry := &session.settlers[settler]
 	if walker.combat_idle || entry.dead || !entry.needs.tracked {
-		walker.hidden = false
+		walker_go_outside(walker)
 		task.phase = .Idle
 		task.timer = 0
 		return
@@ -700,11 +711,17 @@ task_housework_update :: proc(economy: ^Economy, session: ^Job_Session, index: i
 	}
 	switch task.housework.phase {
 	case .Idle:
+		if economy_house_closed(economy, task.workplace) { task_house_refused(economy, session, index); return }
 		task_wait_inside(walker, 0)
 	case .Home_First:
 		// Task 32's arrival, then task 9's room check: a full pantry fails.
+		// A closed home takes her not in: task 36 fails.
+		if economy_house_closed(economy, task.housework.home) {
+			task_need_fail(economy, session, index, .Housekeep)
+			return
+		}
 		needs_arrive_home(config, &entry.needs, entry.has_partner)
-		walker.hidden = true
+		walker_go_inside(walker, task.housework.home)
 		if !housework_find_source(economy, session, walker.settler, &task.housework, walker.x, walker.y) {
 			task_need_fail(economy, session, index, .Housekeep)
 			return
@@ -723,6 +740,7 @@ task_housework_update :: proc(economy: ^Economy, session: ^Job_Session, index: i
 		if !task_at_door(task, seconds, housework_put_seconds(config, &task.housework)) { return }
 		housework_deliver(economy, &task.housework)
 		task.carry = -1
+		if economy_house_closed(economy, task.workplace) { task_house_refused(economy, session, index); return }
 		task_wait_inside(walker, 0)
 	}
 }

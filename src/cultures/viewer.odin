@@ -1588,6 +1588,13 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-chart.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, true)
 				// The busiest workshop's window, with its workers.
 				if !smoke_house_window(&viewer, smoke_busy_house(&viewer, .Workshop), "test-tmp/game-house-workshop", 1) { rl.CloseWindow(); os.exit(2) }
+				// One of player 0's inhabited houses closed by the forced exit and then
+				// brought down, with the needs running (viewer_combat.odin).
+				if !smoke_combat_house_occupied(&viewer) {
+					fmt.eprintln("SMOKE GAME occupied house was not emptied, kept closed and taken down cleanly")
+					rl.CloseWindow()
+					os.exit(2)
+				}
 				viewer.selected_creature = -1
 				viewer_set_mode(&viewer, .GUI)
 			case 5:
@@ -1971,6 +1978,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					viewer_finish_loading(&viewer)
 					if !smoke_combat(&viewer, "test-tmp/game-combat.png") {
 						fmt.eprintln("SMOKE GAME combat did not land timed blows down to a death")
+						rl.CloseWindow()
+						os.exit(2)
+					}
+					if !smoke_combat_house(&viewer) {
+						fmt.eprintln("SMOKE GAME house attack did not reach the forced exit and the fall")
 						rl.CloseWindow()
 						os.exit(2)
 					}

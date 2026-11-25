@@ -341,6 +341,13 @@ viewer_right_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, w
 			}
 			return
 		}
+		// A house under the cursor never becomes a walk either (0x43300b): a
+		// hostile foreign house is attacked by the selected soldier, anything
+		// else does nothing (an own house's order 0x1e is not built).
+		if picked, ok := mission_house_at_layer(&viewer.map_view, &viewer.assets, layer, &viewer.camera); ok {
+			if viewer_right_click_house(viewer, viewer_workplace_of_house(viewer, picked)) == .Attack { jobs.ring.open = false }
+			return
+		}
 		// A child takes no Go to; a right-click on the ground deselects him instead
 		// (0x4324b5).
 		if selected := viewer_selected_settler(viewer); selected >= 0 && settler_class(&jobs.session.book, jobs.session.settlers[selected].jobs.job) == .Child {

@@ -51,6 +51,10 @@ Walker :: struct {
 	walk_clock:  f32,
 	// Inside a house: not drawn (a worker at his bench, a carrier unloading).
 	hidden:      bool,
+	// The house (a workplace index) he is inside while hidden, -1 outside;
+	// set by walker_go_inside (economy_tasks.odin). A house's forced exit and
+	// its destruction put out everyone whose `inside` names it.
+	inside:      int,
 	// Set by the viewer while a player's walk order moves him; the economy
 	// leaves him alone and reads his cell back afterwards.
 	ordered:     bool,
@@ -105,7 +109,7 @@ destroy_walker_pool :: proc(pool: ^Walker_Pool) {
 }
 
 add_walker :: proc(pool: ^Walker_Pool, settler, x, y: int, speed: f32) -> int {
-	append(&pool.walkers, Walker{settler = settler, x = x, y = y, to_x = x, to_y = y, speed = speed})
+	append(&pool.walkers, Walker{settler = settler, x = x, y = y, to_x = x, to_y = y, speed = speed, inside = -1})
 	return len(pool.walkers) - 1
 }
 

@@ -236,9 +236,35 @@ House_Definition :: struct {
 	has_production:     bool,
 	// `Level` (type+0x4a, 0x403c3c): a store holds Level x 100 of each good.
 	level:              int,
+	// `ConstructionSet <set>` (type+0x1ba, parser 'cogo' 0x403ab2; the last
+	// line wins): the goods the house is built from, whose count sets its full
+	// condition (combat_house_max_condition, SPEC 4.4). 0 when absent [I].
+	construction_set:   int,
+	// `Ruin <landscape>` (type+0xfc, 0x403d6e): the ruin placed on destruction
+	// (docs/research/combat/buildings.md 3); "" for none.
+	ruin:               string,
+	// `Overlay <flags> <mode> <landscape> <x> <y> <...>` rows (type+0x1c0,
+	// 0x403e0c; buildings.md 4): the fire drawn at each damage stage among
+	// them.
+	overlays:           [MAX_HOUSE_OVERLAYS]House_Overlay,
+	overlay_count:      int,
 }
 
 MAX_HOUSE_STOCK_ROWS :: 8
+// The house-type record has room for 60 Overlay entries (+0x1c4 .. +0x674).
+MAX_HOUSE_OVERLAYS :: 60
+
+// One Overlay row: drawn while the house's overlay bits match `flags` (mode 1)
+// or always (mode 0), as the landscape element `element` at (x, y) pixels from
+// the house body's draw position (0x419070). `landscape` is its index in the
+// landscape set once the map view resolved it, -1 before or when unknown.
+House_Overlay :: struct {
+	flags:     int,
+	mode:      int,
+	element:   string,
+	x, y:      int,
+	landscape: int,
+}
 
 House_Stock_Row :: struct {
 	incoming: bool,
@@ -263,7 +289,7 @@ destroy_house_set :: proc(set: ^House_Set) {
 }
 
 find_house :: proc(set: ^House_Set, name: string) -> (int, bool) {
-	for house, i in set.houses {
+	for &house, i in set.houses {
 		if entry_name_equal(house.name, name) { return i, true }
 	}
 	return 0, false
@@ -344,6 +370,25 @@ parse_houses :: proc(data: []u8, allocator := context.allocator) -> (House_Set, 
 				level, ok := definition_integer(len(field.args) == 1 ? field.args[0] : "")
 				if !ok || level < 0 { return House_Set{}, .Invalid_Field }
 				house.level = level
+			case "ConstructionSet":
+				set_index, ok := definition_integer(len(field.args) == 1 ? field.args[0] : "")
+				if !ok || set_index < 0 { return House_Set{}, .Invalid_Field }
+				house.construction_set = set_index
+			case "Ruin":
+				if len(field.args) != 1 { return House_Set{}, .Invalid_Field }
+				house.ruin = field.args[0]
+			case "Overlay":
+				// Rows beyond the record's room are dropped, as the record holds 60.
+				if len(field.args) < 5 || house.overlay_count >= MAX_HOUSE_OVERLAYS { set.unmodelled_fields += 1; continue }
+				values: [4]int
+				ok := true
+				for arg, i in ([]string{field.args[0], field.args[1], field.args[3], field.args[4]}) {
+					if !ok { break }
+					values[i], ok = definition_integer(arg)
+				}
+				if !ok { return House_Set{}, .Invalid_Field }
+				house.overlays[house.overlay_count] = House_Overlay{flags = values[0], mode = values[1], element = field.args[2], x = values[2], y = values[3], landscape = -1}
+				house.overlay_count += 1
 			case:
 				set.unmodelled_fields += 1
 			}

@@ -44,10 +44,14 @@ targets:
 
 blow:
   # captured_cell: the blow lands on the cell the target stood on when the swing started
-  # (0x452ccc); a target that left it is missed. target: the blow follows the target.
+  # (0x452ccc) and its six neighbours in the order centre, E SE SW W NW NE (0x45b101): on
+  # each, a hostile house first, then the first hostile adult; the first hit ends the blow.
+  # An arrow tests the house only on the centre cell (0x43192e). target: the blow follows
+  # the target and hits only him (not the original).
   lands_on: captured_cell
-  # Also miss when the target is no longer within the attacker's reach at the impact.
-  miss_out_of_reach: true
+  # Also skip a creature no longer within the attacker's reach at the impact. The original
+  # has no such test: a miss is purely positional (SPEC 2.3).
+  miss_out_of_reach: false
 
 engage:
   # The idle cycle of a soldier without a workplace (r_combat2 findings 1): Waiting spreads
@@ -93,6 +97,24 @@ arrows:
   flight_numerator: 2
   flight_denominator: 3
   flight_add_ticks: 1
+
+buildings:
+  # A house's full condition = condition_per_good x the goods count of its houses.cif
+  # ConstructionSet 0..5 (0x40427b, the table at 0x4aa628; SPEC 4.4): tents 400, the tower
+  # and warehouse 500, homes and workshops 600, barracks, temple and headquarters 1000.
+  condition_per_good: 100
+  construction_goods: [4, 5, 6, 7, 10, 4]
+  # A hit on a hostile house does attack / damage_divisor, attack 0 read as missing_attack
+  # (0x45b134, 0x43198c; SPEC 2.2): swordsman 5/6/7, spearman 2/2/3, archer 1/2/3.
+  damage_divisor: 10
+  # Fire overlays: stage = min(fire_stages, (max - condition) x fire_scale / max); stage n
+  # draws the Overlay rows of flags 16 .. 16 << (n - 1) (0x41a5d6; SPEC 4.6). Cosmetic only.
+  fire_stages: 5
+  fire_scale: 6
+  # NOT the original, a departure the user asked for: below this fraction of its full
+  # condition everyone inside a house is put out alive, as on destruction, and nobody may
+  # enter it while it stays below. 0 = the original (only destruction ejects).
+  forced_exit_below: 0.100
 
 # Keys every unit block takes; a unit block's own keys win. A unit not in this file keeps
 # its built-in values.

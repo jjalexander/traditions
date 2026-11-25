@@ -8,12 +8,15 @@ enemies in reach, charge enemies within 12 cells and answer attackers. Life,
 damage and death follow the original as read in the combat research
 ([research/combat/SPEC.md](research/combat/SPEC.md), cited below as SPEC, and
 its corrections [research/combat/remaining_mechanics.md](research/combat/remaining_mechanics.md),
-cited as findings). Every value is in `config/combat.yaml`,
-which the game re-reads while it runs.
+cited as findings). A soldier ordered onto a hostile house hits it until it
+falls (see Buildings below; [research/combat/buildings.md](research/combat/buildings.md)
+is cited as buildings). Every value is in `config/combat.yaml`, which the game
+re-reads while it runs.
 
 | File | Contents |
 |---|---|
-| `src/cultures/combat.odin` | Pure rules and per-creature state: damage, hostility, targeting, facing and turning, the attack state machine, the idle cycle (Waiting, the selector, Soldier_Guard), Stop, the right-click decision, blows, arrows, death. |
+| `src/cultures/combat.odin` | Pure rules and per-creature state: damage, hostility, targeting, facing and turning, the attack state machine, the idle cycle (Waiting, the selector, Soldier_Guard), Stop, the right-click decision, blows, arrows, death; houses' condition, the house attack (task 44), fire stages and the forced exit predicate. |
+| `src/cultures/economy.odin` | `economy_eject_house`, `economy_destroy_house`, `economy_house_closed`: occupants out, links and errands dropped, entry refused. |
 | `src/cultures/combat_config.odin` | `Combat_Config`, its built-in defaults, the YAML loader with inheritance, the attack resolved against the animation data, and the exporter. |
 | `src/cultures/yaml.odin` | A strict reader for our config YAML subset and the typed `Config_Reader` getters (reusable for other configs). |
 | `src/cultures/viewer_combat.odin` | Session glue: bodies from walkers, wait animations from the walk data, orders to walkers, the selector's needs (beer, hungry message, Sleep), attack, turn and wait poses, death, hearts, reload, the smoke case. |
@@ -68,8 +71,15 @@ cycle 1.243 s`.
   spearman 20/30, 25/30, 30/30, reach 2; archer 15/20, 25/20, 35/20, reach
   8/12/18; guard radius 12 for all.
 - **The blow lands on the captured cell**, the cell the target stood on when
-  the swing started (0x452ccc). At the impact frame a target no longer on that
-  cell, or out of reach, is missed (SPEC 2.3). Only the target is tested.
+  the swing started (0x452ccc), and its six neighbours, in the order centre, E,
+  SE, SW, W, NW, NE (0x45b101; SPEC 2.3). On each cell a hostile house is
+  tested first (its position or entry cell, buildings 1), then the first
+  creature in settler order that the target rules accept; the first hit ends
+  the blow. So the target is hit if he is still on one of the seven cells,
+  another enemy there can take the blow instead, and nobody there is a miss.
+  The original has no reach test at the impact (`miss_out_of_reach: false`).
+  An arrow tests the house only on the centre cell and creatures on all seven
+  (0x43192e).
 - **Targets**: adult humans of a hostile player only. No friendly fire,
   children, babies or animals (0x415b8c); critters (player 255) are not
   settlers and never targets.
@@ -155,8 +165,11 @@ cycle 1.243 s`.
   selected (and his ring opens); with a soldier of his selected, a hostile
   adult is attacked; an enemy baby is accepted and the attack ends at once at
   task 43's adult test; a neutral, a friend, an animal, a critter, an enemy
-  child, or any creature with no soldier selected: nothing. Only the ground or
-  a landscape object takes the walk (`combat_right_click`).
+  child, or any creature with no soldier selected: nothing. A house under the
+  cursor never takes the walk either (0x43300b, `combat_right_click_house`): a
+  foreign house his side is hostile to is attacked by the selected soldier; a
+  foreign house that is not hostile, or no soldier selected: nothing. Only the
+  ground or a landscape object takes the walk (`combat_right_click`).
 - **Death** at life 0, at once (0x45a2ad, 0x411203): the settler is marked dead
   in the job session, his workplace place is freed, his walker releases what it
   had claimed and stops for good, his draw is hidden, and the selection, ring
@@ -169,6 +182,68 @@ cycle 1.243 s`.
 - **Drawing**: the attack frame is the direction block's BobOffset plus the
   frame's sprite index, drawn by the creature renderer with head and cap
   overlays, player colours and per-frame hotspots.
+
+## Buildings
+
+Every placed house of the session is a `Combat_House` (combat.odin), with its
+owner, position cell, entry cell (the economy's door) and condition. What
+follows the original:
+
+- **Condition**: full = 100 x the goods count of the house type's
+  `ConstructionSet` (0x40427b; SPEC 4.4): sets 0..5 are 4, 5, 6, 7, 10 and 4
+  goods, so tents 400, the tower and the warehouse 500, homes and workshops
+  600, barracks, temple and headquarters 1000. Placed houses start finished
+  and full. `houses.cif`'s `ConstructionSet` is now parsed.
+- **Damage**: attack / 10, integer division, attack 0 read as 10 (0x45b134,
+  0x43198c; SPEC 2.2); defence plays no part. Swordsmen 5/6/7, spearmen 2/2/3,
+  archers 1/2/3, so a tower takes 72 blows of a swordsman III or 167 arrows of
+  an archer III. Each hit also drops the owner's attitude toward the attacker
+  (as for creatures), even a hit of 0.
+- **Which cells hold a house**: its position cell and its entry cell only
+  (buildings 1). The rest of the footprint and the AdditionalBasePoint cells
+  do not stop a blow.
+- **The house order** (Soldier_Attack_House, task 44, SPEC 3.9, buildings 2):
+  a melee soldier walks to the entry cell, a ranged one only until the house
+  position is within reach; he faces the house position and swings at it, so
+  every blow finds the house on its centre cell. Before each swing the order
+  is checked again (the house standing, still hostile); a failed check, a
+  failed walk, or the house fallen is a failure pop, so he starts Waiting. The
+  fall is noticed when the swing in progress and its pause end.
+- **Damage stage and fire**: stage = min(5, (full - condition) x 6 / full)
+  (0x41a5d6; SPEC 4.6). Stage n draws every mode-1 `Overlay` row of the house
+  type whose flags are one of 16 .. 16 << (n - 1), the row's landscape
+  animation (`fire`, `fire2`, `fire3`, `fire_big`) at its pixel offset from
+  the body's draw position (0x419070, buildings 4). `houses.cif`'s `Overlay`
+  rows are now parsed (up to 60 per type, as the original's record).
+- **Destruction** at condition 0 (0x4184f4, buildings 3): everyone inside comes
+  out alive with an empty task (`economy_eject_house`); every home, workplace
+  and school place in it is given up (`job_session_lose_house`); walkers whose
+  errand, housework, fetch or delivery named it give it up; its stock is
+  dropped; its footprint leaves the walk grid; it is no longer drawn or
+  pickable; the selection and its window close; the owner's houses-destroyed
+  counter (`houses_destroyed[owner][attacker]`) goes up; and the local owner
+  gets a notice (the original's message 0x42f976; its wording is not
+  researched, so the text is ours). Session indices never move, so nothing
+  dangles: `economy_house_references` counts every remaining reference and is
+  0 afterwards (tests and smoke).
+- **Occupants**: a melee blow on a house cell hits the house, never the people
+  inside, because the house is tested first on every cell.
+
+### Forced exit: the user's rule, not the original
+
+`buildings.forced_exit_below` (0.10 shipped) is a **deliberate departure the
+user asked for**, not an [A] guess at the original. While a house's condition
+is below that fraction of its full condition (`combat_house_closed`), everyone
+inside is put out alive the same way as on destruction (but the house keeps
+its workers, homes and stock), and nobody may enter: going home, to work, to
+eat or sleep at home, housework at home and entering a workplace all take
+their failure path (`task_house_refused`: with the needs on, the need's
+failure, else a retry after `TASK_RETRY_SECONDS`). The check runs every sim
+step after combat, so the result is the same at any frame rate. `0` gives the
+original's behaviour: only destruction ejects.
+
+As there is no repair yet, a house that drops below the threshold stays closed
+until it falls.
 
 ## config/combat.yaml
 
@@ -195,7 +270,9 @@ units:
 Global sections: `damage` (divisor 100, missing attack 10), `life` (200 for
 creatures without a unit), `hostility` (threshold 30, starting attitudes, drop
 per hit, clamp), `targets` (children, babies, animals, own side, non-hostile),
-`blow` (`captured_cell` or `target`, miss out of reach), `engage` (the idle
+`blow` (`captured_cell` or `target`, miss out of reach), `buildings` (condition
+per good, the six construction sets' goods counts, the damage divisor, the
+fire stage formula, and the user's `forced_exit_below`), `engage` (the idle
 cycle on or off, `state_ticks` per task state, `free_cell_rings`,
 `hungry_message_seconds`), `chase` (follow, give up after, repath period),
 `facing` (turn on or off), `death` (corpse seconds), `arrows` (flight
@@ -286,16 +363,52 @@ ticks (1.162 s). The same Guard pass sends two more player-2 swordsmen near
 him (settlers 33 and 35) charging, since the first hit made all of player 2
 hostile to player 0; they join in from 6.23 s. Player 0's swordsman lands 7
 blows and dies at 8.57 s (target 3 blows, settler 33 three, settler 35 two;
-the smoke prints each). The attacker's blow times are unchanged.
+the smoke prints each). The attacker's blow times are unchanged. With the
+seven-cell blow the duel's results are the same: every blow still lands on its
+target.
+
+Then the house attack: player 0's next idle melee soldier (settler 12) is
+placed a few cells from the entry cell of the hostile house farthest from
+player 2's soldiers (house 6, a 500 house of player 2), the house's condition
+is set three blows above 10% (64 of 500), and a right-click on the house's
+sprite gives the order. He walks to the door, hits for 5 a blow, the third
+blow (9.98 s) brings it to 49 < 50: the forced exit closes it in the economy
+and `test-tmp/game-house-fire.png` shows stage 5's fire (14 overlay rows).
+The 13th blow (22.4 s) brings it down: drawn no more, no references left, the
+counter at 1, and he goes back to his idle cycle. Nobody was inside c1_10's
+hostile houses when the run looked, so occupants are checked on f_010 instead
+(after its workshop window, with the needs on): the first of player 0's houses
+with somebody inside (the farm, one inside) is set below 10%; the next step
+puts the occupant out alive, nobody enters for 60 s while its worker link is
+kept; then it is brought down through `combat_hit_house`, and after 60 s more
+nothing names it and it is no longer drawn.
 
 ## Differences from the original
 
 - Timing: the frames spread evenly over `swing_seconds`, and the pause is the
   coordinator's 0.33 s, not the original's brain ticks (about 2 ticks plus
   turns, unmeasured).
-- Only the target is tested at the impact; the original also hits the first
-  hostile creature on the captured cell and its six neighbours, and houses and
-  milestones (SPEC 2.3).
+- Milestones are not tested by the blow (SPEC 2.3: house, creature, milestone
+  on each cell); the engine has no milestones yet.
+- Occupants inside a house are not hit. In the original they stay on the map
+  at the entry cell and the searches do not skip them, so an arrow landing next
+  to an entry cell could wound one (ranged.md 9.1; [P], not proven in a run).
+  The engine hides them and never targets them; melee is unaffected, since the
+  house is tested first on every cell.
+- Forced exit below `forced_exit_below` (10%): the user's rule, see Buildings.
+- No ruin, dust or BuildingDown sound when a house falls. The ruin needs
+  landscape elements placed at run time with their `AddNextLandscape` decay
+  chain (ruin_03 -> ruin_02 -> ruin_01 -> ruin_00 -> removed; its step timing
+  is not traced, buildings 3); the engine places landscape only from the map.
+  The dust needs the projectile manager's animation; the engine plays no
+  sounds yet.
+- A fallen workshop's stock is lost with it, like a storage house's (buildings
+  3 step 4 names only storage houses; what happens to a workshop's goods is
+  not researched).
+- While a house is closed by the forced exit, transfers at its door still
+  happen: carriers deliver and fetch, and goods are handed over without
+  anyone entering. Only going inside is refused.
+- No repair: a damaged house never regains condition.
 - No skeleton: the original places `human_skeleton_NN`, a one-shot landscape
   animation; the engine's landscape drawer loops every element, so the creature
   is removed without one (`corpse_seconds` can keep him drawn).
@@ -329,9 +442,9 @@ the smoke prints each). The attacker's blow times are unchanged.
   "no" voices of the click and order paths (the engine plays no sounds yet).
 - Stop! exists as `combat_stop` with its test, but the settler ring has no Stop
   command yet, so nothing in the interface calls it.
-- A right-click on a house still takes the walk order. The original refuses
-  it too (a foreign house: nothing; an own house: order 0x1e per creature, the
-  barracks and stationing orders), which belongs with the buildings below.
+- A right-click on one of his own houses does nothing. The original sends the
+  selection in (order 0x1e: home, workplace, archer post, shelter, with the
+  barracks and stationing orders below), which is not built.
 - Archers are configured and shoot an arrow that lands after the original's
   flight time on the captured cell (SPEC 4.1), but no arrow is drawn; this path
   has no smoke coverage yet.
@@ -344,8 +457,8 @@ the smoke prints each). The attacker's blow times are unchanged.
 ## Left for later stages
 
 Archers' projectiles and drawing, towers and defensible buildings (garrison,
-the alarm bell, Civil_defense), attacks on buildings and milestones, building
-damage and destruction, the computer player's soldiers and its AI tasks,
+the alarm bell, Civil_defense), milestones, ruins, repair, the computer
+player's soldiers and its AI tasks,
 groups and group moves, the help call (rings 7..29), civilian flight, the stat
 block and life text in the settler window, and the skeleton's one-shot
 animation.
@@ -373,10 +486,10 @@ Researched mechanics waiting for those parts (findings 1, 4, 5):
   before creatures on all 7 cells, so it never hurts an occupant; an arrow
   (0x43192e) tests the house on the centre cell only, so on a neighbour cell
   it hits the first hostile adult, and an entry cell next to the aimed cell
-  can wound an occupant. A destroyed house ejects everyone alive with an empty
-  stack.
-- **Right-clicks on houses**: a foreign house that is not hostile: nothing;
-  an own house: order 0x1e per creature, an "ok" voice per success and a "no"
+  can wound an occupant. The engine keeps occupants hidden and untargeted (see
+  the differences); the destruction ejecting everyone alive is built.
+- **Right-clicks on own houses** (foreign houses are built): order 0x1e per
+  creature, an "ok" voice per success and a "no"
   voice per failure (m1no..m4no by id & 3, f1no/f2no); a barracks gives
   Stay_in_barracks, a State-128 house with a free slot gives an archer-class
   soldier Guard_House, a melee soldier into a tower is refused. No refusal

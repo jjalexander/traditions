@@ -14,9 +14,18 @@ import "core:math"
 //   damage = attack x (100 - defence) / 100, integer division, no randomness;
 //   attack 0 reads as 10 (SPEC 2.1, 0x45b2e2, 0x412133).
 // - A swing captures the cell the target stands on (0x452ccc). At the impact
-//   frame the blow lands on that cell: a target that left it, or is out of
-//   reach, is missed (SPEC 2.3). The 6-neighbour scan for bystanders is not
-//   modelled.
+//   frame the blow visits that cell and its six neighbours in the original's
+//   order (0x45b101): on each, a hostile house first, then the first hostile
+//   adult; the first hit ends it. An arrow tests the house only on the aimed
+//   cell (0x43192e). A miss is purely positional (SPEC 2.3).
+// - Houses (SPEC 2.2, 4.4-4.6; docs/research/combat/buildings.md): a
+//   condition up to 100 x the goods of the house's ConstructionSet, a hit doing
+//   attack / 10, fire stages, destruction at 0. A soldier ordered onto a
+//   hostile house (Soldier_Attack_House, task 44) walks to its door (an archer
+//   until within reach) and swings at its position cell until it falls. The
+//   house test finds a house on its position and entry cells only. Below
+//   forced_exit_below of its full condition a house is closed: the user's
+//   forced exit, not the original's (viewer_combat.odin acts on it).
 // - Only adult humans of a hostile player are hit: no friendly fire, children,
 //   babies or animals (0x415b8c). Hostile is the attacker's attitude toward the
 //   victim's player <= 30 (0x41c0fa); every hit lowers the victim's attitude
@@ -120,7 +129,24 @@ combat_life :: proc(body: ^Combat_Body) -> int {
 
 Combat_Task :: enum u8 {
 	None,
+	// Soldier_Attack_Creature (task 43) or Soldier_Guard's strike.
 	Attack,
+	// Soldier_Attack_House (task 44): fighter.house is the house.
+	Attack_House,
+}
+
+// One placed house as combat sees it, in the job session's workplace order.
+Combat_House :: struct {
+	player:           int,
+	// Its position cell (the placement) and its entry cell, the two cells on
+	// which the blow's house test finds it (buildings.md 1).
+	x, y:             int,
+	door_x, door_y:   int,
+	construction_set: int,
+	// Hit points (house word +0x52), 0..max_condition.
+	condition:        int,
+	max_condition:    int,
+	destroyed:        bool,
 }
 
 Combat_Phase :: enum u8 {
@@ -177,6 +203,8 @@ Combat_Fighter :: struct {
 	task:            Combat_Task,
 	phase:           Combat_Phase,
 	target:          int,
+	// The house of Soldier_Attack_House, -1 for none.
+	house:           int,
 	// Seconds into the phase.
 	elapsed:         f64,
 	impacts_done:    int,
@@ -218,7 +246,10 @@ Combat_Fighter :: struct {
 
 Combat_Arrow :: struct {
 	attacker: int,
+	// What it was loosed at (for the events): a settler, or a house (-1 each
+	// for none). It lands on x, y whatever stands there.
 	target:   int,
+	house:    int,
 	x, y:     int,
 	attack:   int,
 	timer:    f64,
@@ -242,6 +273,11 @@ Combat_Order :: struct {
 	settler: int,
 	x, y:    int,
 	within:  int,
+	// A walk to x, y that stops at the first cell within `within` steps of
+	// stop_x, stop_y instead (an archer walking toward a house's door,
+	// intent 0x10).
+	stop_near:      bool,
+	stop_x, stop_y: int,
 }
 
 Combat_Event_Kind :: enum u8 {
@@ -259,6 +295,10 @@ Combat_Event_Kind :: enum u8 {
 	Relocate,
 	// Guard sent him toward an enemy within the guard radius.
 	Pursue,
+	// A blow or an arrow struck a house (event.house; life is its condition);
+	// it fell (0x41833a).
+	House_Hit,
+	House_Destroyed,
 }
 
 Combat_Event :: struct {
@@ -268,6 +308,9 @@ Combat_Event :: struct {
 	damage:   int,
 	life:     int,
 	seconds:  f64,
+	// The house of a house event, or of a house attack's Engage, Swing or
+	// Arrow (victim -1); not set for creature events.
+	house:    int,
 }
 
 // The selector's needs (findings 1, 0x45a4e4), which the world supplies; nil
@@ -295,10 +338,18 @@ Combat_State :: struct {
 	// Blocked cells for the free-standing-cell test; nil: none blocked.
 	grid:     ^Walk_Grid,
 	hooks:    Combat_Hooks,
+	// Every placed house (combat_add_house), in the job session's order; an
+	// entry stays when its house falls.
+	houses:   [dynamic]Combat_House,
+	// houses_destroyed[owner][attacker]: houses of `owner` that `attacker`'s
+	// blows brought down (the counter at owner record +0x1b4 + attacker x 4,
+	// 0x41c0dd; not raised by the owner's own demolition).
+	houses_destroyed: [COMBAT_PLAYERS][COMBAT_PLAYERS]int,
 }
 
 destroy_combat_state :: proc(state: ^Combat_State) {
 	delete(state.fighters)
+	delete(state.houses)
 	delete(state.arrows)
 	delete(state.orders)
 	delete(state.events)
@@ -314,9 +365,10 @@ begin_combat_state :: proc(state: ^Combat_State, config: ^Combat_Config, bodies:
 	state.arrows = make([dynamic]Combat_Arrow, allocator)
 	state.orders = make([dynamic]Combat_Order, allocator)
 	state.events = make([dynamic]Combat_Event, allocator)
+	state.houses = make([dynamic]Combat_House, allocator)
 	state.rolls = 0x2545f491
 	for &fighter, i in state.fighters {
-		fighter = Combat_Fighter{target = -1, facing = -1, wait_set = -1, wait_entered = -1}
+		fighter = Combat_Fighter{target = -1, house = -1, facing = -1, wait_set = -1, wait_entered = -1}
 		if bodies[i].life != nil { bodies[i].life^ = combat_max_life(config, bodies[i].unit) }
 	}
 	rules := &config.rules
@@ -336,6 +388,98 @@ combat_set_attitude :: proc(state: ^Combat_State, a, b, value: int) -> bool {
 	state.attitude[a][b] = value
 	return true
 }
+
+// combat_house_max_condition is a house's full condition: condition_per_good x
+// the goods count of its ConstructionSet (0x40427b; SPEC 4.4). A set outside
+// the table counts as set 0.
+combat_house_max_condition :: proc(rules: ^Combat_Rules, construction_set: int) -> int {
+	set := construction_set >= 0 && construction_set < COMBAT_CONSTRUCTION_SETS ? construction_set : 0
+	return max(rules.house_condition_per_good * rules.house_construction_goods[set], 1)
+}
+
+// combat_add_house registers a placed, finished house at full condition; its
+// index is the job session's workplace index.
+combat_add_house :: proc(state: ^Combat_State, rules: ^Combat_Rules, player, x, y, door_x, door_y, construction_set: int) -> int {
+	full := combat_house_max_condition(rules, construction_set)
+	append(&state.houses, Combat_House{player = player, x = x, y = y, door_x = door_x, door_y = door_y, construction_set = construction_set, condition = full, max_condition = full})
+	return len(state.houses) - 1
+}
+
+// combat_rebind_houses applies a reloaded config: each standing house takes its
+// new full condition, its condition no more than that.
+combat_rebind_houses :: proc(state: ^Combat_State, rules: ^Combat_Rules) {
+	for &house in state.houses {
+		if house.destroyed { continue }
+		house.max_condition = combat_house_max_condition(rules, house.construction_set)
+		house.condition = min(house.condition, house.max_condition)
+	}
+}
+
+// combat_house_damage is one hit's damage to a house: attack / 10, attack 0
+// read as missing_attack (0x45b134, 0x43198c via 0x412133; SPEC 2.2).
+combat_house_damage :: proc(rules: ^Combat_Rules, attack: int) -> int {
+	effective := attack == 0 ? rules.missing_attack : attack
+	return max(effective / max(rules.house_damage_divisor, 1), 0)
+}
+
+// combat_house_fire_stage is the damage overlay stage of a standing house:
+// min(5, (max - condition) x 6 / max) (0x41a5d6; SPEC 4.6). Stage n sets the
+// overlay bits 16 .. 16 << (n - 1).
+combat_house_fire_stage :: proc(rules: ^Combat_Rules, house: ^Combat_House) -> int {
+	if house.destroyed || house.max_condition <= 0 { return 0 }
+	return clamp((house.max_condition - house.condition) * rules.house_fire_scale / house.max_condition, 0, rules.house_fire_stages)
+}
+
+// combat_house_fire_bits are the overlay flags a stage sets (bits 4 ..).
+combat_house_fire_bits :: proc(stage: int) -> int {
+	bits := 0
+	for n in 0 ..< clamp(stage, 0, 5) { bits |= 16 << uint(n) }
+	return bits
+}
+
+// combat_house_closed: nobody may be inside the house. A fallen house; or, the
+// user's forced exit (not the original's), a house below forced_exit_below of
+// its full condition. With forced_exit_below 0 only destruction closes it.
+combat_house_closed :: proc(rules: ^Combat_Rules, house: ^Combat_House) -> bool {
+	if house.destroyed { return true }
+	return rules.forced_exit_below > 0 && f64(house.condition) < rules.forced_exit_below * f64(house.max_condition)
+}
+
+// combat_house_at is the standing house whose position or entry cell is (x, y),
+// the cells the blow's house test finds (0x41e78d, 0x41e7c0; buildings.md 1);
+// -1 for none.
+combat_house_at :: proc(state: ^Combat_State, x, y: int) -> int {
+	for &house, i in state.houses {
+		if house.destroyed { continue }
+		if house.x == x && house.y == y || house.door_x == x && house.door_y == y { return i }
+	}
+	return -1
+}
+
+// combat_cell_step is the neighbour in direction 0..5 (E SE SW W NW NE) on the
+// odd-row-shifted grid, the original's order (0x423eda; SPEC 2.3).
+combat_cell_step :: proc(x, y, direction: int) -> (int, int) {
+	odd := y & 1
+	switch direction {
+	case 0: return x + 1, y
+	case 1: return x + odd, y + 1
+	case 2: return x - 1 + odd, y + 1
+	case 3: return x - 1, y
+	case 4: return x - 1 + odd, y - 1
+	case 5: return x + odd, y - 1
+	}
+	return x, y
+}
+
+// combat_blow_cell is the i-th cell a blow visits from the captured cell: the
+// cell itself, then its neighbours in directions 0..5 (table 0x4b582c = 100, 0,
+// 1, 2, 3, 4, 5, 100 meaning no step).
+combat_blow_cell :: proc(x, y, i: int) -> (int, int) {
+	if i <= 0 { return x, y }
+	return combat_cell_step(x, y, i - 1)
+}
+
+COMBAT_BLOW_CELLS :: 7
 
 combat_max_life :: proc(config: ^Combat_Config, unit: int) -> int {
 	if unit >= 0 && unit < len(config.units) { return config.units[unit].max_life }
@@ -485,6 +629,42 @@ combat_right_click :: proc(state: ^Combat_State, config: ^Combat_Config, bodies:
 	return combat_order_accepts(state, &config.rules, &bodies[selected], &bodies[target]) ? .Attack : .Nothing
 }
 
+// combat_house_order_ok: a soldier may take order 0xF on the house: a unit,
+// alive, not asleep (0x4552ae), and the house standing and of a player he is
+// hostile to (0x434f77; task 44 state 0, 0x41c270).
+@(private = "file")
+combat_house_order_ok :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: []Combat_Body, attacker, house: int) -> bool {
+	if attacker < 0 || attacker >= len(state.fighters) || attacker >= len(bodies) || house < 0 || house >= len(state.houses) { return false }
+	if state.fighters[attacker].dead || bodies[attacker].unit < 0 || bodies[attacker].asleep { return false }
+	target := &state.houses[house]
+	return !target.destroyed && combat_hostile(state, &config.rules, bodies[attacker].player, target.player)
+}
+
+// combat_order_attack_house is the player's attack order on a house
+// (Soldier_Attack_House, task 44, SPEC 3.9).
+combat_order_attack_house :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: []Combat_Body, attacker, house: int) -> bool {
+	if !combat_house_order_ok(state, config, bodies, attacker, house) { return false }
+	combat_start(state, attacker, -1, false)
+	fighter := &state.fighters[attacker]
+	fighter.task = .Attack_House
+	fighter.house = house
+	state.events[len(state.events) - 1].house = house
+	return true
+}
+
+// combat_right_click_house is what the local player's right-click on house
+// `house` does with settler `selected` (-1 for none) selected (0x43300b): a
+// foreign house he is hostile to is attacked by his selected soldier; a
+// foreign house he is not hostile to, or no soldier selected, does nothing. A
+// click on a house never becomes a walk (findings 3). His own house would send
+// the selection in (order 0x1e: home, workplace, archer post, shelter), which
+// is not built: nothing.
+combat_right_click_house :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: []Combat_Body, local_player, selected, house: int) -> Combat_Click {
+	if house < 0 || house >= len(state.houses) || state.houses[house].player == local_player { return .Nothing }
+	if selected < 0 || selected >= len(bodies) || bodies[selected].player != local_player { return .Nothing }
+	return combat_house_order_ok(state, config, bodies, selected, house) ? .Attack : .Nothing
+}
+
 // combat_stop is the player's Stop! (0x455428): refused for a non-soldier and
 // while asleep. He ends his walk or attack where he is; next tick Soldier_Guard
 // runs its state 1, the AttackRange test only, so the guard-radius chase is
@@ -507,13 +687,15 @@ combat_cancel :: proc(state: ^Combat_State, settler: int) {
 	fighter := &state.fighters[settler]
 	fighter.task = .None
 	fighter.target = -1
+	fighter.house = -1
 	fighter.walking = false
 	fighter.stop_sent = false
 	fighter.idle = .None
 }
 
+// combat_attacking: an attack task runs, on a creature or a house.
 combat_attacking :: proc(state: ^Combat_State, settler: int) -> bool {
-	return settler >= 0 && settler < len(state.fighters) && state.fighters[settler].task == .Attack
+	return settler >= 0 && settler < len(state.fighters) && state.fighters[settler].task != .None
 }
 
 @(private = "file")
@@ -603,11 +785,11 @@ combat_step :: proc(state: ^Combat_State, config: ^Combat_Config, attacks: []Com
 		}
 		if body.moving && body.heading >= 0 { fighter.facing = body.heading }
 		if unit == nil || body.unit >= len(attacks) || !attacks[body.unit].ok {
-			if fighter.task == .Attack { combat_cancel(state, i) }
+			if fighter.task != .None { combat_cancel(state, i) }
 			continue
 		}
 		if body.hidden {
-			if fighter.task == .Attack { combat_cancel(state, i) }
+			if fighter.task != .None { combat_cancel(state, i) }
 			fighter.idle = .Hidden
 			continue
 		}
@@ -622,6 +804,10 @@ combat_step :: proc(state: ^Combat_State, config: ^Combat_Config, attacks: []Com
 			combat_fight(state, config, &attacks[body.unit], unit, bodies, i, seconds)
 			continue
 		}
+		if fighter.task == .Attack_House {
+			combat_fight_house(state, config, &attacks[body.unit], unit, bodies, i, seconds)
+			continue
+		}
 		combat_idle(state, config, unit, bodies, i, seconds)
 	}
 	for index := 0; index < len(state.arrows); {
@@ -630,15 +816,90 @@ combat_step :: proc(state: ^Combat_State, config: ^Combat_Config, attacks: []Com
 		if arrow.timer > 0 { index += 1; continue }
 		landed := arrow^
 		ordered_remove(&state.arrows, index)
-		if landed.target < 0 || landed.target >= len(bodies) { continue }
-		victim := &bodies[landed.target]
-		shooter := &bodies[landed.attacker]
-		if !state.fighters[landed.target].dead && victim.x == landed.x && victim.y == landed.y && combat_can_target(state, rules, shooter, victim) {
-			combat_hit(state, config, bodies, landed.attacker, landed.target, landed.attack)
-		} else {
-			append(&state.events, Combat_Event{kind = .Miss, attacker = landed.attacker, victim = landed.target, seconds = state.seconds})
+		// An arrow lands only while its shooter lives (the slot and serial check,
+		// 0x4318d3).
+		if landed.attacker < 0 || landed.attacker >= len(bodies) || state.fighters[landed.attacker].dead { continue }
+		combat_arrow_impact(state, config, bodies, &landed)
+	}
+}
+
+// combat_arrow_impact resolves a landed arrow (0x43192e): on the aimed cell a
+// hostile house, then the first hostile adult; on its six neighbours creatures
+// only. With `blow_lands_on: target` only the target is tested.
+@(private = "file")
+combat_arrow_impact :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: []Combat_Body, arrow: ^Combat_Arrow) {
+	rules := &config.rules
+	shooter := &bodies[arrow.attacker]
+	if rules.blow_lands_on == .Target {
+		if arrow.house >= 0 && arrow.house < len(state.houses) && !state.houses[arrow.house].destroyed && combat_hostile(state, rules, shooter.player, state.houses[arrow.house].player) {
+			combat_hit_house(state, config, shooter.player, arrow.attacker, arrow.house, arrow.attack)
+			return
+		}
+		if arrow.target >= 0 && arrow.target < len(bodies) {
+			victim := &bodies[arrow.target]
+			if !state.fighters[arrow.target].dead && victim.x == arrow.x && victim.y == arrow.y && combat_can_target(state, rules, shooter, victim) {
+				combat_hit(state, config, bodies, arrow.attacker, arrow.target, arrow.attack)
+				return
+			}
+		}
+		append(&state.events, Combat_Event{kind = .Miss, attacker = arrow.attacker, victim = arrow.target, house = arrow.house, seconds = state.seconds})
+		return
+	}
+	if !combat_scan_cells(state, config, bodies, arrow.attacker, arrow.x, arrow.y, arrow.attack, false) {
+		append(&state.events, Combat_Event{kind = .Miss, attacker = arrow.attacker, victim = arrow.target, house = arrow.house, seconds = state.seconds})
+	}
+}
+
+// combat_scan_cells lands a blow on the captured cell and its six neighbours in
+// the original's order (melee 0x45b101, arrow 0x43192e): on each cell a hostile
+// house (melee on every cell, an arrow only on the centre), then the first
+// hostile adult in settler order; the first hit ends it. Milestones are not
+// built. Returns whether anything was hit.
+@(private = "file")
+combat_scan_cells :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: []Combat_Body, attacker, x, y, attack: int, melee: bool) -> bool {
+	rules := &config.rules
+	striker := &bodies[attacker]
+	for i in 0 ..< COMBAT_BLOW_CELLS {
+		cx, cy := combat_blow_cell(x, y, i)
+		if melee || i == 0 {
+			if h := combat_house_at(state, cx, cy); h >= 0 && combat_hostile(state, rules, striker.player, state.houses[h].player) {
+				combat_hit_house(state, config, striker.player, attacker, h, attack)
+				return true
+			}
+		}
+		for &other, j in bodies {
+			if j == attacker || j >= len(state.fighters) || state.fighters[j].dead { continue }
+			if other.x != cx || other.y != cy || !combat_can_target(state, rules, striker, &other) { continue }
+			if rules.miss_out_of_reach && !combat_in_reach(striker, &other, striker.reach) { continue }
+			combat_hit(state, config, bodies, attacker, j, attack)
+			return true
 		}
 	}
+	return false
+}
+
+// combat_hit_house applies a hit to a house (0x41a723): its owner turns hostile
+// to the attacker even at 0 damage, the condition falls, and at 0 the house
+// falls (0x41833a) and the attacker's houses-destroyed counter rises.
+// `attacker` is the striking settler (-1 for none), of player `player`.
+combat_hit_house :: proc(state: ^Combat_State, config: ^Combat_Config, player, attacker, house, attack: int) {
+	rules := &config.rules
+	if house < 0 || house >= len(state.houses) { return }
+	target := &state.houses[house]
+	if target.destroyed { return }
+	owner := target.player
+	valid := player >= 0 && owner >= 0 && player < COMBAT_PLAYERS && owner < COMBAT_PLAYERS && player != owner
+	if valid {
+		state.attitude[owner][player] = clamp(state.attitude[owner][player] - rules.attitude_drop_per_hit, rules.attitude_min, rules.attitude_max)
+	}
+	damage := combat_house_damage(rules, attack)
+	// 0x41a569: condition - damage; at or below 0 it is 0 and the house falls.
+	target.condition = max(target.condition - damage, 0)
+	append(&state.events, Combat_Event{kind = .House_Hit, attacker = attacker, victim = -1, house = house, damage = damage, life = target.condition, seconds = state.seconds})
+	if target.condition > 0 { return }
+	target.destroyed = true
+	if valid { state.houses_destroyed[owner][player] += 1 }
+	append(&state.events, Combat_Event{kind = .House_Destroyed, attacker = attacker, victim = -1, house = house, seconds = state.seconds})
 }
 
 // combat_find_enemy is the bucket search 0x4555ab: within `radius` cells, the
@@ -1067,6 +1328,97 @@ combat_fight :: proc(state: ^Combat_State, config: ^Combat_Config, attack: ^Comb
 	}
 }
 
+// combat_fight_house runs Soldier_Attack_House (task 44, SPEC 3.9,
+// buildings.md 2): state 0 checks the house is standing and hostile and walks
+// to its entry cell, an archer stopping as soon as he is strictly within reach
+// of the house's position (intent 0x10); state 1 faces the position; state 2
+// re-checks the house and swings at its position cell, again and again. Any
+// failed check, or a walk that found no way, is a failure pop: Waiting. Struck
+// meanwhile, he carries on.
+@(private = "file")
+combat_fight_house :: proc(state: ^Combat_State, config: ^Combat_Config, attack: ^Combat_Attack, unit: ^Combat_Unit, bodies: []Combat_Body, i: int, seconds: f64) {
+	rules := &config.rules
+	fighter := &state.fighters[i]
+	body := &bodies[i]
+	h := fighter.house
+	if h < 0 || h >= len(state.houses) { combat_finish(state, rules, i, false); return }
+	house := &state.houses[h]
+	// The brain is frozen while the attack animation runs: a fallen house is
+	// noticed when the swing ends.
+	if house.destroyed && fighter.phase != .Swing { combat_finish(state, rules, i, false); return }
+	remaining := seconds
+	for _ in 0 ..< 8 {
+		switch fighter.phase {
+		case .Approach:
+			if fighter.walking {
+				if body.moving { return }
+				fighter.walking = false
+				if body.walk_failed { combat_finish(state, rules, i, false); return }
+				combat_aim_house(state, rules, unit, bodies, i, 0)
+				return
+			}
+			if !combat_hostile(state, rules, body.player, house.player) { combat_finish(state, rules, i, false); return }
+			d := cell_steps(body.x, body.y, house.x, house.y)
+			there := unit.ranged ? d < body.reach : body.x == house.door_x && body.y == house.door_y
+			if there { combat_aim_house(state, rules, unit, bodies, i, 0); return }
+			order := Combat_Order{kind = .Walk, settler = i, x = house.door_x, y = house.door_y}
+			if unit.ranged && body.reach > 1 { order.stop_near, order.stop_x, order.stop_y, order.within = true, house.x, house.y, body.reach - 1 }
+			append(&state.orders, order)
+			fighter.walking = true
+			fighter.goal_x, fighter.goal_y = house.door_x, house.door_y
+			return
+		case .Turn, .Ready:
+			fighter.elapsed += remaining
+			remaining = 0
+			combat_turn_update(fighter, unit, fighter.elapsed)
+			if fighter.facing != fighter.aim { return }
+			combat_begin_swing(state, bodies, i, max(fighter.elapsed - original_ticks_to_seconds(f64(fighter.turn_ticks)), 0), false)
+			return
+		case .Swing:
+			fighter.elapsed += remaining
+			remaining = 0
+			for fighter.impacts_done < attack.impact_count && fighter.elapsed + COMBAT_EPSILON >= combat_impact_seconds(attack, fighter.impacts_done) {
+				fighter.impacts_done += 1
+				combat_blow(state, config, unit, bodies, i)
+			}
+			if fighter.elapsed + COMBAT_EPSILON < attack.swing_seconds { return }
+			fighter.elapsed -= attack.swing_seconds
+			fighter.phase = .Pause
+			fighter.swings += 1
+		case .Pause:
+			fighter.elapsed += remaining
+			remaining = 0
+			if fighter.elapsed + COMBAT_EPSILON < attack.pause_seconds { return }
+			// State 2 again: the house standing and still hostile, else a failure pop.
+			if house.destroyed || !combat_hostile(state, rules, body.player, house.player) || !unit.loops {
+				combat_finish(state, rules, i, false)
+				return
+			}
+			combat_begin_swing(state, bodies, i, max(fighter.elapsed - attack.pause_seconds, 0), false)
+			return
+		}
+	}
+}
+
+// combat_aim_house takes the house's position as the attack cell, faces it
+// (turning first when needed, 0x423c7b) and swings.
+@(private = "file")
+combat_aim_house :: proc(state: ^Combat_State, rules: ^Combat_Rules, unit: ^Combat_Unit, bodies: []Combat_Body, i: int, carry: f64) {
+	fighter := &state.fighters[i]
+	house := &state.houses[fighter.house]
+	fighter.cell_x, fighter.cell_y = house.x, house.y
+	fighter.aim = combat_facing(bodies[i].x, bodies[i].y, house.x, house.y)
+	if rules.turn && fighter.facing >= 0 && fighter.facing != fighter.aim {
+		fighter.phase = .Turn
+		fighter.elapsed = carry
+		fighter.turn_done = 0
+		fighter.turn_ticks = combat_turn_ticks(unit, combat_turn_steps(fighter.facing, fighter.aim))
+		return
+	}
+	fighter.facing = fighter.aim
+	combat_begin_swing(state, bodies, i, carry, false)
+}
+
 // combat_aim faces the target, turning first when he is in another direction
 // (0x423c7b), then swings.
 @(private = "file")
@@ -1090,12 +1442,14 @@ combat_aim :: proc(state: ^Combat_State, rules: ^Combat_Rules, unit: ^Combat_Uni
 @(private = "file")
 combat_begin_swing :: proc(state: ^Combat_State, bodies: []Combat_Body, i: int, carry: f64, capture: bool) {
 	fighter := &state.fighters[i]
-	victim := &bodies[fighter.target]
 	fighter.phase = .Swing
 	fighter.elapsed = carry
 	fighter.impacts_done = 0
-	if capture { fighter.cell_x, fighter.cell_y = victim.x, victim.y }
-	append(&state.events, Combat_Event{kind = .Swing, attacker = i, victim = fighter.target, seconds = state.seconds})
+	if capture && fighter.target >= 0 && fighter.target < len(bodies) {
+		victim := &bodies[fighter.target]
+		fighter.cell_x, fighter.cell_y = victim.x, victim.y
+	}
+	append(&state.events, Combat_Event{kind = .Swing, attacker = i, victim = fighter.target, house = fighter.house, seconds = state.seconds})
 }
 
 // combat_blow resolves one impact frame: a melee blow on the captured cell, or
@@ -1106,21 +1460,31 @@ combat_blow :: proc(state: ^Combat_State, config: ^Combat_Config, unit: ^Combat_
 	fighter := &state.fighters[i]
 	body := &bodies[i]
 	target := fighter.target
-	victim := &bodies[target]
+	house := fighter.task == .Attack_House ? fighter.house : -1
 	if unit.ranged {
 		d := cell_steps(body.x, body.y, fighter.cell_x, fighter.cell_y)
-		append(&state.arrows, Combat_Arrow{attacker = i, target = target, x = fighter.cell_x, y = fighter.cell_y, attack = body.attack, timer = combat_arrow_seconds(rules, d)})
-		append(&state.events, Combat_Event{kind = .Arrow, attacker = i, victim = target, seconds = state.seconds})
+		append(&state.arrows, Combat_Arrow{attacker = i, target = target, house = house, x = fighter.cell_x, y = fighter.cell_y, attack = body.attack, timer = combat_arrow_seconds(rules, d)})
+		append(&state.events, Combat_Event{kind = .Arrow, attacker = i, victim = target, house = house, seconds = state.seconds})
 		return
 	}
-	hit := !state.fighters[target].dead && combat_can_target(state, rules, body, victim)
-	if rules.blow_lands_on == .Captured_Cell { hit = hit && victim.x == fighter.cell_x && victim.y == fighter.cell_y }
-	if rules.miss_out_of_reach { hit = hit && combat_in_reach(body, victim, body.reach) }
-	if !hit {
-		append(&state.events, Combat_Event{kind = .Miss, attacker = i, victim = target, seconds = state.seconds})
+	if rules.blow_lands_on == .Target {
+		// Not the original: the blow hits only what he attacks, wherever it is.
+		hit := false
+		if house >= 0 {
+			hit = !state.houses[house].destroyed && combat_hostile(state, rules, body.player, state.houses[house].player)
+			if hit { combat_hit_house(state, config, body.player, i, house, body.attack) }
+		} else if target >= 0 && target < len(bodies) {
+			victim := &bodies[target]
+			hit = !state.fighters[target].dead && combat_can_target(state, rules, body, victim)
+			if rules.miss_out_of_reach { hit = hit && combat_in_reach(body, victim, body.reach) }
+			if hit { combat_hit(state, config, bodies, i, target, body.attack) }
+		}
+		if !hit { append(&state.events, Combat_Event{kind = .Miss, attacker = i, victim = target, house = house, seconds = state.seconds}) }
 		return
 	}
-	combat_hit(state, config, bodies, i, target, body.attack)
+	if !combat_scan_cells(state, config, bodies, i, fighter.cell_x, fighter.cell_y, body.attack, true) {
+		append(&state.events, Combat_Event{kind = .Miss, attacker = i, victim = target, house = house, seconds = state.seconds})
+	}
 }
 
 // combat_die: life 0 removes the creature at once (0x411203); attacker -1 for a

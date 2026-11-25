@@ -198,9 +198,20 @@ house_has_carrier :: proc(session: ^Job_Session, workplace: int) -> bool {
 	return session.workplaces[workplace].carriers > 0
 }
 
+// walker_go_inside hides him in a house; walker_go_outside brings him out.
+walker_go_inside :: proc(walker: ^Walker, house: int) {
+	walker.hidden = true
+	walker.inside = house
+}
+
+walker_go_outside :: proc(walker: ^Walker) {
+	walker.hidden = false
+	walker.inside = -1
+}
+
 task_send_to_house :: proc(economy: ^Economy, index, workplace: int, phase: Task_Phase) {
 	walker := &economy.pool.walkers[index]
-	walker.hidden = false
+	walker_go_outside(walker)
 	walker.task.phase = phase
 	walker.task.action = 0
 	walker.task.timer = 0
@@ -208,8 +219,36 @@ task_send_to_house :: proc(economy: ^Economy, index, workplace: int, phase: Task
 	walker_send(&economy.pool, index, Path_Goal{x = door[0], y = door[1]})
 }
 
-task_send_home :: proc(economy: ^Economy, index: int) {
-	task_send_to_house(economy, index, economy.pool.walkers[index].task.workplace, .Going_Home)
+// task_send_home sends him back to his workplace (a housekeeper to her home).
+// A closed house (economy_house_closed: fallen, or below the forced exit) takes
+// nobody in, so he does not go: task_house_refused.
+task_send_home :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
+	workplace := economy.pool.walkers[index].task.workplace
+	if economy_house_closed(economy, workplace) {
+		task_house_refused(economy, session, index)
+		return
+	}
+	task_send_to_house(economy, index, workplace, .Going_Home)
+}
+
+// task_house_refused: his workplace (or home) is closed. Outdoors, he takes
+// the failure path of a task that could not go in: with the needs running the
+// boundary decision first (eat, sleep, talk, pray), else the failed work's
+// handler (needs_failed_errand: the social check, a woman's talk, or Waiting,
+// after which he tries again); without the needs he waits and tries again.
+task_house_refused :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	walker_stop(&economy.pool, index)
+	walker_go_outside(walker)
+	task.action = 0
+	if economy.needs.active && session != nil && walker.settler >= 0 && walker.settler < len(session.settlers) {
+		if task_need_check(economy, session, index) { return }
+		task_need_fail(economy, session, index, task.role == .Housekeeper ? .Housekeep : .Work)
+		return
+	}
+	task.phase = .Idle
+	task.timer = TASK_RETRY_SECONDS
 }
 
 // task_at_door times a good passing through a house's door: the step he
@@ -234,7 +273,7 @@ task_wait_inside :: proc(walker: ^Walker, seconds: f64) {
 	walker.task.phase = .Inside
 	walker.task.action = 0
 	task_wait(&walker.task, seconds)
-	walker.hidden = true
+	walker_go_inside(walker, walker.task.workplace)
 }
 
 task_play :: proc(task: ^Walker_Task, slot: int, seconds: f64) {
@@ -378,12 +417,12 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 	if role != task.role || workplace != task.workplace {
 		task_release(economy, index)
 		walker_stop(&economy.pool, index)
-		walker.hidden = false
+		walker_go_outside(walker)
 		carry := task.carry
 		task^ = Walker_Task{role = role, workplace = workplace, carry = carry, good = -1, source = -1, delivery = -1, resource = -1, need_house = -1, need_partner = -1, need_resource = -1, rolls = u32(index) + 1}
 		for &u in task.unreachable { u = -1 }
 		if role == .None { task.phase = .Idle; return }
-		task_send_home(economy, index)
+		task_send_home(economy, session, index)
 		return
 	}
 	if role == .None {
@@ -409,13 +448,18 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		task.timer -= seconds
 		if task.timer > 0 { return }
 		if task.role == .Housekeeper { task_housekeeper_decide(economy, session, index); return }
-		task_send_home(economy, index)
+		task_send_home(economy, session, index)
 	case .Going_Home:
 		if walker.motion != .Standing { return }
 		if !walker.arrived {
 			economy.counts.path_failures += 1
 			task.phase = .Idle
 			task.timer = TASK_RETRY_SECONDS
+			return
+		}
+		// Closed while he walked there: he does not go in.
+		if economy_house_closed(economy, workplace) {
+			task_house_refused(economy, session, index)
 			return
 		}
 		if task.carry < 0 {
@@ -474,14 +518,14 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			economy.counts.path_failures += 1
 			task_remember_unreachable(task, task.resource)
 			task_release(economy, index)
-			task_send_home(economy, index)
+			task_send_home(economy, session, index)
 			return
 		}
 		good, needs_work := resource_good(&economy.resources, task.resource)
 		if good < 0 {
 			// Someone else emptied it on the way.
 			task_release(economy, index)
-			task_send_home(economy, index)
+			task_send_home(economy, session, index)
 			return
 		}
 		task.phase = .At_Resource
@@ -506,7 +550,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		if good < 0 {
 			if field.timer[placement] > 0 { task.timer = f64(field.timer[placement]); return }
 			task_release(economy, index)
-			task_send_home(economy, index)
+			task_send_home(economy, session, index)
 			return
 		}
 		if task.action != SLOT_PICK_UP {
@@ -519,13 +563,13 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			economy.counts.trips += 1
 		}
 		task_release(economy, index)
-		task_send_home(economy, index)
+		task_send_home(economy, session, index)
 	case .To_Source:
 		if walker.motion != .Standing { return }
 		if !walker.arrived {
 			economy.counts.path_failures += 1
 			task_release(economy, index)
-			task_send_home(economy, index)
+			task_send_home(economy, session, index)
 			return
 		}
 		if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return }
@@ -534,7 +578,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		if stock_take(source, task.good, 1) != 1 {
 			economy.stocks[task.delivery].promised_in[task.good] = max(economy.stocks[task.delivery].promised_in[task.good] - 1, 0)
 			task.good = -1
-			task_send_home(economy, index)
+			task_send_home(economy, session, index)
 			return
 		}
 		task.carry = task.good
@@ -545,7 +589,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		if !walker.arrived {
 			economy.counts.path_failures += 1
 			task_release(economy, index)
-			task_send_home(economy, index)
+			task_send_home(economy, session, index)
 			return
 		}
 		if !task_at_door(task, seconds, TASK_UNLOAD_SECONDS) { return }
@@ -560,7 +604,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		task.delivery = -1
 		economy.counts.trips += 1
 		// What did not fit goes home with him and on from there.
-		task_send_home(economy, index)
+		task_send_home(economy, session, index)
 	case .Need_Walk, .Need_Act, .Housework_Walk:
 		// Handled above.
 	}
@@ -599,7 +643,7 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		task.resource = placement
 		task.phase = .To_Resource
 		task.action = 0
-		walker.hidden = false
+		walker_go_outside(walker)
 		walker_send(&economy.pool, index, Path_Goal{x = int(economy.resources.x[placement]), y = int(economy.resources.y[placement]), accept_adjacent = true})
 	case .Producer:
 		product := house_product(stock)
@@ -612,7 +656,7 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			for good in 0 ..< GOOD_TYPES { if good in stock.incoming { stock_take(stock, good, 1) } }
 			task.phase = .Producing
 			task_play(task, SLOT_HOUSEWORK, timing.cycle_seconds)
-			walker.hidden = true
+			walker_go_inside(walker, workplace)
 			return
 		}
 		if !house_has_carrier(session, workplace) {

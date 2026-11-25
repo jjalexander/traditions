@@ -592,6 +592,7 @@ job_workplace_at_cell :: proc(viewer: ^Viewer, player, cell_x, cell_y: int) -> i
 	}
 	best, best_distance := -1, max(int)
 	for house in viewer.map_view.mission_houses {
+		if house.destroyed { continue }
 		covers, on_ground := house_covers_cell(&viewer.map_view, house, cell_x, cell_y)
 		if !covers { continue }
 		workplace := workplace_of(session, house)

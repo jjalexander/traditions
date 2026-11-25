@@ -110,8 +110,12 @@ house_definitions_map_types_to_their_landscape_artwork :: proc(t: ^testing.T) {
 	stock, _ := find_house(&set, "stock_house")
 	testing.expect_value(t, set.houses[stock].state, 2 | 4 | 8 | 128)
 	testing.expect_value(t, set.houses[index].state, 0)
-	// BuildTime/Overlay are gameplay fields the viewer does not model.
-	testing.expect_value(t, set.unmodelled_fields, 2)
+	// BuildTime is a gameplay field the engine does not model; Overlay rows are
+	// read (the fire of damaged houses, combat).
+	testing.expect_value(t, set.unmodelled_fields, 1)
+	testing.expect_value(t, set.houses[index].overlay_count, 1)
+	row := set.houses[index].overlays[0]
+	testing.expect(t, row.flags == 1 && row.mode == 1 && row.element == "fire_blue" && row.x == -72 && row.y == 20 && row.landscape == -1)
 }
 
 @(test)

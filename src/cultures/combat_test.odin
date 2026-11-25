@@ -707,14 +707,15 @@ combat_archer_arrow_lands_after_its_flight :: proc(t: ^testing.T) {
 	testing.expect(t, math.abs(landed - released - combat_arrow_seconds(&world.config.rules, 6)) <= SIM_STEP + 1e-9)
 	// 15 x (100 - 0) / 100.
 	testing.expect_value(t, world.lives[target], 185)
-	// An arrow at a target who leaves the aimed cell misses.
+	// An arrow at a target who leaves the aimed cell and its ring misses (he
+	// steps two rows down, off the six neighbours the impact tests).
 	combat_cancel(&world.state, archer)
 	testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], archer, runner))
 	missed := false
 	for _ in 0 ..< 60 * 3 {
 		combat_test_step(&world)
 		for event in world.state.events {
-			if event.kind == .Arrow { world.bodies[runner].y = 13 }
+			if event.kind == .Arrow { world.bodies[runner].y = 14 }
 			if event.kind == .Miss { missed = true }
 		}
 		if missed { break }
@@ -724,28 +725,51 @@ combat_archer_arrow_lands_after_its_flight :: proc(t: ^testing.T) {
 }
 
 @(test)
-combat_blow_misses_a_target_that_left_the_captured_cell :: proc(t: ^testing.T) {
-	world: Combat_Test_World
-	combat_test_world(&world, "engage:\n  idle_engage: false\n")
-	defer combat_test_destroy(&world)
-	a := combat_test_add(&world, "soldier_a", 0, 10, 10)
-	b := combat_test_add(&world, "soldier_a", 1, 11, 10)
-	combat_test_begin(&world)
-	testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], a, b))
-	combat_test_step(&world)
-	testing.expect_value(t, world.state.fighters[a].phase, Combat_Phase.Swing)
-	// He steps to another cell next to the attacker before frame 9.
-	world.bodies[b].x, world.bodies[b].y = 10, 9
-	missed, hit := false, false
-	for _ in 0 ..< 60 {
-		combat_test_step(&world)
-		for event in world.state.events {
-			if event.kind == .Miss { missed = true }
-			if event.kind == .Hit { hit = true }
-		}
+combat_blow_lands_on_the_captured_cell_and_its_ring :: proc(t: ^testing.T) {
+	// The cells in the original's order: centre, then E SE SW W NW NE on the
+	// odd-row-shifted grid (table 0x4b582c; SPEC 2.3).
+	even := [7][2]int{{11, 10}, {12, 10}, {11, 11}, {10, 11}, {10, 10}, {10, 9}, {11, 9}}
+	odd := [7][2]int{{11, 11}, {12, 11}, {12, 12}, {11, 12}, {10, 11}, {11, 10}, {12, 10}}
+	for i in 0 ..< COMBAT_BLOW_CELLS {
+		x, y := combat_blow_cell(11, 10, i)
+		testing.expectf(t, x == even[i][0] && y == even[i][1], "even row cell %d: %d,%d", i, x, y)
+		x, y = combat_blow_cell(11, 11, i)
+		testing.expectf(t, x == odd[i][0] && y == odd[i][1], "odd row cell %d: %d,%d", i, x, y)
 	}
+	run :: proc(t: ^testing.T, to: [2]int) -> (hit, missed: bool, life: int) {
+		world: Combat_Test_World
+		combat_test_world(&world, "engage:\n  idle_engage: false\n")
+		defer combat_test_destroy(&world)
+		a := combat_test_add(&world, "soldier_a", 0, 10, 10)
+		b := combat_test_add(&world, "soldier_a", 1, 11, 10)
+		combat_test_begin(&world)
+		testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], a, b))
+		combat_test_step(&world)
+		testing.expect_value(t, world.state.fighters[a].phase, Combat_Phase.Swing)
+		// He steps away before frame 9.
+		world.bodies[b].x, world.bodies[b].y = to[0], to[1]
+		for _ in 0 ..< 50 {
+			combat_test_step(&world)
+			for event in world.state.events {
+				if event.kind == .Miss { missed = true }
+				if event.kind == .Hit { hit = true }
+			}
+		}
+		return hit, missed, world.lives[b]
+	}
+	// To a neighbour of the captured cell (11, 10): the blow still finds him
+	// there, 2 cells from the attacker or not.
+	hit, missed, life := run(t, {10, 9})
+	testing.expect(t, hit && !missed)
+	testing.expect_value(t, life, 175)
+	hit, missed, life = run(t, {11, 9})
+	testing.expect(t, hit && !missed)
+	testing.expect_value(t, cell_steps(10, 10, 11, 9), 2)
+	// Off the captured cell and its ring (two cells from it, still next to the
+	// attacker): missed.
+	hit, missed, life = run(t, {9, 10})
 	testing.expect(t, missed && !hit)
-	testing.expect_value(t, world.lives[b], 200)
+	testing.expect_value(t, life, 200)
 }
 
 @(test)
@@ -841,6 +865,393 @@ combat_spearman_strikes_from_two_cells :: proc(t: ^testing.T) {
 	testing.expect_value(t, hit_life, 190)
 }
 
+// combat_test_house adds a house of `player` with its position and entry
+// cells; ConstructionSet 2 (homes and workshops) is 600.
+@(private = "file")
+combat_test_house :: proc(world: ^Combat_Test_World, player, x, y, door_x, door_y: int, set := 2) -> int {
+	return combat_add_house(&world.state, &world.config.rules, player, x, y, door_x, door_y, set)
+}
+
+@(private = "file")
+combat_test_house_hits :: proc(world: ^Combat_Test_World) -> (hits: int, damage: int) {
+	for event in world.state.events {
+		if event.kind == .House_Hit { hits += 1; damage += event.damage }
+	}
+	return
+}
+
+@(test)
+combat_house_condition_damage_and_fire_stages_follow_the_original :: proc(t: ^testing.T) {
+	rules := combat_default_rules()
+	// 100 x the goods of ConstructionSet 0..5 (0x40427b; SPEC 4.4).
+	for want, set in ([6]int{400, 500, 600, 700, 1000, 400}) {
+		testing.expectf(t, combat_house_max_condition(&rules, set) == want, "set %d: %d", set, combat_house_max_condition(&rules, set))
+	}
+	// attack / 10, attack 0 read as 10 (SPEC 2.2): swordsmen 5/6/7, spearmen
+	// 2/2/3, archers 1/2/3, a civilian 1, the Eskimo archer 0.
+	for c in ([][2]int{{50, 5}, {60, 6}, {70, 7}, {20, 2}, {25, 2}, {30, 3}, {15, 1}, {35, 3}, {0, 1}, {1, 0}}) {
+		testing.expectf(t, combat_house_damage(&rules, c[0]) == c[1], "attack %d: %d", c[0], combat_house_damage(&rules, c[0]))
+	}
+	// stage = min(5, (max - condition) x 6 / max) (0x41a5d6; SPEC 4.6).
+	house := Combat_House{max_condition = 600}
+	for c in ([][2]int{{600, 0}, {501, 0}, {500, 1}, {400, 2}, {300, 3}, {200, 4}, {100, 5}, {1, 5}}) {
+		house.condition = c[0]
+		testing.expectf(t, combat_house_fire_stage(&rules, &house) == c[1], "condition %d: stage %d", c[0], combat_house_fire_stage(&rules, &house))
+	}
+	testing.expect_value(t, combat_house_fire_bits(0), 0)
+	testing.expect_value(t, combat_house_fire_bits(1), 16)
+	testing.expect_value(t, combat_house_fire_bits(3), 16 | 32 | 64)
+	testing.expect_value(t, combat_house_fire_bits(5), 16 | 32 | 64 | 128 | 256)
+	// A defence tower (set 1, 500) takes 72 hits of a swordsman III and 167
+	// arrows of an archer III (SPEC 2.2); the last one brings it down and counts
+	// for the attacker's player.
+	for c in ([][2]int{{70, 72}, {35, 167}}) {
+		world: Combat_Test_World
+		combat_test_world(&world)
+		combat_test_begin(&world)
+		tower := combat_test_house(&world, 1, 20, 20, 20, 22, 1)
+		hits := 0
+		for !world.state.houses[tower].destroyed && hits < 1000 {
+			combat_hit_house(&world.state, &world.config, 0, -1, tower, c[0])
+			hits += 1
+		}
+		testing.expectf(t, hits == c[1], "attack %d: %d hits", c[0], hits)
+		testing.expect_value(t, world.state.houses[tower].condition, 0)
+		testing.expect_value(t, world.state.houses_destroyed[1][0], 1)
+		// The owner rates the attacker an enemy after the first hit (0x41a737).
+		testing.expect_value(t, world.state.attitude[1][0], 0)
+		combat_test_destroy(&world)
+	}
+}
+
+@(test)
+combat_melee_on_a_house_cell_hits_the_house_not_the_occupant :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world, "engage:\n  idle_engage: false\n")
+	defer combat_test_destroy(&world)
+	a := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	// A hostile adult standing on the house's entry cell, and an occupant
+	// inside (not drawn) on the same cell.
+	b := combat_test_add(&world, "", 1, 11, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	occupant := combat_test_add(&world, "", 1, 11, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	world.bodies[occupant].hidden = true
+	combat_test_begin(&world)
+	h := combat_test_house(&world, 1, 13, 8, 11, 10)
+	testing.expect_value(t, combat_house_at(&world.state, 11, 10), h)
+	testing.expect_value(t, combat_house_at(&world.state, 13, 8), h)
+	testing.expect_value(t, combat_house_at(&world.state, 12, 9), -1)
+	testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], a, b))
+	house_hits, hits := 0, 0
+	for _ in 0 ..< 60 {
+		combat_test_step(&world)
+		n, _ := combat_test_house_hits(&world)
+		house_hits += n
+		for event in world.state.events { if event.kind == .Hit { hits += 1 } }
+	}
+	// The captured cell is a house cell: the hostile house is tested first and
+	// takes the blow (0x45b101), 50 / 10 = 5.
+	testing.expect_value(t, house_hits, 1)
+	testing.expect_value(t, hits, 0)
+	testing.expect_value(t, world.state.houses[h].condition, 595)
+	testing.expect_value(t, world.lives[b], 200)
+	testing.expect_value(t, world.lives[occupant], 200)
+
+	// A house of his own side there is not hostile: the blow falls through to
+	// the creature on the same cell.
+	world2: Combat_Test_World
+	combat_test_world(&world2, "engage:\n  idle_engage: false\n")
+	defer combat_test_destroy(&world2)
+	a2 := combat_test_add(&world2, "soldier_a", 0, 10, 10)
+	b2 := combat_test_add(&world2, "", 1, 11, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world2)
+	own := combat_test_house(&world2, 0, 13, 8, 11, 10)
+	testing.expect(t, combat_order_attack(&world2.state, &world2.config, world2.bodies[:], a2, b2))
+	for _ in 0 ..< 60 { combat_test_step(&world2) }
+	testing.expect_value(t, world2.lives[b2], 150)
+	testing.expect_value(t, world2.state.houses[own].condition, 600)
+}
+
+@(test)
+combat_arrow_tests_the_house_on_the_aimed_cell_only :: proc(t: ^testing.T) {
+	run :: proc(t: ^testing.T, bystander: bool) -> (house_condition, bystander_life: int, missed: bool) {
+		world: Combat_Test_World
+		combat_test_world(&world, "engage:\n  idle_engage: false\n")
+		defer combat_test_destroy(&world)
+		archer := combat_test_add(&world, "archer_a", 0, 10, 12)
+		target := combat_test_add(&world, "", 1, 16, 12, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+		// The bystander stands NE of the aimed cell; the hostile house's entry
+		// cell is E of it, earlier in the order.
+		other := combat_test_add(&world, "", 1, 16, 11, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+		if !bystander { world.bodies[other].x, world.bodies[other].y = 30, 30 }
+		combat_test_begin(&world)
+		h := combat_test_house(&world, 1, 19, 10, 17, 12)
+		testing.expect(t, combat_order_attack(&world.state, &world.config, world.bodies[:], archer, target))
+		for _ in 0 ..< 60 * 4 {
+			combat_test_step(&world)
+			for event in world.state.events {
+				// The target runs off once the arrow is away.
+				if event.kind == .Arrow { world.bodies[target].x, world.bodies[target].y = 16, 20 }
+				if event.kind == .Miss { missed = true }
+			}
+			if world.lives[other] < 200 || missed { break }
+		}
+		return world.state.houses[h].condition, world.lives[other], missed
+	}
+	// On a neighbour cell an arrow tests creatures only (0x43192e): the house's
+	// entry cell E of the aimed cell is passed over, the bystander NE is hit.
+	condition, life, missed := run(t, true)
+	testing.expect_value(t, condition, 600)
+	testing.expect_value(t, life, 185)
+	testing.expect(t, !missed)
+	// Without him the arrow hits nothing; a melee blow would have hit the house.
+	condition, life, missed = run(t, false)
+	testing.expect_value(t, condition, 600)
+	testing.expect(t, missed)
+
+	// Aimed at the house itself (task 44), the arrow lands on its position
+	// cell, where the house is tested: 15 / 10 = 1.
+	world: Combat_Test_World
+	combat_test_world(&world, "engage:\n  idle_engage: false\n")
+	defer combat_test_destroy(&world)
+	archer := combat_test_add(&world, "archer_a", 0, 10, 12)
+	combat_test_begin(&world)
+	h := combat_test_house(&world, 1, 14, 12, 14, 13)
+	testing.expect(t, combat_order_attack_house(&world.state, &world.config, world.bodies[:], archer, h))
+	walked := false
+	for _ in 0 ..< 60 * 4 {
+		combat_test_step(&world)
+		for order in world.state.orders { if order.kind == .Walk { walked = true } }
+		if world.state.houses[h].condition < 600 { break }
+	}
+	// Within reach (4 < 8) he shoots from where he stands.
+	testing.expect(t, !walked)
+	testing.expect_value(t, world.state.houses[h].condition, 599)
+}
+
+@(test)
+combat_soldier_ordered_onto_a_house_swings_until_it_falls :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world, "engage:\n  idle_engage: false\n")
+	defer combat_test_destroy(&world)
+	a := combat_test_add(&world, "soldier_c", 0, 10, 10)
+	civilian := combat_test_add(&world, "", 0, 9, 9, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	h := combat_test_house(&world, 1, 16, 10, 14, 10, 0)
+	own := combat_test_house(&world, 0, 16, 20, 14, 20)
+	neutral := combat_test_house(&world, 2, 16, 30, 14, 30)
+	combat_set_attitude(&world.state, 0, 2, 50)
+	// The right-click (0x43300b): a hostile house with a soldier selected is
+	// attacked; his own house, a neutral one, no soldier selected: nothing.
+	testing.expect_value(t, combat_right_click_house(&world.state, &world.config, world.bodies[:], 0, a, h), Combat_Click.Attack)
+	testing.expect_value(t, combat_right_click_house(&world.state, &world.config, world.bodies[:], 0, a, own), Combat_Click.Nothing)
+	testing.expect_value(t, combat_right_click_house(&world.state, &world.config, world.bodies[:], 0, a, neutral), Combat_Click.Nothing)
+	testing.expect_value(t, combat_right_click_house(&world.state, &world.config, world.bodies[:], 0, -1, h), Combat_Click.Nothing)
+	testing.expect_value(t, combat_right_click_house(&world.state, &world.config, world.bodies[:], 0, civilian, h), Combat_Click.Nothing)
+	testing.expect(t, !combat_order_attack_house(&world.state, &world.config, world.bodies[:], a, own))
+	testing.expect(t, !combat_order_attack_house(&world.state, &world.config, world.bodies[:], a, neutral))
+	// Three blows of 7 from 21.
+	world.state.houses[h].condition = 21
+	testing.expect(t, combat_order_attack_house(&world.state, &world.config, world.bodies[:], a, h))
+	testing.expect_value(t, world.state.fighters[a].task, Combat_Task.Attack_House)
+	first_swing, destroyed_at := -1.0, -1.0
+	blows := make([dynamic]f64, context.temp_allocator)
+	for _ in 0 ..< 60 * 20 {
+		combat_test_step_walking(&world)
+		for event in world.state.events {
+			if event.kind == .Swing && first_swing < 0 { first_swing = event.seconds }
+			if event.kind == .House_Hit { append(&blows, event.seconds) }
+			if event.kind == .House_Destroyed { destroyed_at = event.seconds }
+		}
+		if destroyed_at >= 0 && world.state.fighters[a].task == .None { break }
+	}
+	// A melee soldier walks to the door and swings from there at the house's
+	// position cell (SPEC 3.9).
+	testing.expect(t, world.bodies[a].x == 14 && world.bodies[a].y == 10)
+	testing.expect_value(t, len(blows), 3)
+	attack := &world.attacks[world.bodies[a].unit]
+	cycle := attack.swing_seconds + attack.pause_seconds
+	for blow, k in blows {
+		testing.expectf(t, combat_test_near(blow, first_swing + combat_impact_seconds(attack, 0) + f64(k) * cycle), "blow %d at %v", k, blow - first_swing)
+	}
+	testing.expect(t, world.state.houses[h].destroyed)
+	testing.expect_value(t, world.state.houses_destroyed[1][0], 1)
+	testing.expect_value(t, combat_house_at(&world.state, 14, 10), -1)
+	// The next state 2 finds the house gone: a failure pop, so he waits
+	// (buildings.md 2).
+	fighter := &world.state.fighters[a]
+	testing.expect_value(t, fighter.task, Combat_Task.None)
+	testing.expect(t, fighter.idle == .Brain && fighter.brain == .Waiting)
+	testing.expect(t, !combat_order_attack_house(&world.state, &world.config, world.bodies[:], a, h))
+}
+
+@(test)
+combat_house_destruction_ejects_everyone_alive_and_clears_links :: proc(t: ^testing.T) {
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := economy_world_mission_lines()
+	testing.expect(t, build_economy_world(&fixture, lines[:], [][2]int{{24, 18}, {16, 24}, {26, 22}}))
+	economy := &fixture.base.economy
+	session := &fixture.base.session
+	houses := &fixture.base.jobs.houses
+	joiner_tent :: 1
+	// The woman lives in the joiner's tent.
+	session.settlers[4].home, session.settlers[4].has_home = joiner_tent, true
+	inside := 0
+	for _ in 0 ..< 120 {
+		run_economy(&fixture, 1)
+		inside = 0
+		for &walker in economy.pool.walkers { if walker.hidden && walker.inside == joiner_tent { inside += 1 } }
+		if inside > 0 { break }
+	}
+	testing.expect(t, inside > 0)
+	testing.expect(t, economy_house_references(economy, session, joiner_tent) > 0)
+	ejected := economy_destroy_house(economy, session, houses, &fixture.landscape, joiner_tent)
+	testing.expect_value(t, ejected, inside)
+	// Everyone comes out alive at the door, and nothing names the house.
+	for &walker, i in economy.pool.walkers {
+		testing.expectf(t, !walker.dead && !session.settlers[i].dead, "walker %d died", i)
+		testing.expectf(t, walker.inside != joiner_tent, "walker %d still inside", i)
+	}
+	testing.expect_value(t, economy_house_references(economy, session, joiner_tent), 0)
+	testing.expect(t, session.workplaces[joiner_tent].destroyed)
+	testing.expect_value(t, session.settlers[2].workplace, -1)
+	testing.expect_value(t, session.settlers[3].workplace, -1)
+	testing.expect(t, !session.settlers[4].has_home)
+	testing.expect(t, economy_house_closed(economy, joiner_tent))
+	testing.expect(t, !economy.stocks[joiner_tent].storage && economy.stocks[joiner_tent].capacity == {})
+	testing.expect_value(t, job_session_assign(session, 2, joiner_tent), Assign_Result.Not_Yours)
+	// Later on nobody goes in or names it, and the other houses work on.
+	cycles := economy.counts.trips
+	run_economy(&fixture, 60)
+	for &walker in economy.pool.walkers { testing.expect(t, !walker.dead && walker.inside != joiner_tent) }
+	testing.expect_value(t, economy_house_references(economy, session, joiner_tent), 0)
+	testing.expect(t, economy.counts.trips > cycles)
+	_ = houses
+}
+
+@(test)
+combat_forced_exit_below_ten_percent_puts_everyone_out_and_bars_entry :: proc(t: ^testing.T) {
+	// The user's rule, not the original's: below 10% of its full condition a
+	// house is closed; a fallen house always is.
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	combat_test_begin(&world)
+	rules := &world.config.rules
+	testing.expect_value(t, rules.forced_exit_below, 0.10)
+	h := combat_test_house(&world, 1, 20, 20, 20, 22)
+	house := &world.state.houses[h]
+	house.condition = 64
+	testing.expect(t, !combat_house_closed(rules, house))
+	// A swordsman I's hit (5): 59 < 60 closes it.
+	combat_hit_house(&world.state, &world.config, 0, -1, h, 50)
+	testing.expect_value(t, house.condition, 59)
+	testing.expect(t, combat_house_closed(rules, house))
+	house.condition = 60
+	testing.expect(t, !combat_house_closed(rules, house))
+
+	// In the economy: everyone inside comes out alive, and while it stays closed
+	// nobody goes in; the workplace links are kept. Open again, they go back.
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := economy_world_mission_lines()
+	testing.expect(t, build_economy_world(&fixture, lines[:], [][2]int{{24, 18}, {16, 24}, {26, 22}}))
+	economy := &fixture.base.economy
+	session := &fixture.base.session
+	joiner_tent :: 1
+	count_inside :: proc(economy: ^Economy, house: int) -> int {
+		n := 0
+		for &walker in economy.pool.walkers { if walker.hidden && walker.inside == house { n += 1 } }
+		return n
+	}
+	for _ in 0 ..< 120 {
+		run_economy(&fixture, 1)
+		if count_inside(economy, joiner_tent) > 0 { break }
+	}
+	inside := count_inside(economy, joiner_tent)
+	testing.expect(t, inside > 0)
+	economy_set_house_closed(economy, joiner_tent, true)
+	testing.expect_value(t, economy_eject_house(economy, joiner_tent), inside)
+	testing.expect_value(t, count_inside(economy, joiner_tent), 0)
+	for _ in 0 ..< 60 {
+		run_economy(&fixture, 1)
+		testing.expect_value(t, count_inside(economy, joiner_tent), 0)
+	}
+	for &walker, i in economy.pool.walkers { testing.expectf(t, !walker.dead && !session.settlers[i].dead, "walker %d died", i) }
+	testing.expect_value(t, session.settlers[2].workplace, joiner_tent)
+	testing.expect_value(t, session.settlers[3].workplace, joiner_tent)
+	economy_set_house_closed(economy, joiner_tent, false)
+	back := false
+	for _ in 0 ..< 60 {
+		run_economy(&fixture, 1)
+		if count_inside(economy, joiner_tent) > 0 { back = true; break }
+	}
+	testing.expect(t, back)
+}
+
+@(test)
+combat_forced_exit_threshold_zero_keeps_the_original :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world, "buildings:\n  forced_exit_below: 0\n")
+	defer combat_test_destroy(&world)
+	testing.expect_value(t, len(world.reader.warnings), 0)
+	combat_test_begin(&world)
+	rules := &world.config.rules
+	testing.expect_value(t, rules.forced_exit_below, 0.0)
+	h := combat_test_house(&world, 1, 20, 20, 20, 22)
+	house := &world.state.houses[h]
+	// Only destruction closes a house (ejects its occupants): at 1 it is open.
+	house.condition = 5
+	combat_hit_house(&world.state, &world.config, 0, -1, h, 40)
+	testing.expect_value(t, house.condition, 1)
+	testing.expect(t, !combat_house_closed(rules, house))
+	combat_hit_house(&world.state, &world.config, 0, -1, h, 40)
+	testing.expect(t, house.destroyed && combat_house_closed(rules, house))
+}
+
+@(test)
+combat_building_config_keys_load_and_warn :: proc(t: ^testing.T) {
+	text := `buildings:
+  condition_per_good: 50
+  construction_goods: [1, 2, 3, 4, 5, 6]
+  damage_divisor: 5
+  fire_stages: 3
+  fire_scale: 4
+  forced_exit_below: 0.25
+`
+	reader := Config_Reader{file = "test"}
+	defer destroy_config_reader(&reader)
+	config := load_combat_config(text, &reader)
+	defer destroy_combat_config(&config)
+	testing.expect_value(t, len(reader.warnings), 0)
+	rules := &config.rules
+	testing.expect_value(t, combat_house_max_condition(rules, 4), 250)
+	testing.expect_value(t, combat_house_damage(rules, 50), 10)
+	house := Combat_House{condition = 1, max_condition = 100}
+	testing.expect_value(t, combat_house_fire_stage(rules, &house), 3)
+	house.condition = 24
+	testing.expect(t, combat_house_closed(rules, &house))
+	house.condition = 25
+	testing.expect(t, !combat_house_closed(rules, &house))
+
+	bad := `buildings:
+  construction_goods: [4, 5]
+  forced_exit_below: 2
+  fire_stages: 9
+  typo: 1
+`
+	reader2 := Config_Reader{file = "test"}
+	defer destroy_config_reader(&reader2)
+	config2 := load_combat_config(bad, &reader2)
+	defer destroy_combat_config(&config2)
+	// typo, construction_goods, forced_exit_below, fire_stages: each keeps the default.
+	testing.expect_value(t, len(reader2.warnings), 4)
+	defaults := combat_default_rules()
+	testing.expect(t, config2.rules.house_construction_goods == defaults.house_construction_goods)
+	testing.expect_value(t, config2.rules.forced_exit_below, 0.10)
+	testing.expect_value(t, config2.rules.house_fire_stages, 5)
+}
+
 @(test)
 combat_shipped_config_equals_the_built_in_defaults :: proc(t: ^testing.T) {
 	reader := Config_Reader{file = COMBAT_CONFIG_PATH}
@@ -863,7 +1274,7 @@ combat_shipped_config_equals_the_built_in_defaults :: proc(t: ^testing.T) {
 combat_test_expect_rules :: proc(t: ^testing.T, got, want: ^Combat_Rules) {
 	a, b := got^, want^
 	// Seconds are written to the file with three decimals.
-	for pair in ([][2]^f64{{&a.hungry_message_seconds, &b.hungry_message_seconds}, {&a.give_up_seconds, &b.give_up_seconds}, {&a.repath_seconds, &b.repath_seconds}, {&a.corpse_seconds, &b.corpse_seconds}, {&a.tick_seconds, &b.tick_seconds}}) {
+	for pair in ([][2]^f64{{&a.hungry_message_seconds, &b.hungry_message_seconds}, {&a.give_up_seconds, &b.give_up_seconds}, {&a.repath_seconds, &b.repath_seconds}, {&a.corpse_seconds, &b.corpse_seconds}, {&a.tick_seconds, &b.tick_seconds}, {&a.forced_exit_below, &b.forced_exit_below}}) {
 		testing.expectf(t, math.abs(pair[0]^ - pair[1]^) < 5e-4, "rule seconds %v, want %v", pair[0]^, pair[1]^)
 		pair[0]^ = pair[1]^
 	}

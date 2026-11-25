@@ -222,6 +222,141 @@ Economy :: struct {
 	// Needs, life and the dwellings' comfort (needs_world.odin); stepped by
 	// needs_step.
 	needs:   Needs_World,
+	// Per workplace: nobody may go in (economy_house_closed): the house fell,
+	// or, the user's forced exit, its condition is below forced_exit_below.
+	// Combat sets it every step (viewer_combat.odin); empty: every house open.
+	house_closed: [dynamic]bool,
+}
+
+// economy_house_closed: the house takes nobody in.
+economy_house_closed :: proc(economy: ^Economy, workplace: int) -> bool {
+	return workplace >= 0 && workplace < len(economy.house_closed) && economy.house_closed[workplace]
+}
+
+// economy_set_house_closed opens or closes a house to entry.
+economy_set_house_closed :: proc(economy: ^Economy, workplace: int, closed: bool) {
+	if workplace < 0 { return }
+	if workplace >= len(economy.house_closed) {
+		if !closed { return }
+		resize(&economy.house_closed, workplace + 1)
+	}
+	economy.house_closed[workplace] = closed
+}
+
+// economy_eject_house puts everyone inside the house out alive, at its door
+// with an empty task stack (0x41a033): what he had promised or claimed is
+// released, an errand under way ends without its gain, and he decides afresh
+// next step (a worker of a closed workplace takes task_house_refused). Returns
+// how many came out.
+economy_eject_house :: proc(economy: ^Economy, workplace: int) -> int {
+	if workplace < 0 || !economy.has_world { return 0 }
+	ejected := 0
+	for &walker, index in economy.pool.walkers {
+		if walker.dead || !walker.hidden || walker.inside != workplace { continue }
+		task_release(economy, index)
+		walker_stop(&economy.pool, index)
+		task := &walker.task
+		task.need = .None
+		task.need_stage = .None
+		task.need_home = false
+		task.need_partner = -1
+		task.housework = {}
+		task.phase = .Idle
+		task.action = 0
+		task.timer = 0
+		walker_go_outside(&walker)
+		ejected += 1
+	}
+	return ejected
+}
+
+// economy_destroy_house removes a fallen house from the economy (0x4184f4,
+// buildings.md 3): everyone inside comes out alive (economy_eject_house); every
+// home, workplace and school place in it is given up; walkers on their way to
+// fetch from it, deliver to it or run an errand there give it up (their
+// promises released) and take their failure path; its goods are lost, it stops
+// being a store, a workshop, a prayer site and a dwelling, its ground is free
+// to walk on, and it stays closed. The workplace keeps its index (marked
+// destroyed in the session), so no other index moves.
+economy_destroy_house :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, landscape: ^Landscape_Set, workplace: int) -> int {
+	if workplace < 0 || workplace >= len(session.workplaces) { return 0 }
+	place := &session.workplaces[workplace]
+	if place.destroyed { return 0 }
+	ejected := economy_eject_house(economy, workplace)
+	economy_set_house_closed(economy, workplace, true)
+	job_session_lose_house(session, workplace)
+	if economy.has_world {
+		for &walker, index in economy.pool.walkers {
+			if walker.dead { continue }
+			task := &walker.task
+			errand := task.need_house == workplace && (task.phase == .Need_Walk || task.phase == .Need_Act)
+			housework := task.housework.kind != .None && (task.housework.home == workplace || task.housework.source == workplace)
+			fetch := task.source == workplace || task.delivery == workplace
+			if task.workplace == workplace {
+				// His workplace (or her home) is gone: the role changes next step
+				// (update_walker_task sees the link differ and rebuilds the task).
+				task_release(economy, index)
+				walker_stop(&economy.pool, index)
+				walker_go_outside(&walker)
+				task.workplace = -1
+				task.phase = .Idle
+				task.timer = 0
+			} else if errand || housework {
+				failed := task.need
+				if housework { failed = .Housekeep }
+				walker_stop(&economy.pool, index)
+				if economy.needs.active { task_need_fail(economy, session, index, failed) } else { task_need_release(economy, index); task.phase = .Idle }
+			} else if fetch {
+				task_release(economy, index)
+				walker_stop(&economy.pool, index)
+				task_send_home(economy, session, index)
+			}
+		}
+	}
+	if workplace < len(economy.stocks) { economy.stocks[workplace] = House_Stock{} }
+	if workplace < len(economy.needs.site_value) { economy.needs.site_value[workplace] = 0 }
+	if workplace < len(economy.needs.comfort) { economy.needs.comfort[workplace] = {} }
+	// The footprint is cleared from the map (0x41e5bd and the landscape layers).
+	if economy.has_world && houses != nil && landscape != nil && place.house >= 0 && place.house < len(houses.houses) {
+		definition := &houses.houses[place.house]
+		if definition.has_temp_landscape {
+			if element, found := find_landscape(landscape, definition.temp_landscape); found {
+				stamp_area(&economy.grid, landscape, landscape.elements[element].base_area, place.x, place.y, false)
+			}
+		}
+	}
+	return ejected
+}
+
+// economy_house_references counts what still names a workplace: settlers'
+// workplace and home links, walkers inside it or whose task names it, and
+// goods promised at it. 0 after economy_destroy_house.
+economy_house_references :: proc(economy: ^Economy, session: ^Job_Session, workplace: int) -> int {
+	count := 0
+	for &entry in session.settlers {
+		if entry.workplace == workplace { count += 1 }
+		if entry.has_home && entry.home == workplace { count += 1 }
+	}
+	if workplace >= 0 && workplace < len(session.workplaces) {
+		place := &session.workplaces[workplace]
+		count += place.workers + place.carriers
+		for taken in place.taken { if taken { count += 1 } }
+	}
+	if economy.has_world {
+		for &walker in economy.pool.walkers {
+			if walker.dead { continue }
+			task := &walker.task
+			if walker.hidden && walker.inside == workplace { count += 1 }
+			if task.workplace == workplace || task.source == workplace || task.delivery == workplace { count += 1 }
+			if task.need_house == workplace && (task.phase == .Need_Walk || task.phase == .Need_Act) { count += 1 }
+			if task.housework.kind != .None && (task.housework.home == workplace || task.housework.source == workplace) { count += 1 }
+		}
+	}
+	if workplace >= 0 && workplace < len(economy.stocks) {
+		stock := &economy.stocks[workplace]
+		for good in 0 ..< GOOD_TYPES { count += stock.promised_in[good] + stock.promised_out[good] }
+	}
+	return count
 }
 
 // Economy_World is what the viewer knows of the map: its size, its land, its
@@ -253,6 +388,7 @@ GROUND_LAND :: u8(2)
 destroy_economy :: proc(economy: ^Economy) {
 	if economy == nil { return }
 	delete(economy.stocks)
+	delete(economy.house_closed)
 	destroy_needs_world(&economy.needs)
 	if economy.has_world {
 		destroy_walk_grid(&economy.grid)

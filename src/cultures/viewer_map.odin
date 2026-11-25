@@ -573,6 +573,11 @@ Mission_House_Draw :: struct {
 	player:  int,
 	// The house type's index in house_set, for its door.
 	house:   int,
+	// Combat's damage stage (combat_house_fire_stage, 0..5): stage n draws the
+	// type's fire Overlay rows of flags 16 .. 16 << (n - 1).
+	fire_stage: int,
+	// It fell: neither drawn nor picked.
+	destroyed:  bool,
 }
 
 Mission_Creature_Draw :: struct {
@@ -1380,7 +1385,7 @@ mission_house_at_layer :: proc(view: ^Map_View, assets: ^Render_Assets, layer: r
 		draw := view.world_draws[draw_index]
 		if draw.kind != .House || draw.index < 0 || draw.index >= len(view.mission_houses) { continue }
 		house := view.mission_houses[draw.index]
-		if house.element < 0 || house.element >= len(view.landscape.elements) { continue }
+		if house.destroyed || house.element < 0 || house.element >= len(view.landscape.elements) { continue }
 		element := &view.landscape.elements[house.element]
 		if !element.has_graphics { continue }
 		key := Map_Texture_Key{element = house.element, frame = element.first_bob}
@@ -1996,7 +2001,7 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 		case .Landscape:
 			draw_map_landscape_item(view, assets, camera, draw.index, frame_clock)
 		case .House:
-			draw_map_house_item(view, assets, camera, draw.index)
+			draw_map_house_item(view, assets, camera, draw.index, frame_clock)
 		case .Creature:
 			if !view.mission_creature_draws[draw.index].hidden { draw_map_creature_item(view, assets, camera, draw.index) }
 		}
@@ -2148,8 +2153,9 @@ profile_iterations: int
 // through houses.cif's TempLandscape to a landscape element, so houses are drawn
 // with exactly the same sprite, shadow and hotspot rules as landscape
 // placements.
-draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index: int) {
+draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index: int, frame_clock := 0) {
 	house := view.mission_houses[index]
+	if house.destroyed { return }
 	if house.element < 0 || house.element >= len(view.landscape.elements) { return }
 	element := &view.landscape.elements[house.element]
 	if !element.has_graphics { return }
@@ -2177,8 +2183,35 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	selected := view.selection_heart.house_active && view.selection_heart.house == index
 	brightness := selected ? selection_house_brightness(view) : 1
 	draw_lit_sprite(view, &view.textures[packed_index], position, camera.zoom, brightness)
+	draw_house_fire(view, assets, camera, house, position, frame_clock)
 	// The employee signs follow the body inside the house's draw (0x418d1d).
 	draw_house_signs(view, assets, camera, index, position)
+}
+
+// draw_house_fire draws a damaged house's fire (0x419070, buildings.md 4):
+// every mode-1 Overlay row of its type whose flags match the bits its damage
+// stage sets, the row's landscape animation at its pixel offset from the body's
+// draw position. Rows of other states (incense, hearts) are not drawn.
+draw_house_fire :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, house: Mission_House_Draw, position: rl.Vector2, frame_clock: int) {
+	if house.fire_stage <= 0 || !view.has_house_set || house.house < 0 || house.house >= len(view.house_set.houses) { return }
+	bits := combat_house_fire_bits(house.fire_stage)
+	definition := &view.house_set.houses[house.house]
+	for &row in definition.overlays[:definition.overlay_count] {
+		if row.mode != 1 || row.flags & bits == 0 { continue }
+		if row.landscape < 0 {
+			// Resolved once, on first use.
+			index, found := find_landscape(&view.landscape, row.element)
+			row.landscape = found ? index : -2
+		}
+		if row.landscape < 0 || row.landscape >= len(view.landscape.elements) { continue }
+		element := &view.landscape.elements[row.landscape]
+		if !element.has_graphics { continue }
+		frame := landscape_frame(frame_clock, element.first_bob, element.elements)
+		cached, ok := landscape_texture(view, assets, row.landscape, frame, false)
+		if !ok { continue }
+		at := rl.Vector2{position.x + f32(row.x) * camera.zoom, position.y + f32(row.y) * camera.zoom}
+		draw_sprite_entry(view, &view.textures[cached], at, camera.zoom, rl.WHITE)
+	}
 }
 
 draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, index: int) {

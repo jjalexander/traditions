@@ -81,6 +81,9 @@ Job_Workplace :: struct {
 	// The original's house holds twelve places (house+0x1c); taken marks the
 	// ones in use by workers, carriers and students.
 	taken:    [JOB_WORKPLACE_PLACES]bool,
+	// The house fell (job_session_lose_house): it takes nobody, and every list
+	// of houses skips it; the entry keeps its index.
+	destroyed: bool,
 }
 
 JOB_WORKPLACE_PLACES :: 12
@@ -501,6 +504,18 @@ job_session_kill :: proc(session: ^Job_Session, settler: int) {
 	for &other in session.settlers { needs_forget(&other.needs, settler) }
 }
 
+// job_session_lose_house: the workplace's house fell (0x4184f4). Every place in
+// it (workers, carriers, students, visitors: 0x412328 with mask 0xff) and every
+// home in it is given up, and it takes nobody again; its index stays.
+job_session_lose_house :: proc(session: ^Job_Session, workplace: int) {
+	if workplace < 0 || workplace >= len(session.workplaces) { return }
+	session.workplaces[workplace].destroyed = true
+	for &entry in session.settlers {
+		if entry.workplace == workplace { release_workplace(session, &entry) }
+		if entry.has_home && entry.home == workplace { entry.home, entry.has_home = -1, false }
+	}
+}
+
 job_session_release :: proc(session: ^Job_Session, settler: int) -> bool {
 	if settler < 0 || settler >= len(session.settlers) || session.settlers[settler].player != LOCAL_PLAYER { return false }
 	release_workplace(session, &session.settlers[settler])
@@ -514,7 +529,7 @@ job_session_assign :: proc(session: ^Job_Session, settler: int, workplace: int) 
 	if settler < 0 || settler >= len(session.settlers) || workplace < 0 || workplace >= len(session.workplaces) { return .Not_Yours }
 	entry := &session.settlers[settler]
 	place := &session.workplaces[workplace]
-	if entry.player != LOCAL_PLAYER || place.player != entry.player { return .Not_Yours }
+	if entry.player != LOCAL_PLAYER || place.player != entry.player || place.destroyed { return .Not_Yours }
 	slot := workplace_slot(&session.book, &entry.jobs, &session.book.houses[place.house])
 	if slot == .None { return .Wrong_Trade }
 	if entry.workplace == workplace && entry.slot == slot { return .Assigned }
@@ -530,7 +545,7 @@ job_session_enroll :: proc(session: ^Job_Session, settler: int, workplace: int, 
 	if settler < 0 || settler >= len(session.settlers) || workplace < 0 || workplace >= len(session.workplaces) { return .Not_Yours }
 	entry := &session.settlers[settler]
 	place := &session.workplaces[workplace]
-	if entry.player != LOCAL_PLAYER || place.player != entry.player { return .Not_Yours }
+	if entry.player != LOCAL_PLAYER || place.player != entry.player || place.destroyed { return .Not_Yours }
 	if !entry_name_equal(place.name, SCHOOL_HOUSE) { return .Not_A_School }
 	tribe := job_session_tribe(session, settler)
 	if !school_teaches(&session.book, tribe, &entry.jobs, trainee) { return .Cannot_Study }
@@ -552,7 +567,7 @@ job_session_school_has_seat :: proc(session: ^Job_Session, settler: int, workpla
 	if settler < 0 || settler >= len(session.settlers) || workplace < 0 || workplace >= len(session.workplaces) { return false }
 	entry := &session.settlers[settler]
 	if entry.workplace == workplace && entry.slot == .Student { return true }
-	return workplace_has_room(session, &session.workplaces[workplace], .Student)
+	return !session.workplaces[workplace].destroyed && workplace_has_room(session, &session.workplaces[workplace], .Student)
 }
 
 // job_session_fitting_workplaces lists the settler's player's houses that
@@ -562,7 +577,7 @@ job_session_fitting_workplaces :: proc(session: ^Job_Session, settler: int, list
 	if settler < 0 || settler >= len(session.settlers) { return }
 	entry := &session.settlers[settler]
 	for &place, i in session.workplaces {
-		if place.player != entry.player { continue }
+		if place.player != entry.player || place.destroyed { continue }
 		slot := workplace_slot(&session.book, &entry.jobs, &session.book.houses[place.house])
 		if slot == .None { continue }
 		if !(entry.workplace == i && entry.slot == slot) && !workplace_has_room(session, &place, slot) { continue }

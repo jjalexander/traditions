@@ -22,6 +22,7 @@ This folder holds the research into the original Cultures (2000): how its mechan
 | combat/ranged.md | Ranged combat: projectiles, archers in the field and in buildings, house attack and condition, barracks kit |
 | combat/ranged_verify.md | Skeptic check of ranged.md |
 | combat/remaining_mechanics.md | Leftover combat mechanics: idle-soldier cycle, guard states, turning, unattackable right-clicks, defensible buildings |
+| combat/buildings.md | Buildings under attack: the two house cells the blow tests, task 44's failure pop, destruction order, the Ruin data and the fire Overlay rows |
 
 ## needs/
 

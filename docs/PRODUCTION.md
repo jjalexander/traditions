@@ -107,11 +107,29 @@ until it ends, then the walker continues from there.
 
 ## Not modelled
 
-Huntsmen, fishermen, shepherds (animals); equipment and its wear; wells and
-the 30 s gates (demand decay, idle counter); store required/minimum stock and
-merchants; consumption (food, furniture); construction; reproduction of trees
-and planting; signpost hops of the search; production quantity limits; roads.
+Huntsmen, fishermen, shepherds (animals); wells and the 30 s gates (demand
+decay, idle counter); store required/minimum stock and merchants; consumption
+(food, furniture); construction; repair of damaged houses; reproduction of
+trees and planting; signpost hops of the search; production quantity limits.
 The experience credit for carriers is ours [A].
+
+## Damaged and fallen houses (docs/COMBAT.md, Buildings)
+
+- **Fallen** (`economy_destroy_house`): everyone inside comes out alive at the
+  door with an empty task; the workers, carriers, homes and school places in
+  it are given up (`job_session_lose_house`, the workplace marked
+  `destroyed`: it takes no new assignment and leaves the workplace lists); a
+  walker fetching from it or delivering to it drops the trip and goes home;
+  its stock and promises are dropped (a workshop's goods are lost, not
+  researched); its footprint leaves the walk grid. Indices never move, and
+  `economy_house_references` is 0 afterwards.
+- **Closed** by the user's forced exit (`buildings.forced_exit_below` in
+  config/combat.yaml, below 10% condition; not the original): the occupants
+  come out the same way, but the house keeps its people and stock. Going in
+  is refused (`task_house_refused`): a worker stands idle and tries again
+  after `TASK_RETRY_SECONDS` (with the needs on, the needs' failed handler
+  runs instead). Carriers still deliver to and fetch from its door, since
+  that needs no entry.
 
 ## Checks
 

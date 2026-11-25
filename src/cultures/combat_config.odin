@@ -153,7 +153,25 @@ Combat_Rules :: struct {
 	flight_numerator:           int,
 	flight_denominator:         int,
 	flight_add_ticks:           int,
+	// Buildings (SPEC 2.2, 4.4, 4.6; docs/research/combat/buildings.md): a
+	// house's full condition is condition_per_good x the goods count of its
+	// ConstructionSet; a hit does attack / house_damage_divisor; the fire stage
+	// is min(fire_stages, (max - condition) x fire_scale / max).
+	house_condition_per_good:   int,
+	house_construction_goods:   [COMBAT_CONSTRUCTION_SETS]int,
+	house_damage_divisor:       int,
+	house_fire_stages:          int,
+	house_fire_scale:           int,
+	// The user's forced exit, not the original's: below this fraction of its
+	// full condition everyone inside a house is put out alive and nobody may
+	// enter it; 0 keeps the original (only destruction ejects).
+	forced_exit_below:          f64,
 }
+
+// ConstructionSet 0..5 (the table at 0x4aa628, 12 bytes a set, a word count of
+// goods first): 4, 5, 6, 7, 10 and 4 goods (0x40427b; SPEC 4.4).
+COMBAT_CONSTRUCTION_SETS :: 6
+COMBAT_CONSTRUCTION_GOODS :: [COMBAT_CONSTRUCTION_SETS]int{4, 5, 6, 7, 10, 4}
 
 Combat_Config :: struct {
 	rules:    Combat_Rules,
@@ -188,7 +206,8 @@ combat_default_rules :: proc() -> Combat_Rules {
 		attitude_min = 0,
 		attitude_max = 100,
 		blow_lands_on = .Captured_Cell,
-		miss_out_of_reach = true,
+		// The original's blow is purely positional (SPEC 2.3): no reach test.
+		miss_out_of_reach = false,
 		idle_engage = true,
 		state_ticks = 1,
 		free_cell_rings = COMBAT_FREE_CELL_RINGS,
@@ -203,6 +222,12 @@ combat_default_rules :: proc() -> Combat_Rules {
 		flight_numerator = 2,
 		flight_denominator = 3,
 		flight_add_ticks = 1,
+		house_condition_per_good = 100,
+		house_construction_goods = COMBAT_CONSTRUCTION_GOODS,
+		house_damage_divisor = 10,
+		house_fire_stages = 5,
+		house_fire_scale = 6,
+		forced_exit_below = 0.10,
 	}
 }
 
@@ -346,7 +371,7 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 	}
 	config.document = root
 	doc := &config.document
-	config_keys(reader, doc, {"damage", "life", "hostility", "targets", "blow", "engage", "chase", "facing", "death", "arrows", "defaults", "units"})
+	config_keys(reader, doc, {"damage", "life", "hostility", "targets", "blow", "engage", "chase", "facing", "death", "arrows", "buildings", "defaults", "units"})
 	rules := &config.rules
 	if node, found := yaml_get(doc, "damage"); found {
 		config_keys(reader, node, {"divisor", "missing_attack"})
@@ -409,6 +434,16 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 		config_int(reader, node, "flight_numerator", &rules.flight_numerator, 0, 10000)
 		config_int(reader, node, "flight_denominator", &rules.flight_denominator, 1, 10000)
 		config_int(reader, node, "flight_add_ticks", &rules.flight_add_ticks, 0, 10000)
+	}
+	if node, found := yaml_get(doc, "buildings"); found {
+		config_keys(reader, node, {"condition_per_good", "construction_goods", "damage_divisor", "fire_stages", "fire_scale", "forced_exit_below"})
+		config_int(reader, node, "condition_per_good", &rules.house_condition_per_good, 1, 100000)
+		count := 0
+		config_int_list(reader, node, "construction_goods", rules.house_construction_goods[:], &count, 0, 10000, COMBAT_CONSTRUCTION_SETS)
+		config_int(reader, node, "damage_divisor", &rules.house_damage_divisor, 1, 100000)
+		config_int(reader, node, "fire_stages", &rules.house_fire_stages, 0, 5)
+		config_int(reader, node, "fire_scale", &rules.house_fire_scale, 0, 1000)
+		config_float(reader, node, "forced_exit_below", &rules.forced_exit_below, 0, 1)
 	}
 	defaults, has_defaults := yaml_get(doc, "defaults")
 	if has_defaults { config_keys(reader, defaults, COMBAT_UNIT_KEYS) }
@@ -864,10 +899,14 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "")
 	w(&b, "blow:")
 	w(&b, "  # captured_cell: the blow lands on the cell the target stood on when the swing started")
-	w(&b, "  # (0x452ccc); a target that left it is missed. target: the blow follows the target.")
+	w(&b, "  # (0x452ccc) and its six neighbours in the order centre, E SE SW W NW NE (0x45b101): on")
+	w(&b, "  # each, a hostile house first, then the first hostile adult; the first hit ends the blow.")
+	w(&b, "  # An arrow tests the house only on the centre cell (0x43192e). target: the blow follows")
+	w(&b, "  # the target and hits only him (not the original).")
 	blow_names := COMBAT_BLOW_TARGET_NAMES
 	w(&b, "  lands_on: %s", blow_names[int(r.blow_lands_on)])
-	w(&b, "  # Also miss when the target is no longer within the attacker's reach at the impact.")
+	w(&b, "  # Also skip a creature no longer within the attacker's reach at the impact. The original")
+	w(&b, "  # has no such test: a miss is purely positional (SPEC 2.3).")
 	w(&b, "  miss_out_of_reach: %v", r.miss_out_of_reach)
 	w(&b, "")
 	w(&b, "engage:")
@@ -914,6 +953,24 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  flight_numerator: %d", r.flight_numerator)
 	w(&b, "  flight_denominator: %d", r.flight_denominator)
 	w(&b, "  flight_add_ticks: %d", r.flight_add_ticks)
+	w(&b, "")
+	w(&b, "buildings:")
+	w(&b, "  # A house's full condition = condition_per_good x the goods count of its houses.cif")
+	w(&b, "  # ConstructionSet 0..5 (0x40427b, the table at 0x4aa628; SPEC 4.4): tents 400, the tower")
+	w(&b, "  # and warehouse 500, homes and workshops 600, barracks, temple and headquarters 1000.")
+	w(&b, "  condition_per_good: %d", r.house_condition_per_good)
+	w(&b, "  construction_goods: %s", combat_int_list(r.house_construction_goods[:]))
+	w(&b, "  # A hit on a hostile house does attack / damage_divisor, attack 0 read as missing_attack")
+	w(&b, "  # (0x45b134, 0x43198c; SPEC 2.2): swordsman 5/6/7, spearman 2/2/3, archer 1/2/3.")
+	w(&b, "  damage_divisor: %d", r.house_damage_divisor)
+	w(&b, "  # Fire overlays: stage = min(fire_stages, (max - condition) x fire_scale / max); stage n")
+	w(&b, "  # draws the Overlay rows of flags 16 .. 16 << (n - 1) (0x41a5d6; SPEC 4.6). Cosmetic only.")
+	w(&b, "  fire_stages: %d", r.house_fire_stages)
+	w(&b, "  fire_scale: %d", r.house_fire_scale)
+	w(&b, "  # NOT the original, a departure the user asked for: below this fraction of its full")
+	w(&b, "  # condition everyone inside a house is put out alive, as on destruction, and nobody may")
+	w(&b, "  # enter it while it stays below. 0 = the original (only destruction ejects).")
+	w(&b, "  forced_exit_below: %.3f", r.forced_exit_below)
 	w(&b, "")
 	w(&b, "# Keys every unit block takes; a unit block's own keys win. A unit not in this file keeps")
 	w(&b, "# its built-in values.")

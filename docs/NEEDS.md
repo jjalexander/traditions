@@ -217,6 +217,16 @@ the job session before the needs config loads; [V] like the cap 10), the equipme
 - **Death**: a starved settler goes through `job_session_kill` (home, partner, gear,
   acquaintances), as combat's kills now do, and the economy releases his walker
   (`economy_release_dead_walker`).
+- **Inside a house**: a walker inside is hidden and names the house (`Walker.inside`, set only
+  through `walker_go_inside` / `walker_go_outside`). A fallen house (docs/COMBAT.md, Buildings)
+  puts everyone inside out alive with no errand (`economy_eject_house`); homes in it are given up,
+  so its people become homeless (they nap and eat away), and an errand or housework that named it
+  fails through `task_need_fail`. The user's forced exit (`buildings.forced_exit_below` in
+  config/combat.yaml, below 10% condition; not the original) puts the occupants out the same way
+  and keeps the house closed (`economy_house_closed`): eating and sleeping at home fall back to a
+  meal away and a nap, a housekeeper's housework at home fails (`.Housekeep`), and going home or
+  in to work takes `task_house_refused` (the needs check, else the failed handler). Errands at the
+  door (meals at a store or producer, prayer, equipment) still go on, as nobody enters.
 - **Housekeepers**: a woman with a home (and no worker's or carrier's place) gets the
   `.Housekeeper` role, her home as her house, and runs task 36 through `Walker_Task.housework`.
 - **Window**: the man's four need bars and the woman's or child's food and sleep bars show the
