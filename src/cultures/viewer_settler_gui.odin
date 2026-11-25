@@ -580,7 +580,7 @@ viewer_pick :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_h
 	settler := jobs.picking_settler
 	view_width, view_height := game_view_size(viewer)
 	layer := game_pointer_to_layer(pointer, int(window_width), int(window_height), view_width, view_height)
-	cell_x, cell_y := map_cell_at_layer(layer, &viewer.camera)
+	cell_x, cell_y := map_view_cell_at_layer(&viewer.map_view, layer, &viewer.camera)
 	switch jobs.picking {
 	case .None:
 	case .Walk:

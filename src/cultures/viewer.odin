@@ -1598,6 +1598,43 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 									rl.CloseWindow()
 									os.exit(2)
 								}
+								// A right-click goes where it is aimed on raised ground too: click
+								// the highest visible empty cell through the window pointer and
+								// the order must name that cell.
+								{
+									view_width, view_height := game_view_size(&viewer)
+									window_width, window_height := int(rl.GetScreenWidth()), int(rl.GetScreenHeight())
+									fit := aspect_cover_rect(window_width, window_height, view_width, view_height)
+									scale := fit.width / f32(view_width)
+									best_x, best_y, best_height := -1, -1, -1
+									// visible_cell_range counts terrain vertices; cells are twice as fine.
+									row_lo, row_hi, col_lo, col_hi := visible_cell_range(&viewer.camera, int(viewer.map_view.parsed.width) / 2, int(viewer.map_view.parsed.depth) / 2)
+									for row in 2 * row_lo ..= min(2 * row_hi + 1, int(viewer.map_view.parsed.depth) - 1) {
+										for col in 2 * col_lo ..< min(2 * col_hi, int(viewer.map_view.parsed.width)) {
+											layer := map_screen_point(map_cell_world(&viewer.map_view, col, row), &viewer.camera)
+											if layer.x < 60 || layer.x > f32(view_width) - 60 || layer.y < 120 || layer.y > f32(view_height) - 120 { continue }
+											if _, taken := mission_creature_at(&viewer.map_view, layer, &viewer.camera); taken { continue }
+											vertex := (row / 2) * (int(viewer.map_view.parsed.width) / 2) + col / 2
+											if vertex < 0 || vertex >= len(viewer.map_view.heights) { continue }
+											if height := int(viewer.map_view.heights[vertex]); height > best_height {
+												best_x, best_y, best_height = col, row, height
+											}
+										}
+									}
+									aimed := false
+									if best_x >= 0 {
+										layer := map_screen_point(map_cell_world(&viewer.map_view, best_x, best_y), &viewer.camera)
+										pointer := rl.Vector2{fit.x + layer.x * scale, fit.y + layer.y * scale}
+										viewer_right_click(&viewer, pointer, i32(window_width), i32(window_height))
+										aimed = viewer.move.active && viewer.move.to_cell_x == best_x && viewer.move.to_cell_y == best_y
+									}
+									fmt.printfln("SMOKE GAME right-click aim cell=%d,%d height=%d ordered=%d,%d aimed=%v", best_x, best_y, best_height, viewer.move.to_cell_x, viewer.move.to_cell_y, aimed)
+									if !aimed {
+										fmt.eprintln("SMOKE GAME a right-click did not send the walker to the clicked cell")
+										rl.CloseWindow()
+										os.exit(2)
+									}
+								}
 								// Leave an order unfinished: the next mission load must drop it
 								// (checked when c1_01 starts).
 								if !viewer_order_move(&viewer, ordered.x, ordered.y) {

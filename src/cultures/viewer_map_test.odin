@@ -525,6 +525,26 @@ footprint_offsets_keep_their_shape_on_odd_rows :: proc(t: ^testing.T) {
 		x, y := map_cell_at_layer(rl.Vector2{f32(world.x), f32(world.y)}, &camera)
 		testing.expect(t, x == cell[0] && y == cell[1])
 	}
+	// On raised ground the cell is drawn lifted: the flat inverse misses it, the
+	// height-aware pick finds it.
+	hill := make([]u8, 100 * 100)
+	defer delete(hill)
+	for &height in hill { height = 200 }
+	high := Map_View{parsed = Cultures_Map{width = 200, depth = 200}, heights = hill}
+	for cell in ([][2]int{{40, 60}, {41, 61}, {10, 30}}) {
+		world := map_cell_world(&high, cell[0], cell[1])
+		point := rl.Vector2{f32(world.x), f32(world.y)}
+		_, flat_y := map_cell_at_layer(point, &camera)
+		testing.expect(t, flat_y != cell[1], "a lifted cell is not under its flat inverse")
+		x, y := map_view_cell_at_layer(&high, point, &camera)
+		testing.expect(t, x == cell[0] && y == cell[1])
+	}
+	// Flat ground picks as before.
+	for cell in ([][2]int{{7, 12}, {7, 13}}) {
+		world := map_cell_world(&view, cell[0], cell[1])
+		x, y := map_view_cell_at_layer(&view, rl.Vector2{f32(world.x), f32(world.y)}, &camera)
+		testing.expect(t, x == cell[0] && y == cell[1])
+	}
 	// The tiles are regular hexagons squeezed to the rows: the tip is twice as far from the
 	// centre as a side corner, and a tile's tip meets the side corners of the row above.
 	testing.expect_value(t, FOOTPRINT_HEX_TIP, 2 * FOOTPRINT_HEX_SIDE)

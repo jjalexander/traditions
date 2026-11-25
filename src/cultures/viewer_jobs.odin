@@ -322,7 +322,7 @@ viewer_right_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, w
 	}
 	if !viewer_takes_walk_order(viewer) { return }
 	jobs.ring.open = false
-	target_x, target_y := map_cell_at_layer(layer, &viewer.camera)
+	target_x, target_y := map_view_cell_at_layer(&viewer.map_view, layer, &viewer.camera)
 	_ = viewer_order_move(viewer, target_x, target_y)
 }
 

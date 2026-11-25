@@ -1225,6 +1225,44 @@ map_cell_at_layer :: proc(layer: rl.Vector2, camera: ^Map_Camera) -> (x, y: int)
 	return
 }
 
+// Terrain height lifts a cell by up to 306 world px (terrain_elevation_offset of 255),
+// about 22 rows, so the cell under a point may be that far below the flat guess.
+MAP_PICK_LIFT_ROWS :: (255 * TERRAIN_ELEVATION_FIXED + 127) / 256 / TERRAIN_HALF_HEIGHT + 2
+
+// map_view_cell_at_layer names the cell drawn under a layer point, terrain height
+// included: cells stand lifted by their height (map_cell_world), so the flat
+// inverse lands rows too far south on raised ground. Among the rows a lift can
+// reach, it takes the frontmost cell whose drawn point lies within half a cell of
+// the pointer, as the nearer hill hides what lies behind it; with none that
+// close, the nearest drawn cell.
+map_view_cell_at_layer :: proc(view: ^Map_View, layer: rl.Vector2, camera: ^Map_Camera) -> (x, y: int) {
+	world := mission_layer_to_world(layer, camera)
+	flat_x, flat_y := map_cell_at_layer(layer, camera)
+	x, y = flat_x, flat_y
+	if len(view.heights) == 0 { return }
+	best_distance := max(f32)
+	found_front := false
+	for row in flat_y - 1 ..= flat_y + MAP_PICK_LIFT_ROWS {
+		if row < 0 || row >= int(view.parsed.depth) { continue }
+		column := int(math.round((world.x / (MAP_HALF_WIDTH / 2) - f32(row % 2)) / 2))
+		column = clamp(column, 0, max(int(view.parsed.width) - 1, 0))
+		point := map_cell_world(view, column, row)
+		dx := f32(point.x) - world.x
+		dy := f32(point.y) - world.y
+		if abs(dx) <= MAP_HALF_WIDTH / 2 && abs(dy) <= MAP_HALF_HEIGHT / 2 {
+			// Rows run front to back with y, so a later match is nearer the viewer.
+			x, y, found_front = column, row, true
+			continue
+		}
+		if found_front { continue }
+		if distance := dx * dx + dy * dy; distance < best_distance {
+			best_distance = distance
+			x, y = column, row
+		}
+	}
+	return
+}
+
 // mission_first_drawable_creature returns the first creature whose frame resolves to a
 // texture, so deterministic runs can select something that will actually be drawn.
 mission_first_drawable_creature :: proc(view: ^Map_View, assets: ^Render_Assets) -> int {
