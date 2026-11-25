@@ -285,6 +285,26 @@ players_take_their_tribe_colours_from_the_script :: proc(t: ^testing.T) {
 }
 
 @(test)
+critters_take_a_colour_no_faction_plays_in :: proc(t: ^testing.T) {
+	// Default slots play 0-5: critters are white.
+	defaults := [MAX_JOB_PLAYERS]int{0, 1, 2, 3, 4, 5, 6, 7}
+	testing.expect_value(t, critter_colour(defaults), 6)
+	testing.expect_value(t, heart_colour(defaults, 255), 6)
+	testing.expect_value(t, heart_colour(defaults, -1), 6)
+	testing.expect_value(t, heart_colour(defaults, 3), 3)
+	// A faction in white makes them black; slots 6 and 7 are not factions.
+	white := [MAX_JOB_PLAYERS]int{0, 6, 2, 3, 4, 5, 6, 7}
+	testing.expect_value(t, critter_colour(white), 9)
+	// White and black both taken: the first free colour.
+	both := [MAX_JOB_PLAYERS]int{9, 6, 0, 1, 2, 3, 6, 7}
+	testing.expect_value(t, critter_colour(both), 4)
+	for colours in ([3][MAX_JOB_PLAYERS]int{defaults, white, both}) {
+		c := critter_colour(colours)
+		for player in 0 ..< PLAYER_COLOR_SLOTS { testing.expect(t, c != player_colour(colours, player)) }
+	}
+}
+
+@(test)
 players_take_their_colours_from_the_script :: proc(t: ^testing.T) {
 	mission: Mission_Definition
 	mission.cif.lines = make([dynamic]Cif_Line, context.temp_allocator)

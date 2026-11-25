@@ -347,6 +347,28 @@ player_colour :: proc(colors: [MAX_JOB_PLAYERS]int, player: int) -> int {
 	return player >= 0 && player < MAX_JOB_PLAYERS ? person_colour_index(colors[player]) : 0
 }
 
+// Critters belong to no player (SetCreature 255). The original reads their
+// colour from its player table at 255 * 0x33 (0x413abb, 0x42a3a5), past the
+// table's slots; the engine does not copy that read. Instead a critter's
+// heart takes a sign colour none of the six player slots plays in, so it
+// never matches a faction: white, then black, then the first free colour
+// (six slots leave at least four of the ten free).
+CRITTER_COLOUR_PREFERENCE :: [2]int{6, 9} // sign07 white, sign10 black
+
+critter_colour :: proc(colors: [MAX_JOB_PLAYERS]int) -> int {
+	taken: [PERSON_PLAYER_COLOURS]bool
+	for player in 0 ..< PLAYER_COLOR_SLOTS { taken[player_colour(colors, player)] = true }
+	for colour in CRITTER_COLOUR_PREFERENCE { if !taken[colour] { return colour } }
+	for colour in 0 ..< PERSON_PLAYER_COLOURS { if !taken[colour] { return colour } }
+	return CRITTER_COLOUR_PREFERENCE[0]
+}
+
+// heart_colour is the sign colour of a creature's selection heart: its
+// owner's colour, or the critter colour for a creature with no player.
+heart_colour :: proc(colors: [MAX_JOB_PLAYERS]int, player: int) -> int {
+	return player >= 0 && player < PLAYER_COLOR_SLOTS ? player_colour(colors, player) : critter_colour(colors)
+}
+
 // mission_player_colors reads each player's colour from the script's StartUp
 // `PlayerColor <player> <colour>` commands. A player without one keeps his own
 // index as colour. As in the original (0x428243), the colour must be 0-9 and

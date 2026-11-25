@@ -153,7 +153,9 @@ sent to a cell. Picking maps the window pointer back into mission-layer space
 front-most sprite at that point (`mission_creature_at`, measured against the sprite's
 hotspot rect). As in the original, the selection draws no ground marker: the selected
 creature gets the settler window's heart (`vg_gui_icons.bmd` sprite 256, remapped with
-`sign_playerNN` for the owner's colour) 46 world pixels above its draw point, and its body,
+`sign_playerNN` for the owner's colour; a critter, which has no player, takes a colour none
+of the six player slots plays in: white, else black, else the first free one, where the
+original reads past its player table) 46 world pixels above its draw point, and its body,
 head and cap pulse in light over 819 ms (Cultures.exe 0x413582; `selection.odin`). The heart
 is drawn inside the creature's own draw, so it sorts with the world and scales with the zoom.
 The pulse levels and their brightness come from `gouraud.dat`. Nothing marks the selected

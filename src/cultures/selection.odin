@@ -141,8 +141,9 @@ prepare_selection_heart :: proc(viewer: ^Viewer, time: f64) {
 	source := view.mission_creature_draws[index].source
 	if source < 0 || source >= len(view.mission.creatures) { return }
 	if !ensure_ingame_gui(&viewer.jobs.gui, &viewer.assets) { return }
-	// The remap is the owner's colour slot, not his number (0x42a3a5, 0x42b74f).
-	colour := player_colour(view.player_colors, view.mission.creatures[source].player)
+	// The remap is the owner's colour slot, not his number (0x42a3a5, 0x42b74f);
+	// a critter's heart takes a colour no faction plays in.
+	colour := heart_colour(view.player_colors, view.mission.creatures[source].player)
 	// Life is not modelled: the heart is full, as in the settler window.
 	entry, ok := ingame_sprite(&viewer.jobs.gui, &viewer.assets, selection_heart_sprite(200), fmt.tprintf("sign_player%02d", colour))
 	if !ok { return }
