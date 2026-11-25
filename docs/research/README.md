@@ -1,0 +1,85 @@
+# Research into the original game
+
+Every research result goes into this folder; nothing is kept only in a scratchpad.
+
+This folder holds the research into the original Cultures (2000): how its mechanics work, read from the disassembly of Cultures.exe, the installed game data and the manual. Claims carry evidence tags: **[V]** code read at an address, **[D]** game data, **[M]** manual, **[I]** inferred, **[U]** unknown, **[A]** guessed value. The system docs (`docs/COMBAT.md`, `docs/NEEDS.md`, `docs/PRODUCTION.md`) describe what the engine does and link here for the evidence. Guessed values are listed in `docs/TO_MEASURE.md`. The reports were written with scratch scripts, disassembly dumps, images and probe logs that are not kept in the repository; references to them read "(scratch analysis, not kept)". Where a `*_verify.md` file disagrees with the report it checks, the verify file wins.
+
+## combat/
+
+| File | Summary |
+|---|---|
+| combat/SPEC.md | Authoritative combat implementation spec, synthesised from the six reports and their verifications below |
+| combat/animation.md | Combat animation and graphics: attack/wait sets, turning, hit dip, blood, skeleton death, projectiles |
+| combat/animation_verify.md | Skeptic check of animation.md (claims c1-c17) |
+| combat/behaviour.md | Targeting and fight behaviour: diplomacy, task state machines, hit resolution, hunting, computer-player AI |
+| combat/behaviour_verify.md | Skeptic check of behaviour.md (claims C1-C30) |
+| combat/damage.md | Life and damage core: life byte, blow resolution, damage formula, attack timing, regeneration, death, experience |
+| combat/damage_verify.md | Skeptic check of damage.md |
+| combat/data.md | Combat CIF data and where the exe parses it: creatures, houses, tribes, jobs, projectiles, soldier kit |
+| combat/data_verify.md | Skeptic check of data.md |
+| combat/orders.md | Player orders and combat UI: selection, attack orders, command ring, soldier windows, alarm bell |
+| combat/orders_verify.md | Skeptic check of orders.md (claims C1-C28) |
+| combat/ranged.md | Ranged combat: projectiles, archers in the field and in buildings, house attack and condition, barracks kit |
+| combat/ranged_verify.md | Skeptic check of ranged.md |
+| combat/remaining_mechanics.md | Leftover combat mechanics: idle-soldier cycle, guard states, turning, unattackable right-clicks, defensible buildings |
+
+## needs/
+
+| File | Summary |
+|---|---|
+| needs/spec_needs.md | Needs, life force and consumption: food, sleep, conversation, religion, wear, growth, death, with an implementation plan and probe recipes |
+| needs/spec_needs_verify.md | Skeptic check of spec_needs.md; corrects when the social check runs and talk gains per event |
+| needs/notes.md | Raw evidence log (addresses, accessors, task table) behind spec_needs.md |
+| needs/left_out_mechanics.md | Second pass on the 13 needs mechanics the first pass left out, with one probe run; wins over the fork files |
+| needs/fork_a.md | Full static trace: death, player elimination, births, families and marriage |
+| needs/fork_b.md | Full static trace: soldiers' rest, Eat/Sleep orders, equipment shopping, barracks beer, roads |
+
+## production/
+
+| File | Summary |
+|---|---|
+| production/spec_production.md | Resource production: goods, workshop cycle and rates, gathering, landscape growth, storage, transport, mission stock commands, implementation plan |
+
+## timing/
+
+| File | Summary |
+|---|---|
+| timing/timing_verify.md | Check of the timing-probe run: the probe left Cultures.exe idle at the menu; no measurements were taken |
+
+## interface/
+
+Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_drawing, r3 = gui_art_inventory, r4 = settler_window_and_trade_list_re, r5 = settler_window_completeness_review; research2/mode2, ring, status, text = settler_window_mode2, settler_window_ring, settler_window_status, settler_window_text.
+
+| File | Summary |
+|---|---|
+| interface/manual_settler_interface.md | What the manual says about the settler interface (r1) |
+| interface/gui_art_drawing.md | How the engine draws the original GUI art and what in-game windows can reuse (r2) |
+| interface/gui_art_inventory.md | Inventory of the art the in-game interface uses, Build 227 (r3) |
+| interface/settler_window_and_trade_list_re.md | Cultures.exe RE of the settler window and the Change Trade list (r4) |
+| interface/settler_window_completeness_review.md | Completeness review of the character window and Change Trade list (r5) |
+| interface/settler_window_mode2.md | Settler window for women and children (mode 2), and open points in mode 1 |
+| interface/settler_window_ring.md | The right-click action ring |
+| interface/settler_window_status.md | Settler window (mode 1): what each element shows and when |
+| interface/settler_window_text.md | FNT text rendering in the in-game GUI: verified recipe |
+
+## rendering/
+
+| File | Summary |
+|---|---|
+| rendering/spec_fps.md | Frame-rate drop when zoomed out: measurements, root causes and fix spec |
+| rendering/spec_fps_verify.md | Independent check of spec_fps.md with a corrected root-cause ranking |
+| rendering/spec_heads.md | How the original draws people in three layers (body, head, cap), job hats, tribe ranges |
+| rendering/spec_heads_verify.md | Adversarial check of spec_heads.md with a corrected spec |
+| rendering/spec_heart.md | The selection heart above a selected creature: art, frame formula, offset, remap, building pulse |
+| rendering/spec_heart_verify.md | Check of spec_heart.md (half-scale view, body brightness pulse, player colour remap) |
+| rendering/spec_signs.md | House employee signs: art, per-player remap, shield per job, placement, resident banners |
+| rendering/spec_signs_verify.md | Check of spec_signs.md (player colour remap, texture-key sentinel) |
+
+## survey/
+
+| File | Summary |
+|---|---|
+| survey/job-data.md | Survey of the installed game data for the job system: MasterJob ids, creature, job, tribe, house and goods tables, mission commands |
+| survey/manual-rules.md | Game rules from the manual, in the report's own words with section and page references |
+| survey/reader-patterns.md | How the repo reads CIF files, writes tests and runs `--check` |
+| survey/viewer-integration.md | Mission load path, input, selection and smoke test in the viewer, with suggested hooks for a job system |
