@@ -56,6 +56,8 @@ Job_View :: struct {
 	house:              House_Window,
 	// Goods, production and the walkers who carry them (viewer_economy.odin).
 	economy:            Viewer_Economy,
+	// Soldiers' attacks, life and death (viewer_combat.odin).
+	combat:             Viewer_Combat,
 }
 
 JOB_PANEL_TEXT :: 18
@@ -98,6 +100,7 @@ begin_viewer_jobs :: proc(viewer: ^Viewer) {
 	}
 	jobs.active = true
 	begin_viewer_economy(viewer)
+	begin_viewer_combat(viewer)
 	// The scripted workers' signs show from the mission's first frame.
 	rebuild_house_signs(view, &jobs.session)
 	clear(&jobs.shown_jobs)
@@ -136,6 +139,7 @@ close_job_windows :: proc(jobs: ^Job_View) {
 // before the view is destroyed.
 end_viewer_jobs :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
+	end_viewer_combat(viewer)
 	end_viewer_economy(viewer)
 	if jobs.active { destroy_job_session(&jobs.session) }
 	// The signs name the session's settlers.
@@ -313,7 +317,8 @@ viewer_takes_walk_order :: proc(viewer: ^Viewer) -> bool {
 
 // viewer_right_click handles a right-click (released where it was pressed): on
 // one of player 0's settlers it selects him and opens his ring at the mouse
-// (0x44c1f3); elsewhere it sends the selection walking and closes the ring.
+// (0x44c1f3); on an enemy it orders the selected soldier to attack; elsewhere
+// it sends the selection walking and closes the ring.
 viewer_right_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_height: i32) {
 	jobs := &viewer.jobs
 	view_width, view_height := game_view_size(viewer)
@@ -324,6 +329,13 @@ viewer_right_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, w
 				viewer_select_creature(viewer, picked)
 				if job_gui_ready(viewer) { open_settler_ring(jobs, settler, pointer) }
 				return
+			} else if found {
+				// On another player's creature, the selected soldier attacks
+				// (0x434eb2); a refused target takes the walk order below.
+				if selected := viewer_selected_settler(viewer); selected >= 0 && jobs.session.settlers[selected].player == LOCAL_PLAYER && viewer_order_attack(viewer, selected, settler) {
+					jobs.ring.open = false
+					return
+				}
 			}
 		}
 		// A child takes no Go to; a right-click on the ground deselects him instead
@@ -363,6 +375,8 @@ job_keys_from_raylib :: proc() -> Job_Keys {
 // advances in viewer_jobs_sim_step.
 viewer_jobs_frame :: proc(viewer: ^Viewer) {
 	viewer_jobs_step(viewer, job_keys_from_raylib())
+	// Between sim steps: a changed config/combat.yaml takes effect.
+	viewer_combat_watch_config(viewer)
 }
 
 // viewer_jobs_sim_step advances the session by one simulation step and announces
@@ -376,7 +390,10 @@ viewer_jobs_sim_step :: proc(viewer: ^Viewer) {
 	// Finished work teaches (0x45b6f8), so the economy's certificates belong to
 	// the same step's announcement.
 	viewer_economy_sim_step(viewer)
+	// Combat moves soldiers' walkers and draws over the economy's poses.
+	viewer_combat_sim_step(viewer)
 	announce_job_events(jobs)
+	announce_needs_events(viewer)
 	rebuild_house_signs(&viewer.map_view, &jobs.session)
 	viewer_sync_settler_looks(viewer)
 }
@@ -522,7 +539,7 @@ smoke_layer_to_window :: proc(viewer: ^Viewer, layer: rl.Vector2, width, height:
 
 // smoke_settler_pointer is a window point on a settler's body, 12 pixels above
 // his feet.
-@(private = "file")
+@(private)
 smoke_settler_pointer :: proc(viewer: ^Viewer, draw_index: int, width, height: i32) -> rl.Vector2 {
 	world_x, world_y := creature_world_position(&viewer.map_view, viewer.map_view.mission_creature_draws[draw_index])
 	camera := &viewer.camera

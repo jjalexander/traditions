@@ -46,7 +46,26 @@ Job_Settler :: struct {
 	// text file.
 	name_text: int,
 	has_name:  bool,
+	// Life 0..SETTLER_FULL_LIFE (CreatureData+0x12a, starts full at 0x45a0f3):
+	// the one life value combat (blows, regeneration) and the needs read and
+	// write. Combat sets it to the unit's max_life when it starts (config/
+	// combat.yaml) and treats 0 as death, whatever caused it.
+	life:      int,
+	// Killed (combat.odin): he keeps his index, holds no place and takes no
+	// orders.
+	dead:      bool,
+	// Food, sleep, conversation, religion, age, gear (needs.odin); seeded by
+	// begin_economy (needs_seed_settlers). A zero value is untracked.
+	needs:       Settler_Needs,
+	// SetCreatureHome: the dwelling (a workplace index) he lives in.
+	home:        int,
+	has_home:    bool,
+	// SetCreaturePartner: his spouse (a settler index).
+	partner:     int,
+	has_partner: bool,
 }
+
+SETTLER_FULL_LIFE :: 200
 
 // A workplace counts its workers and students against NumberOfWorkers and its
 // carrier against the workshop's single carrier place; visitors count for
@@ -78,6 +97,12 @@ Job_Setup_Report :: struct {
 	allowed_houses:    int,
 	tribe_commands:    int,
 	ignored_commands:  int,
+	// SetCreatureHome / SetCreaturePartner lines resolved, and those whose cells
+	// named nobody (or no house), or more than one person.
+	homes:             int,
+	partners:          int,
+	family_unmatched:  int,
+	family_ambiguous:  int,
 }
 
 Job_Event :: struct {
@@ -97,6 +122,8 @@ Job_Session :: struct {
 	// last of them, numbered across updates.
 	events:     [dynamic]Job_Event,
 	last_event: Job_Event,
+	// Per job book type (the Creature_Set order): its WalkOn mask (needs.odin).
+	type_walk_on: [dynamic]int,
 }
 
 Assign_Result :: enum {
@@ -113,6 +140,7 @@ destroy_job_session :: proc(session: ^Job_Session) {
 	delete(session.settlers)
 	delete(session.workplaces)
 	delete(session.events)
+	delete(session.type_walk_on)
 	for &tribe in session.tribes { destroy_tribe_jobs(&tribe) }
 	destroy_job_book(&session.book)
 	session^ = Job_Session{}
@@ -126,6 +154,8 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 	session.book = book
 	session.settlers = make([dynamic]Job_Settler, allocator)
 	session.workplaces = make([dynamic]Job_Workplace, allocator)
+	session.type_walk_on = make([dynamic]int, allocator)
+	for &creature in creatures.types { append(&session.type_walk_on, creature.walk_on) }
 	for &tribe in session.tribes {
 		tribe.forbidden_houses = make([dynamic]string, allocator)
 		tribe.allowed_houses = make([dynamic]string, allocator)
@@ -135,7 +165,7 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 		if creature.player < 0 || creature.player >= MAX_JOB_PLAYERS { continue }
 		job_type, known := job_type_for(&session.book, creature.creature_type)
 		if !known || job_type.flags & MASTER_TYPE_HUMAN == 0 { continue }
-		settler := Job_Settler{source = source, player = creature.player, x = creature.x, y = creature.y, workplace = -1, place = JOB_WORKPLACE_PLACES}
+		settler := Job_Settler{source = source, player = creature.player, x = creature.x, y = creature.y, workplace = -1, place = JOB_WORKPLACE_PLACES, life = SETTLER_FULL_LIFE}
 		settler.jobs.job = creature.creature_type
 		if job_is_master(&session.book, creature.creature_type) {
 			grant_certificate(&session.tribes[creature.player], &settler.jobs, creature.creature_type)
@@ -151,7 +181,68 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 		append(&session.workplaces, Job_Workplace{source = source, player = house.player, house = index, name = houses.houses[index].name, x = house.x, y = house.y})
 	}
 	read_scripted_work(session, mission)
+	read_family_commands(session, mission)
 	return .None
+}
+
+// read_family_commands reads `SetCreatureHome <x> <y> <hx> <hy>` (the person
+// on one cell lives in the house placed on another) and `SetCreaturePartner
+// <x> <y> <px> <py>` (the two people are married) [D: 26 and 14 uses in the
+// installed missions]. A cell must name exactly one person.
+@(private = "file")
+read_family_commands :: proc(session: ^Job_Session, mission: ^Mission_Definition) {
+	startup_commands(mission, proc(session: ^Job_Session, tokens: []string) {
+		is_home := entry_name_equal(tokens[0], "SetCreatureHome")
+		is_partner := entry_name_equal(tokens[0], "SetCreaturePartner")
+		if !is_home && !is_partner { return }
+		cells: [4]int
+		valid := len(tokens) == 5
+		for i in 0 ..< 4 {
+			if !valid { break }
+			cells[i], valid = mission_int(tokens[i + 1])
+		}
+		if !valid { session.report.ignored_commands += 1; return }
+		person, people := settler_on_cell(session, cells[0], cells[1])
+		if people > 1 { session.report.family_ambiguous += 1; return }
+		if people == 0 { session.report.family_unmatched += 1; return }
+		if is_home {
+			home := -1
+			for workplace, i in session.workplaces {
+				if workplace.x == cells[2] && workplace.y == cells[3] { home = i; break }
+			}
+			if home < 0 { session.report.family_unmatched += 1; return }
+			session.settlers[person].home = home
+			session.settlers[person].has_home = true
+			session.report.homes += 1
+			return
+		}
+		other, others := settler_on_cell(session, cells[2], cells[3])
+		if others > 1 { session.report.family_ambiguous += 1; return }
+		if others == 0 || other == person { session.report.family_unmatched += 1; return }
+		session.settlers[person].partner, session.settlers[person].has_partner = other, true
+		session.settlers[other].partner, session.settlers[other].has_partner = person, true
+		session.report.partners += 1
+	}, session)
+}
+
+@(private = "file")
+settler_on_cell :: proc(session: ^Job_Session, x, y: int) -> (index, count: int) {
+	index = -1
+	for settler, i in session.settlers {
+		if settler.x == x && settler.y == y { index = i; count += 1 }
+	}
+	return
+}
+
+// job_session_grow moves a baby or child to the job it grows into (0x45a662,
+// 0x45a702): a new trade for any player, keeping no workplace.
+job_session_grow :: proc(session: ^Job_Session, settler, job: int) -> bool {
+	if settler < 0 || settler >= len(session.settlers) { return false }
+	if _, known := job_type_for(&session.book, job); !known { return false }
+	entry := &session.settlers[settler]
+	release_workplace(session, entry)
+	entry.jobs.job = job
+	return true
 }
 
 @(private = "file")
@@ -375,6 +466,16 @@ job_session_change_trade :: proc(session: ^Job_Session, settler: int, job: int) 
 	if !change_trade(&session.book, job_session_tribe(session, settler), &entry.jobs, job) { return false }
 	release_workplace(session, entry)
 	return true
+}
+
+// job_session_kill removes a dead settler from the session: his workplace place
+// (and a school seat) is freed at once (0x411203 clears home and workplace
+// links), and he is marked dead rather than removed, so every index stays.
+job_session_kill :: proc(session: ^Job_Session, settler: int) {
+	if settler < 0 || settler >= len(session.settlers) { return }
+	entry := &session.settlers[settler]
+	release_workplace(session, entry)
+	entry.dead = true
 }
 
 job_session_release :: proc(session: ^Job_Session, settler: int) -> bool {

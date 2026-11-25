@@ -28,6 +28,19 @@ Creature_Type :: struct {
 	// trade searches for work, and for food and tools (0x453ddf).
 	job_walk_range: int,
 	walk_range:     int,
+	// `WalkOn` values ORed together (CT+0x164, list parser 0x402adb). Bit 256
+	// marks a directly controlled type: beer instead of eating, naps outdoors
+	// (0x455147; needs.odin).
+	walk_on:        int,
+	// `AttackDefense A D` (type+0x1c2/+0x1c3) and `AttackRange R G`
+	// (+0x1c4/+0x1c5): attack, defence in percent, attack radius and guard radius
+	// in hex cells. Only the 14 soldier types declare them (combat_config.odin).
+	attack:             int,
+	defence:            int,
+	has_attack_defense: bool,
+	attack_range:       int,
+	guard_range:        int,
+	has_attack_range:   bool,
 	// The type's `Animation`, `AnimationX` and `WalkType` slots in
 	// Creature_Set.slots: what it plays or walks with for each action (slot 1000
 	// the walk out, 2000 the work and the walk home with the product, 1002 pick
@@ -129,6 +142,22 @@ parse_creatures :: proc(data: []u8, allocator := context.allocator) -> (Creature
 				value, value_ok := definition_integer(len(field.args) == 1 ? field.args[0] : "")
 				if !value_ok || value < 0 { return Creature_Set{}, .Invalid_Field }
 				if field.key == "JobWalkRange" { creature.job_walk_range = value } else { creature.walk_range = value }
+			case "WalkOn":
+				// A list of values, ORed (0x402adb); an unreadable one is counted, not fatal.
+				for arg in field.args {
+					value, value_ok := definition_integer(arg)
+					if !value_ok || value < 0 { set.unmodelled_fields += 1; continue }
+					creature.walk_on |= value
+				}
+			case "AttackDefense", "AttackRange":
+				first, first_ok := definition_integer(len(field.args) == 2 ? field.args[0] : "")
+				second, second_ok := definition_integer(len(field.args) == 2 ? field.args[1] : "")
+				if !first_ok || !second_ok || first < 0 || second < 0 || first > 255 || second > 255 { return Creature_Set{}, .Invalid_Field }
+				if field.key == "AttackDefense" {
+					creature.attack, creature.defence, creature.has_attack_defense = first, second, true
+				} else {
+					creature.attack_range, creature.guard_range, creature.has_attack_range = first, second, true
+				}
 			case "RemapName":
 				if len(field.args) != 1 { return Creature_Set{}, .Invalid_Field }
 				if !creature.has_remap {

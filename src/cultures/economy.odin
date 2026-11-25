@@ -152,6 +152,7 @@ stock_take :: proc(stock: ^House_Stock, good, count: int) -> int {
 // applies the script's AddHouseStock commands.
 begin_economy :: proc(economy: ^Economy, session: ^Job_Session, mission: ^Mission_Definition, houses: ^House_Set, goods: ^Good_Set, allocator := context.allocator) {
 	economy.stocks = make([dynamic]House_Stock, allocator)
+	begin_needs_world(&economy.needs, session, allocator)
 	for place in session.workplaces {
 		stock := house_stock_for(houses, place.house)
 		if stock.storage { economy.report.storages += 1 } else if stock.outgoing != {} { economy.report.workshops += 1 }
@@ -216,6 +217,9 @@ Economy :: struct {
 	// Sim steps run, and the game seconds they make.
 	steps:   int,
 	seconds: f64,
+	// Needs, life and the dwellings' comfort (needs_world.odin); stepped by
+	// needs_step.
+	needs:   Needs_World,
 }
 
 // Economy_World is what the viewer knows of the map: its size, its land, its
@@ -242,6 +246,7 @@ GROUND_LAND :: u8(2)
 destroy_economy :: proc(economy: ^Economy) {
 	if economy == nil { return }
 	delete(economy.stocks)
+	destroy_needs_world(&economy.needs)
 	if economy.has_world {
 		destroy_walk_grid(&economy.grid)
 		destroy_walker_pool(&economy.pool)
@@ -311,6 +316,9 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		if definition.has_temp_landscape {
 			if element, found := find_landscape(set, definition.temp_landscape); found {
 				stamp_area(&economy.grid, set, set.elements[element].base_area, place.x, place.y, true)
+				// A prayer site: its element's MotivateReligion (needs.odin).
+				w := len(economy.doors) - 1
+				if w < len(economy.needs.site_value) { economy.needs.site_value[w] = set.elements[element].motivate_religion }
 			}
 		}
 	}
@@ -336,11 +344,19 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	if !economy.has_world { return }
 	economy.steps += 1
 	economy.seconds = f64(economy.steps) * SIM_STEP
+	// The step's needs events (meals during the tasks, ticks after the walk).
+	clear(&economy.needs.events)
 	update_resource_field(&economy.resources, SIM_STEP)
 	for i in 0 ..< len(economy.pool.walkers) {
 		update_walker_task(economy, session, houses, landscape, i, SIM_STEP)
 	}
 	update_walkers(&economy.pool, &economy.grid, f32(SIM_STEP))
+	if economy.needs.active {
+		// Every completed cell step costs food and sleep (0x4122e6), then the
+		// periodic needs, gear and house ticks run (needs_world.odin).
+		for &walker in economy.pool.walkers { needs_charge_walk(&economy.needs, session, walker.settler, walker.steps_done) }
+		needs_step(&economy.needs, session, economy.stocks[:], SIM_STEP)
+	}
 	// A felled tree or a picked-up stone changes the ground it covers.
 	for change in economy.resources.changes[economy.grid_changes:] {
 		x, y := int(economy.resources.x[change.placement]), int(economy.resources.y[change.placement])

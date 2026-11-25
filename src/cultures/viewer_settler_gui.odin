@@ -322,8 +322,45 @@ NEED_ICONS := [Characteristic][2]Maybe(Status_Icon){
 
 NEED_FOR_ROW := [Characteristic]Need{.Strength = .Food, .Stamina = .Sleep, .Rhetoric = .Conversation, .Piety = .Religion}
 
-status_icon_lit :: proc(entry: ^Job_Settler, icon: Status_Icon) -> bool {
-	return icon == .Workplace && entry.workplace >= 0
+// status_icon_lit: what he owns (needs.odin): his workplace, gear, home and
+// partner, and his home's crockery, furniture and burning oil.
+status_icon_lit :: proc(entry: ^Job_Settler, icon: Status_Icon, comfort: House_Comfort = {}) -> bool {
+	gear := entry.needs.gear
+	switch icon {
+	case .Workplace: return entry.workplace >= 0
+	case .Beer: return .Beer in gear
+	case .Wooden_Tool: return .Wooden_Tool in gear
+	case .Iron_Tool: return .Iron_Tool in gear
+	case .Shoes: return .Shoes in gear
+	case .Home: return entry.has_home
+	case .Partner: return entry.has_partner
+	case .Crockery: return entry.has_home && comfort.items[.Crockery] > 0
+	case .Furniture: return entry.has_home && comfort.items[.Furniture] > 0
+	case .Oil: return entry.has_home && comfort.fire_lit
+	}
+	return false
+}
+
+// settler_home_comfort is his home's comfort record, empty without one.
+settler_home_comfort :: proc(viewer: ^Viewer, entry: ^Job_Settler) -> House_Comfort {
+	comfort := &viewer.jobs.economy.economy.needs.comfort
+	if !viewer.jobs.economy.active || !entry.has_home || entry.home < 0 || entry.home >= len(comfort) { return {} }
+	return comfort[entry.home]
+}
+
+// settler_need_percent is a need row's bar: food and sleep of 10000,
+// conversation and religion of 250 (0x44dda6); full for an untracked settler.
+settler_need_percent :: proc(viewer: ^Viewer, entry: ^Job_Settler, need: Need) -> int {
+	n := &entry.needs
+	if !n.tracked { return 100 }
+	config := &viewer.jobs.economy.economy.needs.config
+	switch need {
+	case .Food: return n.food * 100 / max(config.need_max, 1)
+	case .Sleep: return n.sleep * 100 / max(config.need_max, 1)
+	case .Conversation: return n.social[.Conversation] * 100 / max(config.social_max, 1)
+	case .Religion: return n.social[.Religion] * 100 / max(config.social_max, 1)
+	}
+	return 0
 }
 
 // Trade list geometry: the listbox (Ingame_List, viewer_house_gui.odin) at
@@ -840,9 +877,9 @@ draw_settler_window :: proc(viewer: ^Viewer, settler: int, screen_width, screen_
 		rl.DrawTexturePro(texture, source, destination, rl.Vector2{}, 0, rl.WHITE)
 	}
 
-	// Heart (life is not modelled: full), name and trade or type.
+	// Heart (his life, viewer_combat.odin), name and trade or type.
 	colour := player_colour(viewer.map_view.player_colors, entry.player)
-	draw_ingame_sprite(gui, assets, 256, origin, 101, 35, scale, fmt.tprintf("sign_player%02d", colour))
+	draw_ingame_sprite(gui, assets, selection_heart_sprite(viewer_settler_heart_life(viewer, settler)), origin, 101, 35, scale, fmt.tprintf("sign_player%02d", colour))
 	name, named := job_settler_name(jobs, settler)
 	if !named {
 		switch class {
@@ -856,9 +893,10 @@ draw_settler_window :: proc(viewer: ^Viewer, settler: int, screen_width, screen_
 
 	// Status icons: k counts the shown icons, five to a row in a man's window.
 	k := 0
+	comfort := settler_home_comfort(viewer, entry)
 	for icon in Status_Icon {
 		if icon not_in STATUS_ICONS_BY_CLASS[class] { continue }
-		sprite := STATUS_ICON_SPRITES[icon][status_icon_lit(entry, icon) ? 0 : 1]
+		sprite := STATUS_ICON_SPRITES[icon][status_icon_lit(entry, icon, comfort) ? 0 : 1]
 		if man {
 			draw_ingame_sprite(gui, assets, sprite, origin, 108 + 16 * (k % 5), k < 5 ? 71 : 87, scale)
 		} else {
@@ -902,18 +940,19 @@ draw_settler_window :: proc(viewer: ^Viewer, settler: int, screen_width, screen_
 			row += 1
 		}
 
-		// Needs rows: label, bar (needs are not modelled: full when the job has the
-		// need), the row's status icons, points spent and the "+" button.
+		// Needs rows: label (dim when his level does not use the need), bar (the
+		// need's value, needs.odin), the row's status icons, points spent and the
+		// "+" button.
 		needs := job_needs(book, settler_jobs.job)
 		for y, characteristic in NEED_ROWS_Y {
 			need := NEED_FOR_ROW[characteristic]
 			active := need in needs
 			label := ingame_text(gui, .Misc, TEXT_NEED_FIRST + int(characteristic))
 			_ = draw_ingame_text(gui, .Small, active ? .White : .Dim, origin, 24, y - 2, label, scale)
-			draw_ingame_bar(gui, origin, 22, y + 10, 48, 5, active ? 100 : 0, scale)
+			draw_ingame_bar(gui, origin, 22, y + 10, 48, 5, settler_need_percent(viewer, entry, need), scale)
 			for icon, i in NEED_ICONS[characteristic] {
 				if shown, ok := icon.?; ok {
-					sprite := STATUS_ICON_SPRITES[shown][status_icon_lit(entry, shown) ? 0 : 1]
+					sprite := STATUS_ICON_SPRITES[shown][status_icon_lit(entry, shown, comfort) ? 0 : 1]
 					draw_ingame_sprite(gui, assets, sprite, origin, 105 + 18 * i, y + 7, scale)
 				}
 			}
@@ -930,12 +969,13 @@ draw_settler_window :: proc(viewer: ^Viewer, settler: int, screen_width, screen_
 			_ = draw_ingame_text(gui, .Small, .White, origin, 22, 334, ingame_text(gui, .Misc_2, TEXT_NO_POINTS), scale)
 		}
 	} else {
-		// Food and sleep (not modelled: full).
+		// Food and sleep.
 		labels := [2]int{TEXT_NEED_FIRST, TEXT_NEED_FIRST + 1}
+		shown_needs := [2]Need{.Food, .Sleep}
 		for text, i in labels {
 			y := 176 + 12 * i
 			_ = draw_ingame_text(gui, .Small, .White, origin, 40, y - 2, ingame_text(gui, .Misc, text), scale)
-			draw_ingame_bar(gui, origin, 100, y, 68, 7, 100, scale)
+			draw_ingame_bar(gui, origin, 100, y, 68, 7, settler_need_percent(viewer, entry, shown_needs[i]), scale)
 		}
 	}
 

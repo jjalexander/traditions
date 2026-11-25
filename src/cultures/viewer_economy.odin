@@ -99,6 +99,9 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		speeds = speeds,
 		timings = timings,
 	})
+	// The needs run in the game (config/needs.yaml over the built-in values).
+	needs_set_config(&ve.economy.needs, session, read_needs_config_file(), true)
+	ve.economy.needs.active = true
 	ve.looks = make([dynamic]Walker_Look)
 	for walker in ve.economy.pool.walkers {
 		append(&ve.looks, Walker_Look{draw = settler_draw_index(viewer, walker.settler), sorted_x = walker.x, sorted_y = walker.y})
@@ -186,7 +189,6 @@ prepare_economy_names :: proc(viewer: ^Viewer) {
 	view.element_for_name = grown
 }
 
-@(private = "file")
 walk_animations :: proc(viewer: ^Viewer, name: string) -> Walk_Animations {
 	ve := &viewer.jobs.economy
 	if cached, found := ve.walk_cache[name]; found { return cached }
@@ -295,8 +297,10 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 	for &look, i in ve.looks {
 		if look.draw < 0 || look.was_ordered { continue }
 		walker := &pool.walkers[i]
+		// The dead are drawn and removed by combat (viewer_combat.odin).
+		if walker.dead { continue }
 		draw := &view.mission_creature_draws[look.draw]
-		if walker.task.role == .None && walker.motion == .Standing && !draw.interpolate && !draw.hidden { continue }
+		if walker.task.role == .None && walker.motion == .Standing && !draw.interpolate && !draw.hidden && !walker.hidden && walker.task.action == 0 { continue }
 		draw.prev_x, draw.prev_y = creature_world_position(view, draw^)
 		draw.interpolate = !draw.hidden && !walker.hidden
 		draw.hidden = walker.hidden
@@ -416,7 +420,10 @@ smoke_economy_store_flow :: proc(viewer: ^Viewer, gatherer: int) -> bool {
 	stored := economy.counts.stored[product]
 	start := economy.seconds
 	steps := 0
-	for steps < 60 * 60 * 20 && economy.counts.stored[product] == stored {
+	// With the needs on, the homeless woodcutter walks 44 steps to the main
+	// stock house for each meal and naps outdoors (+1000 a nap), so he fills
+	// his hut about 2.6 times slower than without needs: 40 game minutes.
+	for steps < 60 * 60 * 40 && economy.counts.stored[product] == stored {
 		viewer_jobs_sim_step(viewer)
 		steps += 1
 	}

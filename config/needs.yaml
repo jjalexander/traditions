@@ -1,0 +1,166 @@
+# Needs, life and consumption values for traditions (docs/NEEDS.md). Our own data, not game data.
+#
+# Every value is the original's (Cultures.exe GOG Build 227, addresses as 0x...), read from its
+# code [V], its data files [D] or measured, unless tagged [A]: an educated guess, listed with how to
+# settle it in docs/TO_MEASURE.md. A missing key keeps the built-in value; a bad value logs a warning
+# and keeps it. Times are seconds at game speed x1; one original tick is 0.083 s. Food and sleep run
+# 0..need_max, conversation and religion 0..social_max. Life is the settler's one life value, shared
+# with combat (config/combat.yaml life.max, 200).
+
+range:
+  # Food and sleep maximum (setters 0x45a241, 0x45a277) [V].
+  need_max: 10000
+  # Conversation and religion maximum (0x45a1fb) [V].
+  social_max: 250
+
+clock:
+  # The passive needs tick, every 180 ticks (gate 0x41b536) [V]. s.
+  needs_period_seconds: 14.940
+  # Personal gear wear, every 360 ticks (0x45bc44) [V]. s.
+  gear_period_seconds: 29.880
+  # House wear (crockery, furniture, oil), every 720 ticks (0x4198fe) [V]. s.
+  house_period_seconds: 59.760
+
+passive:
+  # Per needs tick, everyone but babies (0x45a3a7) [V]. Need units.
+  food_drain: 10
+  sleep_drain: 10
+  # Per needs tick, conversation and religion; frozen for a man whose job level has no Motivate
+  # weight for it (0x45a465) [V]. Children and babies skip it.
+  social_drain: 1
+  # Life gained per needs tick while food > starve_food_at_most (0x45a402) [V].
+  life_regen: 2
+  # Food at or below this starves (0x45a3f4) [V]. Need units.
+  starve_food_at_most: 50
+  # Life lost per needs tick while starving: 5 x 1 (0x45c129) [V]. Death at 0.
+  starve_life_loss: 5
+
+start:
+  # Starting values (0x45a058) [V]: a baby 1500 / 4000; anyone else food = food_start +
+  # random(food_random), sleep = sleep_start + random(sleep_random). Need units.
+  baby_food: 1500
+  baby_sleep: 4000
+  food_start: 3000
+  food_random: 8000
+  sleep_start: 8000
+  sleep_random: 2000
+  # Conversation and religion start full (0x45a11b) [V].
+  social_start: 250
+
+thresholds:
+  # He eats when food is below this, at a task boundary (0x45a92b) [V].
+  eat_below: 2500
+  # "Hungry, show me food" (message 0) and the F7 Hungry filter (0x45aa2a, 0x4435e3) [V].
+  hungry_below: 1000
+  # He sleeps when sleep is below this (0x45aa81) [V].
+  sleep_below: 2500
+  # At a task boundary he goes to talk or pray when the chosen need is below this (0x45b941) [V].
+  social_below: 60
+  # On a home visit he eats one pantry unit when food is below this (0x457ea7) [V].
+  home_meal_below: 7000
+
+eating:
+  # One pantry unit at home (task 23 0x45796e, task 35 0x457ee3) [V]. Need units.
+  home_meal_food: 5000
+  # One food at a store, producer or berry bush (0x457b6a, 0x45319e) [V]. Need units.
+  away_meal_food: 2000
+  # Beer: food per unit drunk (0x45a950) [V].
+  beer_food: 400
+  # [A] Beer units one kit-out gives (the tool setter's 200, spec R5). Settle by probe P10.
+  beer_units: 200
+
+sleeping:
+  # A visit home (task 35, 0x457f13) [V]; furniture adds the second amount [V]. Need units.
+  home_sleep: 5000
+  furniture_sleep: 5000
+  # A nap outdoors (task 24 state 4, 0x457a8f) [V]: civilian, soldier, scout. Need units.
+  outdoor_sleep: 1000
+  outdoor_sleep_soldier: 10000
+  outdoor_sleep_scout: 5000
+
+social:
+  # One talk: each of the two gains this (event 130, 0x45b441, 0x45b6b3) [V].
+  talk_gain: 20
+  # Full conversation at home with the spouse there, full religion with the home fire lit
+  # (0x4124b5, 0x457f42) [V].
+  home_conversation: 250
+  home_religion: 250
+  # Events per prayer, each adding the site's MotivateReligion (temple and headquarters 50,
+  # graveyard 100 [D]; frames 100, 200, 300 of Motivate_Religion [D]).
+  prayer_events: 3
+
+durations:
+  # Eating: BaseCharacter_Work_DoEat, 53 frames x 0.083 s [D]. s.
+  eat_seconds: 4.399
+  # A nap outdoors: Work_Sleep, 325 frames [D]. s.
+  nap_seconds: 26.975
+  # [A] Inside the home: wait(10) read as 10 world ticks (0x452dbb). Settle by probe P3. s.
+  home_stay_seconds: 0.830
+  # [A] A talk: social_speak, 247 frames at one frame a tick (Speed 6 may make it 494). Settle by
+  # probe P7. s.
+  talk_seconds: 20.501
+  # A prayer: Motivate_Religion, 309 frames [D]. s.
+  pray_seconds: 25.647
+
+work:
+  # Cost of one work cycle (0x45b872): from_cif reads the job level's jobdescription.cif value
+  # (Energy, Condition, Motivate[1] for conversation, Motivate[0] for religion; 20 at every level
+  # that uses it [D]); a number overrides it for every level. Each characteristic point takes one
+  # off (strength, stamina, rhetoric, piety) [V].
+  food: from_cif
+  sleep: from_cif
+  conversation: from_cif
+  religion: from_cif
+  # Urgent social threshold: below it a man does not start work but goes to talk or pray
+  # (0x45b845, 0x45ac43) [V]. from_cif = the level's Motivate (20 for the levels that use it).
+  social_urgent: from_cif
+
+walking:
+  # Food and sleep per completed cell step (0x4122e6, 0x41d3bf) [V]. Roads are not modelled yet,
+  # so every step costs the off-road value.
+  cost_road: 10
+  cost_off_road: 20
+  # Soldiers, merchants and anyone with shoes divide the cost by this (0x45baab) [V].
+  cost_divisor: 2
+
+wear:
+  # An installed crockery, furniture or oil starts at this (0x41a551) [V] and loses house_wear per
+  # house tick (0x4198fe) [V]; 40 x 59.76 s = 39.8 min. Oil at 0 puts the Sacred Fire out.
+  house_item_life: 40
+  house_wear: 1
+  # A tool or shoes start at this (0x45ba91) [V].
+  gear_full: 200
+  # Per gear tick, and the slot value at which it is removed (0x45bc44) [V].
+  wooden_tool_wear: 2
+  wooden_tool_removed_at: 1
+  iron_tool_wear: 1
+  iron_tool_removed_at: 0
+  shoes_wear: 2
+  shoes_removed_at: 1
+
+pantry:
+  # One carried food becomes this many pantry units, times crockery_multiplier with crockery
+  # (0x457d48) [V].
+  units_per_food: 2
+  crockery_multiplier: 2
+  # A birth needs at least this many pantry units (0x457c0a) [V].
+  birth_pantry: 4
+
+growth:
+  # Age counts needs ticks. A baby older than this becomes a child (0x45a662) [V]: 19 ticks.
+  child_after_ticks: 18
+  # A child older than this becomes an adult (0x45a702) [V]: 43 ticks.
+  adult_after_ticks: 42
+
+housekeeping:
+  # A woman with a home equips it (task 38: furniture, crockery or oil, 2 chances in 3) or brings
+  # one food home (task 37) (0x457bb2) [V]. Taking a good at a house door: 3 ticks, measured on the
+  # Ice Age miller. s.
+  take_seconds: 0.249
+  # Putting food into the pantry at the door: 5 ticks, measured likewise. s.
+  put_seconds: 0.415
+  # [A] Installing furniture, crockery or oil at home, taken as the put-down. Settle by probe P15. s.
+  install_seconds: 0.415
+  # [A] Pause before she tries again when there was nothing to do (everything installed, no source);
+  # the original retries at its next decision. Settle by probe P6. s.
+  retry_seconds: 2.000

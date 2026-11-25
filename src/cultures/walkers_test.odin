@@ -7,6 +7,22 @@ walkers_run :: proc(pool: ^Walker_Pool, grid: ^Walk_Grid, steps: int) {
 }
 
 @(test)
+walkers_sent_within_reach_stop_on_the_first_cell_in_reach :: proc(t: ^testing.T) {
+	grid := make_walk_grid(30, 30)
+	defer destroy_walk_grid(&grid)
+	pool := make_walker_pool(30, 30)
+	defer destroy_walker_pool(&pool)
+	a := add_walker(&pool, 0, 2, 10, 1)
+	walker_send_within(&pool, a, 10, 10, 2)
+	walkers_run(&pool, &grid, 60 * 12)
+	w := &pool.walkers[a]
+	testing.expect_value(t, w.motion, Walker_Motion.Standing)
+	testing.expect(t, w.arrived)
+	testing.expect_value(t, cell_steps(w.x, w.y, 10, 10), 2)
+	testing.expect_value(t, w.x, 8)
+}
+
+@(test)
 walkers_follow_their_paths_at_their_walk_speed :: proc(t: ^testing.T) {
 	grid := make_walk_grid(30, 30)
 	defer destroy_walk_grid(&grid)

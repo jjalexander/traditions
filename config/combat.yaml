@@ -1,0 +1,340 @@
+# Combat values for traditions (docs/COMBAT.md). Our own data, not game data.
+#
+# Written by `traditions --game <Cultures> --export-combat-config <out.yaml>` from the
+# installation's creatures.cif and z_animation_descriptions.cif, with the coordinator's
+# timing choices (swing = frames x 0.083 s, pause 0.33 s). [A] marks a guessed value
+# (docs/TO_MEASURE.md lists them); the rest is read from data or code. Edit freely: the game re-reads
+# this file about once a second while it runs. A missing key keeps the built-in value; a
+# bad value logs a warning and keeps it. Times are seconds at game speed x1; one original
+# tick is 0.083 s (0x41b7b4). Spec references: r_combat/SPEC.md sections.
+
+damage:
+  # damage = attack x (divisor - defence) / divisor, integer division, no randomness (SPEC 2.1, 0x45b2e2).
+  divisor: 100
+  # Attack of a creature whose AttackDefense attack byte is 0 (0x412133 reads 0 as 10).
+  missing_attack: 10
+
+life:
+  # Life of creatures without a unit block (civilians): starts full, 0 = death (CreatureData+0x12a, 0x45a0f3).
+  max: 200
+
+hostility:
+  # A player is an enemy when the attacker's attitude toward him is at most this (0x41c0fa).
+  enemy_at_most: 30
+  # Starting attitudes before SetDiplomacy (0x41be60): toward oneself, between computer
+  # players, and between the local player 0 and the others (kind 1 vs kind 2 players;
+  # [A] which kind single-player computer players get is unresolved, SPEC 1.3).
+  self: 100
+  default: 50
+  local_vs_computer: 30
+  # Every hit lowers the victim's attitude toward the attacker by this, even at 0 damage (0x45bd38).
+  drop_per_hit: 100
+  # Attitudes are clamped to this range when a hit lowers them (0x41c1f9).
+  min: 0
+  max: 100
+
+targets:
+  # Who a blow or an attack order may hit. The original hits only adult humans of hostile
+  # players (0x415b8c): all false. Critters (player 255) are never targets.
+  children: false
+  babies: false
+  animals: false
+  own_side: false
+  non_hostile: false
+
+blow:
+  # captured_cell: the blow lands on the cell the target stood on when the swing started
+  # (0x452ccc); a target that left it is missed. target: the blow follows the target.
+  lands_on: captured_cell
+  # Also miss when the target is no longer within the attacker's reach at the impact.
+  miss_out_of_reach: true
+
+engage:
+  # An idle soldier strikes an enemy within his idle radius once (Soldier_Guard, wait
+  # animation event 140, 0x45b614; SPEC 3.2-3.3), then looks again. A struck soldier
+  # answers only through this look: the hit has made his attacker an enemy.
+  idle_engage: true
+  # reach (the original: AttackRange first value) or guard_radius (its second value, 12).
+  idle_radius: reach
+  # How often an idle soldier looks (s). [A] The original looks on wait frames 6, 14, 23
+  # of a 72-tick idle, after a turn back to SE (SPEC 3.2); 0.498 s = 6 ticks, the first look.
+  idle_check_seconds: 0.498
+
+chase:
+  # Follow a target that moves out of reach (Soldier_Attack_Creature follow mode, SPEC 3.4).
+  follow: true
+  # Give up a chase after this long (s); 0 = never, as the original.
+  give_up_seconds: 0.000
+  # Least time between two new paths toward a moving target (s). [A] engine detail.
+  repath_seconds: 0.249
+
+facing:
+  # Turn toward the target before a swing, one 60-degree step per turn_step_seconds
+  # (TurnSpeed 64: 4 ticks = 0.332 s per step, 0x417370).
+  turn: true
+  turn_step_seconds: 0.332
+
+death:
+  # Seconds the dead creature stays drawn before it is removed. The original removes it in
+  # the same tick (0x411203) and places a skeleton, which is not drawn yet: 0.
+  corpse_seconds: 0.000
+
+arrows:
+  # Flight ticks = max(flight_min_ticks, floor(d x numerator / denominator) + flight_add_ticks),
+  # d = hex distance at release (SPEC 4.1); one tick = tick_seconds. No arrow is drawn yet.
+  tick_seconds: 0.083
+  flight_min_ticks: 3
+  flight_numerator: 2
+  flight_denominator: 3
+  flight_add_ticks: 1
+
+# Keys every unit block takes; a unit block's own keys win. A unit not in this file keeps
+# its built-in values.
+#   swing_seconds    the whole swing, first frame to last; frames spread evenly over it.
+#                    [A: coordinator's choice, one frame per tick; original swing period unknown]
+#   pause_seconds    hold on the last frame before the next swing.
+#                    [A: coordinator's choice; original swing period unknown]
+#   loops            keep swinging while the target stays (Soldier_Attack_Creature state 3).
+#   animation        AnimationX 2000 set (creatures.cif), + _E _SE _SW _W _NW _NE.
+#   frames           sprite indices within each direction block, in play order (the set's
+#                    Bobs); or from_animation.
+#   impact_frame     index into frames where the blow lands (Event 134/136, arrow 135); a
+#                    list lands several blows per swing; or from_event.
+#   direction_blocks first sprite of each direction E SE SW W NW NE (BobOffset); or from_animation.
+#   block_sprites    sprites per direction block, the bound for frames; or from_animation.
+#   attack, defence  AttackDefense (type+0x1c2, +0x1c3); or from_cif.
+#   reach            AttackRange first value (type+0x1c4): attack radius in hex cells; or from_cif.
+#   guard_radius     AttackRange second value (type+0x1c5): observation radius; or from_cif.
+#   max_life         full life (the original: 200 for everyone).
+#   regen_life       extra life gained every regen_seconds; keep 0: the needs own the
+#                    original's +2 per 180 ticks when fed (SPEC 2.4, needs.odin).
+#   ranged           shoots an arrow at the impact frame instead of striking.
+#   inherits         take another unit's values, then override (heroes).
+#   creature         the creatures.cif Name a unit applies to (default: its key).
+#   named, mission   apply only to the individual SetCreatureName <x> <y> <row> names, in
+#                    that map (file stem, e.g. c1_10).
+defaults:
+  loops: true
+  regen_life: 0
+  regen_seconds: 14.940
+
+units:
+  # A hero: a named individual based on soldier_c, with more life, a faster swing and two
+  # blows per swing. Uncomment and set `named` to his SetCreatureName row.
+  # hero_example:
+  #   inherits: soldier_c
+  #   named: 20
+  #   mission: c1_10
+  #   swing_seconds: 0.700
+  #   max_life: 400
+  #   impact_frame: [5, 9]
+
+  soldier_a:
+    swing_seconds: 0.913    # how long one swing takes: 11 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_attack_infantry
+    frames: [8, 9, 10, 11, 12, 13, 14, 0, 2, 4, 6]    # Bobs
+    impact_frame: 9    # Event 134/136, the blow lands, at 0.747 s
+    direction_blocks: [5555, 5571, 5491, 5507, 5523, 5539]    # BobOffset E SE SW W NW NE
+    block_sprites: 16
+    attack: 50    # AttackDefense
+    defence: 50
+    reach: 1    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: false
+
+  soldier_b:
+    swing_seconds: 0.913    # how long one swing takes: 11 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_attack_infantry
+    frames: [8, 9, 10, 11, 12, 13, 14, 0, 2, 4, 6]    # Bobs
+    impact_frame: 9    # Event 134/136, the blow lands, at 0.747 s
+    direction_blocks: [5555, 5571, 5491, 5507, 5523, 5539]    # BobOffset E SE SW W NW NE
+    block_sprites: 16
+    attack: 60    # AttackDefense
+    defence: 55
+    reach: 1    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: false
+
+  soldier_c:
+    swing_seconds: 0.913    # how long one swing takes: 11 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_attack_infantry
+    frames: [8, 9, 10, 11, 12, 13, 14, 0, 2, 4, 6]    # Bobs
+    impact_frame: 9    # Event 134/136, the blow lands, at 0.747 s
+    direction_blocks: [5555, 5571, 5491, 5507, 5523, 5539]    # BobOffset E SE SW W NW NE
+    block_sprites: 16
+    attack: 70    # AttackDefense
+    defence: 60
+    reach: 1    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: false
+
+  spearman_a:
+    swing_seconds: 0.747    # how long one swing takes: 9 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_attack_pikeman
+    frames: [9, 10, 11, 12, 13, 15, 0, 2, 4]    # Bobs
+    impact_frame: 2    # Event 134/136, the blow lands, at 0.166 s
+    direction_blocks: [5750, 5767, 5682, 5699, 5716, 5733]    # BobOffset E SE SW W NW NE
+    block_sprites: 17
+    attack: 20    # AttackDefense
+    defence: 30
+    reach: 2    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: false
+
+  spearman_b:
+    swing_seconds: 0.747    # how long one swing takes: 9 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_attack_pikeman
+    frames: [9, 10, 11, 12, 13, 15, 0, 2, 4]    # Bobs
+    impact_frame: 2    # Event 134/136, the blow lands, at 0.166 s
+    direction_blocks: [5750, 5767, 5682, 5699, 5716, 5733]    # BobOffset E SE SW W NW NE
+    block_sprites: 17
+    attack: 25    # AttackDefense
+    defence: 30
+    reach: 2    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: false
+
+  spearman_c:
+    swing_seconds: 0.747    # how long one swing takes: 9 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_attack_pikeman
+    frames: [9, 10, 11, 12, 13, 15, 0, 2, 4]    # Bobs
+    impact_frame: 2    # Event 134/136, the blow lands, at 0.166 s
+    direction_blocks: [5750, 5767, 5682, 5699, 5716, 5733]    # BobOffset E SE SW W NW NE
+    block_sprites: 17
+    attack: 30    # AttackDefense
+    defence: 30
+    reach: 2    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: false
+
+  archer_a:
+    swing_seconds: 2.158    # how long one swing takes: 26 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_Attack_Archer
+    frames: [12, 14, 16, 18, 19, 19, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 0, 0, 0, 1, 3, 5, 7, 9, 11]    # Bobs
+    impact_frame: 8    # Event 135, the arrow leaves, at 0.664 s
+    direction_blocks: [6288, 6318, 6168, 6198, 6228, 6258]    # BobOffset E SE SW W NW NE
+    block_sprites: 30
+    attack: 15    # AttackDefense
+    defence: 20
+    reach: 8    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: true
+
+  archer_b:
+    swing_seconds: 2.158    # how long one swing takes: 26 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_Attack_Archer
+    frames: [12, 14, 16, 18, 19, 19, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 0, 0, 0, 1, 3, 5, 7, 9, 11]    # Bobs
+    impact_frame: 8    # Event 135, the arrow leaves, at 0.664 s
+    direction_blocks: [6288, 6318, 6168, 6198, 6228, 6258]    # BobOffset E SE SW W NW NE
+    block_sprites: 30
+    attack: 25    # AttackDefense
+    defence: 20
+    reach: 12    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: true
+
+  archer_c:
+    swing_seconds: 2.158    # how long one swing takes: 26 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_Attack_Archer
+    frames: [12, 14, 16, 18, 19, 19, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 0, 0, 0, 1, 3, 5, 7, 9, 11]    # Bobs
+    impact_frame: 8    # Event 135, the arrow leaves, at 0.664 s
+    direction_blocks: [6288, 6318, 6168, 6198, 6228, 6258]    # BobOffset E SE SW W NW NE
+    block_sprites: 30
+    attack: 35    # AttackDefense
+    defence: 20
+    reach: 18    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: true
+
+  "indian archer":
+    swing_seconds: 3.403    # how long one swing takes: 41 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_Attack_archer_indianer
+    frames: [12, 13, 14, 15, 16, 17, 18, 19, 19, 19, 19, 19, 19, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]    # Bobs
+    impact_frame: 14    # Event 135, the arrow leaves, at 1.162 s
+    direction_blocks: [7661, 7691, 7541, 7571, 7601, 7631]    # BobOffset E SE SW W NW NE
+    block_sprites: 30
+    attack: 20    # AttackDefense
+    defence: 15
+    reach: 12    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: true
+
+  "indian spearman":
+    swing_seconds: 1.411    # how long one swing takes: 17 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_attack_pikeman_indianer
+    frames: [9, 10, 11, 12, 13, 14, 15, 16, 0, 1, 2, 3, 4, 5, 6, 7, 8]    # Bobs
+    impact_frame: 2    # Event 134/136, the blow lands, at 0.166 s
+    direction_blocks: [7038, 7055, 6970, 6987, 7004, 7021]    # BobOffset E SE SW W NW NE
+    block_sprites: 17
+    attack: 20    # AttackDefense
+    defence: 20
+    reach: 2    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: false
+
+  "indian soldier":
+    swing_seconds: 1.328    # how long one swing takes: 16 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_attack_infantry_indianer
+    frames: [9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8]    # Bobs
+    impact_frame: 11    # Event 134/136, the blow lands, at 0.913 s
+    direction_blocks: [7307, 7323, 7243, 7259, 7275, 7291]    # BobOffset E SE SW W NW NE
+    block_sprites: 16
+    attack: 60    # AttackDefense
+    defence: 30
+    reach: 1    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: false
+
+  "escimo spearman":
+    swing_seconds: 1.411    # how long one swing takes: 17 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_attack_pikeman_eskimo
+    frames: [9, 10, 11, 12, 13, 14, 15, 16, 0, 1, 2, 3, 4, 5, 6, 7, 8]    # Bobs
+    impact_frame: 2    # Event 134/136, the blow lands, at 0.166 s
+    direction_blocks: [6936, 6953, 6873, 6890, 6907, 6970]    # BobOffset E SE SW W NW NE
+    block_sprites: 17
+    attack: 25    # AttackDefense
+    defence: 30
+    reach: 2    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: false
+
+  "escimo archer":
+    swing_seconds: 3.237    # how long one swing takes: 39 frames x 0.083 s [A]
+    pause_seconds: 0.330    # rest after a swing before the next [A]
+    animation: BaseCharacter_Attack_SnowBall_Eskimo
+    frames: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]    # Bobs
+    impact_frame: 23    # Event 135, the arrow leaves, at 1.909 s
+    direction_blocks: [8100, 8138, 7948, 7986, 8024, 8062]    # BobOffset E SE SW W NW NE
+    block_sprites: 39
+    attack: 1    # AttackDefense
+    defence: 20
+    reach: 8    # AttackRange
+    guard_radius: 12
+    max_life: 200
+    ranged: true

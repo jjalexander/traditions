@@ -957,20 +957,9 @@ viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
 	// creature this also keeps the stand pose below from being a walk frame. His anchor
 	// moves to the cell he is sorted at, keeping his position, so a creature that is not
 	// walking always stands on the cell the world order has him at.
-	if viewer.move.active {
-		previous := viewer.move.draw_index
-		if previous >= 0 && previous < len(viewer.map_view.mission_creature_draws) {
-			halted := &viewer.map_view.mission_creature_draws[previous]
-			halted.animation = viewer.move.stand_animation
-			halted.frame = viewer.move.stand_frame
-			world_x, world_y := creature_world_position(&viewer.map_view, halted^)
-			halted.x, halted.y = viewer.move.world_cell_x, viewer.move.world_cell_y
-			anchor := map_cell_world(&viewer.map_view, halted.x, halted.y)
-			halted.offset_x = world_x - f32(anchor.x)
-			halted.offset_y = world_y - f32(anchor.y)
-		}
-		viewer.move.active = false
-	}
+	viewer_halt_move(viewer)
+	// A walk order replaces his attack (0x455208 clears the task stack).
+	if settler := viewer_selected_settler(viewer); settler >= 0 { viewer_combat_cancel(viewer, settler) }
 	animation_index, animation_ok := creature_walk_animation(&viewer.map_view.animations, &viewer.map_view.walks, draw.walk_type, to_x - from_x, to_y - from_y)
 	move := Mission_Move{
 		active = true,
@@ -996,6 +985,24 @@ viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
 	}
 	viewer.move = move
 	return true
+}
+
+// viewer_halt_move ends the running walk order where it is: the creature takes
+// back his stand pose, and his anchor moves to the cell he is sorted at.
+viewer_halt_move :: proc(viewer: ^Viewer) {
+	if !viewer.move.active { return }
+	previous := viewer.move.draw_index
+	if previous >= 0 && previous < len(viewer.map_view.mission_creature_draws) {
+		halted := &viewer.map_view.mission_creature_draws[previous]
+		halted.animation = viewer.move.stand_animation
+		halted.frame = viewer.move.stand_frame
+		world_x, world_y := creature_world_position(&viewer.map_view, halted^)
+		halted.x, halted.y = viewer.move.world_cell_x, viewer.move.world_cell_y
+		anchor := map_cell_world(&viewer.map_view, halted.x, halted.y)
+		halted.offset_x = world_x - f32(anchor.x)
+		halted.offset_y = world_y - f32(anchor.y)
+	}
+	viewer.move.active = false
 }
 
 // viewer_update_move advances the straight-line order and lands the creature in its target
@@ -1868,6 +1875,12 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					capture_mission_layer(&viewer, "test-tmp/game-house-ground.png")
 					viewer.show_ground = false
 					viewer.camera = saved_camera
+					// Needs: hunger rises, and a hungry settler eats (docs/NEEDS.md).
+					if !smoke_needs(&viewer) {
+						fmt.eprintln("SMOKE GAME needs: hunger did not rise or nobody ate")
+						rl.CloseWindow()
+						os.exit(2)
+					}
 				}
 				// Ragnarok - The Last Stand (mvp/freeplay row 1): the base the mission opens
 				// on, at its StartPos, plain and with the houses' ground.
@@ -1951,6 +1964,21 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						fmt.printfln("SMOKE GAME campaign map=%s draws=%d visible=%d unresolved_creatures=%d unresolved_frames=%d unsupported_frames=%d unsupported_creatures=%d rebuild_ms=%.1f steady_ms=%.1f pan_ms=%.1f", viewer.game_map, len(viewer.map_view.world_draws), len(viewer.map_view.visible_draws), viewer.map_view.unresolved_creatures, viewer.map_view.unresolved_frames, viewer.map_view.unsupported_frames, viewer.map_view.unsupported_creatures, rebuild * 1000, steady * 1000, pan * 1000)
 					}
 					viewer_set_mode(&viewer, .GUI)
+				}
+				// Combat: c1_10 has swordsmen I of player 0 and of player 2, whom player
+				// 0 counts hostile (SetDiplomacy 0 2 30); player 2 answers once struck.
+				if viewer_start_map(&viewer, "data_m/c1_10.map") {
+					viewer_finish_loading(&viewer)
+					if !smoke_combat(&viewer, "test-tmp/game-combat.png") {
+						fmt.eprintln("SMOKE GAME combat did not land timed blows down to a death")
+						rl.CloseWindow()
+						os.exit(2)
+					}
+					viewer_set_mode(&viewer, .GUI)
+				} else {
+					fmt.eprintln("SMOKE GAME combat: c1_10 did not start")
+					rl.CloseWindow()
+					os.exit(2)
 				}
 				_ = gui_select_screen_name(&viewer.gui, MENU_TUTORIAL_SCREEN)
 				name, _ := gui_current_screen_name(&viewer.gui)

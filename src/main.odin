@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -38,7 +38,8 @@ parse_gui_pointer :: proc(text: string, gui_focus: ^cultures.Gui_Focus) -> bool 
 main :: proc() {
 	game := ""
 	check := false
-	smoke := cultures.Viewer_Smoke_Mode.None
+	export_combat := ""
+	smoke :=cultures.Viewer_Smoke_Mode.None
 	focus := cultures.Map_Focus{}
 	gui_focus := cultures.Gui_Focus{forced_state = -1, campaign_segment = -1, scenario_row = -1}
 
@@ -53,6 +54,13 @@ main :: proc() {
 			game = args[index]
 		case "--check":
 			check = true
+		case "--export-combat-config":
+			index += 1
+			if index >= len(args) || args[index] == "" {
+				fmt.eprintln("--export-combat-config expects the output .yaml path")
+				os.exit(2)
+			}
+			export_combat = args[index]
 		case "--smoke-test":
 			index += 1
 			if index >= len(args) { usage(); os.exit(2) }
@@ -153,6 +161,11 @@ main :: proc() {
 		os.exit(1)
 	}
 	defer cultures.destroy_installation(&installation)
+
+	if export_combat != "" {
+		if !cultures.export_combat_config(&installation, export_combat) { os.exit(1) }
+		return
+	}
 
 	if check {
 		_, ok := cultures.check_corpus(&installation)

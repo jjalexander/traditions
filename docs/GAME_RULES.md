@@ -62,18 +62,33 @@ manual for this document.
 - Berry bushes grow wild on grassland, each holding a few berries that grow back. The hungry eat
   them where they grow [M p.18, 19, 21].
 - All food is one good [M].
+- A birth needs at least 4 pantry units in the home [V 0x457c0a]; the manual says 5
+  [M p.43 §14.4.8.1].
+- What work costs in food and rest is the same for every trade (Energy 20, Condition 20 at every
+  job level); the levels differ only in whether they need conversation and religion
+  [D jobdescription.cif].
 
 ## Needs, characteristics, life and death
 
-- Sleep restores rest only so far: to 30% in the open, 50% at home, and in full in a home with
-  furniture. The sleeper wakes at that level. The homeless sleep where they stand [M p.19, 21].
-- Settlers talk with someone beside them or with family at home. Religion is a need of men only.
-  Prayer sites are the main warehouse's Sacred Fire, the temple, and a home whose Sacred Fire a
-  druid has lit [M p.18-21, 27, 28].
-- Each characteristic slows one need: strength food, stamina rest, rhetoric conversation, piety
-  religion. Each runs 0-10, and at 10 its need barely exists [M p.20].
-- Every settler has a life force. A lethal need at zero, and wounds, drain it; it comes back
-  slowly; a settler dies when it is gone, and the game is lost with the last settler [M p.21].
+- Sleep adds a fixed amount rather than restoring to a level: a nap in the open +10% (1000 of
+  10000), a visit home +50%, and +50% more with furniture. A settler sleeps when rest is below 25%
+  and naps again while it stays below, so the manual's "30% in the open, 50% at home, full with
+  furniture" is roughly what one sees [M p.19, 21; V 0x457a8f, 0x457f13; docs/NEEDS.md]. The
+  homeless sleep where they stand.
+- Settlers talk with someone beside them or with family at home. Religion is a need of men only,
+  and only of job levels 4 and 5 (the smiths, bowmaker, brewer, goldsmith); levels 2 and 3 need
+  conversation only [D jobdescription.cif Motivate]. Below 20 such a man does not start work;
+  below 60 he goes to pray or talk at each task boundary, then works [V 0x45b845, 0x45b941].
+  Prayer sites are the main warehouse's Sacred Fire, the temple (and graveyard), and his own home
+  while its Sacred Fire burns [M p.18-21, 27, 28; V 0x457f42].
+- Each characteristic lowers one need's cost per work cycle: strength food, stamina rest,
+  rhetoric conversation, piety religion, one point off a cost of 20 each. Each runs 0-10, so at
+  10 the work cost halves; walking and the passive decay are not affected [V 0x45b872]. (The
+  manual's "barely exists" [M p.20] overstates it.)
+- Every settler has a life force (0-200). Food at zero (at most 0.5%) drains it, as do wounds;
+  sleep, conversation or religion at zero do not. It comes back slowly while he is fed (full in
+  about 25 minutes, regardless of rest); a settler dies when it is gone (about 10 minutes of
+  starving from full), and the game is lost with the last settler [M p.21; V 0x45a3f4, 0x45a2ad].
 - Nobody dies of old age or of natural causes [M p.18]. survival-test read the manual's naming
   only babies, children and grown men and women as meaning there are no elders and men work for
   life, and tagged that reading its own.
@@ -82,10 +97,15 @@ manual for this document.
 
 - Bonus objects are tools, shoes, furniture, crockery and oil; all but homes wear out with use
   [M p.20-21].
-- Furniture makes sleep at home restore rest in full [M p.21]. Crockery makes the home's food go
-  further ("as in Cultures"; survival-test used two meals per food).
-- A druid brings oil to every home's dish and lights its Sacred Fire, where the men living there
-  pray, so religion can be met at home [M p.20-21, 26, 28].
+- Furniture doubles what sleep at home adds (+50% more) [M p.21; V 0x457f3d]. Crockery doubles
+  the home's food: one food carried home becomes 2 pantry units, 4 with crockery; one home meal
+  eats a unit and gives +50% food, where a meal at a store gives +20% [V 0x457d48, 0x45796e,
+  0x457b6a]. An item lasts 39.8 minutes [V 0x4198fe].
+- The house's woman, not the druid, brings oil home and lights the Sacred Fire; the druid makes
+  the oil at the temple from mushrooms. While the fire burns (39.8 minutes per oil), every man
+  living there regains full religion on each visit home [V 0x458b8d, 0x41a551, 0x457f42; D
+  temple Stock rows]. The manual credits the druid [M p.20-21, 26, 28]; no code for a druid
+  delivery was found.
 - Grown settlers wear shoes, which reduce how much walking tires and hungers them; workers carry
   the best tool, wooden or iron, which speeds work [M p.20-21].
 

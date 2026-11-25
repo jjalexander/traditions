@@ -38,6 +38,9 @@ Landscape_Element :: struct {
 	// `Energy`: 1000 on berry bushes, 700 on meadows, 200 and 10 on fruit; kept
 	// unread.
 	energy:        int,
+	// `MotivateReligion`: what one prayer event at a house drawn by this element
+	// adds (type +0x42; temple and headquarters 50, graveyard 100 [D]; needs.odin).
+	motivate_religion: int,
 }
 
 MAX_LANDSCAPE_NEXT :: 4
@@ -155,6 +158,8 @@ build_landscape_element :: proc(section: ^Definition_Section) -> (Landscape_Elem
 		return Landscape_Element{}, .Invalid_Value
 	}
 	element.energy, valid = landscape_int_field(section, "Energy", false, 0)
+	if !valid { return Landscape_Element{}, .Invalid_Field }
+	element.motivate_religion, valid = landscape_int_field(section, "MotivateReligion", false, 0)
 	if !valid { return Landscape_Element{}, .Invalid_Field }
 	for field in section.fields {
 		if field.key != "AddNextLandscape" { continue }

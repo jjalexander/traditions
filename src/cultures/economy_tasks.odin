@@ -55,6 +55,8 @@ Walker_Role :: enum u8 {
 	Producer,
 	Workshop_Carrier,
 	Storage_Carrier,
+	// A woman keeping her home (task 36; needs_housekeeping.odin).
+	Housekeeper,
 }
 
 Task_Phase :: enum u8 {
@@ -73,6 +75,11 @@ Task_Phase :: enum u8 {
 	// Walking to a house to fetch a good, then on to the delivery house.
 	To_Source,
 	To_Delivery,
+	// A need errand (economy_needs.odin): walking to it, then doing it (timer).
+	Need_Walk,
+	Need_Act,
+	// A housekeeper's fetch and return (Walker_Task.housework).
+	Housework_Walk,
 }
 
 Walker_Task :: struct {
@@ -97,6 +104,15 @@ Walker_Task :: struct {
 	unreachable_next: int,
 	// Pieces of work finished in this role (cycles, deliveries).
 	work_done: int,
+	// The need errand under way (economy_needs.odin): what, the house it goes to
+	// (-1 for none), the walker he talks to, and whether it is his home.
+	need:         Need_Errand,
+	need_house:   int,
+	need_partner: int,
+	need_home:    bool,
+	// A housekeeper's errand (needs_housekeeping.odin), and her rolls.
+	housework:    Housework,
+	rolls:        u32,
 }
 
 Economy_Counts :: struct {
@@ -135,6 +151,10 @@ house_product :: proc(stock: ^House_Stock) -> int {
 // walker_role reads what the settler does from his place in the session.
 walker_role :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, settler: int) -> (Walker_Role, int) {
 	entry := &session.settlers[settler]
+	// A woman with a home keeps it (0x457bb2), once the needs run.
+	if economy.needs.active && entry.slot != .Worker && entry.slot != .Carrier && housework_keeper(session, settler) && entry.home < len(economy.stocks) {
+		return .Housekeeper, entry.home
+	}
 	if entry.workplace < 0 || entry.workplace >= len(economy.stocks) { return .None, -1 }
 	stock := &economy.stocks[entry.workplace]
 	#partial switch entry.slot {
@@ -170,7 +190,6 @@ house_has_carrier :: proc(session: ^Job_Session, workplace: int) -> bool {
 	return session.workplaces[workplace].carriers > 0
 }
 
-@(private = "file")
 task_send_to_house :: proc(economy: ^Economy, index, workplace: int, phase: Task_Phase) {
 	walker := &economy.pool.walkers[index]
 	walker.hidden = false
@@ -181,14 +200,12 @@ task_send_to_house :: proc(economy: ^Economy, index, workplace: int, phase: Task
 	walker_send(&economy.pool, index, Path_Goal{x = door[0], y = door[1]})
 }
 
-@(private = "file")
 task_send_home :: proc(economy: ^Economy, index: int) {
 	task_send_to_house(economy, index, economy.pool.walkers[index].task.workplace, .Going_Home)
 }
 
 // task_at_door times a good passing through a house's door: the step he
 // arrives in starts the wait, and it reports true once the wait is over.
-@(private = "file")
 task_at_door :: proc(task: ^Walker_Task, seconds, door_seconds: f64) -> bool {
 	if task.action != TASK_ACTION_DOOR {
 		task.action = TASK_ACTION_DOOR
@@ -201,12 +218,10 @@ task_at_door :: proc(task: ^Walker_Task, seconds, door_seconds: f64) -> bool {
 }
 
 // task_wait sets the next timed phase, after the remainder of the last one.
-@(private = "file")
 task_wait :: proc(task: ^Walker_Task, seconds: f64) {
 	task.timer = min(task.timer, 0) + seconds
 }
 
-@(private = "file")
 task_wait_inside :: proc(walker: ^Walker, seconds: f64) {
 	walker.task.phase = .Inside
 	walker.task.action = 0
@@ -214,7 +229,6 @@ task_wait_inside :: proc(walker: ^Walker, seconds: f64) {
 	walker.hidden = true
 }
 
-@(private = "file")
 task_play :: proc(task: ^Walker_Task, slot: int, seconds: f64) {
 	task.action = slot
 	task.action_seconds = seconds
@@ -242,6 +256,7 @@ task_release :: proc(economy: ^Economy, index: int) {
 	task.good = -1
 	task.source = -1
 	task.delivery = -1
+	task_need_release(economy, index)
 }
 
 // nearest_storage_with_room is the player's nearest storage building that takes
@@ -335,6 +350,8 @@ task_credit_work :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	walker := &economy.pool.walkers[index]
 	walker.task.work_done += 1
 	if job_session_work_done(session, walker.settler) == .Certificate { economy.counts.certificates += 1 }
+	// The cycle's food, sleep, conversation and religion cost (0x45b872).
+	needs_charge_work(&economy.needs, session, walker.settler)
 }
 
 // task_rate is the walker's production rate at his workplace (production.odin).
@@ -348,20 +365,32 @@ task_rate :: proc(session: ^Job_Session, houses: ^House_Set, settler, workplace:
 update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, landscape: ^Landscape_Set, index: int, seconds: f64) {
 	walker := &economy.pool.walkers[index]
 	task := &walker.task
-	if walker.ordered { return }
+	if walker.ordered || walker.fighting || walker.dead { return }
 	role, workplace := walker_role(economy, session, houses, walker.settler)
 	if role != task.role || workplace != task.workplace {
 		task_release(economy, index)
 		walker_stop(&economy.pool, index)
 		walker.hidden = false
 		carry := task.carry
-		task^ = Walker_Task{role = role, workplace = workplace, carry = carry, good = -1, source = -1, delivery = -1, resource = -1}
+		task^ = Walker_Task{role = role, workplace = workplace, carry = carry, good = -1, source = -1, delivery = -1, resource = -1, need_house = -1, need_partner = -1, rolls = u32(index) + 1}
 		for &u in task.unreachable { u = -1 }
 		if role == .None { task.phase = .Idle; return }
 		task_send_home(economy, index)
 		return
 	}
-	if role == .None { return }
+	if role == .None {
+		// Without a role he still eats, sleeps and talks (economy_needs.odin).
+		task_need_idle(economy, session, index, seconds)
+		return
+	}
+	if task.phase == .Need_Walk || task.phase == .Need_Act {
+		task_need_update(economy, session, index, seconds)
+		return
+	}
+	if task.phase == .Housework_Walk {
+		task_housework_update(economy, session, index, seconds)
+		return
+	}
 	settler := walker.settler
 	player := session.settlers[settler].player
 	timing := job_timing(economy, session.settlers[settler].jobs.job)
@@ -522,6 +551,8 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		economy.counts.trips += 1
 		// What did not fit goes home with him and on from there.
 		task_send_home(economy, index)
+	case .Need_Walk, .Need_Act, .Housework_Walk:
+		// Handled above.
 	}
 }
 
@@ -533,7 +564,12 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 	workplace := task.workplace
 	stock := &economy.stocks[workplace]
 	door := economy.doors[workplace]
+	// Between tasks his needs come first (0x45a4e4): eat, sleep, talk or pray,
+	// and the religion gate on work.
+	if task.role != .Housekeeper && task_need_check(economy, session, index) { return }
 	switch task.role {
+	case .Housekeeper:
+		task_housekeeper_decide(economy, session, index)
 	case .None:
 	case .Gatherer:
 		good, _ := house_gathers_from_land(economy, workplace)

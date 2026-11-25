@@ -1,0 +1,139 @@
+package cultures
+
+// A woman keeps house (task 36, 0x457bb2; SPEC R8): with no urgent need and a
+// home, she either equips the home (task 38) or brings food home (task 37).
+// These procs hold the decisions and the stock changes; the walker's walking
+// and waiting stay in economy_tasks.odin, which calls them.
+//
+// - The choice (0x457c78): r = rand % 3; r in {0, 1} equips the home, r = 2
+//   brings food. A pending birth would come first (>= 4 pantry units start it,
+//   fewer always bring food); births are not modelled, so that branch is left
+//   out.
+// - Equip (task 38, 0x458b8d): from a random start index into (furniture 17,
+//   crockery 18, oil 25), the first item the home lacks (wear 0). Nothing
+//   missing: the task fails at once. She fetches one from wherever it is
+//   stocked (0x453da6: a store or a producer's outgoing row, e.g. the temple's
+//   oil), carries it home and installs it (0x41a551: wear 40; oil lights the
+//   Sacred Fire). Only this task installs oil: the druid does not deliver it.
+// - Bring food (task 37, 0x457c86): one food from the nearest source becomes 2
+//   pantry units, 4 with crockery (0x457d48); the deposit does not clamp
+//   (0x41a1b9). Whether her search stops at a full pantry is not known (SPEC
+//   open question 7), so no stop is modelled.
+// - A homeless woman does not keep house (message 8 when a free home exists is
+//   not modelled yet).
+
+Housework_Kind :: enum u8 {
+	None,
+	// Task 37.
+	Bring_Food,
+	// Task 38.
+	Equip,
+}
+
+Housework_Phase :: enum u8 {
+	Idle,
+	// Walking to the source's door.
+	To_Source,
+	// Walking home with the good.
+	To_Home,
+}
+
+Housework :: struct {
+	kind:   Housework_Kind,
+	phase:  Housework_Phase,
+	good:   int,
+	source: int,
+	home:   int,
+	// She carries the good.
+	carry:  bool,
+}
+
+// The equip order of task 38's item table (furniture, crockery, oil).
+HOUSEWORK_ITEMS :: [3]int{GOOD_FURNITURE, GOOD_CROCKERY, GOOD_OIL}
+
+// housework_keeper: an adult woman with a home keeps house (0x457bb2).
+housework_keeper :: proc(session: ^Job_Session, settler: int) -> bool {
+	if settler < 0 || settler >= len(session.settlers) { return false }
+	entry := &session.settlers[settler]
+	if entry.dead || !entry.has_home { return false }
+	p := needs_profile(session, settler)
+	return profile_human(p) && profile_female(p) && !profile_child(p) && !profile_baby(p)
+}
+
+// housework_missing_item is task 38's pick: from `start`, the first of
+// furniture, crockery and oil the home lacks; false when it has all three.
+housework_missing_item :: proc(comfort: ^House_Comfort, start: int) -> (good: int, ok: bool) {
+	items := HOUSEWORK_ITEMS
+	for k in 0 ..< len(items) {
+		good = items[(start + k) % len(items)]
+		item, _ := home_item_for_good(good)
+		if comfort.items[item] == 0 { return good, true }
+	}
+	return 0, false
+}
+
+// housework_choose is task 36's choice for a housekeeper; `roll` stands for
+// the original's two rand() calls. Kind None: nothing to do now (the task
+// failed at once), and the caller waits housework_retry_seconds.
+housework_choose :: proc(world: ^Needs_World, session: ^Job_Session, settler: int, roll: u32) -> (kind: Housework_Kind, good: int) {
+	if !housework_keeper(session, settler) { return .None, 0 }
+	home := session.settlers[settler].home
+	if home >= len(world.comfort) { return .None, 0 }
+	if roll % 3 == 2 { return .Bring_Food, GOOD_FOOD }
+	item, ok := housework_missing_item(&world.comfort[home], int((roll / 3) % 3))
+	if !ok { return .None, 0 }
+	return .Equip, item
+}
+
+// housework_begin chooses her errand and its source, promises the good there,
+// and returns the errand; she then walks to economy.doors[work.source].
+housework_begin :: proc(economy: ^Economy, session: ^Job_Session, settler: int, roll: u32, from_x, from_y: int) -> (work: Housework, ok: bool) {
+	kind, good := housework_choose(&economy.needs, session, settler, roll)
+	if kind == .None { return {}, false }
+	home := session.settlers[settler].home
+	source := nearest_supply(economy, session, session.settlers[settler].player, good, home, from_x, from_y)
+	if source < 0 { return {}, false }
+	economy.stocks[source].promised_out[good] += 1
+	return Housework{kind = kind, phase = .To_Source, good = good, source = source, home = home}, true
+}
+
+// housework_take is her arrival at the source's door, after the pick-up
+// (housework_take_seconds): she takes the promised good and heads home. False
+// when it was gone; the errand is then over.
+housework_take :: proc(economy: ^Economy, work: ^Housework) -> bool {
+	stock := &economy.stocks[work.source]
+	stock.promised_out[work.good] = max(stock.promised_out[work.good] - 1, 0)
+	if stock_take(stock, work.good, 1) != 1 { work^ = {}; return false }
+	work.carry = true
+	work.phase = .To_Home
+	return true
+}
+
+// housework_deliver is her arrival home, after the put-down: food becomes
+// pantry units, an item is installed (oil lights the fire). It returns the
+// units or items put in and ends the errand.
+housework_deliver :: proc(economy: ^Economy, work: ^Housework) -> int {
+	put := 0
+	if work.carry { put = needs_restock_home(&economy.needs, economy.stocks[:], work.home, work.good, 1) }
+	work^ = {}
+	return put
+}
+
+// housework_cancel drops an errand (she died, or was given a new order): a
+// promised good is released; a carried one is lost with her [A: what the
+// original does with it is not traced].
+housework_cancel :: proc(economy: ^Economy, work: ^Housework) {
+	if work.phase == .To_Source && work.source >= 0 && work.source < len(economy.stocks) {
+		stock := &economy.stocks[work.source]
+		stock.promised_out[work.good] = max(stock.promised_out[work.good] - 1, 0)
+	}
+	work^ = {}
+}
+
+// Seconds at the source door and at home: the measured pick-up and put-down
+// at a house door (HOUSE_PICK_UP_TICKS, HOUSE_PUT_DOWN_TICKS; the miller), and
+// installing an item [A: taken as the put-down; probe P15].
+housework_take_seconds :: proc(config: ^Needs_Config) -> f64 { return config.housework_take_seconds }
+housework_put_seconds :: proc(config: ^Needs_Config, work: ^Housework) -> f64 {
+	return work.kind == .Equip ? config.housework_install_seconds : config.housework_put_seconds
+}

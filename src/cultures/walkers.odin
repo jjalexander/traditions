@@ -51,6 +51,19 @@ Walker :: struct {
 	// Set by the viewer while a player's walk order moves him; the economy
 	// leaves him alone and reads his cell back afterwards.
 	ordered:     bool,
+	// Set while combat moves him (combat.odin): the economy gives him no task.
+	fighting:    bool,
+	// Dead (combat.odin): never moves or works again; his index stays.
+	dead:        bool,
+	// Stop on arriving at a cell within this many steps of stop_x, stop_y
+	// (1..n, not the cell itself); 0 for none. Combat's "stop when the target
+	// is within reach" intent (SPEC 3.4, intent 2), checked at each cell.
+	stop_within: int,
+	stop_x:      int,
+	stop_y:      int,
+	// Cell steps completed since he was added: each costs food and sleep
+	// (0x4122e6 at a completed step; needs_charge_walk).
+	steps_done:  int,
 	// What he does (economy_tasks.odin).
 	task:        Walker_Task,
 }
@@ -92,6 +105,7 @@ add_walker :: proc(pool: ^Walker_Pool, settler, x, y: int, speed: f32) -> int {
 walker_send :: proc(pool: ^Walker_Pool, index: int, goal: Path_Goal) {
 	walker := &pool.walkers[index]
 	walker.goal = goal
+	walker.stop_within = 0
 	walker.path_failed = false
 	walker.arrived = false
 	clear(&walker.path)
@@ -204,9 +218,33 @@ update_walkers :: proc(pool: ^Walker_Pool, grid: ^Walk_Grid, seconds: f32) {
 		if used == 0 && budget > 0 { budget -= 1 }
 	}
 	for &walker in pool.walkers {
-		if walker.ordered { continue }
+		if walker.ordered || walker.dead { continue }
 		walker_advance(&walker, grid, seconds)
 	}
+}
+
+// walker_send_within sends him toward a cell and stops him at the first cell he
+// reaches within `within` steps of it.
+walker_send_within :: proc(pool: ^Walker_Pool, index: int, x, y, within: int) {
+	walker_send(pool, index, Path_Goal{x = x, y = y, accept_adjacent = true})
+	walker := &pool.walkers[index]
+	walker.stop_within, walker.stop_x, walker.stop_y = within, x, y
+}
+
+// walker_reach_stop ends his walk on the cell he just reached when it is within
+// his stop distance.
+@(private = "file")
+walker_reach_stop :: proc(walker: ^Walker) -> bool {
+	if walker.stop_within <= 0 { return false }
+	d := cell_steps(walker.x, walker.y, walker.stop_x, walker.stop_y)
+	if d < 1 || d > walker.stop_within { return false }
+	walker.motion = .Standing
+	walker.arrived = true
+	walker.to_x, walker.to_y = walker.x, walker.y
+	walker.step = 0
+	clear(&walker.path)
+	walker.path_next = 0
+	return true
 }
 
 @(private = "file")
@@ -227,7 +265,9 @@ walker_advance :: proc(walker: ^Walker, grid: ^Walk_Grid, seconds: f32) {
 				remaining = walker.step - walker.step_time
 				walker.x, walker.y = walker.to_x, walker.to_y
 				walker.step = 0
+				walker.steps_done += 1
 			}
+			if walker_reach_stop(walker) { return }
 			if walker.path_failed {
 				walker.motion = .Standing
 				return
@@ -252,6 +292,8 @@ walker_advance :: proc(walker: ^Walker, grid: ^Walk_Grid, seconds: f32) {
 			remaining = walker.step - walker.step_time
 			walker.x, walker.y = walker.to_x, walker.to_y
 			walker.step = 0
+			walker.steps_done += 1
+			if walker_reach_stop(walker) { return }
 			if walker.path_next >= len(walker.path) {
 				walker.motion = .Standing
 				walker.arrived = walker_at_goal(walker)
