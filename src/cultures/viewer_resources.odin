@@ -285,6 +285,8 @@ Bmd_Textures :: struct {
 	hotspots: [dynamic]Terrain_Point,
 	widths: [dynamic]int,
 	heights: [dynamic]int,
+	// The library's first bob: textures are indexed by record, callers pass bobs.
+	first_bob: int,
 }
 
 upload_bmd_textures :: proc(bmd: ^Bmd_File, remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, remap_name: string, selected_frames: []int, shadow := false, allocator := context.allocator) -> Bmd_Textures {
@@ -293,6 +295,7 @@ upload_bmd_textures :: proc(bmd: ^Bmd_File, remaps: ^Cdf_Remaps, identity_palett
 		hotspots = make([dynamic]Terrain_Point, len(bmd.sprites), allocator),
 		widths = make([dynamic]int, len(bmd.sprites), allocator),
 		heights = make([dynamic]int, len(bmd.sprites), allocator),
+		first_bob = int(bmd.first_bob),
 	}
 	for &sprite, i in bmd.sprites {
 		result.hotspots[i] = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)}
@@ -302,9 +305,11 @@ upload_bmd_textures :: proc(bmd: ^Bmd_File, remaps: ^Cdf_Remaps, identity_palett
 	// Keep metadata for the complete original library but upload only the
 	// selected animation's original bob list. Repeated frame references share
 	// one GPU texture, and unresolved out-of-bounds references remain empty.
+	// Selected frames are bobs; records start at the library's first bob.
 	for frame in selected_frames {
-		if frame < 0 || frame >= len(bmd.sprites) || result.textures[frame].id != 0 { continue }
-		result.textures[frame] = upload_sprite(&bmd.sprites[frame], remaps, identity_palette, remap_name, shadow, context.temp_allocator)
+		index := frame - result.first_bob
+		if index < 0 || index >= len(bmd.sprites) || result.textures[index].id != 0 { continue }
+		result.textures[index] = upload_sprite(&bmd.sprites[index], remaps, identity_palette, remap_name, shadow, context.temp_allocator)
 	}
 	return result
 }
@@ -320,7 +325,9 @@ destroy_bmd_textures :: proc(library: ^Bmd_Textures) {
 	library^ = Bmd_Textures{}
 }
 
-draw_sprite :: proc(library: ^Bmd_Textures, sprite: int, position: rl.Vector2, scale: f32, tint := rl.WHITE) {
+// draw_sprite draws one bob; the library's first bob maps it to a record.
+draw_sprite :: proc(library: ^Bmd_Textures, bob: int, position: rl.Vector2, scale: f32, tint := rl.WHITE) {
+	sprite := bob - library.first_bob
 	if sprite < 0 || sprite >= len(library.textures) {
 		return
 	}

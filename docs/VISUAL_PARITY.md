@@ -120,7 +120,7 @@ animated-sequence row remains **Partial** rather than being tuned by eye.
 | Palette/remap resolution | GUI style palettes and display palette | **Pass for the 16-bit path.** Style palettes resolve their own pixels directly, matching the original artwork. The weighted nearest-colour table is the 8-bit display quantisation and is deliberately not applied to this RGB renderer. |
 | Fonts (`Font8/10/16/20/24`) | title and button text | **Pass for metrics and colour**; per-glyph kerning beyond the width-plus-one rule is not separately compared. |
 | Landscape placements and frame ranges | all 51 supported maps | **Structural pass.** Every unique placement name resolves (7893 names, 0 unresolved). 6 `ambient wind`/`ambient water` elements declare empty libraries and are treated as sound-only ambient emitters, not missing artwork. Shadow ranges that point past their masked library are not clamped or borrowed: the shadow is skipped and `--check` counts `768 placed elements without installed shadow art` (0 out-of-range frame references); see the shadow-range analysis below. |
-| Mission script objects (`StartPos`, `SetHouse`, `SetCreature`) | `data_m/c1_01_a.cif` and the settlement it places | **Structural pass for placement.** All 782 installed `SetHouse` placements resolve through `houses.cif`'s `TempLandscape` to a landscape element (0 unresolved), and all 8335 `SetCreature` placements resolve by job number to a declared `CreatureType` and a walk animation (0 unmapped, 0 unresolved); 21 of them, `c1_03`'s Indian soldiers, spearmen and archers, declare walk frames past the installed library and are named as absent art rather than drawn. A `SetCreature` id is the `MasterJob` job number its `CreatureType` declares, animals included (`180` is `rabbit`); the earlier `100 + index` reading matched only because the animal block is declared in an order close to its job numbers (see `CULTURES_MISSION_FORMAT.md`). `--check` prints these counts. Houses and creatures are drawn with the same packed/shadow sprite rules as landscape placements, inside the shared depth order. No original settlement capture exists, so sprite selection, shadow frame and creature facing are inspected, not compared. |
+| Mission script objects (`StartPos`, `SetHouse`, `SetCreature`) | `data_m/c1_01_a.cif` and the settlement it places | **Structural pass for placement.** All 782 installed `SetHouse` placements resolve through `houses.cif`'s `TempLandscape` to a landscape element (0 unresolved), and all 8335 `SetCreature` placements resolve by job number to a declared `CreatureType` and a walk animation (0 unmapped, 0 unresolved); `c1_03`'s 21 Indian soldiers, spearmen and archers draw from `Base_Charakter_2_packed`, whose records start at bob 2800 (BMD header offset 4), and are drawn like everyone else. A `SetCreature` id is the `MasterJob` job number its `CreatureType` declares, animals included (`180` is `rabbit`); the earlier `100 + index` reading matched only because the animal block is declared in an order close to its job numbers (see `CULTURES_MISSION_FORMAT.md`). `--check` prints these counts. Houses and creatures are drawn with the same packed/shadow sprite rules as landscape placements, inside the shared depth order. No original settlement capture exists, so sprite selection, shadow frame and creature facing are inspected, not compared. |
 | Terrain projection, transitions, landscape, elevation | `data_m/c1_01.map` (campaign 1, mission 01) against an original in-game screenshot | **Pass for composition and colour.** The settlement, coastline, water, dirt paths, cliffs, landscape placements and scripts line up with the original capture; local terrain windows agree in mean RGB (grass 98,86,43 vs 86,83,30; stone 81,81,29 vs 88,89,32; water 100,92,49 vs 99,95,53). The per-pixel differences near 40 were measured at the old 19/34 starting projection, before the engine switched to the original's in-game projection 14/32/1.2; at 14/32 the ship and houses match the capture at one offset (see below and `CULTURES_HOUSE_FORMAT.md`, "The original's grid"). The original shows authored mud/rock boundary strips and no uncovered cell margins, which resolves the earlier margin-wedge question: the dark strips in our render are the same authored transition art. Deterministic counters for the default view: `transitions drawn/matched=266/1129, unmatched=12336, ambiguous=65, unsupported=0` (measured at the old 19/34 projection; the counters are view-scoped now that terrain is culled, so they change with the projection). |
 | List, palette-button and board content | `Beginner Scenarios`, campaign `Select Mission` | **Superseded by the campaign-menu pass below.** That entry described the engine before the singleplayer campaign menu pass. The Beginner Scenarios rows (installed `(for beginners)` texts in reference order), their highlight and the listbox scrollbar now render, and the campaign board paints a declared segment; the parchment map thumbnail, the runtime campaign marker and the campaign briefing caption remain runtime map/campaign data. See `In-scope screen checklist` for the measured state. |
 | Shadows | packed 8-bit and 32-bit paths | **Partial.** Encoding-2 RGB halving matches the demonstrated 32-bit path; the 8-bit shadow CDF table is implemented for the remapping path but has no side-by-side capture. |
@@ -154,6 +154,26 @@ Current counters for this mission: 14 scripted houses (0 unresolved),
 
 Current capture: `test-tmp/campaign-c1-01-mission-view.png`
 (`--map-center` derived from `StartPos`, zoom 1.0).
+
+### House employee signs
+
+Each settler working in a house as a worker or carrier is shown by a small
+post with a shield in front of the house, drawn in his player colour
+(`house_signs.odin`; house draw 0x418aa3, signs from 0x418d1d). The art is the
+landscape elements `sign01`-`sign03` (bobs 1-3 of `house_signs_packed`), with
+their own `sign_Player01` remap replaced by `sign_playerNN` for the worker's
+`PlayerColor` NN (0x42b74f). A carrier (job 17 or 60) shows the round shield, a
+soldier (MasterType 128) the octagonal one, everyone else a heart on a plank.
+The house type's `SignOffset dx dy` places them at
+`(32·dx + 16·(dy odd), 14·dy)` from the house's draw origin, and several
+shields stack upward 25 px apart. Students, visitors, homes and empty houses
+show none. At the start of Ragnarok – The Last Stand (`f_001`) the 16 scripted
+workers give 12 hearts and 4 round shields (HQ, stock tent, both stock
+houses), the same houses as the original's screenshot 74
+(`test-tmp/game-last-stand-base.png`). In Ice Age (`f_009`) the human's colour
+5 gives the installed `sign_player05` table, a dark red-brown rather than the
+people's violet. The animated family banners a dwelling without workers shows
+(`signresident01`-`03`) are not modelled.
 
 ## Terrain investigation log (campaign 1, mission 01)
 
@@ -627,7 +647,7 @@ Recorded on Windows (host) and Linux (WSL, `odin build` + `--check`):
 | `odin test src/cultures` | 98 tests pass |
 | optimised build | succeeds (Windows and Linux) |
 | `--check` | exits 0; GUI 36 screens/565 controls/25 layouts/60 sprite parts/208 palette references; maps 51 supported, 8 unsupported, 0 corrupt; missions 29 scripts, 0 unresolved houses/creatures |
-| `--smoke-test map` | exits 0; transitions drawn/matched 260/2890, unmatched 74171, ambiguous 159, unsupported 0 |
+| `--smoke-test map` | exits 0; transitions drawn/matched 490/561, unmatched 3598, ambiguous 38, unsupported 0 (re-measured when transition lookups became limited to visible triangle sides; the counters are view-scoped) |
 | `--smoke-test sprites` | exits 0 |
 | `--smoke-test gui` | exits 0; all 36 screens report `unresolved=0` |
 | missing `--game` | exits 2 |

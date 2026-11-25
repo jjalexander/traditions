@@ -36,16 +36,12 @@ animation_library_name_equal :: proc(entry_name, reference: string) -> bool {
 
 // animation_frames_available reports whether every frame an animation declares exists in its
 // installed library. Declarations that point past their library mean this installation does not
-// ship that art (the Indianer variants reference frame 7144 of a 5452-sprite library).
+// ship that art. A library's records start at its header's first bob: Base_Charakter_2_packed
+// starts at 2800, so the Indianer variants' frame 7144 is its record 4344.
 animation_frames_available :: proc(archive: ^Archive, cache: ^[dynamic]Named_Bmd, animation: ^Animation) -> bool {
 	index, found, error := find_animation_library(archive, cache, animation.bob_library)
 	if error != .None || !found { return false }
-	sprites := len(cache[index].library.sprites)
-	last := animation.bob_offset
-	for bob in animation.bobs {
-		if animation.bob_offset + bob > last { last = animation.bob_offset + bob }
-	}
-	return sprites > 0 && last < sprites
+	return animation_bobs_in_library(animation, &cache[index].library)
 }
 
 // mission_walk_art_available validates a creature's stand animation and every direction its
@@ -662,8 +658,8 @@ check_mission_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stat
 					unresolved += 1
 					continue
 				}
-				// Declared frames must exist in the installed libraries; the Indianer variants
-				// point past theirs, so this installation cannot draw them.
+				// Declared frames must exist in the installed libraries (first_bob ..<
+				// first_bob + records); walk art outside them cannot be drawn.
 				if !mission_walk_art_available(&animations, &walks, &visuals, &libraries, creature_type.walk_type) {
 					unsupported += 1
 					already_reported := false

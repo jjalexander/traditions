@@ -158,6 +158,55 @@ terrain_directed_matching_rejects_identity_and_duplicate_declarations :: proc(t:
 	testing.expect_value(t, status, Terrain_Transition_Status.Ambiguous)
 }
 
+// The lookup table must give match_terrain_transition's answer for every ordered pair,
+// including the identity, ambiguous, unsupported and main-group cases.
+expect_lookup_matches_scan :: proc(t: ^testing.T, terrain: ^Terrain_Definitions) {
+	lookup := build_terrain_transition_lookup(terrain)
+	defer destroy_terrain_transition_lookup(&lookup)
+	for &a, i in terrain.patterns {
+		for &b, j in terrain.patterns {
+			scan_index, scan_status := match_terrain_transition(terrain, &a, &b)
+			fast_index, fast_status := lookup_terrain_transition(terrain, &lookup, i, j)
+			testing.expect_value(t, fast_status, scan_status)
+			if scan_status == .Matched { testing.expect_value(t, fast_index, scan_index) }
+		}
+	}
+}
+
+@(test)
+terrain_transition_lookup_agrees_with_the_scan :: proc(t: ^testing.T) {
+	lines := make_terrain_fixture()
+	defer delete(lines)
+	append(&lines,
+		// A pattern reached only through its MainGroup, and a second grass->water rule
+		// that makes Meadow->Water ambiguous once it is added below.
+		Cif_Line{kind = 1, text = "PatternDef"},
+		Cif_Line{kind = 2, text = "Id 2"},
+		Cif_Line{kind = 2, text = "SetId 1"},
+		Cif_Line{kind = 2, text = "Name Swamp"},
+		Cif_Line{kind = 2, text = "Group swamp"},
+		Cif_Line{kind = 2, text = "MainGroup water"},
+		Cif_Line{kind = 2, text = "APixelCoords 96 0 143 0 96 47"},
+		Cif_Line{kind = 2, text = "BPixelCoords 96 47 143 0 143 47"},
+		Cif_Line{kind = 2, text = "MapColor 0"},
+		Cif_Line{kind = 1, text = "Transition"},
+		Cif_Line{kind = 2, text = "SrcGroup water"},
+		Cif_Line{kind = 2, text = "DestGroup grass"},
+		Cif_Line{kind = 2, text = "Type 1"},
+		Cif_Line{kind = 2, text = "Name Empty"},
+	)
+	terrain, error := parse_terrain_test_lines(lines[:])
+	defer destroy_terrain(&terrain)
+	testing.expect_value(t, error, Terrain_Error.None)
+	expect_lookup_matches_scan(t, &terrain)
+	append(&terrain.transitions, terrain.transitions[0])
+	expect_lookup_matches_scan(t, &terrain)
+	// More than 64 transitions spill the masks into a second word.
+	filler := Terrain_Transition{source_group = "none", destination_group = "none", name = "Blend"}
+	for _ in 0 ..< 70 { inject_at(&terrain.transitions, 0, filler) }
+	expect_lookup_matches_scan(t, &terrain)
+}
+
 @(test)
 terrain_empty_fans_are_matched_noops_and_unsupported_types_stay_visible :: proc(t: ^testing.T) {
 	lines := make_terrain_fixture()

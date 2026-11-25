@@ -611,9 +611,10 @@ viewer_pick :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_h
 
 // viewer_centre_on_settler scrolls the main view so the settler's point, 16
 // pixels above his feet, is in the middle of what the window shows (0x44ce24).
+// It takes the point he is drawn at, so a followed walker stays put on screen.
 viewer_centre_on_settler :: proc(viewer: ^Viewer, draw_index: int) {
 	if draw_index < 0 || draw_index >= len(viewer.map_view.mission_creature_draws) { return }
-	world_x, world_y := creature_world_position(&viewer.map_view, viewer.map_view.mission_creature_draws[draw_index])
+	world_x, world_y := creature_draw_position(&viewer.map_view, draw_index)
 	viewer_centre_on_world(viewer, world_x, world_y - 16)
 }
 
@@ -768,8 +769,11 @@ draw_ingame_line :: proc(gui: ^Ingame_Gui, origin: rl.Vector2, scale: i32, lines
 }
 
 // prepare_settler_gui renders the selected settler's live view into its small
-// target, outside any other target. The view is the world at 1:1 around him,
-// his feet a little below the middle.
+// target, outside any other target. The view is the world at half scale around
+// him, his draw point 8 px below the middle, so his heart stays inside it: the
+// original's live view shows him and his heart at half size, the heart's
+// top-left at about (22, 14) in a man's 52x66 view (measured from five
+// screenshots, not traced in code).
 prepare_settler_gui :: proc(viewer: ^Viewer, time: f64) {
 	jobs := &viewer.jobs
 	selected := viewer_selected_settler(viewer)
@@ -783,27 +787,31 @@ prepare_settler_gui :: proc(viewer: ^Viewer, time: f64) {
 		jobs.mini_view = rl.LoadRenderTexture(width, height)
 		rl.SetTextureFilter(jobs.mini_view.texture, .POINT)
 	}
-	world_x, world_y := creature_world_position(&viewer.map_view, viewer.map_view.mission_creature_draws[draw_index])
+	world_x, world_y := creature_draw_position(&viewer.map_view, draw_index)
+	// Sprites and the heart are point-filtered, so the half scale drops every
+	// other pixel rather than blurring.
+	zoom :: 0.5
 	camera := Map_Camera{
-		x    = f32(width) / 2 - world_x,
-		y    = f32(height) / 2 + 18 - world_y - MAP_VIEW_OFFSET_Y,
-		zoom = 1,
+		x    = f32(width) / 2 - world_x * zoom,
+		y    = f32(height) / 2 + 8 - world_y * zoom - MAP_VIEW_OFFSET_Y,
+		zoom = zoom,
 	}
 	// The live view culls to its own small target and draws from its own list of
 	// visible objects, rebuilt each time (it is a handful), so the main view's
 	// cached list survives.
 	view := &viewer.map_view
-	main_draws, main_camera, main_valid := view.visible_draws, view.visible_camera, view.visible_valid
+	main_draws, main_camera, main_valid, main_cull := view.visible_draws, view.visible_camera, view.visible_valid, view.visible_cull
 	view.visible_draws, view.visible_valid = jobs.mini_draws, false
-	map_cull_extent = {f32(width), f32(height)}
+	saved_cull := map_cull_rect
+	map_cull_rect = {0, 0, f32(width), f32(height)}
 	rl.BeginTextureMode(jobs.mini_view)
 	rl.ClearBackground(rl.BLACK)
 	draw_map_terrain(view, &viewer.assets, &camera)
 	draw_map_world(view, &viewer.assets, &camera, time)
 	rl.EndTextureMode()
-	map_cull_extent = {}
+	map_cull_rect = saved_cull
 	jobs.mini_draws = view.visible_draws
-	view.visible_draws, view.visible_camera, view.visible_valid = main_draws, main_camera, main_valid
+	view.visible_draws, view.visible_camera, view.visible_valid, view.visible_cull = main_draws, main_camera, main_valid, main_cull
 }
 
 draw_settler_window :: proc(viewer: ^Viewer, settler: int, screen_width, screen_height: i32) {
@@ -832,8 +840,8 @@ draw_settler_window :: proc(viewer: ^Viewer, settler: int, screen_width, screen_
 	}
 
 	// Heart (life is not modelled: full), name and trade or type.
-	player := entry.player < 10 ? entry.player : 0
-	draw_ingame_sprite(gui, assets, 256, origin, 101, 35, scale, fmt.tprintf("sign_player%02d", player))
+	colour := player_colour(viewer.map_view.player_colors, entry.player)
+	draw_ingame_sprite(gui, assets, 256, origin, 101, 35, scale, fmt.tprintf("sign_player%02d", colour))
 	name, named := job_settler_name(jobs, settler)
 	if !named {
 		switch class {

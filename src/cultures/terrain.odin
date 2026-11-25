@@ -1,5 +1,7 @@
 package cultures
 
+import "core:math/bits"
+
 Terrain_Error :: enum {
 	None,
 	Invalid_Definition,
@@ -415,6 +417,80 @@ match_terrain_transition :: proc(terrain: ^Terrain_Definitions, source, destinat
 	if matches != 1 { return -1, .Ambiguous }
 	if unsupported { return -1, .Unsupported }
 	return definition_index, .Matched
+}
+
+// Terrain_Transition_Lookup answers match_terrain_transition for two pattern indices
+// without scanning the Transition list. Each pattern carries one bit per Transition whose
+// SrcGroup (and one per Transition whose DestGroup) names its Group or MainGroup, so the
+// transitions that match a pair are the bits both masks share. The terrain pass asks six
+// times per visible cell; the scan of 96 transitions with four name compares each was
+// most of a frame's cost when zoomed out.
+Terrain_Transition_Lookup :: struct {
+	words: int,
+	source_masks: []u64,      // pattern index * words
+	destination_masks: []u64, // pattern index * words
+	definition: []int,        // per Transition: TransitionDef index, -1 when none has its name
+	unsupported: []bool,      // per Transition: Type != 0
+}
+
+build_terrain_transition_lookup :: proc(terrain: ^Terrain_Definitions, allocator := context.allocator) -> Terrain_Transition_Lookup {
+	lookup: Terrain_Transition_Lookup
+	transitions := len(terrain.transitions)
+	lookup.words = max(1, (transitions + 63) / 64)
+	lookup.source_masks = make([]u64, len(terrain.patterns) * lookup.words, allocator)
+	lookup.destination_masks = make([]u64, len(terrain.patterns) * lookup.words, allocator)
+	lookup.definition = make([]int, transitions, allocator)
+	lookup.unsupported = make([]bool, transitions, allocator)
+	for &transition, t in terrain.transitions {
+		lookup.unsupported[t] = transition.type != 0
+		// The first TransitionDef with the name, as in match_terrain_transition.
+		lookup.definition[t] = -1
+		for definition, i in terrain.transition_definitions {
+			if entry_name_equal(definition.name, transition.name) { lookup.definition[t] = i; break }
+		}
+		bit := u64(1) << uint(t % 64)
+		for &pattern, p in terrain.patterns {
+			word := p * lookup.words + t / 64
+			if entry_name_equal(pattern.group, transition.source_group) || entry_name_equal(pattern.main_group, transition.source_group) {
+				lookup.source_masks[word] |= bit
+			}
+			if entry_name_equal(pattern.group, transition.destination_group) || entry_name_equal(pattern.main_group, transition.destination_group) {
+				lookup.destination_masks[word] |= bit
+			}
+		}
+	}
+	return lookup
+}
+
+destroy_terrain_transition_lookup :: proc(lookup: ^Terrain_Transition_Lookup) {
+	delete(lookup.source_masks)
+	delete(lookup.destination_masks)
+	delete(lookup.definition)
+	delete(lookup.unsupported)
+	lookup^ = {}
+}
+
+// lookup_terrain_transition is match_terrain_transition by pattern index. A lookup that
+// was never built (words == 0) answers Unmatched for every pair.
+lookup_terrain_transition :: proc(terrain: ^Terrain_Definitions, lookup: ^Terrain_Transition_Lookup, source, destination: int) -> (definition_index: int, status: Terrain_Transition_Status) {
+	if source < 0 || destination < 0 || source >= len(terrain.patterns) || destination >= len(terrain.patterns) ||
+	   (source + 1) * lookup.words > len(lookup.source_masks) || (destination + 1) * lookup.words > len(lookup.destination_masks) {
+		return -1, .Unmatched
+	}
+	a, b := &terrain.patterns[source], &terrain.patterns[destination]
+	if a.set_id == b.set_id && a.id == b.id { return -1, .Unmatched }
+	matches := 0
+	found := -1
+	for w in 0 ..< lookup.words {
+		shared := lookup.source_masks[source * lookup.words + w] & lookup.destination_masks[destination * lookup.words + w]
+		if shared == 0 { continue }
+		matches += int(bits.count_ones(shared))
+		if found < 0 { found = w * 64 + int(bits.count_trailing_zeros(shared)) }
+	}
+	if matches == 0 { return -1, .Unmatched }
+	if matches != 1 { return -1, .Ambiguous }
+	if lookup.unsupported[found] { return -1, .Unsupported }
+	return lookup.definition[found], .Matched
 }
 
 Terrain_Transition_Resolution :: struct {

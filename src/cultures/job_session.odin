@@ -39,6 +39,9 @@ Job_Settler :: struct {
 	// The place he takes there: a worker or carrier works, a student studies, a
 	// visitor (a scripted assignment his job does not fit) only stays.
 	slot:      Workplace_Slot,
+	// Which of the house's places he holds: the first free one when he arrived
+	// (0x41873e), so the house's signs keep the order people came in.
+	place:     int,
 	// SetCreatureName <x> <y> <id> names the person by a row of the mission's
 	// text file.
 	name_text: int,
@@ -56,7 +59,12 @@ Job_Workplace :: struct {
 	x, y:     int,
 	workers:  int,
 	carriers: int,
+	// The original's house holds twelve places (house+0x1c); taken marks the
+	// ones in use by workers, carriers and students.
+	taken:    [JOB_WORKPLACE_PLACES]bool,
 }
+
+JOB_WORKPLACE_PLACES :: 12
 
 Job_Setup_Report :: struct {
 	settlers:          int,
@@ -127,7 +135,7 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 		if creature.player < 0 || creature.player >= MAX_JOB_PLAYERS { continue }
 		job_type, known := job_type_for(&session.book, creature.creature_type)
 		if !known || job_type.flags & MASTER_TYPE_HUMAN == 0 { continue }
-		settler := Job_Settler{source = source, player = creature.player, x = creature.x, y = creature.y, workplace = -1}
+		settler := Job_Settler{source = source, player = creature.player, x = creature.x, y = creature.y, workplace = -1, place = JOB_WORKPLACE_PLACES}
 		settler.jobs.job = creature.creature_type
 		if job_is_master(&session.book, creature.creature_type) {
 			grant_certificate(&session.tribes[creature.player], &settler.jobs, creature.creature_type)
@@ -268,9 +276,14 @@ occupy_workplace :: proc(session: ^Job_Session, settler: ^Job_Settler, workplace
 	place := &session.workplaces[workplace]
 	settler.workplace = workplace
 	settler.slot = slot
+	settler.place = JOB_WORKPLACE_PLACES
 	#partial switch slot {
 	case .Worker, .Student: place.workers += 1
 	case .Carrier: place.carriers += 1
+	}
+	if slot == .Visitor { return }
+	for &taken, i in place.taken {
+		if !taken { taken, settler.place = true, i; break }
 	}
 }
 
@@ -282,7 +295,9 @@ release_workplace :: proc(session: ^Job_Session, settler: ^Job_Settler) {
 		case .Worker, .Student: place.workers -= 1
 		case .Carrier: place.carriers -= 1
 		}
+		if settler.place >= 0 && settler.place < JOB_WORKPLACE_PLACES { place.taken[settler.place] = false }
 	}
+	settler.place = JOB_WORKPLACE_PLACES
 	settler.workplace = -1
 	settler.slot = .None
 	settler.jobs.studying = false

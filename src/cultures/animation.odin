@@ -278,14 +278,26 @@ selected_animation_frames :: proc(bobs: []int, offset: int, allocator := context
 	return frames
 }
 
+// animation_bobs_in_library reports whether every bob an animation declares lies
+// inside the library's records, first_bob ..< first_bob + records (0x484760).
+animation_bobs_in_library :: proc(animation: ^Animation, library: ^Bmd_File) -> bool {
+	if library == nil || len(library.sprites) == 0 { return false }
+	for bob in animation.bobs {
+		if !bmd_bob_in_range(library, animation.bob_offset + bob) { return false }
+	}
+	return true
+}
+
 validate_animation :: proc(animation: ^Animation, packed: ^Bmd_File, shadow: ^Bmd_File) -> Animation_Reference {
 	for bob, frame in animation.bobs {
-		packed_index := animation.bob_offset + bob
+		// Library records start at the header's first bob (0x484760).
+		packed_index := animation.bob_offset + bob - int(packed.first_bob)
 		if packed_index < 0 || packed_index >= len(packed.sprites) {
 			return Animation_Reference{error = .Packed_Out_Of_Bounds, frame = frame}
 		}
 		if animation.shadow_bob_library != "" && shadow != nil {
-			shadow_index := animation.shadow_bob_offset + bob
+			// The original's shadow frame is BobOffset + Bob + ShadowBobOffset (0x414ce1).
+			shadow_index := animation.bob_offset + bob + animation.shadow_bob_offset - int(shadow.first_bob)
 			if shadow_index < 0 || shadow_index >= len(shadow.sprites) {
 				return Animation_Reference{error = .Shadow_Out_Of_Bounds, frame = frame}
 			}

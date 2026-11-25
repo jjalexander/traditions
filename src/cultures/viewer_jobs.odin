@@ -60,7 +60,6 @@ JOB_PANEL_EDGE :: rl.Color{120, 104, 64, 255}
 JOB_TEXT :: rl.Color{236, 232, 220, 255}
 JOB_TEXT_DIM :: rl.Color{130, 130, 124, 255}
 JOB_TEXT_GOLD :: rl.Color{240, 200, 90, 255}
-JOB_WORKPLACE_RING :: rl.Color{240, 200, 90, 235}
 
 // job_text formats into a caller buffer and NUL-terminates it, so drawing needs
 // no allocation.
@@ -93,6 +92,8 @@ begin_viewer_jobs :: proc(viewer: ^Viewer) {
 		return
 	}
 	jobs.active = true
+	// The scripted workers' signs show from the mission's first frame.
+	rebuild_house_signs(view, &jobs.session)
 	clear(&jobs.shown_jobs)
 	for settler in jobs.session.settlers { append(&jobs.shown_jobs, settler.jobs.job) }
 	if !jobs.has_creature_names {
@@ -130,6 +131,8 @@ close_job_windows :: proc(jobs: ^Job_View) {
 end_viewer_jobs :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
 	if jobs.active { destroy_job_session(&jobs.session) }
+	// The signs name the session's settlers.
+	clear(&viewer.map_view.house_signs)
 	if jobs.has_texts { destroy_mission_texts(&jobs.texts) }
 	jobs.active = false
 	jobs.has_texts = false
@@ -223,6 +226,9 @@ viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 		draw.frame = entry.bob_offset + entry.bobs[0]
 		draw.remap = creature_type.remap_name
 		draw.walk_type = creature_type.walk_type
+		// A new type recomputes only the job hat (0x45a8fb -> 0x45c09d): head and cap
+		// stay as rolled at creation.
+		draw.job_hat = job_hat_overlay(creature_type.master_type, creature_type.master_job, map_player_overlay_ranges(view, settler.player))
 	}
 }
 
@@ -339,12 +345,34 @@ job_keys_from_raylib :: proc() -> Job_Keys {
 	return keys
 }
 
-// viewer_jobs_frame advances the session by the frame time and reads the job keys.
-viewer_jobs_frame :: proc(viewer: ^Viewer, delta: f32) {
-	viewer_jobs_step(viewer, delta, job_keys_from_raylib())
+// viewer_jobs_frame reads the job keys once per drawn frame; the session itself
+// advances in viewer_jobs_sim_step.
+viewer_jobs_frame :: proc(viewer: ^Viewer) {
+	viewer_jobs_step(viewer, job_keys_from_raylib())
 }
 
-viewer_jobs_step :: proc(viewer: ^Viewer, delta: f32, keys: Job_Keys) {
+// viewer_jobs_sim_step advances the session by one simulation step and announces
+// what player 0's settlers learnt in it. Each update replaces the event list, so
+// the announcement belongs to the step. Signs and looks follow at once: a walk
+// order given after a certificate takes the new walk style.
+viewer_jobs_sim_step :: proc(viewer: ^Viewer) {
+	jobs := &viewer.jobs
+	if !jobs.active { return }
+	job_session_update(&jobs.session, f32(SIM_STEP))
+	announce_job_events(jobs)
+	rebuild_house_signs(&viewer.map_view, &jobs.session)
+	viewer_sync_settler_looks(viewer)
+}
+
+// viewer_jobs_follow keeps a followed settler in the middle of the view. It runs
+// once the frame's steps are done, at the point he is drawn.
+viewer_jobs_follow :: proc(viewer: ^Viewer) {
+	jobs := &viewer.jobs
+	if viewer.mode != .Game || !jobs.active || viewer.loading || jobs.chart || !jobs.follow { return }
+	viewer_centre_on_settler(viewer, viewer.selected_creature)
+}
+
+viewer_jobs_step :: proc(viewer: ^Viewer, keys: Job_Keys) {
 	jobs := &viewer.jobs
 	if viewer.mode != .Game || !jobs.active || viewer.loading {
 		jobs.chart = false
@@ -352,8 +380,9 @@ viewer_jobs_step :: proc(viewer: ^Viewer, delta: f32, keys: Job_Keys) {
 		return
 	}
 	session := &jobs.session
-	job_session_update(session, delta)
-	announce_job_events(jobs)
+	// Assignments and trades change on clicks and as the session runs; the sign
+	// list is a cheap walk over the settlers, so it follows them every frame.
+	rebuild_house_signs(&viewer.map_view, session)
 	defer viewer_sync_settler_looks(viewer)
 	if keys.chart { jobs.chart = !jobs.chart }
 	// The chart covers the windows, so nothing behind it takes orders.
@@ -364,7 +393,6 @@ viewer_jobs_step :: proc(viewer: ^Viewer, delta: f32, keys: Job_Keys) {
 	if jobs.ring.open && jobs.ring.settler != selected { jobs.ring.open = false }
 	if jobs.picking != .None && jobs.picking_settler != selected { jobs.picking = .None }
 	if jobs.follow && jobs.follow_settler != selected { jobs.follow = false }
-	if jobs.follow { viewer_centre_on_settler(viewer, viewer.selected_creature) }
 	local := selected >= 0 && session.settlers[selected].player == LOCAL_PLAYER
 	if !local || !job_gui_ready(viewer) { return }
 	job := session.settlers[selected].jobs.job
@@ -402,23 +430,6 @@ viewer_jobs_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width
 	// Windows that cannot be drawn take no input.
 	if !job_gui_ready(viewer) { return false }
 	return settler_gui_pointer(viewer, pointer, screen_width, screen_height)
-}
-
-// draw_job_markers rings the selected settler's workplace inside the mission
-// layer. It is drawn after the world, so the house does not cover its own ring.
-draw_job_markers :: proc(viewer: ^Viewer) {
-	jobs := &viewer.jobs
-	selected := viewer_selected_settler(viewer)
-	if selected < 0 { return }
-	workplace := jobs.session.settlers[selected].workplace
-	if workplace < 0 { return }
-	place := &jobs.session.workplaces[workplace]
-	centre := map_screen_point(map_cell_world(&viewer.map_view, place.x, place.y), &viewer.camera)
-	zoom := viewer.camera.zoom
-	radius_x := f32(TERRAIN_HALF_WIDTH) * 1.6 * zoom
-	radius_y := f32(TERRAIN_HALF_HEIGHT) * 1.0 * zoom
-	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x, radius_y, SELECTION_RING_SHADOW)
-	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x - zoom, radius_y - zoom * 0.5, JOB_WORKPLACE_RING)
 }
 
 // JOB_CHART_FOOT is the strip below the chart's rows: its frame and a notice.
@@ -551,7 +562,7 @@ smoke_tutorial_jobs :: proc(viewer: ^Viewer) -> bool {
 	// and he goes straight on to choosing a workplace, as for most trades.
 	mouse := rl.Vector2{f32(width) / 3, f32(height) / 4}
 	_ = viewer_game_pointer(viewer, Game_Pointer{position = mouse}, width, height)
-	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	viewer_jobs_step(viewer, Job_Keys{trade = true})
 	opened := jobs.trade.open && jobs.trade.kind == .Change_Trade && jobs.trade.origin == trade_window_place(mouse, width, height, scale)
 	options := len(jobs.options)
 	huntsman := -1
@@ -571,7 +582,7 @@ smoke_tutorial_jobs :: proc(viewer: ^Viewer) -> bool {
 	// Re-choosing his current trade leaves it, and the notice, as they were.
 	notice_before := jobs.notice
 	notice_length := jobs.notice_length
-	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	viewer_jobs_step(viewer, Job_Keys{trade = true})
 	current := -1
 	for option, i in jobs.options { if option.current { current = i } }
 	_, current_clicked := smoke_click_trade_row(viewer, current, width, height)
@@ -581,8 +592,8 @@ smoke_tutorial_jobs :: proc(viewer: ^Viewer) -> bool {
 	// The chart takes Escape first and blocks the job keys and walk orders while it
 	// is open; Sven, player 0's settler, takes a walk order before it opens.
 	walks_before := viewer_takes_walk_order(viewer)
-	viewer_jobs_step(viewer, 0, Job_Keys{chart = true})
-	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	viewer_jobs_step(viewer, Job_Keys{chart = true})
+	viewer_jobs_step(viewer, Job_Keys{trade = true})
 	chart_blocks := walks_before && jobs.chart && !jobs.trade.open && !viewer_takes_walk_order(viewer)
 	escaped := viewer_jobs_take_escape(viewer) && !jobs.chart && !viewer_jobs_take_escape(viewer)
 	// Every trade of the data's tree, trainee and master, has its row in the
@@ -696,7 +707,7 @@ smoke_beginner_jobs :: proc(viewer: ^Viewer) -> bool {
 	released := detach >= 0 && entry.workplace < 0 && !jobs.ring.open
 
 	// E waits for a workplace; a click on his woodcutter's tent sends him back.
-	viewer_jobs_step(viewer, 0, Job_Keys{workplace = true})
+	viewer_jobs_step(viewer, Job_Keys{workplace = true})
 	picks := jobs.picking == .Workplace
 	camera := viewer.camera
 	place := &session.workplaces[had]
@@ -712,7 +723,7 @@ smoke_beginner_jobs :: proc(viewer: ^Viewer) -> bool {
 	// B opens Change Trade on his current trade; choosing it keeps his workplace
 	// and starts no workplace picking, which a real change of trade would.
 	_ = viewer_game_pointer(viewer, Game_Pointer{position = rl.Vector2{f32(width) / 3, f32(height) / 4}}, width, height)
-	viewer_jobs_step(viewer, 0, Job_Keys{trade = true})
+	viewer_jobs_step(viewer, Job_Keys{trade = true})
 	current := -1
 	for option, i in jobs.options { if option.current { current = i } }
 	_, clicked := smoke_click_trade_row(viewer, current, width, height)
@@ -757,12 +768,11 @@ smoke_capture_jobs :: proc(viewer: ^Viewer, path: string, width, height: i32, me
 		if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
 		viewer.game_layer = rl.LoadRenderTexture(i32(view_width), i32(view_height))
 	}
+	prepare_selection_heart(viewer, 0)
 	rl.BeginTextureMode(viewer.game_layer)
 	rl.ClearBackground(rl.Color{12, 16, 18, 255})
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
-	draw_mission_selection(viewer)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
-	draw_job_markers(viewer)
 	rlgl.DrawRenderBatchActive()
 	rl.EndTextureMode()
 	prepare_viewer_jobs(viewer, 0)

@@ -84,6 +84,10 @@ Tribe :: struct {
 	// The x_random_remaps.cif group stem its people's colours end with; empty
 	// for the Vikings, who keep the base colours.
 	color_replacement:   string,
+	// `OverlayRange <category> <min> <max>`: the head and cap overlays a person
+	// may wear (person_overlays.odin). Unset categories are {255, 255}, none
+	// (0x407e9f); the original keeps them at tribe +0x2b0.
+	overlay_ranges:      [OVERLAY_CATEGORIES]Overlay_Range,
 }
 
 Tribe_Set :: struct {
@@ -342,6 +346,7 @@ parse_tribes :: proc(data: []u8, allocator := context.allocator) -> (Tribe_Set, 
 			house_unlocks       = make([dynamic]Job_House_Unlock, allocator),
 			house_prerequisites = make([dynamic]House_Prerequisite, allocator),
 		}
+		for &range_ in tribe.overlay_ranges { range_ = OVERLAY_RANGE_NONE }
 		appended := false
 		defer if !appended { destroy_tribe(&tribe) }
 		id, id_ok := definition_required_int(&section, "TribeId")
@@ -380,6 +385,17 @@ parse_tribes :: proc(data: []u8, allocator := context.allocator) -> (Tribe_Set, 
 			case "ColorReplacement":
 				ok = len(field.args) == 1 && field.args[0] != "" && tribe.color_replacement == ""
 				if ok { tribe.color_replacement = field.args[0] }
+			case "OverlayRange":
+				// A later line for the same category replaces the earlier one (0x408129).
+				ok = len(field.args) == 3
+				values: [3]int
+				for i in 0 ..< 3 {
+					if !ok { break }
+					values[i], ok = definition_integer(field.args[i])
+				}
+				ok = ok && values[0] >= 0 && values[0] < OVERLAY_CATEGORIES &&
+				     values[1] >= 0 && values[1] <= 255 && values[2] >= 0 && values[2] <= 255
+				if ok { tribe.overlay_ranges[values[0]] = Overlay_Range{u8(values[1]), u8(values[2])} }
 			case:
 				set.unmodelled_fields += 1
 			}

@@ -152,15 +152,16 @@ animation_reads_fragmented_frames_events_and_directions :: proc(t: ^testing.T) {
 		testing.expect_value(t, animation.end_direction, 5)
 		packed_frames := selected_animation_frames(animation.bobs[:], animation.bob_offset)
 		defer delete(packed_frames)
-		shadow_frames := selected_animation_frames(animation.bobs[:], animation.shadow_bob_offset)
+		// The shadow frame is BobOffset + Bob + ShadowBobOffset (0x414ce1).
+		shadow_frames := selected_animation_frames(animation.bobs[:], animation.bob_offset + animation.shadow_bob_offset)
 		defer delete(shadow_frames)
 		expected_packed := [3]int{2, 3, 4}
 		for expected, i in expected_packed { testing.expect_value(t, packed_frames[i], expected) }
-		expected_shadow := [3]int{4, 5, 6}
+		expected_shadow := [3]int{6, 7, 8}
 		for expected, i in expected_shadow { testing.expect_value(t, shadow_frames[i], expected) }
 
 		packed, packed_data := make_empty_bmd(5)
-		shadow, shadow_data := make_empty_bmd(7)
+		shadow, shadow_data := make_empty_bmd(9)
 		defer destroy_bmd(&packed)
 		defer destroy_bmd(&shadow)
 		defer delete(packed_data)

@@ -140,12 +140,35 @@ bmd_masked_shadow_alpha :: proc(sprite: ^Sprite, source: u8) -> (alpha: u8, mask
 }
 
 Bmd_File :: struct {
-	version:                           u32,
-	compressed_size:                   u32,
-	row_count:                         u32,
-	unknown_4, unknown_24, unknown_28: u32,
-	row_entries:                       []u32,
-	sprites:                           [dynamic]Sprite,
+	version:                u32,
+	compressed_size:        u32,
+	row_count:              u32,
+	// Header offset 4: the bob number of the first record. The original subtracts
+	// it before every lookup (0x484760, 0x487af0); only base_charakter_2_packed
+	// has a nonzero one (2800).
+	first_bob:              u32,
+	unknown_24, unknown_28: u32,
+	row_entries:            []u32,
+	sprites:                [dynamic]Sprite,
+}
+
+// bmd_bob resolves an animation bob to its record. As in the original (0x484760,
+// 0x487af0), a bob outside the library or an encoding-0 placeholder is no sprite.
+bmd_bob :: proc(library: ^Bmd_File, bob: int) -> (^Sprite, bool) {
+	if library == nil { return nil, false }
+	index := bob - int(library.first_bob)
+	if index < 0 || index >= len(library.sprites) { return nil, false }
+	sprite := &library.sprites[index]
+	if sprite.encoding == 0 || sprite.width <= 0 || sprite.height <= 0 { return nil, false }
+	return sprite, true
+}
+
+// bmd_bob_in_range reports whether a bob falls inside the library's records,
+// whatever the record holds.
+bmd_bob_in_range :: proc(library: ^Bmd_File, bob: int) -> bool {
+	if library == nil { return false }
+	index := bob - int(library.first_bob)
+	return index >= 0 && index < len(library.sprites)
 }
 
 read_bitmap_record :: proc(data: []u8, at: int) -> Bitmap_Record {
@@ -275,7 +298,7 @@ parse_bmd :: proc(data: []u8, allocator := context.allocator) -> (Bmd_File, Grap
 		return library, .Too_Short
 	}
 	library.version = read_u32(data, 0)
-	library.unknown_4 = read_u32(data, 4)
+	library.first_bob = read_u32(data, 4)
 	count := read_u32(data, 8)
 	library.compressed_size = read_u32(data, 12)
 	library.row_count = read_u32(data, 16)

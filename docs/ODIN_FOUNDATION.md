@@ -116,8 +116,23 @@ files: it stays inside their installation, is never committed, and can be delete
 any time.
 
 The window runs without VSync and without a frame-rate cap (`SetTargetFPS(0)`), so the
-frame-rate HUD shows the real render cost; the loop is elapsed-time based, so running
-faster than the display does not change animation or input behaviour.
+frame-rate HUD shows the real render cost. Game time is separate from the render rate
+(`sim_clock.odin`): the mission advances in fixed steps of exactly 1/60 s. Each frame
+adds its real duration, capped at 0.25 s so a hitch cannot snowball, to an f64
+accumulator and runs one `viewer_sim_step` per whole step in it. A step is the only
+place game time passes: the walk order and its walk frames, then the job session
+(study and work timers, with the education notices of that step). Everything else runs
+once per drawn frame: input (key presses and clicks are read once, and the commands
+they give, such as assign, change trade or go to, apply at once between steps),
+camera panning and zoom, the menus and job windows, and cosmetic clocks such as the
+landscape animation and the selection pulse. No step runs in the menus or while a
+mission loads, and entering a mission starts the clock empty, so the load is not caught
+up. The walker is drawn between his last two steps, by how far the clock is into the
+next one (`viewer_walk_render`, also used by the follow camera); a new order or a load
+draws him where he is rather than as a walk. Smoke runs step once per frame and drive
+their own fixed-delta loops, never wall-clock time. The HUD shows the steps of the last
+second beside the frame rate (`FPS 2050  sim 60`); over 5 s on c1_01 the step count was
+300 both uncapped (about 2050 fps) and with `--vsync` (60 fps).
 
 Each frame is composed into a window-sized `frame_layer` render texture and reaches the
 display through one blit (`frame_begin`/`frame_present`). Composing off-screen keeps a
@@ -134,8 +149,13 @@ A mission is playable in the narrowest sense that matters: one creature can be s
 sent to a cell. Picking maps the window pointer back into mission-layer space
 (`game_pointer_to_layer`), names the cell under it (`map_cell_at_layer`) and takes the
 front-most sprite at that point (`mission_creature_at`, measured against the sprite's
-hotspot rect). The selection marker is our own shadowed ground ellipse drawn between
-terrain and world, so it never covers the sprite.
+hotspot rect). As in the original, the selection draws no ground marker: the selected
+creature gets the settler window's heart (`vg_gui_icons.bmd` sprite 256, remapped with
+`sign_playerNN` for the owner's colour) 46 world pixels above its draw point, and its body,
+head and cap pulse in light over 819 ms (Cultures.exe 0x413582; `selection.odin`). The heart
+is drawn inside the creature's own draw, so it sorts with the world and scales with the zoom.
+The pulse levels and their brightness come from `gouraud.dat`. Nothing marks the selected
+settler's workplace.
 
 The mission path separates two different outcomes instead of lumping them together:
 
@@ -143,22 +163,23 @@ The mission path separates two different outcomes instead of lumping them togeth
   type, animation or library that should be there is missing or undecodable. The game smoke
   fails with exit 2 if either is non-zero on the missions it loads.
 - `unsupported_creatures` / `unsupported_frames` mean the declaration is valid but **this
-  installation does not ship the art**. Some Indianer variants declare e.g.
-  `BaseCharacter_walk_Pikeman_Indianer_S` at `BobOffset 7144` in `Base_Charakter_2_packed`,
-  which holds 5452 sprites (verified with the repository's own BMD reader). Such a creature is
-  named on stderr (`UNSUPPORTED CREATURE ... frames beyond the installed library`), counted,
-  and left out instead of being drawn as an invisible draw. Read by job number (see
-  `CULTURES_MISSION_FORMAT.md`), the Indian soldiers, spearmen and archers are the creatures
-  without installed art: f_010 (the beginner start) places 13, the heavy map f_005 places 20,
-  and campaign `c1_03` places 21.
+  installation does not ship the art**: a frame lies outside its library's records. Such a
+  creature is named on stderr (`UNSUPPORTED CREATURE ... frames beyond the installed library`),
+  counted, and left out instead of being drawn as an invisible draw.
 
-The corpus check names the same gap per mission (`UNSUPPORTED MISSION CREATURE ART
-data_m\c1_03_a.cif: indian soldier ...`) and counts it in the summary: `Missions: ... 0
-unresolved, 21 without installed art`. The game smoke exercises the gap rather than avoiding
-it: the beginner and heavy starts must report exactly their absent art and nothing unresolved
-(`SMOKE GAME absent art beginner unsupported_creatures=13 (expected 13) unresolved_creatures=0
-...`), so a change in either direction fails the run. `c1_01` and `c1_04` (the largest campaign
-order) have no absent art, and all four counters must be zero there.
+A BMD's records start at the bob in its header offset 4, which the original subtracts before
+every lookup (0x484760, 0x487af0); see `CULTURES_GRAPHICS_FORMAT.md`. Only
+`Base_Charakter_2_packed` has a nonzero one, 2800: the Indianer variants' `BobOffset 7144` is
+its record 4344 of 5452. Read that way every placed creature in the shipped missions has
+installed art. Before the engine honoured offset 4 it reported the Indian soldiers, spearmen
+and archers as absent art (13 in f_010, 20 in f_005, 21 in `c1_03`).
+
+The corpus check names any such gap per mission (`UNSUPPORTED MISSION CREATURE ART ...`) and
+counts it in the summary: `Missions: ... 0 unresolved, 0 without installed art`. The game smoke
+keeps checking the beginner and heavy starts for absent art and nothing unresolved
+(`SMOKE GAME absent art beginner unsupported_creatures=0 (expected 0) unresolved_creatures=0
+...`), so a change fails the run. `c1_01` and `c1_04` (the largest campaign order) must have all
+four counters at zero too.
 
 Validation happens while the mission loads and covers the whole mission, not just what the
 camera requests: every placed creature's stand animation and every direction animation its
@@ -189,7 +210,7 @@ same table's `WalkSpeed`. `walk_speed_pixels_per_second` converts that value at 
 installation's 71 ms animation frame clock, with `WALK_SPEED_UNITS_PER_PIXEL` (eighth-pixel
 units) kept as a single named conversion because the unit itself is our reading of the
 authored number. Positions interpolate in world space with a sub-cell offset on the draw, so
-framing and the selection ring follow the creature while it walks; arrival snaps it into the
+framing and the selection heart follow the creature while it walks; arrival snaps it into the
 target cell and restores the stand animation. Depth order follows too: each time the walker
 crosses into another cell (`mission_move_cell`, interpolated in cell space so terrain height
 does not shift it), `map_view_move_world_creature` re-sorts him into the world order after
@@ -230,6 +251,34 @@ raylib flush its batch on nearly every world draw. On Heirs of Vinland the sessi
 texture 277 times for 612 sprites instead of 582. Pages keep their CPU copy only while
 the load pass fills them (`map_sprite_pages_seal`), and a sprite that was not predicted
 during loading gets its own texture rather than re-uploading a page every frame.
+
+Zoomed out, the frame used to be dominated by the terrain pass (about 12 fps on c1_01
+and under 2 on m_009 at zoom 0.2 in a 1920x1080 window, default build). Four changes
+bring that to about 107 and 83 fps (about 410 and 270 with `-o:speed`):
+- Transition lookup table: `build_terrain_transition_lookup` gives each pattern one bit
+  per Transition whose SrcGroup, and one per Transition whose DestGroup, names its Group
+  or MainGroup, so `lookup_terrain_transition` answers `match_terrain_transition` with an
+  AND and a popcount instead of scanning 96 transitions with name compares, six times per
+  cell. A test checks both agree on every pattern pair.
+- Culling to the visible layer: the game session sets `map_cull_rect` to the part of the
+  800x600 mission layer the window shows (plus 2 px for the bilinear upscale) instead of
+  culling to the window, which drew up to 5.8 times the visible area. A cell's three
+  transition lookups per side are skipped when that side's outer triangle is off screen,
+  because every fan lies inside it. Each world item keeps its own cull (body, shadow,
+  head and cap layers, house signs and the selection heart are drawn inside it), with
+  margins that cover the measured sprite reach: up to 239 world px above the anchor for
+  landscape, 120 for signs, 104 for creatures, 54 for the heart. The visible list tests
+  the cell before elevation, so its bottom margin adds `WORLD_ELEVATION_LIFT` (306 px
+  at height 255).
+- Terrain page: `build_terrain_page` copies every terrain and transition atlas, decoded
+  from its PCX, into one 2048x2048 texture (4096 if they did not fit), each framed by
+  2 texels of clamped edge copies, so the terrain pass binds one texture and raylib
+  flushes only at the vertex limit instead of on every atlas change (about 4,800 times a
+  frame). UVs carry the atlas offset; a fragment exactly on a triangle edge can now land
+  on the neighbouring texel, which changes a few edge pixels per capture.
+- Creature shadows: whether an animation's shadow library ships sprites is cached per
+  animation (`Map_View.shadow_available`) instead of searching the libraries by name for
+  every creature every frame.
 
 The wheel zoom is centred on the view: `map_zoom_about` keeps the world point in the
 middle of the screen where it is, and the camera target never follows the pointer. The
@@ -273,8 +322,10 @@ The session runs the job system (`docs/JOB_SYSTEM.md`):
 
 The windows are drawn in window space at a whole-number scale (1 up to a
 1080-row window). The settler's live view renders into its own small target
-before the frame layer is bound again. It culls to that target
-(`map_cull_extent`) and uses its own visible-object list, so the main view's
+before the frame layer is bound again, at half scale as in the original, so his
+heart shows above him there too. It culls to that target
+(`map_cull_rect`, saved and restored round it) and uses its own visible-object list,
+saving the main view's list together with its camera and cull rect, so the main view's
 cached list survives. The temp allocator is reset once per frame. `--smoke-test game` plays these keys and
 clicks in Tutorial 1 and f_010 and prints `SMOKE GAME jobs ...` lines.
 
@@ -297,7 +348,7 @@ the same cell again, and it finishes with `SMOKE GAME order landed screen=162,27
 A run that ends anywhere but the target cell, or in any other pose, exits 2. The smoke then
 leaves an order to walk back unfinished, and the c1_01 start that follows must report
 `walk order dropped=true`. The three captures are the visual
-evidence: the ring follows the creature, the walk frame differs from the stand frame, and the
+evidence: the heart follows the creature, the walk frame differs from the stand frame, and the
 landing frame shows the creature standing in the target cell.
 
 The focused mode is a working menu flow: clicks act through the action ids the
@@ -362,7 +413,7 @@ prints the family split, mission coverage and job coverage:
 Map families: 13 campaign missions, 12 free, 17 multiplayer, 2 scenarios, 2 islands
 Maps: 51 supported, 457 compressed layers, 1445703 landscape placements; 8 unsupported; 0 corrupt; 574 entries in other/unexamined formats
 Map landscapes: 7893 resolved names, 0 unresolved names, 0 out-of-range frame references, 768 placed elements without installed shadow art
-Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures by job number (8314 drawable, 0 unmapped, 0 unresolved, 21 without installed art), 2678 unmodelled script commands
+Missions: 29 scripts, 782 placed houses (0 unresolved), 8335 placed creatures by job number (8335 drawable, 0 unmapped, 0 unresolved, 0 without installed art), 2678 unmodelled script commands
 Jobs: 99 job types, 10 job levels, 5 tribes, 55 workplaces; 276 job references (0 unresolved), 222 house references (0 unresolved), 0 unresolved job levels
 Job rules: 30 trades with a certificate, 8 open from the start, 32 opened by a job (32 by exactly one, 3 employed by no house); tribe 0 opens 37 of 39 allowed houses once every certificate is held; 82 people's jobs (0 without a look)
 Mission jobs: 45 scripts, 2888 settlers (316 placed as masters), 361 scripted workplaces (347 fit the job, 5 cells unmatched, 0 ambiguous), 84 forbidden jobs, 102 forbidden houses, 8 allowed houses, 47 tribe commands, 0 ignored commands

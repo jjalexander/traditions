@@ -170,7 +170,9 @@ job_book_reads_trades_levels_tribes_and_workplaces :: proc(t: ^testing.T) {
 	testing.expect_value(t, tribe.house_unlocks[0], Job_House_Unlock{7, "joiner_tent"})
 	testing.expect_value(t, tribe.house_prerequisites[0].house, "home_house")
 	testing.expect_value(t, len(tribe.house_prerequisites[0].needs), 2)
-	testing.expect_value(t, book.tribes.unmodelled_fields, 1)
+	testing.expect_value(t, book.tribes.unmodelled_fields, 0)
+	testing.expect_value(t, tribe.overlay_ranges[5], Overlay_Range{0, 0})
+	testing.expect_value(t, tribe.overlay_ranges[4], OVERLAY_RANGE_NONE)
 
 	// Cross-references: the master's AllowsJobType 59 and the joiner tent's two
 	// inhabitants name no type; home_house and potter_house are not defined.
@@ -205,6 +207,10 @@ job_book_rejects_malformed_job_fields :: proc(t: ^testing.T) {
 		{3, 7, "JobsAllowsHouse 7"},
 		{3, 8, "HouseNeedsHouses \"home_house\""},
 		{3, 3, "AllowedHouses \"\""},
+		{3, 6, "OverlayRange 5 0"},
+		{3, 6, "OverlayRange 13 0 0"},
+		{3, 6, "OverlayRange 5 0 256"},
+		{3, 6, "OverlayRange -1 0 0"},
 	}
 	for mutation in mutations {
 		creatures, houses, levels, tribes := job_creature_lines(), job_house_lines(), job_level_lines(), job_tribe_lines()

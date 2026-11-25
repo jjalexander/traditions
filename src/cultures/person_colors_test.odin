@@ -132,6 +132,9 @@ make_person_fixture :: proc(t: ^testing.T, fixture: ^Person_Fixture) {
 		{kind = 2, text = "RemapRandom 28 1 \"player b\" 30"},
 		{kind = 2, text = "RemapRandom 23 1 28 1"},
 		{kind = 1, text = "RemapRandom"},
+		{kind = 2, text = "Name \"Player_5_Color_Man\""},
+		{kind = 2, text = "RemapRandom 7 1 \"player b\" 10"},
+		{kind = 1, text = "RemapRandom"},
 		{kind = 2, text = "Name \"Fur_Male\""},
 		{kind = 2, text = "RemapRandom 2 1 \"red\" 5"},
 		{kind = 1, text = "RemapRandom"},
@@ -169,7 +172,7 @@ creature_types_keep_master_type_and_remap_random_lines :: proc(t: ^testing.T) {
 	testing.expect_value(t, civilian.remap_random.line_count, 2)
 	testing.expect_value(t, fixture.creatures.types[2].master_type, 2 | 4 | 64)
 	testing.expect_value(t, fixture.creatures.types[2].remap_random.line_count, 0)
-	testing.expect_value(t, len(fixture.groups.groups), 4)
+	testing.expect_value(t, len(fixture.groups.groups), 5)
 	lines, found := find_remap_random_group(&fixture.groups, "player_0_color_woman")
 	testing.expect(t, found)
 	testing.expect_value(t, lines.line_count, 2)
@@ -200,6 +203,12 @@ a_worker_wears_his_base_type_and_player_colours :: proc(t: ^testing.T) {
 	testing.expect_value(t, error, Person_Colors_Error.None)
 	expect_row(t, &tribal, 2, proc(e: int) -> Rgb { return Rgb{0, 0, u8(48 + e)} })
 	expect_row(t, &tribal, 7, proc(e: int) -> Rgb { return Rgb{0, 0, u8(80 + e)} })
+
+	// The group follows the colour, not the player: colour 5 wears Player_5.
+	violet: [256]Rgb
+	error = build_person_colors(&violet, &fixture.remaps, &fixture.creatures, &fixture.groups, 2 | 4, 5, "", 7)
+	testing.expect_value(t, error, Person_Colors_Error.None)
+	expect_row(t, &violet, 7, proc(e: int) -> Rgb { return Rgb{0, 0, u8(96 + e)} })
 
 	// A missing player group is reported, not guessed.
 	error = build_person_colors(&colors, &fixture.remaps, &fixture.creatures, &fixture.groups, 2 | 4, 3, "", 7)
@@ -273,6 +282,44 @@ players_take_their_tribe_colours_from_the_script :: proc(t: ^testing.T) {
 	testing.expect_value(t, colors[2], "")
 	testing.expect_value(t, colors[3], "")
 	testing.expect_value(t, colors[4], "")
+}
+
+@(test)
+players_take_their_colours_from_the_script :: proc(t: ^testing.T) {
+	mission: Mission_Definition
+	mission.cif.lines = make([dynamic]Cif_Line, context.temp_allocator)
+	defaults := mission_player_colors(&mission)
+	testing.expect(t, defaults == [MAX_JOB_PLAYERS]int{0, 1, 2, 3, 4, 5, 6, 7})
+
+	// Ice Age (f_009) makes the human violet; the others below test the rules.
+	append(&mission.cif.lines,
+		Cif_Line{kind = 1, text = "Other"},
+		Cif_Line{kind = 2, text = "PlayerColor 4 7"},
+		Cif_Line{kind = 1, text = "StartUp"},
+		Cif_Line{kind = 2, text = "PlayerColor 0 5"},
+		Cif_Line{kind = 2, text = "PlayerColor 1 0"},
+		Cif_Line{kind = 2, text = "PlayerColor 2 8 8"},
+		Cif_Line{kind = 2, text = "playercolor 3 2"},
+		Cif_Line{kind = 2, text = "PlayerColor 3 10"},
+		Cif_Line{kind = 2, text = "PlayerColor 3 -1"},
+		Cif_Line{kind = 2, text = "PlayerColor 1 9"},
+		Cif_Line{kind = 2, text = "PlayerColor 6 4"},
+		Cif_Line{kind = 2, text = "PlayerColor -1 4"},
+		Cif_Line{kind = 2, text = "PlayerColor 99 4"},
+		Cif_Line{kind = 2, text = "PlayerColor 5"},
+	)
+	colors := mission_player_colors(&mission)
+	// A later command overwrites (player 1), a third token is never read
+	// (player 2), a colour outside 0-9 leaves the earlier one (player 3), and
+	// commands outside StartUp or naming a player past the six slots change
+	// nothing.
+	testing.expect(t, colors == [MAX_JOB_PLAYERS]int{5, 9, 8, 2, 4, 5, 6, 7})
+
+	// Lookups clamp as the original's readers do.
+	testing.expect_value(t, player_colour(colors, 0), 5)
+	testing.expect_value(t, player_colour(colors, 255), 0)
+	testing.expect_value(t, player_colour(colors, -1), 0)
+	testing.expect_value(t, person_colour_index(12), 0)
 }
 
 @(test)

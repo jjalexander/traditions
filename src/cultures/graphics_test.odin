@@ -391,3 +391,42 @@ fnt_rejects_gaps_and_wrong_logical_row_counts :: proc(t: ^testing.T) {
 	testing.expect_value(t, error, Graphics_Error.Invalid_Rows)
 	delete(wrong_count)
 }
+
+@(test)
+bmd_bobs_start_at_the_libraries_first_bob :: proc(t: ^testing.T) {
+	// Base_Charakter_2_packed numbers its records from bob 2800.
+	library := Bmd_File{first_bob = 2800}
+	library.sprites = make([dynamic]Sprite, context.temp_allocator)
+	defer delete(library.sprites)
+	append(&library.sprites,
+		Sprite{encoding = 1, width = 2, height = 3},
+		Sprite{},
+		Sprite{encoding = 1, width = 4, height = 5},
+	)
+	_, ok := bmd_bob(&library, 2799)
+	testing.expect(t, !ok)
+	sprite, found := bmd_bob(&library, 2800)
+	testing.expect(t, found && sprite == &library.sprites[0])
+	// An encoding-0 placeholder is no sprite, though it is in range.
+	_, ok = bmd_bob(&library, 2801)
+	testing.expect(t, !ok)
+	testing.expect(t, bmd_bob_in_range(&library, 2801))
+	sprite, found = bmd_bob(&library, 2802)
+	testing.expect(t, found && sprite == &library.sprites[2])
+	_, ok = bmd_bob(&library, 2803)
+	testing.expect(t, !ok)
+	testing.expect(t, !bmd_bob_in_range(&library, 2803))
+	testing.expect(t, !bmd_bob_in_range(&library, 2))
+
+	animation := Animation{bob_offset = 2800}
+	animation.bobs = make([dynamic]int, context.temp_allocator)
+	defer delete(animation.bobs)
+	append(&animation.bobs, 0, 2)
+	testing.expect(t, animation_bobs_in_library(&animation, &library))
+	append(&animation.bobs, 3)
+	testing.expect(t, !animation_bobs_in_library(&animation, &library))
+	animation.bob_offset = 0
+	clear(&animation.bobs)
+	append(&animation.bobs, 4)
+	testing.expect(t, !animation_bobs_in_library(&animation, &library))
+}

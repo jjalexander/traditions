@@ -47,7 +47,7 @@ row stream and row table.
 | Offset | Type | Verified interpretation |
 | ---: | --- | --- |
 | 0 | u32 | Version 25 |
-| 4 | u32 | Unknown; usually zero, but not universally zero |
+| 4 | u32 | First bob index: the bob number of record 0. The original subtracts it before every lookup and skips a bob at or past `first + record count` (0x484760, 0x487af0). It is 2800 in `base_charakter_2_packed` and zero in every other installed BMD |
 | 8 | u32 | Sprite-record count |
 | 12 | u32 | Compressed row-stream length |
 | 16 | u32 | Row count |
@@ -201,8 +201,9 @@ covering 71,318 lines.
 - Mode, carry-good remap table names, start/end directions, events, event sounds, and replays.
 - Source order, including the duplicate name `Woman_00_Wait_02`; names are not unique keys.
 
-Direct frame indices are arithmetic candidates `BobOffset + Bob` and
-`ShadowBobOffset + Bob`. Strict `validate_animation` rejects out-of-range supplied libraries.
+Direct frame indices are `BobOffset + Bob` and, for the shadow,
+`BobOffset + Bob + ShadowBobOffset` (Cultures.exe 0x414ce1), each less the
+library's first bob index. Strict `validate_animation` rejects out-of-range supplied libraries.
 
 Declared velocities in the installed animation table are only **6** (12
 animations) and **12** (865 animations). The sprite inspector reads the value as
@@ -210,10 +211,11 @@ hundredths of a second per frame (60 ms and 120 ms), prints the declared value
 next to the frame count, and pins its clock for smoke captures; the original
 cadence has not been measured against a capture, so an alternative reading
 (frames per second, or multiples of a game tick) is not ruled out.
-The optional installation audit parses all 877 animations and 37,460 frames. Only 782 declarations
-have direct in-range packed/shadow indices. The audit separately reports 95 unresolved original
-references: 64 packed references involving `Base_Character_2_packed`, including several unused
-Indianer/juggling/snowball declarations, and 31 shadow references, primarily aquatic animations.
+The optional installation audit parses all 877 animations and 37,460 frames; 846 declarations
+have in-range packed/shadow indices. Packed indices are read relative to the library's first bob
+(header offset 4): the 64 `Base_Charakter_2_packed` references once reported as out of range,
+Indianer/juggling/snowball declarations among them, all resolve once 2800 is subtracted. The
+audit still reports 31 unresolved shadow references, primarily aquatic animations.
 These anomalies are not silently remapped, discarded, or claimed to be working animation chains.
 They require original-renderer observation or additional layer/fallback evidence. An empty shadow
 library name is preserved and does not require a shadow BMD.
@@ -244,5 +246,5 @@ traditions --game PATH_TO_ORIGINAL_INSTALLATION --check
 - Serialized CDF record layouts and semantics; CIF animation declarations are readable text but
   are not a CDF decoder. Early byte observations are recorded separately in
   `CULTURES_CDF_FORMAT.md` without promoting guessed fields to a format.
-- Layering, fallback, and aquatic-shadow behavior around the 95 unresolved CIF references.
+- Layering, fallback, and aquatic-shadow behavior around the 31 unresolved CIF shadow references.
 - Runtime timing and semantics of animation events, directions, modes, sounds, and replays.

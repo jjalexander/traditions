@@ -257,7 +257,8 @@ Person_Colors_Error :: enum {
 	Missing_Remap16,
 }
 
-// build_person_colors builds a person's table. `tribe_colors` is the tribe's
+// build_person_colors builds a person's table. `colour` is the owner's player
+// colour (mission_player_colors), `tribe_colors` the tribe's
 // ColorReplacement name, empty for a tribe without one. The same seed always
 // gives the same person: steps run in a fixed order, so adding the tribe
 // group later leaves every earlier row as it was.
@@ -266,7 +267,7 @@ build_person_colors :: proc(
 	remaps: ^Cdf_Remaps,
 	creatures: ^Creature_Set,
 	groups: ^Remap_Random_Groups,
-	flags, player: int,
+	flags, colour: int,
 	tribe_colors: string,
 	seed: u64,
 ) -> Person_Colors_Error {
@@ -284,9 +285,10 @@ build_person_colors :: proc(
 	rng := person_rng_seed(seed)
 	missing := apply_remap_random(colors, remaps, &creatures.remap_random, base.remap_random, &rng)
 
+	// The group follows the owner's colour, not his player index (0x42b76f
+	// formats Player_%d_Color_%s and reads colours from 10 on as 0).
 	male := flags & MASTER_TYPE_MALE != 0
-	colour := player >= 0 && player < PERSON_PLAYER_COLOURS ? player : 0
-	player_name := fmt.tprintf("Player_%d_Color_%s", colour, male ? "Man" : "Woman")
+	player_name := fmt.tprintf("Player_%d_Color_%s", person_colour_index(colour), male ? "Man" : "Woman")
 	player_lines, player_found := find_remap_random_group(groups, player_name)
 	if !player_found { return .No_Player_Group }
 	missing += apply_remap_random(colors, remaps, &groups.store, player_lines, &rng)
@@ -326,6 +328,49 @@ mission_tribe_colors :: proc(mission: ^Mission_Definition, tribes: ^Tribe_Set) -
 		id, id_ok := mission_int(tokens[2])
 		if !player_ok || !id_ok || player < 0 || player >= MAX_JOB_PLAYERS { continue }
 		if color, found := known(tribes, id); found { colors[player] = color }
+	}
+	return
+}
+
+// The original keeps six player slots; PlayerColor names a slot below that.
+PLAYER_COLOR_SLOTS :: 6
+
+// person_colour_index clamps a player colour as the original's readers do:
+// anything outside 0-9 reads as colour 0 (blue).
+person_colour_index :: proc(colour: int) -> int {
+	return colour >= 0 && colour < PERSON_PLAYER_COLOURS ? colour : 0
+}
+
+// player_colour looks up a player's colour; players outside the table, such
+// as the neutral owner, read as colour 0.
+player_colour :: proc(colors: [MAX_JOB_PLAYERS]int, player: int) -> int {
+	return player >= 0 && player < MAX_JOB_PLAYERS ? person_colour_index(colors[player]) : 0
+}
+
+// mission_player_colors reads each player's colour from the script's StartUp
+// `PlayerColor <player> <colour>` commands. A player without one keeps his own
+// index as colour. As in the original (0x428243), the colour must be 0-9 and
+// the player one of the six slots, any further token is never read, and a
+// later command overwrites an earlier one; the original reads these before
+// the rest of StartUp, so their place in the section does not matter. Lobby
+// games ignore PlayerColor in the original (byte 0x4bcdb1); the engine has
+// none.
+mission_player_colors :: proc(mission: ^Mission_Definition) -> (colors: [MAX_JOB_PLAYERS]int) {
+	for &color, player in colors { color = player }
+	in_startup := false
+	for line in mission.cif.lines {
+		if line.kind == 1 {
+			in_startup = entry_name_equal(line.text, "StartUp")
+			continue
+		}
+		if !in_startup || line.kind != 2 { continue }
+		tokens, count, ok := mission_tokens(line.text)
+		if !ok || count < 3 || !entry_name_equal(tokens[0], "PlayerColor") { continue }
+		player, player_ok := mission_int(tokens[1])
+		colour, colour_ok := mission_int(tokens[2])
+		if !player_ok || !colour_ok || player < 0 || player >= PLAYER_COLOR_SLOTS { continue }
+		if colour < 0 || colour >= PERSON_PLAYER_COLOURS { continue }
+		colors[player] = colour
 	}
 	return
 }

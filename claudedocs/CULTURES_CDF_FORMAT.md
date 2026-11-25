@@ -64,8 +64,9 @@ animation declaration, matching by position alone would not prove semantics.
 The number 877 also equals the number of textual animation declarations, but
 that correspondence alone does not validate record boundaries, duplicate-name
 handling, frame-array ownership, layering, or fallback behavior. In particular,
-the CDF work does not resolve the 95 direct BMD references reported as
-unresolved by `cultures_animation.py`.
+the CDF work does not resolve the 31 shadow references still reported as
+unresolved by the animation reader. The 64 Base_Charakter_2_packed references
+resolve once the BMD's first bob index (header offset 4) is subtracted.
 
 ## Landscape CDF observations
 

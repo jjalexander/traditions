@@ -218,6 +218,10 @@ House_Definition :: struct {
 	// `EntryPoint <x> <row>`: the door, as an offset from the placement cell [A].
 	entry_x, entry_y:   int,
 	has_entry:          bool,
+	// `SignOffset <x> <row>`: where the employee signs stand, as an offset from
+	// the house's draw origin (parser 0x403d49, house_signs.odin).
+	sign_x, sign_y:     int,
+	has_sign:           bool,
 }
 
 House_Set :: struct {
@@ -268,9 +272,16 @@ parse_houses :: proc(data: []u8, allocator := context.allocator) -> (House_Set, 
 			if !x_ok || !y_ok { return House_Set{}, .Invalid_Field }
 			house.entry_x, house.entry_y, house.has_entry = x, y, true
 		}
+		if sign_args, sign_ok := definition_arguments(&section, "SignOffset"); sign_ok {
+			if len(sign_args) != 2 { return House_Set{}, .Invalid_Field }
+			x, x_ok := definition_integer(sign_args[0])
+			y, y_ok := definition_integer(sign_args[1])
+			if !x_ok || !y_ok { return House_Set{}, .Invalid_Field }
+			house.sign_x, house.sign_y, house.has_sign = x, y, true
+		}
 		for field in section.fields {
 			switch field.key {
-			case "Name", "TempLandscape", "EntryPoint":
+			case "Name", "TempLandscape", "EntryPoint", "SignOffset":
 			case:
 				set.unmodelled_fields += 1
 			}

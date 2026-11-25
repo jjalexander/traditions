@@ -161,6 +161,8 @@ job_session_seats_carriers_students_and_scripted_pairs :: proc(t: ^testing.T) {
 	for settler in 4 ..= 6 { testing.expect_value(t, job_session_enroll(&session, settler, 2, 59), Assign_Result.Assigned) }
 	testing.expect_value(t, job_session_enroll(&session, 7, 2, 59), Assign_Result.Full)
 	testing.expect_value(t, session.workplaces[2].workers, 3)
+	// Each takes the first free place of the house, in the order they came.
+	for settler, place in 4 ..= 6 { testing.expect_value(t, session.settlers[settler].place, place) }
 	job_session_update(&session, STUDY_SECONDS - 1)
 	testing.expect_value(t, len(session.events), 0)
 	// Choosing the course he is already taking keeps his progress.
@@ -173,7 +175,10 @@ job_session_seats_carriers_students_and_scripted_pairs :: proc(t: ^testing.T) {
 	testing.expect_value(t, session.settlers[4].jobs.job, 16)
 	testing.expect_value(t, session.settlers[4].workplace, -1)
 	testing.expect_value(t, session.settlers[4].slot, Workplace_Slot.None)
+	testing.expect_value(t, session.settlers[4].place, JOB_WORKPLACE_PLACES)
+	// The graduates freed their places, so the next student takes place 0.
 	testing.expect_value(t, job_session_enroll(&session, 7, 2, 59), Assign_Result.Assigned)
+	testing.expect_value(t, session.settlers[7].place, 0)
 }
 
 @(test)

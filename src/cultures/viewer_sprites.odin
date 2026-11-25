@@ -84,7 +84,7 @@ reload_sprite_textures :: proc(view: ^Sprite_View, assets: ^Render_Assets) {
 	defer delete(selected_frames)
 	view.packed = upload_bmd_textures(&view.libraries[packed_index].library, &assets.remaps, &assets.identity_palette, remap_name, selected_frames[:])
 	if shadow_index >= 0 {
-		shadow_frames := selected_animation_frames(animation.bobs[:], animation.shadow_bob_offset, context.temp_allocator)
+		shadow_frames := selected_animation_frames(animation.bobs[:], animation.bob_offset + animation.shadow_bob_offset, context.temp_allocator)
 		defer delete(shadow_frames)
 		view.shadow = upload_bmd_textures(&view.libraries[shadow_index].library, &assets.remaps, &assets.identity_palette, remap_name, shadow_frames[:], true)
 	}
@@ -151,7 +151,7 @@ draw_sprite_view :: proc(view: ^Sprite_View, assets: ^Render_Assets, time: f64) 
 	frame := animation.bob_offset + animation.bobs[frame_index]
 	position := rl.Vector2{f32(rl.GetScreenWidth()) / 2, f32(rl.GetScreenHeight()) / 2 + 110}
 	if view.has_shadow {
-		shadow_frame := animation.shadow_bob_offset + animation.bobs[frame_index]
+		shadow_frame := animation.bob_offset + animation.shadow_bob_offset + animation.bobs[frame_index]
 		// Encoding-two textures already encode the demonstrated 32-bit RGB >> 1
 		// coverage. Do not apply a second arbitrary sprite-shading multiplier.
 		draw_sprite(&view.shadow, shadow_frame, position, view.scale, rl.WHITE)

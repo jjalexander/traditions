@@ -569,3 +569,36 @@ walking_creature_is_resorted_into_the_world_order :: proc(t: ^testing.T) {
 	testing.expect(t, !map_view_move_world_creature(&view, 0, 0, 6))
 	testing.expect(t, !map_view_move_world_creature(&view, 1, 0, 0))
 }
+
+// The installation's 27 terrain atlases of 256x256 fit the 2048 page with their frames;
+// a fiftieth framed slot does not, and an empty atlas takes no slot.
+@(test)
+terrain_page_layout_frames_atlases_inside_the_page :: proc(t: ^testing.T) {
+	sizes: [51][2]int
+	for &size in sizes { size = {256, 256} }
+	sizes[3] = {0, 0}
+	slots, all_fit := terrain_page_layout(sizes[:28], 2048, TERRAIN_PAGE_GUTTER)
+	defer delete(slots)
+	testing.expect(t, all_fit)
+	testing.expect_value(t, slots[0], [2]int{2, 2})
+	testing.expect_value(t, slots[1], [2]int{262, 2})
+	testing.expect_value(t, slots[3], [2]int{-1, -1})
+	// The eighth atlas opens the second shelf.
+	testing.expect_value(t, slots[8], [2]int{2, 262})
+	for slot, i in slots {
+		if slot.x < 0 { continue }
+		testing.expect(t, slot.x >= 2 && slot.y >= 2 && slot.x + 258 <= 2048 && slot.y + 258 <= 2048)
+		for other in slots[i + 1:] {
+			if other.x < 0 { continue }
+			testing.expect(t, abs(slot.x - other.x) >= 260 || abs(slot.y - other.y) >= 260, "framed slots do not overlap")
+		}
+	}
+	full, full_fit := terrain_page_layout(sizes[:], 2048, TERRAIN_PAGE_GUTTER)
+	defer delete(full)
+	testing.expect(t, !full_fit)
+	testing.expect_value(t, full[49], [2]int{1562, 1562})
+	testing.expect_value(t, full[50], [2]int{-1, -1})
+	large, large_fit := terrain_page_layout(sizes[:], 4096, TERRAIN_PAGE_GUTTER)
+	defer delete(large)
+	testing.expect(t, large_fit)
+}

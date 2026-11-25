@@ -130,8 +130,10 @@ whose level carries it [D]; the data is used.
 
 **Looks.** A settler whose job changes is drawn as the new job's creature type,
 with its own walk style and remap [D]. The woodcutter's trainee and master
-types share both, so his certificate does not change the static look. The
-manual's master hat is not in these fields.
+types share both. A new type also recomputes the job hat (0x45c09d): a master
+type (MasterType 64) wears his tribe's master hat (overlay category 8), so a
+certificate puts the manual's master hat on him. Head and hair stay as rolled
+(`src/cultures/person_overlays.odin`).
 
 ## Mission setup
 

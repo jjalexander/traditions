@@ -67,6 +67,10 @@ Viewer :: struct {
 	// The started mission's job session and its panels (viewer_jobs.odin).
 	jobs: Job_View,
 	move: Mission_Move,
+	// The fixed-step clock of the running mission (sim_clock.odin); sim_running is
+	// set while it runs, so entering a mission starts it empty.
+	sim:         Sim_Clock,
+	sim_running: bool,
 	// A right-button press that may still become a walk order: it does when the
 	// button comes up near order_press, and is dropped once the pointer drags.
 	order_press:   rl.Vector2,
@@ -382,6 +386,9 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 			}
 			_, _ = creature_texture(&viewer.map_view, &viewer.assets, index, draw.frame, false)
 		}
+		// Heads and caps differ per person, so each draw packs its own.
+		_, _ = creature_overlay_texture(&viewer.map_view, &viewer.assets, index, draw.frame, MAP_LAYER_HEAD)
+		_, _ = creature_overlay_texture(&viewer.map_view, &viewer.assets, index, draw.frame, MAP_LAYER_CAP)
 		viewer.loading_index += 1
 	}
 	// Warm caches finish whole missions in one batch; a cold one stays responsive by
@@ -674,7 +681,6 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			map_width, map_height := map_world_size(&viewer.map_view)
 			map_clamp_camera_to(&viewer.camera, view, map_width, map_height)
 		}
-		if viewer.mode == .Game && viewer.move.active { viewer_update_move(viewer, delta) }
 		// A right-click opens a settler's ring or sends the selection walking, and a
 		// right-drag only pans: the click acts on release, and only if the pointer
 		// stayed where it was pressed. A right-press while a command waits for its
@@ -768,10 +774,11 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 	}
 }
 
-// draw_fps_hud shows the frame rate in the top-right corner of the window. It is
-// drawn only in interactive runs so deterministic captures stay clean.
-draw_fps_hud :: proc() {
-	label := fmt.ctprintf("FPS %d", rl.GetFPS())
+// draw_fps_hud shows the frame rate, and the simulation steps run in the last
+// second, in the top-right corner of the window. It is drawn only in interactive
+// runs so deterministic captures stay clean.
+draw_fps_hud :: proc(sim_rate: int) {
+	label := fmt.ctprintf("FPS %d  sim %d", rl.GetFPS(), sim_rate)
 	width := rl.MeasureText(label, HUD_TEXT_SIZE)
 	padding: i32 = 8
 	x := rl.GetScreenWidth() - width - padding * 3
@@ -863,29 +870,6 @@ run_menu_flow_step :: proc(viewer: ^Viewer, frame: int) -> bool {
 
 // render_vsync_enabled is set by --vsync, which presents in step with the display.
 render_vsync_enabled: bool
-
-// Selection ring: our own marker, not installed art. It is drawn on the ground before the
-// world pass, so creatures stand inside it instead of the ring covering their feet.
-SELECTION_RING_COLOR :: rl.Color{255, 246, 198, 235}
-SELECTION_RING_SHADOW :: rl.Color{0, 0, 0, 150}
-
-
-draw_mission_selection :: proc(viewer: ^Viewer) {
-	index := viewer.selected_creature
-	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return }
-	draw := viewer.map_view.mission_creature_draws[index]
-	world_x, world_y := creature_world_position(&viewer.map_view, draw)
-	centre := rl.Vector2{
-		world_x * viewer.camera.zoom + viewer.camera.x,
-		world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y,
-	}
-	zoom := viewer.camera.zoom
-	radius_x := f32(TERRAIN_HALF_WIDTH) * zoom
-	radius_y := f32(TERRAIN_HALF_HEIGHT) * 0.6 * zoom
-	// A dark ring under the light one keeps the marker readable over grass, sand and snow.
-	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x, radius_y, SELECTION_RING_SHADOW)
-	rl.DrawEllipseLines(i32(centre.x), i32(centre.y), radius_x - zoom, radius_y - zoom * 0.5, SELECTION_RING_COLOR)
-}
 
 // viewer_game_pointer gives the pointer to the job windows first, and nothing over
 // a window reaches the map. A left-click they do not take is the target of a
@@ -1017,6 +1001,56 @@ viewer_update_move :: proc(viewer: ^Viewer, delta: f32) {
 	}
 }
 
+// viewer_sim_frame runs the simulation steps due this frame; `frame_seconds` is the
+// real time since the last call (one SIM_STEP in deterministic runs). Nothing runs
+// outside a started mission or while it loads, and the clock starts empty on
+// entering one, so the load and the menus are not caught up.
+viewer_sim_frame :: proc(viewer: ^Viewer, frame_seconds: f64) {
+	if viewer.mode != .Game || viewer.loading || !viewer.map_loaded {
+		viewer.sim_running = false
+		return
+	}
+	if !viewer.sim_running {
+		sim_clock_reset(&viewer.sim)
+		viewer.move.interpolate = false
+		viewer.sim_running = true
+		return
+	}
+	// The count is taken once: a range bound is evaluated on every iteration.
+	steps := sim_clock_advance(&viewer.sim, frame_seconds)
+	for _ in 0 ..< steps { viewer_sim_step(viewer) }
+}
+
+// viewer_sim_step advances the mission by one SIM_STEP: the walk order, then the job
+// session. Game time passes only here; input applies its commands at once, between
+// steps.
+viewer_sim_step :: proc(viewer: ^Viewer) {
+	move := &viewer.move
+	move.interpolate = false
+	if move.active && move.draw_index >= 0 && move.draw_index < len(viewer.map_view.mission_creature_draws) {
+		move.prev_x, move.prev_y = creature_world_position(&viewer.map_view, viewer.map_view.mission_creature_draws[move.draw_index])
+		move.interpolate = true
+	}
+	viewer_update_move(viewer, f32(SIM_STEP))
+	viewer_jobs_sim_step(viewer)
+}
+
+// viewer_walk_render places the walker for the live frame between his last two
+// steps, `alpha` of the way to the latest. It covers the step he arrived in as well.
+viewer_walk_render :: proc(viewer: ^Viewer, alpha: f32) {
+	view := &viewer.map_view
+	view.walk_render = {}
+	move := &viewer.move
+	if !move.interpolate || move.draw_index < 0 || move.draw_index >= len(view.mission_creature_draws) { return }
+	x, y := creature_world_position(view, view.mission_creature_draws[move.draw_index])
+	view.walk_render = Walk_Render{
+		active   = true,
+		creature = move.draw_index,
+		x        = sim_lerp(move.prev_x, x, alpha),
+		y        = sim_lerp(move.prev_y, y, alpha),
+	}
+}
+
 // smoke_require_supported_content fails the run when a mission carries content this build
 // cannot draw: an unresolved reference or art the installation does not ship. The mission
 // smoke loads several maps, so each start is checked instead of only the measured one.
@@ -1057,10 +1091,11 @@ capture_mission_layer :: proc(viewer: ^Viewer, path: string) {
 		if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
 		viewer.game_layer = rl.LoadRenderTexture(i32(view_width), i32(view_height))
 	}
+	// Before any target is bound: the heart may upload its texture.
+	prepare_selection_heart(viewer, 0)
 	rl.BeginTextureMode(viewer.game_layer)
 	rl.ClearBackground(rl.Color{12, 16, 18, 255})
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
-	draw_mission_selection(viewer)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
 	if viewer.show_ground { draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height) }
 	// raylib keeps its geometry queued; reading or unbinding the target first would export an
@@ -1225,6 +1260,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	initial_map := viewer.map_index
 	initial_animation := viewer.sprites.selected
 	initial_remap := viewer.sprites.remap_index
+	// Real time is read once per frame at the simulation point; the rate readout
+	// counts the steps run over each second.
+	sim_last_time := rl.GetTime()
+	sim_rate_since := sim_last_time
+	sim_rate_steps, sim_rate := 0, 0
 
 	for !rl.WindowShouldClose() && !viewer.quit_requested {
 		// Formatted labels and remap names live for one frame; nothing keeps a
@@ -1365,10 +1405,10 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					os.exit(2)
 				}
 				viewer_finish_loading(&viewer)
-				// Bone Valley places 13 Indian soldiers, spearmen and archers (by job number)
-				// whose walk frames lie past the installed library; everything else must be
-				// fully supported.
-				smoke_require_known_absent_art(&viewer.map_view, "beginner", 13)
+				// Bone Valley's 13 Indian soldiers, spearmen and archers draw from
+				// Base_Charakter_2_packed, whose records start at bob 2800; read that way their
+				// art is installed and nothing may lack art.
+				smoke_require_known_absent_art(&viewer.map_view, "beginner", 0)
 				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
 				// Capture the scripted woodcutter trainee, run him to his certificate, then
 				// capture the new master with his Change Trade list, and the technology
@@ -1445,6 +1485,28 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						viewer.selected_creature = mission_drawable_creature_in_view(&viewer.map_view, &viewer.assets, &viewer.camera, select_width, select_height)
 						capture_mission_layer(&viewer, "test-tmp/game-select.png")
 						fmt.printfln("SMOKE GAME select creature=%d of %d", viewer.selected_creature, len(viewer.map_view.mission_creature_draws))
+						{
+							// The heart's draw point in game-select.png, for a pixel check: the
+							// sprite's top-left lands at point + hotspot - (0, 46) times zoom.
+							heart := &viewer.map_view.selection_heart
+							selected := viewer.map_view.mission_creature_draws[viewer.selected_creature]
+							world_x, world_y := creature_world_position(&viewer.map_view, selected)
+							player := viewer.map_view.mission.creatures[selected.source].player
+							gouraud := viewer.map_view.gouraud
+							fmt.printfln(
+								"SMOKE GAME select heart active=%v point=%.2f,%.2f zoom=%.2f player=%d colour=%d sprite=%d hotspot=%d,%d size=%dx%d brightness=%.3f gouraud=%d,%.3f,%.3f",
+								heart.active, world_x * viewer.camera.zoom + viewer.camera.x,
+								world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y, viewer.camera.zoom,
+								player, player_colour(viewer.map_view.player_colors, player), selection_heart_sprite(200),
+								heart.entry.hotspot_x, heart.entry.hotspot_y, heart.entry.width, heart.entry.height,
+								selection_body_brightness(&viewer.map_view), gouraud.neutral, gouraud.lo, gouraud.hi,
+							)
+							if !heart.active || heart.creature != viewer.selected_creature {
+								fmt.eprintln("SMOKE GAME the selected creature has no heart")
+								rl.CloseWindow()
+								os.exit(2)
+							}
+						}
 						{
 							// Click the sprite through the cover transform, exactly as a player
 							// would, then click empty ground and confirm the selection clears.
@@ -1547,9 +1609,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 								os.exit(2)
 							}
 						}
-						// f_005 places 20 Indian soldiers, spearmen and archers (by job number) whose
-						// art the installation lacks.
-						smoke_require_known_absent_art(&viewer.map_view, "heavy", 20)
+						// f_005's 20 Indian soldiers, spearmen and archers draw from
+						// Base_Charakter_2_packed (first bob 2800), so nothing may lack art.
+						smoke_require_known_absent_art(&viewer.map_view, "heavy", 0)
 						if viewer.map_view.unresolved_creatures > 0 || viewer.map_view.unresolved_frames > 0 {
 							fmt.eprintfln(
 								"SMOKE GAME unresolved mission content (creatures=%d frames=%d)",
@@ -1586,8 +1648,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 			case 9:
 				// Read by job number, c1_01 places no creature without installed art (the
 				// Indianer types it seemed to place came from the old 100 + index reading), so
-				// it must be fully supported; the beginner start shows absent art. The smoke
-				// then measures c1_04, which is fully supported too.
+				// it must be fully supported, as the beginner start now is. The smoke then
+				// measures c1_04, which is fully supported too.
 				if viewer_start_map(&viewer, "data_m/c1_01.map") {
 					viewer_finish_loading(&viewer)
 					smoke_require_supported_content(&viewer.map_view, "campaign c1_01")
@@ -1625,6 +1687,21 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					wide_width, wide_height := game_view_size(&viewer)
 					viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, mission.start_x, mission.start_y), 0.5, wide_width, wide_height)
 					capture_mission_layer(&viewer, "test-tmp/game-last-stand-wide.png")
+				}
+				// Ice Age (f_009) gives the human the violet colour 5 with PlayerColor.
+				if viewer_start_map(&viewer, "data_m/f_009.map") {
+					viewer_finish_loading(&viewer)
+					mission := &viewer.map_view.mission
+					colours := viewer.map_view.player_colors
+					fmt.printfln("SMOKE GAME ice age map=%s player colours=%v", viewer.game_map, colours[:5])
+					if colours[0] != 5 || colours[1] != 0 || colours[2] != 8 || colours[3] != 3 || colours[4] != 4 {
+						fmt.eprintln("SMOKE GAME ice age did not take its PlayerColor commands")
+						rl.CloseWindow()
+						os.exit(2)
+					}
+					ice_width, ice_height := game_view_size(&viewer)
+					viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, mission.start_x, mission.start_y), 1.0, ice_width, ice_height)
+					capture_mission_layer(&viewer, "test-tmp/game-ice-age.png")
 				}
 				if viewer_start_map(&viewer, "data_m/c1_04.map") {
 					viewer_finish_loading(&viewer)
@@ -1682,9 +1759,21 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		}
 		if viewer.extracting { viewer_extract_batch(&viewer) }
 		if viewer.loading { viewer_load_creature_batch(&viewer, viewer.load_batch) }
+		// Input, the camera and the menus run once per drawn frame, and the commands
+		// they give apply at once; game time then advances in fixed steps.
 		delta := min(rl.GetFrameTime(), f32(0.1))
 		viewer_update(&viewer, delta)
-		viewer_jobs_frame(&viewer, delta)
+		viewer_jobs_frame(&viewer)
+		now := rl.GetTime()
+		// Deterministic runs step once per frame, never by wall-clock time.
+		viewer_sim_frame(&viewer, smoke == .None ? now - sim_last_time : SIM_STEP)
+		sim_last_time = now
+		alpha := smoke == .None ? sim_clock_alpha(&viewer.sim) : 1
+		if now - sim_rate_since >= 1 {
+			sim_rate = int(math.round(f64(viewer.sim.steps - sim_rate_steps) / (now - sim_rate_since)))
+			sim_rate_steps = viewer.sim.steps
+			sim_rate_since = now
+		}
 		rl.BeginDrawing()
 		frame_begin(&viewer)
 		if viewer.extracting {
@@ -1698,7 +1787,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		}
 		if viewer.loading {
 			draw_loading_screen(&viewer)
-			if smoke == .None { draw_fps_hud() }
+			if smoke == .None { draw_fps_hud(sim_rate) }
 			frame += 1
 			frame_present(&viewer)
 			continue
@@ -1714,14 +1803,24 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					viewer.game_layer = rl.LoadRenderTexture(i32(view_width), i32(view_height))
 					rl.SetTextureFilter(viewer.game_layer.texture, .BILINEAR)
 				}
+				game_time := smoke == .None ? rl.GetTime() : 0
+				// The walker is drawn between his last two steps, and a followed settler
+				// is centred where he is drawn, so neither moves in 60 Hz jumps.
+				viewer_walk_render(&viewer, alpha)
+				viewer_jobs_follow(&viewer)
+				// The heart and pulse serve this world pass and the live view after it.
+				prepare_selection_heart(&viewer, game_time)
 				rl.BeginTextureMode(viewer.game_layer)
 				rl.ClearBackground(rl.Color{12, 16, 18, 255})
+				// Cull to the part of the layer the window shows, with two layer pixels of
+				// slack for the bilinear upscale, not to the window: the layer is 800x600
+				// whatever the window size.
+				visible := viewer_camera_view(&viewer)
+				map_cull_rect = rl.Rectangle{visible.x - 2, visible.y - 2, visible.width + 4, visible.height + 4}
 				draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
-				draw_mission_selection(&viewer)
-				game_time := smoke == .None ? rl.GetTime() : 0
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
+				map_cull_rect = {}
 				if viewer.show_ground { draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height) }
-				draw_job_markers(&viewer)
 				// Flush raylib's queued sprite geometry into the mission layer before it is
 				// unbound; otherwise those draws land on the window at the wrong scale.
 				rlgl.DrawRenderBatchActive()
@@ -1734,6 +1833,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				source := rl.Rectangle{0, 0, f32(view_width), -f32(view_height)}
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
 				draw_viewer_jobs(&viewer, rl.GetScreenWidth(), rl.GetScreenHeight())
+				viewer.map_view.walk_render = {}
 			} else {
 				rl.DrawText("No mission map is loaded.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)
 			}
@@ -1743,6 +1843,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				// Smoke captures pin the animation clock so landscape frames are
 				// reproducible; interactive mode follows elapsed time.
 				map_time := smoke == .None ? rl.GetTime() : 0
+				// The map browser selects nothing, so no heart is left from a mission.
+				viewer.map_view.selection_heart.active = false
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, map_time)
 				name := ""
 				if viewer.map_index >= 0 && viewer.map_index < len(viewer.maps) { name = viewer.maps[viewer.map_index] }
@@ -1776,7 +1878,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		if smoke == .None {
 			inspector := viewer.mode == .Map || viewer.mode == .Sprites || (viewer.mode == .GUI && !viewer.gui.focused)
 			if inspector { draw_viewer_chrome(&viewer) }
-			if !viewer.extracting && !viewer.loading { draw_fps_hud() }
+			if !viewer.extracting && !viewer.loading { draw_fps_hud(sim_rate) }
 		}
 		frame_present(&viewer)
 		if smoke == .Map || smoke == .Sprites {

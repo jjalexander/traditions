@@ -22,8 +22,9 @@ select it** (empty ground clears the selection), **right-click a cell to send it
 there** (another player's settler, or anything behind the chart, takes no
 order), WASD or right-drag to pan, the wheel to zoom, Home to recentre, `G` to
 show each house's footprint, clear ring and door, and Escape to go back a
-screen. The selection ring, the walk animation and its facing all come from the
-mission layer, not from window coordinates.
+screen. A selected creature shows the original's heart above its head. The
+heart, the walk animation and its facing all come from the mission layer, not
+from window coordinates.
 
 A selected settler gets the original's settler window, drawn from the game's own
 art, in the bottom-right corner. **Right-clicking one of your settlers opens his
