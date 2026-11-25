@@ -1320,6 +1320,50 @@ mission_creature_at :: proc(view: ^Map_View, layer: rl.Vector2, camera: ^Map_Cam
 	return -1, false
 }
 
+// sprite_covers_layer_point reports whether a sprite drawn from its hotspot at
+// `position` puts a visible pixel under a layer point: index 0 is transparent,
+// and encoding three keeps its own coverage (as sprite_rgba draws them).
+sprite_covers_layer_point :: proc(sprite: ^Sprite, position: rl.Vector2, zoom: f32, point: rl.Vector2) -> bool {
+	if zoom <= 0 || sprite.width <= 0 || sprite.height <= 0 || len(sprite.pixels) != sprite.width * sprite.height { return false }
+	x := int(math.floor((point.x - position.x) / zoom - f32(sprite.hotspot_x)))
+	y := int(math.floor((point.y - position.y) / zoom - f32(sprite.hotspot_y)))
+	if x < 0 || y < 0 || x >= sprite.width || y >= sprite.height { return false }
+	i := y * sprite.width + x
+	if sprite.encoding == 3 { return i < len(sprite.coverage) && sprite.coverage[i] != 0 }
+	return sprite.pixels[i] != 0
+}
+
+// mission_house_at_layer picks the front-most house whose body sprite has a
+// visible pixel under a layer point. The world order is the draw order, so the search
+// runs backwards over it and a house drawn in front of another wins. Only a body
+// already drawn (cached) can be clicked; its pixels come from the decoded
+// library, as sealed sprite pages keep no CPU copy. The shadow and the signs do
+// not take clicks.
+mission_house_at_layer :: proc(view: ^Map_View, assets: ^Render_Assets, layer: rl.Vector2, camera: ^Map_Camera) -> (index: int, ok: bool) {
+	for draw_index := len(view.world_draws) - 1; draw_index >= 0; draw_index -= 1 {
+		draw := view.world_draws[draw_index]
+		if draw.kind != .House || draw.index < 0 || draw.index >= len(view.mission_houses) { continue }
+		house := view.mission_houses[draw.index]
+		if house.element < 0 || house.element >= len(view.landscape.elements) { continue }
+		element := &view.landscape.elements[house.element]
+		if !element.has_graphics { continue }
+		key := Map_Texture_Key{element = house.element, frame = element.first_bob}
+		texture_index, cached := view.texture_index[key]
+		if !cached || texture_index < 0 || texture_index >= len(view.textures) { continue }
+		entry := &view.textures[texture_index]
+		if entry.width <= 0 || entry.height <= 0 { continue }
+		cell := Landscape_Placement{x = u16(house.x), y = u16(house.y)}
+		position := landscape_position(view, &cell, camera)
+		if !rl.CheckCollisionPointRec(layer, mission_creature_rect(entry, position, camera.zoom)) { continue }
+		library_index, found, decode_error := map_find_animation_library(view, assets, element.packed_library)
+		if decode_error != .None || !found { return draw.index, true }
+		sprites := &assets.animation_libraries[library_index].library.sprites
+		if element.first_bob < 0 || element.first_bob >= len(sprites) { return draw.index, true }
+		if sprite_covers_layer_point(&sprites[element.first_bob], position, camera.zoom, layer) { return draw.index, true }
+	}
+	return -1, false
+}
+
 // map_world_size reports the world extent the terrain grid covers, so the camera can be
 // kept inside the map instead of showing empty space past its edges.
 map_world_size :: proc(view: ^Map_View) -> (width, height: f32) {
@@ -2091,7 +2135,12 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	}
 	packed_index, packed_ok := landscape_texture(view, assets, house.element, element.first_bob, false)
 	if !packed_ok { return }
-	draw_sprite_entry(view, &view.textures[packed_index], position, camera.zoom, rl.WHITE)
+	// A selected house (byte [house] & 2, set at 0x4186f6) takes the global pulse
+	// as its light level, unblended (0x418bc4); its shadow does not, and neither
+	// do its signs, which pulse only for a selected worker.
+	selected := view.selection_heart.house_active && view.selection_heart.house == index
+	brightness := selected ? selection_house_brightness(view) : 1
+	draw_lit_sprite(view, &view.textures[packed_index], position, camera.zoom, brightness)
 	// The employee signs follow the body inside the house's draw (0x418d1d).
 	draw_house_signs(view, assets, camera, index, position)
 }
@@ -2116,17 +2165,17 @@ draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: 
 	selected := view.selection_heart.active && view.selection_heart.creature == index
 	brightness := selected ? selection_body_brightness(view) : 1
 	if packed_index, packed_ok := creature_texture(view, assets, index, draw.frame, false); packed_ok {
-		draw_creature_layer(view, &view.textures[packed_index], position, camera.zoom, brightness)
+		draw_lit_sprite(view, &view.textures[packed_index], position, camera.zoom, brightness)
 	}
 	// Head, then cap, at the body's position and bob, each from its own hotspot
 	// (0x41357d-0x413b95). The original's extra head offset [0x4bcb3c] is a debug
 	// value, zero in play.
 	if draw.head != OVERLAY_NONE || draw.cap != OVERLAY_NONE || draw.job_hat != OVERLAY_NONE {
 		if head_index, head_ok := creature_overlay_texture(view, assets, index, draw.frame, MAP_LAYER_HEAD); head_ok {
-			draw_creature_layer(view, &view.textures[head_index], position, camera.zoom, brightness)
+			draw_lit_sprite(view, &view.textures[head_index], position, camera.zoom, brightness)
 		}
 		if cap_index, cap_ok := creature_overlay_texture(view, assets, index, draw.frame, MAP_LAYER_CAP); cap_ok {
-			draw_creature_layer(view, &view.textures[cap_index], position, camera.zoom, brightness)
+			draw_lit_sprite(view, &view.textures[cap_index], position, camera.zoom, brightness)
 		}
 	}
 	// The heart follows the layers inside the creature's own draw, so whatever is

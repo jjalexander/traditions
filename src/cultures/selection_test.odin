@@ -79,3 +79,49 @@ selection_body_brightness_starts_dark_and_peaks_bright :: proc(t: ^testing.T) {
 	view.gouraud = {}
 	testing.expect(t, math.abs(selection_body_brightness(&view) - 174.0 / 133.0) < 1e-5)
 }
+
+@(test)
+selection_house_takes_the_raw_pulse :: proc(t: ^testing.T) {
+	// No ShadingFactor blend (0x418bc4): the level is the pulse, 16..111.
+	testing.expect_value(t, selection_body_level(0, 64, SELECTION_HOUSE_SHADING), 16)
+	testing.expect_value(t, selection_body_level(409, 64, SELECTION_HOUSE_SHADING), 111)
+	testing.expect_value(t, selection_body_level(819, 64, SELECTION_HOUSE_SHADING), 16)
+	// So the house swings from 67/133 to 200/133 of its neutral colour.
+	testing.expect(t, math.abs(selection_brightness(0, GOURAUD_DEFAULT, SELECTION_HOUSE_SHADING) - 67.0 / 133.0) < 1e-5)
+	testing.expect(t, math.abs(selection_brightness(409, GOURAUD_DEFAULT, SELECTION_HOUSE_SHADING) - 200.0 / 133.0) < 1e-5)
+	testing.expect(t, math.abs(selection_brightness(819, GOURAUD_DEFAULT, SELECTION_HOUSE_SHADING) - 67.0 / 133.0) < 1e-5)
+
+	view: Map_View
+	view.selection_heart.time_ms = 409
+	testing.expect(t, math.abs(selection_house_brightness(&view) - 200.0 / 133.0) < 1e-5)
+	testing.expect(t, math.abs(selection_body_brightness(&view) - 174.0 / 133.0) < 1e-5)
+}
+
+@(test)
+selection_holds_a_creature_or_a_house :: proc(t: ^testing.T) {
+	creature, house := selection_after_click(3, -1)
+	testing.expect_value(t, creature, 3)
+	testing.expect_value(t, house, -1)
+	creature, house = selection_after_click(-1, 5)
+	testing.expect_value(t, creature, -1)
+	testing.expect_value(t, house, 5)
+	// A creature in front of a house wins the click.
+	creature, house = selection_after_click(3, 5)
+	testing.expect_value(t, creature, 3)
+	testing.expect_value(t, house, -1)
+	// Empty ground clears both.
+	creature, house = selection_after_click(-1, -1)
+	testing.expect_value(t, creature, -1)
+	testing.expect_value(t, house, -1)
+
+	viewer := Viewer{selected_creature = 2, selected_house = -1}
+	viewer_select_house(&viewer, 4)
+	testing.expect_value(t, viewer.selected_creature, -1)
+	testing.expect_value(t, viewer.selected_house, 4)
+	viewer_select_creature(&viewer, 1)
+	testing.expect_value(t, viewer.selected_creature, 1)
+	testing.expect_value(t, viewer.selected_house, -1)
+	// Clearing one leaves the other as it was.
+	viewer_select_house(&viewer, -1)
+	testing.expect_value(t, viewer.selected_creature, 1)
+}

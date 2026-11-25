@@ -119,7 +119,9 @@ The window runs without VSync and without a frame-rate cap (`SetTargetFPS(0)`), 
 frame-rate HUD shows the real render cost. Game time is separate from the render rate
 (`sim_clock.odin`): the mission advances in fixed steps of exactly 1/60 s. Each frame
 adds its real duration, capped at 0.25 s so a hitch cannot snowball, to an f64
-accumulator and runs one `viewer_sim_step` per whole step in it. A step is the only
+accumulator and runs one `viewer_sim_step` per whole step in it. The game speed
+(`+`/`-`, x0.25 to x8, Backspace for x1) scales the time added, not the step: a faster
+game runs more 1/60 s steps per real second and plays out exactly as at x1. A step is the only
 place game time passes: the walk order and its walk frames, then the job session
 (study and work timers, with the education notices of that step). Everything else runs
 once per drawn frame: input (key presses and clicks are read once, and the commands
@@ -156,6 +158,18 @@ head and cap pulse in light over 819 ms (Cultures.exe 0x413582; `selection.odin`
 is drawn inside the creature's own draw, so it sorts with the world and scales with the zoom.
 The pulse levels and their brightness come from `gouraud.dat`. Nothing marks the selected
 settler's workplace.
+
+A left-click selects a house as well. The selection holds a creature or a house, never both:
+a click replaces it with what lies under the pointer, a creature winning over a house at the
+same point, and empty ground clears it (0x4330a8, 0x4333c1; `selection_after_click`).
+`mission_house_at_layer` walks the world order backwards, so the house drawn in front wins,
+and tests the body sprite's own pixels (index 0, or encoding three's coverage, is a hole) in
+the decoded library, since sealed sprite pages keep no CPU copy; only a body already drawn can
+be clicked, and the shadow and signs take no clicks. A selected house gets no marker: its body
+takes the same 819 ms pulse as its light level, without the creature's ShadingFactor blend
+(0x418bc4), so it swings from 67/133 to 200/133 of its normal colour (about 0.50x to 1.50x).
+Its shadow and its employee signs keep their normal light. With a house selected no settler is,
+so no settler window is shown. Hovering a house (outline and name) is not modelled.
 
 The mission path separates two different outcomes instead of lumping them together:
 
@@ -334,7 +348,13 @@ clicks in Tutorial 1 and f_010 and prints `SMOKE GAME jobs ...` lines.
 map. It selects the
 first drawable creature inside the view, then clicks that sprite through the cover transform
 and clicks empty ground, printing `SMOKE GAME click picked=0 ok=true ground_cleared=true`, so
-the input wiring itself is covered rather than only its parts. It captures
+the input wiring itself is covered rather than only its parts. With that creature selected it
+left-clicks player 0's house nearest the middle of the view through the job-window pointer
+path, then empty ground, printing
+`SMOKE GAME house select house=0 name=headquarter_ship_house ... selected=true had_creature=true creature_cleared=true brightness_t0=0.504 brightness_peak=1.504 ... ground_cleared=true`,
+and captures `test-tmp/game-house-unselected.png`, `game-house-select.png` (pulse at t = 0)
+and `game-house-select-peak.png` (t = 409 ms); a click that does not select the house or
+ground that does not clear it exits 2. It captures
 `test-tmp/game-select.png`, sends the creature four cells left and three up, prints
 
 `SMOKE GAME order creature=0 from=254,214 target=250,211 speed=42.3 ticks=40 frames=12 animation=BaseCharacter_Walk_SmallHammer_NW`

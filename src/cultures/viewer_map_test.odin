@@ -387,6 +387,88 @@ creature_picking_finds_the_sprite_under_the_pointer :: proc(t: ^testing.T) {
 }
 
 @(test)
+sprite_covers_layer_point_tests_the_pixel_under_the_point :: proc(t: ^testing.T) {
+	// A 4x3 sprite drawn from hotspot (-2,-3): its top-left pixel lands at position - (2,3).
+	pixels := [12]u8{0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0}
+	sprite := Sprite{encoding = 1, hotspot_x = -2, hotspot_y = -3, width = 4, height = 3, pixels = pixels[:]}
+	position := rl.Vector2{100, 50}
+	testing.expect(t, !sprite_covers_layer_point(&sprite, position, 1, rl.Vector2{98, 47}))     // index 0: transparent
+	testing.expect(t, sprite_covers_layer_point(&sprite, position, 1, rl.Vector2{99.5, 47.5}))  // pixel (1,0)
+	testing.expect(t, !sprite_covers_layer_point(&sprite, position, 1, rl.Vector2{101.2, 49.9})) // pixel (3,2)
+	testing.expect(t, !sprite_covers_layer_point(&sprite, position, 1, rl.Vector2{102, 48}))    // right of the sprite
+	testing.expect(t, !sprite_covers_layer_point(&sprite, position, 1, rl.Vector2{97.9, 48}))   // left of it
+	// At zoom 2 each pixel covers 2x2 layer px.
+	testing.expect(t, !sprite_covers_layer_point(&sprite, position, 2, rl.Vector2{97, 45}))
+	testing.expect(t, sprite_covers_layer_point(&sprite, position, 2, rl.Vector2{98, 45}))
+	// Encoding three keeps explicit index 0 visible through its coverage.
+	coverage := [12]u8{1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+	encoded := sprite
+	encoded.encoding = 3
+	encoded.coverage = coverage[:]
+	testing.expect(t, sprite_covers_layer_point(&encoded, position, 1, rl.Vector2{98, 47}))
+	testing.expect(t, !sprite_covers_layer_point(&encoded, position, 1, rl.Vector2{99, 47}))
+}
+
+@(test)
+house_picking_takes_the_front_house_with_a_visible_pixel :: proc(t: ^testing.T) {
+	view := Map_View{parsed = Cultures_Map{width = 200, depth = 200}}
+	view.textures = make([dynamic]Map_Texture, context.temp_allocator)
+	view.texture_index = make(map[Map_Texture_Key]int, allocator = context.temp_allocator)
+	view.mission_houses = make([dynamic]Mission_House_Draw, context.temp_allocator)
+	view.landscape.elements = make([dynamic]Landscape_Element, context.temp_allocator)
+	assets: Render_Assets
+	assets.animation_libraries = make([dynamic]Named_Bmd, context.temp_allocator)
+	camera := Map_Camera{x = 0, y = -f32(MAP_VIEW_OFFSET_Y), zoom = 1}
+
+	// Two houses whose 40x60 bodies overlap: the one at row 22 is drawn in front
+	// of the one at row 20. Element 0 draws frame 0, element 1 frame 1.
+	sprites := make([dynamic]Sprite, context.temp_allocator)
+	for _ in 0 ..< 2 {
+		pixels := make([]u8, 40 * 60, context.temp_allocator)
+		for &p in pixels { p = 5 }
+		append(&sprites, Sprite{encoding = 1, hotspot_x = -20, hotspot_y = -50, width = 40, height = 60, pixels = pixels})
+	}
+	append(&assets.animation_libraries, Named_Bmd{name = "house.bmd", library = Bmd_File{sprites = sprites}})
+	for frame in 0 ..< 2 {
+		append(&view.landscape.elements, Landscape_Element{packed_library = "house.bmd", first_bob = frame, has_graphics = true})
+		append(&view.textures, Map_Texture{element = frame, frame = frame, width = 40, height = 60, hotspot = Terrain_Point{-20, -50}})
+		view.texture_index[Map_Texture_Key{element = frame, frame = frame}] = frame
+	}
+	append(&view.mission_houses, Mission_House_Draw{element = 0, x = 10, y = 20})
+	append(&view.mission_houses, Mission_House_Draw{element = 1, x = 10, y = 22})
+	prepare_world_order(&view)
+	defer delete(view.world_draws)
+
+	front := map_cell_world(&view, 10, 22)
+	back := map_cell_world(&view, 10, 20)
+	// 30 px above the front anchor lies inside both bodies.
+	overlap := rl.Vector2{f32(front.x), f32(front.y) - 30}
+	index, ok := mission_house_at_layer(&view, &assets, overlap, &camera)
+	testing.expect(t, ok)
+	testing.expect_value(t, index, 1)
+
+	// A transparent pixel of the front body lets the click through to the house behind.
+	sprites[1].pixels[20 * 40 + 20] = 0
+	index, ok = mission_house_at_layer(&view, &assets, overlap, &camera)
+	testing.expect(t, ok)
+	testing.expect_value(t, index, 0)
+
+	// The back body's transparent top-left corner, outside the front one, picks nothing.
+	sprites[0].pixels[0] = 0
+	_, ok = mission_house_at_layer(&view, &assets, rl.Vector2{f32(back.x) - 20, f32(back.y) - 50}, &camera)
+	testing.expect(t, !ok)
+	_, ok = mission_house_at_layer(&view, &assets, rl.Vector2{f32(back.x) - 19, f32(back.y) - 50}, &camera)
+	testing.expect(t, ok)
+
+	// Far from both, nothing; a body never drawn (no cached texture) takes no click.
+	_, ok = mission_house_at_layer(&view, &assets, rl.Vector2{f32(front.x) + 400, f32(front.y)}, &camera)
+	testing.expect(t, !ok)
+	delete_key(&view.texture_index, Map_Texture_Key{element = 0, frame = 0})
+	_, ok = mission_house_at_layer(&view, &assets, rl.Vector2{f32(back.x) - 19, f32(back.y) - 50}, &camera)
+	testing.expect(t, !ok)
+}
+
+@(test)
 walk_directions_follow_the_declared_animation_order :: proc(t: ^testing.T) {
 	// WalkAnimation declares East, South-East, South-West, West, North-West, North-East, and
 	// the vertical pair is north then south.

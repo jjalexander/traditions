@@ -307,7 +307,7 @@ viewer_right_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, w
 	if jobs.active && !jobs.chart {
 		if picked, ok := mission_creature_at(&viewer.map_view, layer, &viewer.camera); ok {
 			if settler, found := job_session_settler_for_source(&jobs.session, viewer.map_view.mission_creature_draws[picked].source); found && jobs.session.settlers[settler].player == LOCAL_PLAYER {
-				viewer.selected_creature = picked
+				viewer_select_creature(viewer, picked)
 				if job_gui_ready(viewer) { open_settler_ring(jobs, settler, pointer) }
 				return
 			}
@@ -664,7 +664,7 @@ smoke_tutorial_ring :: proc(viewer: ^Viewer) -> bool {
 	// The window's top-left corner is open ground in this view.
 	ground_taken := smoke_click(viewer, rl.Vector2{2, 2}, width, height)
 	ground_cleared := !ground_taken && viewer.selected_creature != selected_before
-	viewer.selected_creature = selected_before
+	viewer_select_creature(viewer, selected_before)
 	fmt.printfln("SMOKE GAME jobs tutorial ring: opens=%v commands=%d change profession opens list=%v close box=%v go to picks=%v walks=%v escape closes=%v window takes click=%v selection kept=%v ground clears=%v",
 		ring_opens, count, trade_from_ring, closes, go_to, walks, escape_closes, window_taken, selection_kept, ground_cleared)
 	return ring_opens && trade_from_ring && closes && go_to && walks && escape_closes && window_taken && selection_kept && ground_cleared
@@ -736,7 +736,7 @@ smoke_beginner_jobs :: proc(viewer: ^Viewer) -> bool {
 // 0's settlers, so the next drawn frame shows his window.
 smoke_select_settler :: proc(viewer: ^Viewer, x, y: int) -> bool {
 	for draw, i in viewer.map_view.mission_creature_draws {
-		if draw.x == x && draw.y == y { viewer.selected_creature = i; return viewer_selected_settler(viewer) >= 0 }
+		if draw.x == x && draw.y == y { viewer_select_creature(viewer, i); return viewer_selected_settler(viewer) >= 0 }
 	}
 	return false
 }

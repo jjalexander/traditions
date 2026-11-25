@@ -13,15 +13,36 @@ SIM_MAX_FRAME :: 0.25
 // keeps the difference, so nothing drifts.
 SIM_STEP_SLACK :: 1e-6
 
+// Game speeds the player can pick; the step stays 1/60 s of game time, so a faster
+// game runs more steps per real second and plays out exactly as at 1x.
+SIM_SPEEDS :: [?]f64{0.25, 0.5, 1, 2, 4, 8}
+SIM_NORMAL_SPEED :: 2 // index of 1x in SIM_SPEEDS
+
 Sim_Clock :: struct {
 	accumulator: f64,
 	// Steps run since start, for the rate readout.
 	steps:       int,
+	// Index into SIM_SPEEDS, offset so the zero value is normal speed.
+	speed_step:  int,
 }
 
-// sim_clock_advance adds one frame's real time and returns how many steps are due.
+// sim_clock_speed is the clock's game-time multiplier.
+sim_clock_speed :: proc(clock: ^Sim_Clock) -> f64 {
+	speeds := SIM_SPEEDS
+	return speeds[clamp(SIM_NORMAL_SPEED + clock.speed_step, 0, len(speeds) - 1)]
+}
+
+// sim_clock_change_speed moves to the next faster (+1) or slower (-1) speed,
+// stopping at the ends.
+sim_clock_change_speed :: proc(clock: ^Sim_Clock, direction: int) {
+	clock.speed_step = clamp(clock.speed_step + direction, -SIM_NORMAL_SPEED, len(SIM_SPEEDS) - 1 - SIM_NORMAL_SPEED)
+}
+
+// sim_clock_advance adds one frame's real time, scaled by the game speed, and
+// returns how many steps are due. The hitch clamp applies to the real time, so a
+// long frame at 8x owes at most 8 * SIM_MAX_FRAME of game time.
 sim_clock_advance :: proc(clock: ^Sim_Clock, frame_seconds: f64) -> (steps: int) {
-	clock.accumulator += clamp(frame_seconds, 0, SIM_MAX_FRAME)
+	clock.accumulator += clamp(frame_seconds, 0, SIM_MAX_FRAME) * sim_clock_speed(clock)
 	for clock.accumulator >= SIM_STEP - SIM_STEP_SLACK {
 		clock.accumulator -= SIM_STEP
 		steps += 1

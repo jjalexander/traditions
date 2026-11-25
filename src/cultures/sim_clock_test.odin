@@ -28,6 +28,29 @@ sim_clock_runs_one_step_per_sixtieth_of_a_second :: proc(t: ^testing.T) {
 }
 
 @(test)
+sim_clock_speed_scales_game_time :: proc(t: ^testing.T) {
+	clock: Sim_Clock
+	testing.expect_value(t, sim_clock_speed(&clock), 1)
+	// One real second runs 60 steps at 1x, 120 at 2x, 480 at 8x, 15 at 0.25x.
+	for expected in ([]struct{ direction: int, speed: f64, steps: int }{{0, 1, 60}, {1, 2, 120}, {2, 8, 480}, {-5, 0.25, 15}}) {
+		sim_clock_change_speed(&clock, expected.direction)
+		testing.expect_value(t, sim_clock_speed(&clock), expected.speed)
+		steps := 0
+		for _ in 0 ..< 100 { steps += sim_clock_advance(&clock, 0.01) }
+		testing.expect_value(t, steps, expected.steps)
+	}
+	// The speeds stop at their ends.
+	sim_clock_change_speed(&clock, -3)
+	testing.expect_value(t, sim_clock_speed(&clock), 0.25)
+	sim_clock_change_speed(&clock, 20)
+	testing.expect_value(t, sim_clock_speed(&clock), 8)
+	// The hitch clamp limits real time: a 10 s frame at 8x owes 2 s of game time.
+	hitch: Sim_Clock
+	sim_clock_change_speed(&hitch, 3)
+	testing.expect_value(t, sim_clock_advance(&hitch, 10), 120)
+}
+
+@(test)
 sim_clock_caps_a_long_frame_at_a_quarter_second :: proc(t: ^testing.T) {
 	quarter, hitch, longer: Sim_Clock
 	testing.expect_value(t, sim_clock_advance(&quarter, 0.25), 15)

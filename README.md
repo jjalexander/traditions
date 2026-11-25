@@ -17,12 +17,15 @@ odin test src/cultures
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --smoke-test game      # mission: select a creature, order it to walk, drive the job system
 ```
 
-In a mission: double-click a scenario row to start it, **left-click a creature to
-select it** (empty ground clears the selection), **right-click a cell to send it
+In a mission: double-click a scenario row to start it, **left-click a creature or
+a building to select it** (empty ground clears the selection; a creature in
+front of a building wins), **right-click a cell to send the selected creature
 there** (another player's settler, or anything behind the chart, takes no
-order), WASD or right-drag to pan, the wheel to zoom, Home to recentre, `G` to
+order), WASD or right-drag to pan, the wheel to zoom, Home to recentre, `+`/`-`
+to change the game speed (x0.25 to x8, Backspace back to x1), `G` to
 show each house's footprint, clear ring and door, and Escape to go back a
-screen. A selected creature shows the original's heart above its head. The
+screen. A selected creature shows the original's heart above its head; a
+selected building has no marker, its sprite pulses in brightness instead. The
 heart, the walk animation and its facing all come from the mission layer, not
 from window coordinates.
 

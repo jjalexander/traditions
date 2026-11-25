@@ -62,8 +62,11 @@ Viewer :: struct {
 	game_layer: rl.RenderTexture,
 	frame_layer: rl.RenderTexture,
 	game_map: string,
-	// selected_creature indexes mission_creature_draws; -1 means nothing is selected.
+	// selected_creature indexes mission_creature_draws, selected_house
+	// map_view.mission_houses; -1 means none. At most one of them is set
+	// (viewer_select_creature, viewer_select_house).
 	selected_creature: int,
+	selected_house:    int,
 	// The started mission's job session and its panels (viewer_jobs.odin).
 	jobs: Job_View,
 	move: Mission_Move,
@@ -444,6 +447,7 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 	delete(viewer.game_map)
 	viewer.game_map = strings.clone(map_name)
 	viewer.selected_creature = -1
+	viewer.selected_house = -1
 	viewer.loading = true
 	viewer.loading_phase = 0
 	viewer.loading_index = 0
@@ -482,6 +486,8 @@ viewer_reload_map :: proc(viewer: ^Viewer) {
 	// alive, they would move a creature of the next one.
 	viewer.move = {}
 	viewer.order_pending = false
+	// House indices belong to the old mission's house list.
+	viewer.selected_house = -1
 	if viewer.map_loaded {
 		destroy_map_view(&viewer.map_view)
 		viewer.map_loaded = false
@@ -649,6 +655,9 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 	left_game := false
 	if viewer.mode == .Game && rl.IsKeyPressed(.ESCAPE) && !viewer_jobs_take_escape(viewer) {
 		viewer_set_mode(viewer, viewer.gui_loaded ? .GUI : .Map)
+		viewer.selected_house = -1
+		// The map inspector draws without preparing the selection.
+		viewer.map_view.selection_heart.house_active = false
 		left_game = true
 	}
 	if (viewer.mode == .Map || viewer.mode == .Game) && viewer.map_loaded {
@@ -707,6 +716,12 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		if viewer.mode == .Game && rl.IsKeyPressed(.G) { viewer.show_ground = !viewer.show_ground }
+		// + and - change the game speed (SIM_SPEEDS); Backspace returns to 1x.
+		if viewer.mode == .Game {
+			if rl.IsKeyPressed(.EQUAL) || rl.IsKeyPressed(.KP_ADD) { sim_clock_change_speed(&viewer.sim, 1) }
+			if rl.IsKeyPressed(.MINUS) || rl.IsKeyPressed(.KP_SUBTRACT) { sim_clock_change_speed(&viewer.sim, -1) }
+			if rl.IsKeyPressed(.BACKSPACE) { viewer.sim.speed_step = 0 }
+		}
 		// Panning and zooming stop at the map edge instead of revealing empty background.
 		map_width, map_height := map_world_size(&viewer.map_view)
 		map_clamp_camera_to(&viewer.camera, viewer_camera_view(viewer), map_width, map_height)
@@ -779,8 +794,9 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 // draw_fps_hud shows the frame rate, and the simulation steps run in the last
 // second, in the top-right corner of the window. It is drawn only in interactive
 // runs so deterministic captures stay clean.
-draw_fps_hud :: proc(sim_rate: int) {
-	label := fmt.ctprintf("FPS %d  sim %d", rl.GetFPS(), sim_rate)
+draw_fps_hud :: proc(sim_rate: int, speed: f64 = 0) {
+	// The game speed shows in the mission only, where it applies.
+	label := speed > 0 ? fmt.ctprintf("FPS %d  sim %d  speed x%v", rl.GetFPS(), sim_rate, speed) : fmt.ctprintf("FPS %d  sim %d", rl.GetFPS(), sim_rate)
 	width := rl.MeasureText(label, HUD_TEXT_SIZE)
 	padding: i32 = 8
 	x := rl.GetScreenWidth() - width - padding * 3
@@ -890,14 +906,31 @@ viewer_game_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, window_width
 }
 
 // viewer_mission_click applies a left click at a window pointer: the creature under it is
-// selected, empty ground clears the selection. Input and the smoke share this path, so the
+// selected, else the house under it, and empty ground clears the selection
+// (selection_after_click). It reports the creature picked; a picked house is
+// viewer.selected_house. Input and the smoke share this path, so the
 // deterministic run exercises the same wiring the player uses.
 viewer_mission_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_height: int) -> (picked: int, ok: bool) {
 	view_width, view_height := game_view_size(viewer)
 	layer := game_pointer_to_layer(pointer, window_width, window_height, view_width, view_height)
 	picked, ok = mission_creature_at(&viewer.map_view, layer, &viewer.camera)
-	viewer.selected_creature = ok ? picked : -1
+	house := -1
+	if !ok { house, _ = mission_house_at_layer(&viewer.map_view, &viewer.assets, layer, &viewer.camera) }
+	viewer.selected_creature, viewer.selected_house = selection_after_click(ok ? picked : -1, house)
 	return
+}
+
+// viewer_select_creature selects a creature draw (-1 for none); selecting one
+// deselects the house, as the selection holds one or the other (0x4330a8).
+viewer_select_creature :: proc(viewer: ^Viewer, index: int) {
+	viewer.selected_creature = index
+	if index >= 0 { viewer.selected_house = -1 }
+}
+
+// viewer_select_house selects a house (-1 for none) and deselects the creature.
+viewer_select_house :: proc(viewer: ^Viewer, index: int) {
+	viewer.selected_house = index
+	if index >= 0 { viewer.selected_creature = -1 }
 }
 
 // viewer_order_move sends the selected creature to a cell in a straight line, using the
@@ -1087,14 +1120,15 @@ smoke_require_known_absent_art :: proc(view: ^Map_View, label: string, expected:
 
 // capture_mission_layer renders the mission exactly as the game does and writes it to disk,
 // so deterministic runs can inspect a frame without depending on window presentation.
-capture_mission_layer :: proc(viewer: ^Viewer, path: string) {
+// `pulse_seconds` sets the selection pulse clock; the world itself is drawn at time 0.
+capture_mission_layer :: proc(viewer: ^Viewer, path: string, pulse_seconds: f64 = 0) {
 	view_width, view_height := game_view_size(viewer)
 	if viewer.game_layer.id == 0 || viewer.game_layer.texture.width != i32(view_width) || viewer.game_layer.texture.height != i32(view_height) {
 		if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
 		viewer.game_layer = rl.LoadRenderTexture(i32(view_width), i32(view_height))
 	}
 	// Before any target is bound: the heart may upload its texture.
-	prepare_selection_heart(viewer, 0)
+	prepare_selection_heart(viewer, pulse_seconds)
 	rl.BeginTextureMode(viewer.game_layer)
 	rl.ClearBackground(rl.Color{12, 16, 18, 255})
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
@@ -1111,6 +1145,116 @@ capture_mission_layer :: proc(viewer: ^Viewer, path: string) {
 	}
 	rl.EndTextureMode()
 	resume_frame_target()
+}
+
+// SMOKE_PULSE_PEAK_MS is a time at which the selection pulse is at its top (triangle 255).
+SMOKE_PULSE_PEAK_MS :: 409
+
+// smoke_house_selection selects one of player 0's houses, the one nearest the
+// middle of the start view, with a left-click through the window pointer while a
+// creature is selected: the house must be selected and the creature dropped. It
+// captures the house unselected, selected at the pulse's trough (t = 0) and at its
+// peak, then clicks empty ground, which must clear the selection. The camera and
+// the creature selection are restored afterwards.
+smoke_house_selection :: proc(viewer: ^Viewer) -> bool {
+	view := &viewer.map_view
+	creature_before := viewer.selected_creature
+	camera_before := viewer.camera
+	defer {
+		viewer.camera = camera_before
+		viewer_select_house(viewer, -1)
+		viewer_select_creature(viewer, creature_before)
+	}
+	width, height := rl.GetScreenWidth(), rl.GetScreenHeight()
+	view_width, view_height := game_view_size(viewer)
+	centre := rl.Vector2{f32(view_width) / 2, f32(view_height) / 2}
+	// A left-click at a layer point, through the cover transform and the job windows.
+	fit := aspect_cover_rect(int(width), int(height), view_width, view_height)
+	click :: proc(viewer: ^Viewer, layer: rl.Vector2, fit: rl.Rectangle, view_width: int, width, height: i32) -> (taken: bool) {
+		scale := fit.width / f32(view_width)
+		pointer := rl.Vector2{fit.x + layer.x * scale, fit.y + layer.y * scale}
+		return viewer_game_pointer(viewer, Game_Pointer{position = pointer, left_pressed = true, left_down = true}, width, height)
+	}
+	chosen, chosen_distance := -1, max(f32)
+	for house, i in view.mission_houses {
+		if house.player != LOCAL_PLAYER || house.element < 0 || house.element >= len(view.landscape.elements) { continue }
+		element := &view.landscape.elements[house.element]
+		if !element.has_graphics { continue }
+		if _, ok := landscape_texture(view, &viewer.assets, house.element, element.first_bob, false); !ok { continue }
+		cell := Landscape_Placement{x = u16(house.x), y = u16(house.y)}
+		delta := landscape_position(view, &cell, &viewer.camera) - centre
+		if distance := delta.x * delta.x + delta.y * delta.y; distance < chosen_distance { chosen, chosen_distance = i, distance }
+	}
+	if chosen < 0 { fmt.eprintln("SMOKE GAME house select: player 0 has no drawable house"); return false }
+	house := view.mission_houses[chosen]
+	element := &view.landscape.elements[house.element]
+	entry_index, _ := landscape_texture(view, &viewer.assets, house.element, element.first_bob, false)
+	// Bring the whole sprite into view: centre on the middle of its rect.
+	world := map_cell_world(view, house.x, house.y)
+	body := view.textures[entry_index]
+	viewer_centre_on_world(viewer, f32(world.x) + f32(body.hotspot.x + body.width / 2), f32(world.y) + f32(body.hotspot.y + body.height / 2))
+
+	// Unselected, for the brightness comparison; it also draws at this camera.
+	viewer_select_creature(viewer, -1)
+	viewer_select_house(viewer, -1)
+	capture_mission_layer(viewer, "test-tmp/game-house-unselected.png")
+	cell := Landscape_Placement{x = u16(house.x), y = u16(house.y)}
+	position := landscape_position(view, &cell, &viewer.camera)
+	rect := mission_creature_rect(&view.textures[entry_index], position, viewer.camera.zoom)
+
+	// The click point: a visible pixel of this house's body, no creature on it,
+	// nearest the middle of the sprite.
+	rect_centre := rl.Vector2{rect.x + rect.width / 2, rect.y + rect.height / 2}
+	target, found := rl.Vector2{}, false
+	best := max(f32)
+	for y := rect.y + 1; y < rect.y + rect.height; y += 3 {
+		for x := rect.x + 1; x < rect.x + rect.width; x += 3 {
+			point := rl.Vector2{x, y}
+			if x < 0 || y < 0 || x >= f32(view_width) || y >= f32(view_height) { continue }
+			delta := point - rect_centre
+			distance := delta.x * delta.x + delta.y * delta.y
+			if distance >= best { continue }
+			if picked, ok := mission_house_at_layer(view, &viewer.assets, point, &viewer.camera); !ok || picked != chosen { continue }
+			if _, on_creature := mission_creature_at(view, point, &viewer.camera); on_creature { continue }
+			target, found, best = point, true, distance
+		}
+	}
+	if !found { fmt.eprintfln("SMOKE GAME house select: no clickable pixel on house %d", chosen); return false }
+
+	// Click it through the window with a creature selected.
+	if creature_before >= 0 { viewer_select_creature(viewer, creature_before) }
+	had_creature := viewer.selected_creature >= 0
+	taken := click(viewer, target, fit, view_width, width, height)
+	selected := !taken && viewer.selected_house == chosen
+	creature_cleared := viewer.selected_creature < 0
+	capture_mission_layer(viewer, "test-tmp/game-house-select.png")
+	capture_mission_layer(viewer, "test-tmp/game-house-select-peak.png", f64(SMOKE_PULSE_PEAK_MS) / 1000)
+	trough := selection_brightness(0, view.gouraud, SELECTION_HOUSE_SHADING)
+	peak := selection_brightness(SMOKE_PULSE_PEAK_MS, view.gouraud, SELECTION_HOUSE_SHADING)
+
+	// Empty ground: a point no creature or house takes, scanned from the top left.
+	ground, ground_found := rl.Vector2{}, false
+	scan: for y := f32(80); y < f32(view_height) - 80; y += 16 {
+		for x := f32(80); x < f32(view_width) - 80; x += 16 {
+			point := rl.Vector2{x, y}
+			if _, on_house := mission_house_at_layer(view, &viewer.assets, point, &viewer.camera); on_house { continue }
+			if _, on_creature := mission_creature_at(view, point, &viewer.camera); on_creature { continue }
+			ground, ground_found = point, true
+			break scan
+		}
+	}
+	ground_taken := ground_found && click(viewer, ground, fit, view_width, width, height)
+	ground_cleared := ground_found && !ground_taken && viewer.selected_house < 0 && viewer.selected_creature < 0
+	fmt.printfln(
+		"SMOKE GAME house select house=%d name=%s player=%d cell=%d,%d click=%.0f,%.0f rect=%.0f,%.0f,%.0fx%.0f zoom=%.2f selected=%v had_creature=%v creature_cleared=%v brightness_t0=%.3f brightness_peak=%.3f ground=%.0f,%.0f ground_cleared=%v",
+		chosen, element.name, house.player, house.x, house.y, target.x, target.y, rect.x, rect.y, rect.width, rect.height, viewer.camera.zoom,
+		selected, had_creature, creature_cleared, trough, peak, ground.x, ground.y, ground_cleared,
+	)
+	if !selected || !creature_cleared || !ground_cleared {
+		fmt.eprintln("SMOKE GAME a left-click did not select the house, drop the creature and clear on ground")
+		return false
+	}
+	return true
 }
 
 // map_zoom_about changes the zoom by one wheel notch while keeping the world point at
@@ -1207,7 +1351,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	// (one screen back) and the window is closed with its own close control.
 	rl.SetExitKey(.KEY_NULL)
 
-	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus, selected_creature = -1}
+	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus, selected_creature = -1, selected_house = -1}
 	defer delete(viewer.maps)
 	defer if viewer.sprites_loaded { destroy_sprite_view(&viewer.sprites) }
 	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
@@ -1484,7 +1628,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						draw_map_world(&viewer.map_view, &viewer.assets, &panned, 0)
 						pan_seconds := rl.GetTime() - start
 						select_width, select_height := game_view_size(&viewer)
-						viewer.selected_creature = mission_drawable_creature_in_view(&viewer.map_view, &viewer.assets, &viewer.camera, select_width, select_height)
+						viewer_select_creature(&viewer, mission_drawable_creature_in_view(&viewer.map_view, &viewer.assets, &viewer.camera, select_width, select_height))
 						capture_mission_layer(&viewer, "test-tmp/game-select.png")
 						fmt.printfln("SMOKE GAME select creature=%d of %d", viewer.selected_creature, len(viewer.map_view.mission_creature_draws))
 						{
@@ -1522,7 +1666,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 							picked, picked_ok := viewer_mission_click(&viewer, window_pointer, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
 							_, ground_ok := viewer_mission_click(&viewer, rl.Vector2{cover.x + 2, cover.y + 2}, int(rl.GetScreenWidth()), int(rl.GetScreenHeight()))
 							// Keep the clicked creature selected for the order that follows.
-							viewer.selected_creature = picked
+							viewer_select_creature(&viewer, picked)
 							fmt.printfln(
 								"SMOKE GAME click picked=%d ok=%v ground_cleared=%v",
 								picked, picked_ok, !ground_ok,
@@ -1533,6 +1677,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 								os.exit(2)
 							}
 						}
+						// A left-click on one of player 0's houses selects it in the creature's
+						// place; the creature is selected again afterwards for the order.
+						if !smoke_house_selection(&viewer) { rl.CloseWindow(); os.exit(2) }
 						if viewer.selected_creature >= 0 {
 							// The order runs on the same update path the game uses, stepped with
 							// a fixed delta so the result does not depend on wall-clock time.
@@ -1940,7 +2087,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		if smoke == .None {
 			inspector := viewer.mode == .Map || viewer.mode == .Sprites || (viewer.mode == .GUI && !viewer.gui.focused)
 			if inspector { draw_viewer_chrome(&viewer) }
-			if !viewer.extracting && !viewer.loading { draw_fps_hud(sim_rate) }
+			if !viewer.extracting && !viewer.loading { draw_fps_hud(sim_rate, viewer.mode == .Game ? sim_clock_speed(&viewer.sim) : 0) }
 		}
 		frame_present(&viewer)
 		if smoke == .Map || smoke == .Sprites {

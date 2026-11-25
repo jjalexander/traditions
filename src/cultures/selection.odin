@@ -11,6 +11,9 @@ SELECTION_HEART_RISE :: 46    // world px above the creature's draw point (0x413
 // ShadingFactor (type +0x1be, keyword 'sfac', default 0x80 at 0x4024ca): every
 // creature in z_creature_descriptions.cif that names one gives 128.
 SELECTION_SHADING_FACTOR :: 128
+// A selected house takes the pulse as its level, with no ShadingFactor blend
+// (0x418bc4-0x418bd8): factor 256 leaves the pulse unchanged.
+SELECTION_HOUSE_SHADING :: 256
 
 GOURAUD_PATH :: "data_v/ve_graphics/gouraud/gouraud.dat"
 
@@ -27,13 +30,27 @@ GOURAUD_DEFAULT :: Gouraud_Header{neutral = 64, lo = 0.05, hi = 0.6}
 
 // Selection_Heart is the selected creature's heart, prepared once per frame so
 // every world draw (the main view and the settler's live view) draws it inside
-// that creature's own draw, depth-sorted with the world.
+// that creature's own draw, depth-sorted with the world. It also names the
+// selected house, which gets no marker, only the pulse (0x418bc4).
 Selection_Heart :: struct {
 	active:   bool,
 	creature: int,            // index into mission_creature_draws
 	entry:    Ingame_Texture, // copy of the cached entry; Ingame_Gui owns the texture
 	// Clock of the selected body's light pulse, in ms.
 	time_ms:  int,
+	// The selected house, an index into mission_houses, valid while house_active.
+	house_active: bool,
+	house:        int,
+}
+
+// selection_after_click is what a plain left-click leaves selected: the
+// selection holds a creature or a house, never both, and a click replaces it
+// with the object under the pointer or clears it on empty ground (0x4330a8,
+// 0x4333c1). A creature under the pointer wins over a house there: it is drawn
+// on top and is the smaller target. -1 means none.
+selection_after_click :: proc(creature_hit, house_hit: int) -> (creature, house: int) {
+	if creature_hit >= 0 { return creature_hit, -1 }
+	return -1, max(house_hit, -1)
 }
 
 // parse_gouraud_header reads gouraud.dat's u16 N and its two f32 (0x4035a0) and
@@ -84,25 +101,41 @@ gouraud_level_scale :: proc(k, neutral: int, lo, hi: f64) -> int {
 	return int(b * 128)
 }
 
-// selection_body_brightness is the selected body's colour relative to an
-// unselected one at the neutral level: about 0.68 to 1.31 over 819 ms.
-selection_body_brightness :: proc(view: ^Map_View) -> f32 {
-	g := view.gouraud
+// selection_brightness is a selected object's colour at pulse time t_ms,
+// relative to an unselected one at the neutral level. A view that never read
+// gouraud.dat uses the installation's values.
+selection_brightness :: proc(t_ms: int, gouraud: Gouraud_Header, shading_factor: int) -> f32 {
+	g := gouraud
 	if g.neutral <= 0 { g = GOURAUD_DEFAULT }
-	level := selection_body_level(view.selection_heart.time_ms, g.neutral)
+	level := selection_body_level(t_ms, g.neutral, shading_factor)
 	neutral := gouraud_level_scale(g.neutral, g.neutral, g.lo, g.hi)
 	if neutral <= 0 { return 1 }
 	return f32(gouraud_level_scale(level, g.neutral, g.lo, g.hi)) / f32(neutral)
 }
 
-// prepare_selection_heart fills the selected creature's heart and pulse clock
-// for this frame. It runs before the world is drawn; with nothing selected, or
-// without the in-game GUI art, no heart is drawn.
+// selection_body_brightness is the selected body's colour relative to an
+// unselected one at the neutral level: about 0.68 to 1.31 over 819 ms.
+selection_body_brightness :: proc(view: ^Map_View) -> f32 {
+	return selection_brightness(view.selection_heart.time_ms, view.gouraud, SELECTION_SHADING_FACTOR)
+}
+
+// selection_house_brightness is the selected house's colour: the raw pulse,
+// levels 16..111, about 0.50 to 1.50 of the neutral level over 819 ms.
+selection_house_brightness :: proc(view: ^Map_View) -> f32 {
+	return selection_brightness(view.selection_heart.time_ms, view.gouraud, SELECTION_HOUSE_SHADING)
+}
+
+// prepare_selection_heart fills the selected creature's heart, the selected
+// house and the pulse clock for this frame. It runs before the world is drawn;
+// with no creature selected, or without the in-game GUI art, no heart is drawn.
 prepare_selection_heart :: proc(viewer: ^Viewer, time: f64) {
 	view := &viewer.map_view
 	heart := &view.selection_heart
 	heart.active = false
 	heart.time_ms = int(time * 1000)
+	// A house needs no art: only its light pulses.
+	heart.house_active = viewer.selected_house >= 0 && viewer.selected_house < len(view.mission_houses)
+	heart.house = heart.house_active ? viewer.selected_house : -1
 	index := viewer.selected_creature
 	if index < 0 || index >= len(view.mission_creature_draws) { return }
 	source := view.mission_creature_draws[index].source
@@ -113,14 +146,17 @@ prepare_selection_heart :: proc(viewer: ^Viewer, time: f64) {
 	// Life is not modelled: the heart is full, as in the settler window.
 	entry, ok := ingame_sprite(&viewer.jobs.gui, &viewer.assets, selection_heart_sprite(200), fmt.tprintf("sign_player%02d", colour))
 	if !ok { return }
-	heart^ = Selection_Heart{active = true, creature = index, entry = entry^, time_ms = heart.time_ms}
+	heart.active = true
+	heart.creature = index
+	heart.entry = entry^
 }
 
-// draw_creature_layer draws one of a creature's layers (body, head or cap) at a
-// brightness relative to neutral. The original passes all three the same level
-// (0x41394b, 0x413976, 0x4139ab). raylib tints stop at 1, so a brighter layer is
-// drawn again additively with the excess: src * 1 + src * (m - 1) = src * m.
-draw_creature_layer :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vector2, zoom: f32, brightness: f32) {
+// draw_lit_sprite draws a sprite at a brightness relative to neutral: one of a
+// creature's layers (body, head or cap; the original passes all three the same
+// level, 0x41394b, 0x413976, 0x4139ab) or a house's body. raylib tints stop at
+// 1, so a brighter sprite is drawn again additively with the excess:
+// src * 1 + src * (m - 1) = src * m.
+draw_lit_sprite :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vector2, zoom: f32, brightness: f32) {
 	if brightness == 1 {
 		draw_sprite_entry(view, entry, position, zoom, rl.WHITE)
 		return
