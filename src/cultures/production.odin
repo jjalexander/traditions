@@ -55,6 +55,8 @@ SLOT_PICK_UP :: 1002
 SLOT_PUT_DOWN :: 1003
 SLOT_WORK :: 2000
 SLOT_WORKSHOP :: 2001
+// The second work animation: the hunter's SpearThrow, the farmer's ThrowOut.
+SLOT_WORK_ALT :: 2002
 SLOT_HOUSEWORK :: 2007
 SLOT_HOUSEWORK_END :: 2008
 // JobWalkRange when a creature declares none, and how many cell steps one unit
@@ -88,6 +90,43 @@ Walker_Timing :: struct {
 	cycle_seconds:    f64,
 	// How far the trade searches for work, in cell steps.
 	search_steps:     int,
+	// The trade's JobWalkRange as declared (the hunter, fisher, shepherd and
+	// farmer divide it, search table 0x4b5730).
+	job_walk_range:   int,
+	// When the work animation's (slot 2000) work event fires (codes 120..140:
+	// the hunter's Prick 127, the fisher's catch 129, the shepherd's shear 132),
+	// and the second work animation (slot 2002: the hunter's SpearThrow 126, the
+	// farmer's ThrowOut 128): its length and its event. 0 for none.
+	work_event_seconds: f64,
+	alt_seconds:        f64,
+	alt_event_seconds:  f64,
+	has_alt:            bool,
+}
+
+// Work event codes (0x4141c1 → 0x45ae9e). A gated code fires only on the last
+// play of a replayed animation (creature +0x32 == 1, 0x4141fa): PickUp's 120,
+// ThrowOut's 128 and Shear's 132 (animal_trades.md 1.3, wells_growth_planting.md 5).
+WORK_EVENT_FIRST :: 120
+WORK_EVENT_LAST :: 140
+WORK_EVENT_PICK_UP :: 120
+WORK_EVENT_SOW :: 128
+WORK_EVENT_SHEAR :: 132
+
+// animation_event_seconds is when an animation's first work event fires: at
+// its frame (one frame a tick, at the frame's start [A, as the talk event]),
+// on the last play when the code is gated. 0 and false without one.
+animation_event_seconds :: proc(animation: ^Animation) -> (f64, bool) {
+	plays := 0
+	for replay in animation.replays { plays += replay }
+	plays = max(plays, 1)
+	for event in animation.events {
+		if event.value < WORK_EVENT_FIRST || event.value > WORK_EVENT_LAST { continue }
+		gated := event.value == WORK_EVENT_PICK_UP || event.value == WORK_EVENT_SOW || event.value == WORK_EVENT_SHEAR
+		frame := event.frame
+		if gated { frame += (plays - 1) * animation.frames }
+		return f64(frame) * CREATURE_FRAME_SECONDS, true
+	}
+	return 0, false
 }
 
 // production_rate is a worker's rate: base + bonus for each of master, wooden
@@ -136,19 +175,30 @@ walk_step_seconds :: proc(walk_speed: int) -> f32 {
 
 @(private = "file")
 slot_seconds :: proc(creatures: ^Creature_Set, animations: ^Animation_Set, creature: ^Creature_Type, slot: int) -> (f64, bool) {
-	entry, found := creature_slot(creatures, creature, slot, false)
-	if !found { return 0, false }
+	seconds, _, found := slot_seconds_and_event(creatures, animations, creature, slot)
+	return seconds, found
+}
+
+// slot_seconds_and_event is a slot animation's length and its work event's time.
+@(private = "file")
+slot_seconds_and_event :: proc(creatures: ^Creature_Set, animations: ^Animation_Set, creature: ^Creature_Type, slot: int) -> (seconds, event: f64, found: bool) {
+	entry, has_slot := creature_slot(creatures, creature, slot, false)
+	if !has_slot { return 0, 0, false }
 	for &animation in animations.animations {
-		if entry_name_equal(animation.name, entry.names[0]) { return animation_seconds(&animation), true }
+		if entry_name_equal(animation.name, entry.names[0]) {
+			event, _ = animation_event_seconds(&animation)
+			return animation_seconds(&animation), event, true
+		}
 	}
-	return 0, false
+	return 0, 0, false
 }
 
 // walker_timing reads one creature type's timing.
 walker_timing :: proc(creatures: ^Creature_Set, animations: ^Animation_Set, creature: ^Creature_Type) -> Walker_Timing {
 	timing := default_walker_timing()
 	timing.known = true
-	if seconds, ok := slot_seconds(creatures, animations, creature, SLOT_WORK); ok { timing.work_seconds = seconds }
+	if seconds, event, ok := slot_seconds_and_event(creatures, animations, creature, SLOT_WORK); ok { timing.work_seconds, timing.work_event_seconds = seconds, event }
+	if seconds, event, ok := slot_seconds_and_event(creatures, animations, creature, SLOT_WORK_ALT); ok { timing.alt_seconds, timing.alt_event_seconds, timing.has_alt = seconds, event, true }
 	if seconds, ok := slot_seconds(creatures, animations, creature, SLOT_PICK_UP); ok { timing.pick_up_seconds = seconds }
 	if seconds, ok := slot_seconds(creatures, animations, creature, SLOT_PUT_DOWN); ok { timing.put_down_seconds = seconds }
 	work, has_work := slot_seconds(creatures, animations, creature, SLOT_HOUSEWORK)
@@ -156,8 +206,17 @@ walker_timing :: proc(creatures: ^Creature_Set, animations: ^Animation_Set, crea
 	end, _ := slot_seconds(creatures, animations, creature, SLOT_HOUSEWORK_END)
 	timing.cycle_seconds = cycle_seconds(work, end)
 	range := creature.job_walk_range > 0 ? creature.job_walk_range : DEFAULT_JOB_WALK_RANGE
+	timing.job_walk_range = range
 	timing.search_steps = max(int(f32(range) * JOB_WALK_RANGE_STEPS), 1)
 	return timing
+}
+
+// job_search_steps is a trade's search radius in cell steps with its search
+// kind's divisor (table 0x4b5730: JobWalkRange / divisor; the unit is
+// JOB_WALK_RANGE_STEPS [A]).
+job_search_steps :: proc(timing: Walker_Timing, divisor: int) -> int {
+	range := timing.job_walk_range > 0 ? timing.job_walk_range : DEFAULT_JOB_WALK_RANGE
+	return max(int(f32(range / max(divisor, 1)) * JOB_WALK_RANGE_STEPS), 1)
 }
 
 default_walker_timing :: proc() -> Walker_Timing {
@@ -167,6 +226,10 @@ default_walker_timing :: proc() -> Walker_Timing {
 		put_down_seconds = DEFAULT_ACTION_SECONDS,
 		cycle_seconds = cycle_seconds(0, 0),
 		search_steps = int(f32(DEFAULT_JOB_WALK_RANGE) * JOB_WALK_RANGE_STEPS),
+		job_walk_range = DEFAULT_JOB_WALK_RANGE,
+		work_event_seconds = DEFAULT_ACTION_SECONDS,
+		alt_seconds = DEFAULT_ACTION_SECONDS,
+		alt_event_seconds = DEFAULT_ACTION_SECONDS,
 	}
 }
 

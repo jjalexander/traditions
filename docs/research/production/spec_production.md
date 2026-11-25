@@ -304,6 +304,11 @@ mode per good; table 0x4aa9a8 maps good → mode [V]:
 | fisherman 54/13 | fisher_tent | fish creatures 186-190 | Angle 471 | food per catch [I: walk 2002 food; fish have no Corpse] |
 | shepherd 63/20 | shepherd_house | sheep (185) | Shear 232 | `sheep` → `sheepnude` (193) [I]; wool per shearing; regrowth [U] |
 
+Corrected by [animal_trades.md](animal_trades.md) §7: bear, ice bear and bison give 4 cadavers,
+not ≥5; the fisherman targets water with fish (1 Food a catch, one fish steps down a level);
+the shearing is [V] with regrowth on 1 idle decision in 12. The mushroom, farmer and fruit
+collector rows are corrected by [wells_growth_planting.md](wells_growth_planting.md) §1.
+
 Planting [V data, I mechanics]:
 - There is **no forester**.
 - Trees spread by themselves (`Reproduce`, `ReproduceData`).
@@ -340,7 +345,8 @@ Applying an event replaces the element with `next` (0x41e34f). "remove" deletes 
   - So forests regrow; rocks, ore, gold and mud stones never do [M 11.15].
 - `Energy` on landscape elements (bush 1000, fruit tree 200, grass 700) is stored at
   element+0x4c [V]. Its use is [U]; the leading guess is food value for eating directly
-  (M 11.6.1 berries). Animal `Energy` (rabbit 1200, sheep 1700, bear 500) is [U].
+  (M 11.6.1 berries). Animal `Energy` (rabbit 1200, sheep 1700, bear 500) is [U]; it is unused
+  [V by absence, animal_trades.md §7].
 - The parameter on event 2/4 entries (berry p30/p5, grain ev4 p1) is unused by the
   transition handler 0x41e34f [V]. Its meaning is [U].
 
@@ -393,8 +399,8 @@ Applying an event replaces the element with `next` (0x41e34f). "remove" deletes 
   - Both are changed with ± (0x45d6ce, 0x45d704; clamped 0..255).
   - The labels "required" and "minimum" are [I] from behaviour plus M 11.11.3.4 and
     14.6.6.4-5 (a merchant fills up to required, never takes below minimum).
-- The warehouse window shows the "items required" exclamation marks from need(g)
-  [M 14.6.6.2; I].
+- The warehouse window shows the "items required" exclamation marks from demand only,
+  not need(g) [V 0x44f7cd; corrected by `merchants_and_stores.md` §9].
 
 ### 4.2 Who carries what [M; partly V]
 
@@ -418,8 +424,9 @@ Applying an event replaces the element with `next` (0x41e34f). "remove" deletes 
   - 10 goods at a time between his two storage buildings;
   - prefers the most needed or requested goods, need(g);
   - fills a store up to its required amount and never takes it below its minimum;
-  - on accepting a request he bumps the destination's demand by 20 (0x45c54b loop)
-    [V/M 11.11.3.4].
+  - in trade mode only, he sets his **own** store's demand for the payment good to 20
+    (0x45c545 loop) [V; corrected by `merchants_and_stores.md` §9, which describes the
+    whole merchant].
 - **Consumers take directly from any outgoing store or warehouse**: food from fisher,
   hunter, bakery and fruit farm stores; women take furniture and crockery from the potter
   or joiner [M 11.6.1, 11.11.1.3, 11.11.2.2].
@@ -470,8 +477,9 @@ Applying an event replaces the element with `next` (0x41e34f). "remove" deletes 
   - Workshops add without a capacity clamp (saturating at 6553).
 - `AddHousStock` (1 use, misspelt): not in the original's command table (0x4abe18..), so it
   is ignored [I].
-- `SetTradeOffer <x> <y> <slot> <give good> <want good> <give n> <want n>`: a store's
-  trade-offer slot (6 slots) [I field order from the record layout].
+- `SetTradeOffer <x> <y> <slot> <goodA> <nA> <goodB> <nB>`: a store's trade-offer slot
+  (6 slots); A is what the store gives, B what it wants, counts at most 8
+  [V 0x428be8..0x428cbd; corrected by `merchants_and_stores.md` §9].
 - `AddGoal 2 <?> <good type> <n>`: "collect N of good" (c1_01: 100 food, 30 wood,
   30 leather, matching its text rows 100-102) [V]. The second field (0) is [I] the player.
 - `AI_AddTribute`, `MultiplayerTradingGoal`: goods-related, out of scope.

@@ -1,0 +1,85 @@
+# Economy values for traditions (docs/PRODUCTION.md, Storage). Our own data, not game data.
+#
+# A missing file or key keeps the built-in value; a bad value logs a warning and keeps it. The
+# running game re-reads this file when it changes (checked once a second) and gives every store its
+# new total at once; a store left over its new total keeps its goods and takes no more.
+
+storage:
+  # DESIGN CHOICE (the user's), not the original's: every storage building has ONE room that all
+  # goods share, Level x total_capacity_per_level (supply tent and the tribal stores Level 1,
+  # warehouse and headquarters Level 2). The original gives Level x 100 of EACH good (0x45d625).
+  # The player may cap any good below the total in the store's window (default: no cap of its own).
+  total_capacity_per_level: 200
+  # Optional: a house type (houses.cif Name) with a total of its own, in goods, used instead of
+  # Level x total_capacity_per_level. For example:
+  # house_types:
+  #   stock_tent: 300
+  #   headquarter_house: 500
+
+# The sections below are the original's values (docs/research/production/animal_trades.md and
+# wells_growth_planting.md); times are in original ticks of 0.083 s (12 a second). They are here to
+# be tuned, not because they are uncertain; the [A] ones are listed in docs/TO_MEASURE.md.
+
+houses:
+  # The house gate every 360 ticks (30 s): stores' demand falls, wells draw, idle counters count.
+  gate_ticks: 360
+  # A workplace with no worker for this many gates (20 minutes) raises the idle notice once.
+  idle_notice_gates: 40
+
+wells:
+  # A well draws `amount` Water a gate, up to its row's capacity, while the wettest point on hex
+  # rings 1..rings round it has at least `water_needed` (0..15) ground water.
+  water_needed: 10
+  rings: 3
+  amount: 1
+
+growth:
+  # Every `every_ticks` the growth sweep visits width x height / cell_divisor cells.
+  every_ticks: 2
+  cell_divisor: 2000
+
+animals:
+  # An idle animal stands on one decision in `stand_one_in`, for ((r & stand_units_mask) + 1) x
+  # stand_unit_ticks; otherwise it wanders up to `wander_steps` steps, staying within
+  # `anchor_range` steps of where it was placed. A shorn sheep regrows its wool on one stand in
+  # `sheep_regrow_one_in`.
+  stand_one_in: 3
+  stand_units_mask: 15
+  stand_unit_ticks: 12
+  wander_steps: 8
+  anchor_range: 10
+  sheep_regrow_one_in: 12
+
+hunting:
+  # Search radius JobWalkRange / search_divisor; the target stands still for freeze_ticks; he
+  # strikes or throws when nearer than throw_below steps, else walks again, up to `retries` times.
+  search_divisor: 1
+  freeze_ticks: 240
+  throw_below: 16
+  retries: 4
+  # The spear flies max(min, per_cell x distance + add) ticks.
+  spear_flight_min_ticks: 3
+  spear_flight_ticks_per_cell: 2
+  spear_flight_add_ticks: 3
+  # Every rabbit_respawn_ticks, up to rabbit_respawn_tents manned hunter tents per player with no
+  # game near get a rabbit rabbit_respawn_near..rabbit_respawn_far steps north-west.
+  rabbit_respawn_ticks: 3600
+  rabbit_respawn_tents: 3
+  rabbit_respawn_near: 5
+  rabbit_respawn_far: 8
+
+fishing:
+  # Search radius JobWalkRange / search_divisor; one of the first `candidates` shore cells.
+  search_divisor: 3
+  candidates: 2
+
+shepherd:
+  # Search radius JobWalkRange / search_divisor; one of the nearest `candidates` woolly sheep,
+  # which stands still for freeze_ticks.
+  search_divisor: 1
+  candidates: 2
+  freeze_ticks: 240
+
+farming:
+  # The sowing search's radius JobWalkRange / sow_search_divisor.
+  sow_search_divisor: 1

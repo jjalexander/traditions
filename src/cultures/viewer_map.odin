@@ -431,33 +431,64 @@ map_view_move_world_creature :: proc(view: ^Map_View, draw_index, cell_x, cell_y
 	return true
 }
 
-// finish_world_creature_moves rebuilds the row offsets once after a step's
-// deferred moves (many economy walkers can cross cells in one step).
+// finish_world_creature_moves marks the visible set stale once after a step's
+// deferred moves (many economy walkers and animals can cross cells in one
+// step); the moves keep the row offsets right themselves.
 finish_world_creature_moves :: proc(view: ^Map_View) {
-	rebuild_world_row_offsets(view)
 	view.visible_valid = false
 }
 
 // map_view_move_world_creature_deferred is map_view_move_world_creature without
 // rebuilding the row offsets; finish_world_creature_moves must follow.
-map_view_move_world_creature_deferred :: proc(view: ^Map_View, draw_index, cell_x, cell_y: int) -> bool {
+map_view_move_world_creature_deferred :: proc(view: ^Map_View, draw_index, cell_x, cell_y: int, from_x := -1, from_y := -1) -> bool {
 	if cell_x < 0 || cell_y < 0 || cell_y >= len(view.row_offsets) - 1 || cell_x > int(max(u16)) { return false }
 	from := -1
-	for draw, i in view.world_draws {
-		if draw.kind == .Creature && draw.index == draw_index { from = i; break }
+	// With the cell it is sorted at, look only among that cell's draws (the
+	// order is sorted by row, then column).
+	if from_x >= 0 && from_y >= 0 {
+		low, high := 0, len(view.world_draws)
+		for low < high {
+			mid := (low + high) / 2
+			draw := view.world_draws[mid]
+			if int(draw.y) < from_y || (int(draw.y) == from_y && int(draw.x) < from_x) { low = mid + 1 } else { high = mid }
+		}
+		for i := low; i < len(view.world_draws); i += 1 {
+			draw := view.world_draws[i]
+			if int(draw.y) != from_y || int(draw.x) != from_x { break }
+			if draw.kind == .Creature && draw.index == draw_index { from = i; break }
+		}
+	}
+	if from < 0 {
+		for draw, i in view.world_draws {
+			if draw.kind == .Creature && draw.index == draw_index { from = i; break }
+		}
 	}
 	if from < 0 { return false }
 	moved := view.world_draws[from]
 	if int(moved.x) == cell_x && int(moved.y) == cell_y { return true }
-	ordered_remove(&view.world_draws, from)
 	moved.x, moved.y = u16(cell_x), u16(cell_y)
+	// After everything already on the new cell; the draws between the old and
+	// the new place shift by one (a step to a neighbour moves it about a row).
 	low, high := 0, len(view.world_draws)
 	for low < high {
 		mid := (low + high) / 2
 		draw := view.world_draws[mid]
 		if int(draw.y) < cell_y || (int(draw.y) == cell_y && int(draw.x) <= cell_x) { low = mid + 1 } else { high = mid }
 	}
-	inject_at(&view.world_draws, low, moved)
+	draws := view.world_draws[:]
+	old_row := int(view.world_draws[from].y)
+	if low > from {
+		target := low - 1
+		copy(draws[from:target], draws[from + 1:target + 1])
+		draws[target] = moved
+	} else {
+		copy(draws[low + 1:from + 1], draws[low:from])
+		draws[low] = moved
+	}
+	// The rows between the old and the new start one draw earlier (moved down
+	// the map) or later (moved up), so the offsets stay right without a rebuild.
+	for row in old_row + 1 ..= cell_y { view.row_offsets[row] -= 1 }
+	for row in cell_y + 1 ..= old_row { view.row_offsets[row] += 1 }
 	return true
 }
 

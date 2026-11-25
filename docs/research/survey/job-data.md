@@ -454,7 +454,7 @@ The frequencies below count all 67 files, so duplicated pairs inflate them. The 
 ### SetCreature
 - **Form:** `SetCreature <player> <creatureId = MasterJob> <x> <y> <n>` in `[StartUp]`.
 - **Count:** 19,806 lines in all 67 files. 19,805 have 6 tokens; one has no `<n>` (`m_018_a.cif: SetCreature 5 55 33 79`).
-- **`<n>`:** 1 in 19,803 lines. The two exceptions are `c1_02_a: SetCreature 255 190 182 40 10` and `c1_04_a: SetCreature 255 190 240 224 30`, both fish placements. Meaning unknown; a count is a guess.
+- **`<n>`:** 1 in 19,803 lines. The two exceptions are `c1_02_a: SetCreature 255 190 182 40 10` and `c1_04_a: SetCreature 255 190 240 224 30`, both fish placements. Meaning unknown; a count is a guess. [Since verified: it is the number of creatures created, production/animal_trades.md §2.2 and §7.]
 - **Players:** 0:1191, 1:1397, 2:1002, 3:692, 4:235, 5:131, 255:15158 (255 = wildlife/neutral).
 - **Id histogram:**
   - Settlers: 0:199 1:837 2:105 3:100 4:25 5:24

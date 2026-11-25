@@ -29,7 +29,8 @@ manual for this document.
 - Stores and the barracks are staffed only by carriers [M p.58-60].
 - Each store keeps its own share of the goods. For each store the player sets how much of each
   good it should keep and a minimum that merchants leave behind. Goods a settler deposits go
-  into the share of the store at whose door he stands [M p.27].
+  into the share of the store at whose door he stands [M p.27]. (traditions departs from the
+  original's room per good: see `PRODUCTION.md`, Storage.)
 
 ## Carriers and merchants
 
@@ -40,7 +41,8 @@ manual for this document.
 - A carrier assigned to a barracks brings from the store one kit for each kind of soldier
   [M p.24, 31].
 - A merchant is assigned to a store and brings it, from other stores, what it should keep. His
-  handcart holds up to 10 units of one good [M p.25, 27-28]. Merchants also trade with tribes,
+  handcart holds up to 10 units, of mixed goods [V 0x45c910 loop, correcting "of one good" read
+  from M p.25, 27-28; `research/production/merchants_and_stores.md` §9]. Merchants also trade with tribes,
   only friendly ones: he takes the agreed goods to the tribe's store and brings back what was
   offered [M p.44].
 - survival-test notes the manual's appendix allows more than one carrier at some buildings.

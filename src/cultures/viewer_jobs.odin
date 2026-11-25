@@ -34,6 +34,8 @@ Job_View :: struct {
 	ring:               Settler_Ring,
 	picking:            Job_Picking,
 	picking_settler:    int,
+	// The merchant's post being picked (0 first, 1 second).
+	picking_post:       int,
 	// The observe button: the camera keeps that settler in the middle until the
 	// selection changes, as the original's flag lives on his window.
 	follow:             bool,
@@ -387,6 +389,8 @@ viewer_jobs_frame :: proc(viewer: ^Viewer) {
 	viewer_jobs_step(viewer, job_keys_from_raylib())
 	// Between sim steps: a changed config/combat.yaml takes effect.
 	viewer_combat_watch_config(viewer)
+	// ...and a changed config/economy.yaml gives the stores their new totals.
+	viewer_economy_watch_config(viewer)
 }
 
 // viewer_jobs_sim_step advances the session by one simulation step and announces
@@ -404,6 +408,7 @@ viewer_jobs_sim_step :: proc(viewer: ^Viewer) {
 	viewer_combat_sim_step(viewer)
 	announce_job_events(jobs)
 	announce_needs_events(viewer)
+	announce_economy_events(viewer)
 	rebuild_house_signs(&viewer.map_view, &jobs.session)
 	viewer_sync_settler_looks(viewer)
 }
@@ -778,6 +783,7 @@ smoke_beginner_jobs :: proc(viewer: ^Viewer) -> bool {
 
 	// He goes on felling until his hut is full, then carries wood to a store.
 	stored := smoke_economy_store_flow(viewer, trainee)
+	smoke_trades_counts(viewer, "f_010")
 	return certified && released && picks && reassigned && kept && stored
 }
 

@@ -73,7 +73,9 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	entry := &session.settlers[settler]
 	if entry.dead || !entry.needs.tracked { return false }
 	p := needs_profile(session, settler)
-	d := needs_decide(&needs.config, &entry.needs, p, entry.workplace >= 0, task_gear_offer(economy, session, settler, p))
+	// A merchant with both posts has work: his trips (task 5, 0x45ab9d).
+	has_work := entry.workplace >= 0 || walker.task.role == .Merchant
+	d := needs_decide(&needs.config, &entry.needs, p, has_work, task_gear_offer(economy, session, settler, p))
 	if d.hungry { needs_note_hungry(needs, settler, &entry.needs) }
 	if d.wants_marry { needs_note(needs, .Wants_Marry, settler, entry.needs.acquaintances[0].settler) }
 	#partial switch d.errand {
@@ -343,8 +345,18 @@ economy_free_cell :: proc(economy: ^Economy, index, from_x, from_y, rings: int, 
 }
 
 // nearest_supply_within is nearest_supply limited to houses whose door is
-// within `reach` cell steps.
+// within `reach` cell steps. It is the goods search that may take from stores
+// (0x453da6 with flags 0x23: meals, tools and shoes, housekeeping), so when it
+// finds nothing the own stores in reach without the good want one more
+// (economy_demand_failed_search).
 nearest_supply_within :: proc(economy: ^Economy, session: ^Job_Session, player, good, except, from_x, from_y, reach: int) -> int {
+	best := nearest_supply_within_search(economy, session, player, good, except, from_x, from_y, reach)
+	if best < 0 { economy_demand_failed_search(economy, session, player, good, from_x, from_y, reach) }
+	return best
+}
+
+@(private = "file")
+nearest_supply_within_search :: proc(economy: ^Economy, session: ^Job_Session, player, good, except, from_x, from_y, reach: int) -> int {
 	best, best_distance := -1, max(int)
 	for &place, i in session.workplaces {
 		if i == except || place.player != player || i >= len(economy.stocks) || i >= len(economy.doors) { continue }

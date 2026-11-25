@@ -829,7 +829,28 @@ smoke_combat_house_occupied :: proc(viewer: ^Viewer) -> bool {
 		}
 		if chosen < 0 { viewer_jobs_sim_step(viewer); waited += 1 }
 	}
-	if chosen < 0 { fmt.eprintln("SMOKE GAME occupied house: nobody went into any of player 0's houses in 120 s"); return false }
+	placed := false
+	if chosen < 0 {
+		// f_010's farmer used to be the one idling in his farm; he now sows when
+		// no grain is ripe (economy_hunting.odin) and goes straight out again, and
+		// player 0's other people sleep and talk outdoors. So the stage puts one
+		// worker between errands into his workplace itself, as if he waited there.
+		for &walker, w in economy.pool.walkers {
+			if walker.dead || walker.hidden || walker.task.carry >= 0 || walker.task.role == .None { continue }
+			workplace := walker.task.workplace
+			if workplace < 0 || workplace >= len(combat.state.houses) || combat.state.houses[workplace].destroyed || combat.state.houses[workplace].player != LOCAL_PLAYER { continue }
+			#partial switch walker.task.phase {
+			case .Idle, .Inside, .Going_Home, .Sow_Walk, .Sow_Act:
+			case: continue
+			}
+			door := economy.doors[workplace]
+			walker_place(&economy.pool, w, door[0], door[1])
+			task_wait_inside(&walker, 120)
+			chosen, placed = workplace, true
+			break
+		}
+	}
+	if chosen < 0 { fmt.eprintln("SMOKE GAME occupied house: nobody went into any of player 0's houses in 120 s and no worker was free to put in one"); return false }
 	house := &combat.state.houses[chosen]
 	occupant_walkers := make([dynamic]int, context.temp_allocator)
 	for &walker, w in economy.pool.walkers { if !walker.dead && walker.hidden && walker.inside == chosen { append(&occupant_walkers, w) } }
@@ -838,8 +859,8 @@ smoke_combat_house_occupied :: proc(viewer: ^Viewer) -> bool {
 		if entry.workplace == chosen { links_before += 1 }
 		if entry.has_home && entry.home == chosen { links_before += 1 }
 	}
-	fmt.printfln("SMOKE GAME occupied house %d (%s) at %d,%d after %.1f s: inside %d, links %d, needs %v",
-		chosen, job_workplace_name(jobs, chosen), house.x, house.y, f64(waited) * SIM_STEP, len(occupant_walkers), links_before, economy.needs.active)
+	fmt.printfln("SMOKE GAME occupied house %d (%s) at %d,%d after %.1f s: inside %d, links %d, needs %v, put in by the stage %v",
+		chosen, job_workplace_name(jobs, chosen), house.x, house.y, f64(waited) * SIM_STEP, len(occupant_walkers), links_before, economy.needs.active, placed)
 	// Below the threshold: the next step closes it and puts everyone out.
 	house.condition = int(math.ceil(rules.forced_exit_below * f64(house.max_condition))) - 1
 	ejected, entered := 0, 0

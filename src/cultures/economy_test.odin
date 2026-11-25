@@ -42,6 +42,7 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 		{kind = 2, text = "MasterType 2 4"},
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"carrier_trainee\""}, {kind = 2, text = "MasterJob 60"}, {kind = 2, text = "JobLevel 6"}, {kind = 2, text = "MasterType 2 4"},
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"carrier_master\""}, {kind = 2, text = "MasterJob 17"}, {kind = 2, text = "JobLevel 6"}, {kind = 2, text = "MasterType 2 4 64"},
+		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"merchant_trainee\""}, {kind = 2, text = "MasterJob 72"}, {kind = 2, text = "JobLevel 7"}, {kind = 2, text = "MasterType 2 4"},
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"woman_01\""}, {kind = 2, text = "MasterJob 1"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 8"},
 	}
 	houses := []Cif_Line{
@@ -59,6 +60,7 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 		{kind = 1, text = "JobDescription"}, {kind = 2, text = "Job 1"}, {kind = 2, text = "Motivate 0 0"}, {kind = 2, text = "Energy 20"}, {kind = 2, text = "Condition 20"}, {kind = 2, text = "JobEducationValue 5"},
 		{kind = 1, text = "JobDescription"}, {kind = 2, text = "Job 2"}, {kind = 2, text = "Motivate 0 20"}, {kind = 2, text = "Energy 20"}, {kind = 2, text = "Condition 20"}, {kind = 2, text = "JobEducationValue 15"},
 		{kind = 1, text = "JobDescription"}, {kind = 2, text = "Job 6"}, {kind = 2, text = "Motivate 0 0"}, {kind = 2, text = "Energy 20"}, {kind = 2, text = "Condition 20"}, {kind = 2, text = "JobEducationValue 10"},
+		{kind = 1, text = "JobDescription"}, {kind = 2, text = "Job 7"}, {kind = 2, text = "Motivate 0 0"}, {kind = 2, text = "Energy 20"}, {kind = 2, text = "Condition 20"}, {kind = 2, text = "JobEducationValue 1"},
 	}
 	tribes := []Cif_Line{
 		{kind = 1, text = "TribeDescription"}, {kind = 2, text = "TribeId 0"},
@@ -208,38 +210,44 @@ economy_gives_each_house_its_stores_and_the_script_stock :: proc(t: ^testing.T) 
 	testing.expect_value(t, joiner.capacity[wood], 10)
 	testing.expect_value(t, joiner.capacity[tools], 20)
 	testing.expect_value(t, joiner.incoming, Good_Mask{wood})
-	// Stores hold Level x 100 of every good but Cadaver.
+	// Stores take every good but Cadaver, all in one room of Level x 200 (the
+	// user's design; capacity only marks the goods taken).
 	testing.expect(t, economy.stocks[2].storage)
-	testing.expect_value(t, economy.stocks[2].capacity[0], 100)
-	testing.expect_value(t, economy.stocks[2].capacity[26], 100)
+	testing.expect_value(t, economy.stocks[2].total, 200)
+	testing.expect(t, economy.stocks[2].capacity[0] > 0)
+	testing.expect(t, economy.stocks[2].capacity[26] > 0)
 	testing.expect_value(t, economy.stocks[2].capacity[27], 0)
 	testing.expect(t, economy.stocks[3].storage)
-	testing.expect_value(t, economy.stocks[3].capacity[0], 200)
+	testing.expect_value(t, economy.stocks[3].total, 400)
 	testing.expect(t, !economy.stocks[4].storage)
 	testing.expect_value(t, economy.stocks[4].capacity[20], 100)
 	testing.expect_value(t, economy.report.storages, 2)
 	testing.expect_value(t, economy.report.workshops, 2)
 
-	// A store clamps script stock to its capacity; a house without a row for the
-	// good drops the command; names match without case and a number is a Type.
+	// A store takes script stock up to its shared room (400 here, so 250 food
+	// fits); a house without a row for the good drops the command; names match
+	// without case and a number is a Type.
 	food :: 2
 	headquarters := &economy.stocks[3]
-	testing.expect_value(t, stock_units(headquarters, food), 200)
+	testing.expect_value(t, stock_units(headquarters, food), 250)
 	testing.expect_value(t, stock_units(headquarters, wood), 20)
+	testing.expect_value(t, store_used(headquarters), 270)
 	testing.expect_value(t, stock_units(joiner, wood), 6)
 	testing.expect_value(t, joiner.tenths[wood], 60)
 	testing.expect_value(t, stock_units(joiner, 0), 0)
 	testing.expect_value(t, economy.report.stock_commands, 8)
 	testing.expect_value(t, economy.report.stock_applied, 4)
-	testing.expect_value(t, economy.report.clamped, 1)
+	testing.expect_value(t, economy.report.clamped, 0)
 	testing.expect_value(t, economy.report.dropped_goods, 1)
 	testing.expect_value(t, economy.report.unmatched_cells, 1)
 	testing.expect_value(t, economy.report.unknown_goods, 1)
 	testing.expect_value(t, economy.report.ignored, 2)
 
-	// Stores clamp every addition; workshops take whole goods past their row's
-	// capacity and production tenths unclamped (0x41a27f), and are full at it.
-	testing.expect_value(t, stock_add(headquarters, food, 5), 0)
+	// Stores clamp every addition at the shared room; workshops take whole goods
+	// past their row's capacity and production tenths unclamped (0x41a27f), and
+	// are full at it.
+	testing.expect_value(t, stock_add(headquarters, food, 200), 130)
+	testing.expect(t, stock_full(headquarters, 0))
 	testing.expect_value(t, stock_take(headquarters, food, 10), 10)
 	testing.expect_value(t, stock_add(headquarters, food, 15), 10)
 	testing.expect_value(t, stock_add(woodcutter, wood, 19), 19)

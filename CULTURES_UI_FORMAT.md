@@ -272,6 +272,21 @@ Cultures.exe Build 227.
     12-pixel row. On the player's own storage, the line after it reads
     "Capacity %d" (text 329, 0x44f782). The number is the store's size,
     `Level` × 100 from `houses.cif` (set at 0x45d625, read back by 0x41a419).
+    The engine writes the shared room instead, as text 329 with the goods held
+    followed by "/total" ("Capacity 130/400"; docs/PRODUCTION.md, Storage).
+  - The player's storage also lists, by the original's code
+    (`docs/research/production/merchants_and_stores.md` §3): up to 5 goods by
+    descending demand with max(1, demand/4) "!" (0x44f7cd), the goods with their
+    counts, a green marker (icon 0x89) when required > 0 and a red one (0x8a)
+    when minimum > 0 (0x449c4c), and the selected good's minimum and required
+    with - / + buttons (ids 50004-50007, commands 37-40, step 1 or 10 with the
+    input bit 0x02, taken as Shift). Their positions were not read. The engine
+    places them itself [A]: the items required right of the live view from y
+    46, the goods list at (22, 152, 256x144) with the selected row outlined
+    white, the selected good's count and limit at y 300 with - / + at x 236 /
+    252, required and minimum at y 316 with - / + at x 106 / 122 and 236 / 252
+    (sprites 141 and 117, the settler window's bonus buttons). The limit row is
+    the engine's own (the user's per-good limit).
   - The close box is sprite 122 at (w − 29, 10, 19, 19). The function bar
     holds 20x20 small buttons at (15 + 20i, h − 30), from the command list at
     0x44c910 and the house button table 0x4b36b0. The player's own house lists
@@ -319,8 +334,8 @@ Cultures.exe Build 227.
   - Other kinds draw their data with the same parts: a condition bar under the
     name (0x44f1a8), goods rows with an icon, name, right-aligned "%d/%d" and
     arrow (0x44efe5), the dwelling's household icons (0x44f27e), "Production:"
-    with - / + buttons (0x450862), a storage's required goods, goods list and
-    limit buttons (0x44f6f2, 0x450b47), the trade window's offers (0x44faaf)
+    with - / + buttons (0x450862), a workshop's required goods (0x450b47), the
+    storage's trade page, the trade window's offers (0x44faaf)
     and the barracks' recruits (0x44ff38). The engine leaves these out, because
     nothing it models fills them yet; the same holds for the people box's
     residents and constructors, whom the session does not keep.

@@ -670,6 +670,14 @@ walking_creature_is_resorted_into_the_world_order :: proc(t: ^testing.T) {
 	testing.expect_value(t, view.world_draws[3].kind, World_Draw_Kind.Creature)
 	testing.expect(t, !map_view_move_world_creature(&view, 0, 0, 6))
 	testing.expect(t, !map_view_move_world_creature(&view, 1, 0, 0))
+	// The moves (back up the map, then sideways) keep the offsets a rebuild gives.
+	testing.expect(t, map_view_move_world_creature(&view, 0, 3, 0))
+	testing.expect(t, map_view_move_world_creature(&view, 0, 6, 2))
+	testing.expect(t, map_view_move_world_creature(&view, 0, 0, 2))
+	kept: [7]int
+	copy(kept[:], view.row_offsets)
+	rebuild_world_row_offsets(&view)
+	for row in 0 ..< 7 { testing.expect_value(t, kept[row], view.row_offsets[row]) }
 }
 
 // The installation's 27 terrain atlases of 256x256 fit the 2048 page with their frames;

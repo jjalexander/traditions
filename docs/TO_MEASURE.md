@@ -38,6 +38,24 @@ When a value is settled: put the measured number in its place, change its tag to
 | Two carriers chasing the same good (the original does not coordinate) | goods are promised at both ends, no double trips | economy.odin | Probe: two carriers, one good |
 | Ground layout of a house's door offset | `EntryPoint` read as an offset from the placement cell | mission.odin, landscape.odin | Probe: door cells are already visible with tools/original_grid |
 | Step lengths used by the path search cost | 32 along a row, 21 to the next row | pathfinding.odin | Probe: which of two equal-step paths the original takes (affects path choice only, not time) |
+| How fast store demand climbs: one +1 per failed store-allowed search, and a failing walker searches again after `TASK_RETRY_SECONDS` | follows the 2 s retry | `economy_demand_failed_search`, economy_storage.odin; PRODUCTION.md Storage | Probe: a store's demand bytes (record +0x3c) while settlers fail to find food in reach |
+| Room promised to carriers on their way counts against a store's shared room (the original promises nothing) | every good's `promised_in` | `store_room`, economy_storage.odin | Follows the promise row above; none needed once that settles |
+| A merchant's pause after a failed walk or a closed post (message 0x11) | 2 s (`TASK_RETRY_SECONDS`) | `task_merchant_update`, economy_tasks.odin | Disassembly: the parent task's push of task 5 after a failure (0x45ab9d..0x45abb4) |
+
+## Animal trades, wells and growth (docs/PRODUCTION.md; research/production/animal_trades.md, wells_growth_planting.md)
+
+| Value | Guess | Where | Settle by |
+|---|---|---|---|
+| A wandering animal's direction | each of the 6 equally likely (the original's draw was not traced to its bias) | `animal_decide`, economy_animals.odin | Disassemble the direction draw in the wander branch of 0x411a08 |
+| How long one wander step takes | the animal type's `walk_step_seconds` (ceil(256 / WalkSpeed) ticks), as for settlers | `Animal_Type.step_seconds`, viewer_animals.odin | Probe: a rabbit's cell changes over 200 ticks |
+| Region flood fill: land and water by `sfgm` bit 1, 6-neighbour flood, regions under 10 cells dropped | as stated | `build_region_map`, economy_ground.odin | Compare with the original's region map (map record table) on f_010 |
+| An animation event fires at its frame's start (f ticks into the play; gated codes on the last play) | frame start | `animation_event_seconds`, production.odin | Probe: the tick of a hunter's kill against the Prick start |
+| After a failed hunt, fishing or shearing try, or after sowing one cell, he goes home before the next try | goes home | `task_send_home` in `task_trade_update`, economy_hunting.odin | Probe: a farmer sowing several cells in a row; does he return to the tent between them? |
+| The centre of a trade's search: the house's door (hunter, fisher, farmer) and the placement cell (shepherd) | door / placement cell | `task_trade_decide`, `hunt_search`, `sow_find`, economy_hunting.odin | Disassemble the centre passed to the job search (0x452d.. kind 7, 9, 11) |
+| A killed animal on a cell holding a non-replaceable landscape element leaves no corpse | no corpse | `animal_kill`, economy_animals.odin | Probe: kill a rabbit standing on a tree's cell |
+| The sowing search leaves out grass (FlagSet 2) lying under another object's ExtendedArea, which ThrowOut's own test (0x45b360) would refuse; otherwise he walks back to that cell forever | left out | `sow_cell_fits`, economy_hunting.odin | Disassemble 0x41dbe3 (which flag bits it tests) and watch a farmer next to a bush in the original |
+| The farmer walks to an adjacent cell of the one he sows, not onto it | adjacent accepted (path goal) | `task_sow_begin`, economy_hunting.odin | Probe: a farmer's cell while ThrowOut plays |
+| Wording of the idle workplace notice 0x16 | "%s has had no worker for 20 minutes" | `announce_economy_events`, viewer_animals.odin | Read message 0x16's text from the installation's message tables |
 
 ## Jobs and school (docs/JOB_SYSTEM.md)
 
@@ -86,3 +104,6 @@ Probe recipes P0-P16 are in `research/needs/spec_needs.md` section 6 (more in `r
 | Escape closes chart, trade list, waiting command, ring, in that order | that order | viewer_jobs.odin | Watch the original |
 | A short press is a click, a drag pans | threshold in viewer.odin | viewer.odin | Watch the original |
 | Settler-window trade list scrolls by whole rows | `TRADE_SCROLL_ROWS` | viewer_settler_gui.odin | Disassembly of the trade list's scroll (as was done for the school list, 0x4493bd) |
+| Storage window positions: items required, goods list, the selected good's rows and the - / + buttons (ids 50004-50007) | list (22, 152, 256x144); rows at y 300 / 316; buttons at x 106/122 and 236/252 | `STORAGE_LIST`, `STORAGE_BUTTONS`, viewer_house_gui.odin; CULTURES_UI_FORMAT.md | Disassembly of the mode 7 drawing (0x44f6f2) and the button table 0x44b7df, or a capture of the original's warehouse window |
+| Storage window goods named by goods.cif name, not drawn as icons | names | viewer_house_gui.odin | The goods icon mapping (icons 35-66, gui_art_inventory.md) |
+| Remap kind of the trading post coins (158-161) | yellow | `RING_COMMAND_ART`, viewer_settler_gui.odin | Button table 0x4b2f30 entries for 11021-11024 |

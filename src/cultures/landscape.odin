@@ -41,7 +41,36 @@ Landscape_Element :: struct {
 	// `MotivateReligion`: what one prayer event at a house drawn by this element
 	// adds (type +0x42; temple and headquarters 50, graveyard 100 [D]; needs.odin).
 	motivate_religion: int,
+	// `GroupName`: the group whose `Seedling` elements reproduction and sowing
+	// place (group record 0x405385, research/production/wells_growth_planting.md 4).
+	group:             string,
+	// `FlagSet` values ORed (+0x29): 2 marks an element a corpse or a sown seed
+	// may replace (grass, berries, cadavers; 0x455ff4, damage.md death).
+	flag_set:          int,
+	// `Seedling`: one of its group's seedlings. `Reproduce` (+0x48 bit 1) and
+	// `ReproduceData a b c` (+0x49..+0x4b): it seeds one of its group's seedlings
+	// on the hex ring at a + (x + r3) % (b - a), with chance 1/c a sweep visit.
+	seedling:          bool,
+	reproduce:         bool,
+	reproduce_data:    [3]int,
+	// `WaterNecessity`/`WaterLimit` (+0x44/+0x45) and `NutritionalNecessity`/
+	// `NutritionalLimit` (+0x46/+0x47): the ground's water and nutrition a
+	// seedling of this element accepts; a missing key is 0 (records are zeroed,
+	// 0x404307).
+	water_necessity:       int,
+	water_limit:           int,
+	nutritional_necessity: int,
+	nutritional_limit:     int,
 }
+
+// Landscape Mode of a lying cadaver piece (good_cadaver_*; animal_trades.md 3.1).
+LANDSCAPE_MODE_CADAVER :: 31
+// Landscape Mode of a standing tree (the scout's burning, wells_growth_planting.md 6.5).
+LANDSCAPE_MODE_TREE :: 10
+// Landscape Mode of ripe grain (the farmer's harvest, 0x455fd3).
+LANDSCAPE_MODE_RIPE_GRAIN :: 22
+// FlagSet 2: a corpse or a sown seed may replace the element.
+LANDSCAPE_FLAG_REPLACEABLE :: 2
 
 MAX_LANDSCAPE_NEXT :: 4
 
@@ -161,6 +190,39 @@ build_landscape_element :: proc(section: ^Definition_Section) -> (Landscape_Elem
 	if !valid { return Landscape_Element{}, .Invalid_Field }
 	element.motivate_religion, valid = landscape_int_field(section, "MotivateReligion", false, 0)
 	if !valid { return Landscape_Element{}, .Invalid_Field }
+	element.group, _ = definition_optional_string(section, "GroupName")
+	water_fields := [4]string{"WaterNecessity", "WaterLimit", "NutritionalNecessity", "NutritionalLimit"}
+	water_values: [4]int
+	for key, i in water_fields {
+		water_values[i], valid = landscape_int_field(section, key, false, 0)
+		if !valid { return Landscape_Element{}, .Invalid_Field }
+	}
+	element.water_necessity, element.water_limit = water_values[0], water_values[1]
+	element.nutritional_necessity, element.nutritional_limit = water_values[2], water_values[3]
+	for field in section.fields {
+		switch field.key {
+		case "FlagSet":
+			for arg in field.args {
+				if value, ok := definition_integer(arg); ok && value > 0 { element.flag_set |= value }
+			}
+		case "Seedling":
+			element.seedling = true
+		case "Reproduce":
+			element.reproduce = true
+		case "ReproduceData":
+			// Three bytes (+0x49..+0x4b); a malformed line leaves them 0, so the
+			// element does not reproduce (c = 0, 0x423a9a).
+			if len(field.args) != 3 { continue }
+			data: [3]int
+			ok := true
+			for arg, i in field.args {
+				value, value_ok := definition_integer(arg)
+				if !value_ok || value < 0 || value > 255 { ok = false; break }
+				data[i] = value
+			}
+			if ok { element.reproduce_data = data }
+		}
+	}
 	for field in section.fields {
 		if field.key != "AddNextLandscape" { continue }
 		if len(field.args) != 3 || element.next_count >= MAX_LANDSCAPE_NEXT { return Landscape_Element{}, .Invalid_Field }

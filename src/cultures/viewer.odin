@@ -672,6 +672,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			left_pressed = rl.IsMouseButtonPressed(.LEFT),
 			left_down    = rl.IsMouseButtonDown(.LEFT),
 			wheel        = wheel,
+			shift        = rl.IsKeyDown(.LEFT_SHIFT) || rl.IsKeyDown(.RIGHT_SHIFT),
 		}
 		over_jobs := viewer_game_pointer(viewer, game_pointer, rl.GetScreenWidth(), rl.GetScreenHeight())
 		// A right-drag pans only when it starts over the map, not over a job window
@@ -1570,6 +1571,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				// art is installed and nothing may lack art.
 				smoke_require_known_absent_art(&viewer.map_view, "beginner", 0)
 				fmt.printfln("SMOKE GAME beginner start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
+				smoke_animals_report(&viewer, "f_010")
 				// Capture the scripted woodcutter trainee, run him to his certificate, then
 				// capture the new master with his Change Trade list, and the technology
 				// chart, at the window size.
@@ -1608,8 +1610,15 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer_finish_loading(&viewer)
 				smoke_require_supported_content(&viewer.map_view, "freeplay")
 				fmt.printfln("SMOKE GAME freeplay start map=%s houses=%d creatures=%d", viewer.game_map, len(viewer.map_view.mission_houses), len(viewer.map_view.mission_creature_draws))
+				smoke_animals_report(&viewer, "f_001")
 				// The school's window, with the trades it teaches.
 				if !smoke_house_window(&viewer, smoke_busy_house(&viewer, .School), "test-tmp/game-house-school") { rl.CloseWindow(); os.exit(2) }
+				// Its shepherd shears one of his four sheep.
+				if !smoke_shepherd_shears(&viewer) {
+					fmt.eprintln("SMOKE GAME shepherd: no sheep shorn on f_001 in 600 s")
+					rl.CloseWindow()
+					os.exit(2)
+				}
 				viewer_set_mode(&viewer, .GUI)
 			case 6:
 				// The Main Menu's exit control is a real action; press it without acting
@@ -1927,6 +1936,17 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					}
 					viewer.camera = map_focus_camera(map_cell_world(view, sum_x / fence_posts, sum_y / fence_posts), 1.0, wide_width, wide_height)
 					capture_mission_layer(&viewer, "test-tmp/game-last-stand-fence.png")
+				}
+				// Tutorial i_003: its huntsman kills and brings a cadaver piece home, and
+				// its well draws water (economy_hunting.odin, economy_wells.odin).
+				if viewer_start_map(&viewer, "data_m/i_003.map") {
+					viewer_finish_loading(&viewer)
+					smoke_animals_report(&viewer, "i_003")
+					if !smoke_hunter_and_well(&viewer) {
+						fmt.eprintln("SMOKE GAME hunter and well: no kill brought home or no water drawn on i_003 in 600 s")
+						rl.CloseWindow()
+						os.exit(2)
+					}
 				}
 				// Ice Age (f_009) gives the human the violet colour 5 with PlayerColor.
 				if viewer_start_map(&viewer, "data_m/f_009.map") {

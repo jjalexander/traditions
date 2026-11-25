@@ -67,6 +67,8 @@ TEXT_MAN :: 386
 TEXT_WOMAN :: 387
 TEXT_CHILD :: 388
 TEXT_CHOOSE_WORKPLACE :: 398
+// "Choose a stock", the trade post picking's hint (mode 3 sub 3).
+TEXT_CHOOSE_STOCK :: 399
 TEXT_SEND_TO :: 411
 TEXT_POINTS_AVAILABLE :: 6
 TEXT_NO_POINTS :: 7
@@ -110,6 +112,12 @@ Ring_Command :: enum {
 	Go_To,
 	Assign_Workplace,
 	Detach_Workplace,
+	// The merchant's posts: 11021/11022 assign (picking mode 3 sub 3, command
+	// 23), 11023/11024 clear (command 24).
+	Assign_First_Post,
+	Assign_Second_Post,
+	Clear_First_Post,
+	Clear_Second_Post,
 	Change_Profession,
 }
 
@@ -125,6 +133,8 @@ Job_Picking :: enum {
 	None,
 	Walk,
 	Workplace,
+	// A merchant's trading post (Job_View.picking_post: 0 or 1).
+	Trade_Post,
 }
 
 // Ring_Command_Art is a command's coin: its sprite and remap kind (button
@@ -138,14 +148,22 @@ RING_COMMAND_ART := [Ring_Command]Ring_Command_Art{
 	.Go_To             = {110, .Red},
 	.Assign_Workplace  = {101, .Yellow},
 	.Detach_Workplace  = {105, .Yellow},
+	// Sprites from the manual's icons (gui_art_inventory.md §3); their remap
+	// kind was not read from the button table [A: yellow, as the job commands].
+	.Assign_First_Post  = {158, .Yellow},
+	.Assign_Second_Post = {159, .Yellow},
+	.Clear_First_Post   = {160, .Yellow},
+	.Clear_Second_Post  = {161, .Yellow},
 	.Change_Profession = {103, .Yellow},
 }
 
 // settler_ring_commands lists the ring's commands for a settler in the
 // original's order (0x44c588): Go to for anyone but a child; Assign workplace
-// for a man who is not a scout or merchant, and Detach when he has one; Change
-// profession for a grown man who is not a soldier.
-settler_ring_commands :: proc(session: ^Job_Session, settler: int) -> (commands: [MAX_RING_COMMANDS]Ring_Command, count: int) {
+// for a man who is not a scout or merchant, and Detach when he has one; for a
+// merchant, per post Clear when it is set, else Assign (row D; Change trade
+// agreement is left out with trading); Change profession for a grown man who
+// is not a soldier. `posts` are the merchant's (economy_merchant_posts).
+settler_ring_commands :: proc(session: ^Job_Session, settler: int, posts := [2]int{MERCHANT_NO_POST, MERCHANT_NO_POST}) -> (commands: [MAX_RING_COMMANDS]Ring_Command, count: int) {
 	if settler < 0 || settler >= len(session.settlers) { return }
 	entry := &session.settlers[settler]
 	job := entry.jobs.job
@@ -154,6 +172,10 @@ settler_ring_commands :: proc(session: ^Job_Session, settler: int) -> (commands:
 	if settler_takes_workplaces(&session.book, job) {
 		commands[count] = .Assign_Workplace; count += 1
 		if entry.workplace >= 0 { commands[count] = .Detach_Workplace; count += 1 }
+	}
+	if job == JOB_MERCHANT {
+		commands[count] = posts[0] >= 0 ? .Clear_First_Post : .Assign_First_Post; count += 1
+		commands[count] = posts[1] >= 0 ? .Clear_Second_Post : .Assign_Second_Post; count += 1
 	}
 	if job_takes_trades(&session.book, job) { commands[count] = .Change_Profession; count += 1 }
 	return
@@ -529,6 +551,12 @@ job_gui_ready :: proc(viewer: ^Viewer) -> bool {
 	return ensure_ingame_gui(&viewer.jobs.gui, &viewer.assets)
 }
 
+// job_ring_commands is settler_ring_commands with the merchant's posts from
+// the running economy.
+job_ring_commands :: proc(jobs: ^Job_View, settler: int) -> (commands: [MAX_RING_COMMANDS]Ring_Command, count: int) {
+	return settler_ring_commands(&jobs.session, settler, economy_merchant_posts(&jobs.economy.economy, settler))
+}
+
 start_picking :: proc(jobs: ^Job_View, picking: Job_Picking, settler: int) {
 	jobs.picking = picking
 	jobs.picking_settler = settler
@@ -539,7 +567,7 @@ start_picking :: proc(jobs: ^Job_View, picking: Job_Picking, settler: int) {
 
 // open_settler_ring opens the ring for one of the player's settlers at the mouse.
 open_settler_ring :: proc(jobs: ^Job_View, settler: int, pointer: rl.Vector2) {
-	_, count := settler_ring_commands(&jobs.session, settler)
+	_, count := job_ring_commands(jobs, settler)
 	if count == 0 { return }
 	jobs.ring = Settler_Ring{open = true, settler = settler, centre = pointer}
 	jobs.trade.open = false
@@ -556,6 +584,11 @@ run_ring_command :: proc(viewer: ^Viewer, command: Ring_Command, pointer: rl.Vec
 	case .Detach_Workplace:
 		if job_session_release(&jobs.session, settler) { job_notice(jobs, "Workplace taken away") }
 	case .Change_Profession: _ = open_trade_window(jobs, .Change_Trade, settler, -1, pointer, screen_width, screen_height)
+	case .Assign_First_Post, .Assign_Second_Post:
+		start_picking(jobs, .Trade_Post, settler)
+		jobs.picking_post = command == .Assign_First_Post ? 0 : 1
+	case .Clear_First_Post, .Clear_Second_Post:
+		if economy_merchant_clear_post(&jobs.economy.economy, settler, command == .Clear_First_Post ? 0 : 1) { job_notice(jobs, "Trading post cleared") }
 	}
 }
 
@@ -639,6 +672,19 @@ viewer_pick :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_h
 		} else {
 			job_notice(jobs, "Cannot work there: %v", result)
 		}
+	case .Trade_Post:
+		// One of the player's stores, not already one of his posts (0x43267a
+		// mode 3 sub 3); anything else keeps the picking.
+		session := &jobs.session
+		workplace := job_workplace_at_cell(viewer, session.settlers[settler].player, cell_x, cell_y)
+		if workplace < 0 { job_notice(jobs, "Choose one of your stores"); return }
+		result := economy_merchant_assign_post(&jobs.economy.economy, session, settler, jobs.picking_post, workplace)
+		if result == .Assigned {
+			jobs.picking = .None
+			job_notice(jobs, "Trading post %d: %s", jobs.picking_post + 1, job_workplace_name(jobs, workplace))
+		} else {
+			job_notice(jobs, "Cannot trade there: %v", result)
+		}
 	}
 }
 
@@ -695,6 +741,8 @@ Game_Pointer :: struct {
 	left_pressed: bool,
 	left_down:    bool,
 	wheel:        f32,
+	// A Shift key is held: the storage window's buttons step by 10 (0x44b196).
+	shift:        bool,
 }
 
 // settler_gui_pointer gives the pointer to the open trade window, the ring and
@@ -741,7 +789,7 @@ settler_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width
 		}
 	}
 	if jobs.ring.open {
-		commands, count := settler_ring_commands(&jobs.session, jobs.ring.settler)
+		commands, count := job_ring_commands(jobs, jobs.ring.settler)
 		if index, ok := ring_coin_at(count, jobs.ring.centre, scale, position); ok {
 			if pointer.left_pressed { run_ring_command(viewer, commands[index], position, screen_width, screen_height) }
 			return true
@@ -992,7 +1040,7 @@ draw_settler_window :: proc(viewer: ^Viewer, settler: int, screen_width, screen_
 draw_settler_ring :: proc(viewer: ^Viewer, screen_height: i32) {
 	jobs := &viewer.jobs
 	scale := ingame_gui_scale(screen_height)
-	commands, count := settler_ring_commands(&jobs.session, jobs.ring.settler)
+	commands, count := job_ring_commands(jobs, jobs.ring.settler)
 	hovered, _ := ring_coin_at(count, jobs.ring.centre, scale, jobs.last_pointer)
 	for i in 0 ..< count {
 		rect := ring_coin_rect(i, jobs.ring.centre, scale)
@@ -1044,7 +1092,12 @@ draw_picking_hint :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	jobs := &viewer.jobs
 	gui := &jobs.gui
 	scale := ingame_gui_scale(screen_height)
-	text := ingame_text(gui, .Misc, jobs.picking == .Walk ? TEXT_SEND_TO : TEXT_CHOOSE_WORKPLACE)
+	hint := TEXT_CHOOSE_WORKPLACE
+	#partial switch jobs.picking {
+	case .Walk: hint = TEXT_SEND_TO
+	case .Trade_Post: hint = TEXT_CHOOSE_STOCK
+	}
+	text := ingame_text(gui, .Misc, hint)
 	width := ingame_text_width(gui, .Medium, text)
 	s := f32(scale)
 	origin := rl.Vector2{jobs.last_pointer.x - f32(3 + width / 2) * s, jobs.last_pointer.y + 25 * s}

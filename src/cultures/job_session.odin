@@ -453,6 +453,17 @@ job_session_work_done :: proc(session: ^Job_Session, settler: int) -> Education_
 	return event
 }
 
+// job_session_merchant_visit credits a merchant's successful visit (0x45b6f8
+// from task 5): he holds no place in a house, so job_session_work_done's place
+// test does not apply.
+job_session_merchant_visit :: proc(session: ^Job_Session, settler: int) -> Education_Event {
+	if settler < 0 || settler >= len(session.settlers) || session.settlers[settler].jobs.job != JOB_MERCHANT { return .None }
+	entry := &session.settlers[settler]
+	event := settler_work_done(&session.book, &session.tribes[entry.player], &entry.jobs)
+	job_session_note_event(session, settler, event)
+	return event
+}
+
 job_session_settler_for_source :: proc(session: ^Job_Session, source: int) -> (int, bool) {
 	for settler, i in session.settlers {
 		if settler.source == source { return i, true }

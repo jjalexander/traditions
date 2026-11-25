@@ -518,7 +518,7 @@ All animations below have `Speed 12`, so 1 tick per frame.
 - **Hunting is a separate job action** (Work_GoHunting 11) [V]:
   - The hunter targets a huntable animal (0x455f48 → 0x454ec7: an animal with `AnimalHuntable`, type+0x1c6 != 0).
   - He freezes it with `0x4130ce(animal, 20)`: stop, then wait 20 → 240 ticks.
-  - On the same cell he plays Prick (anim 2000; event 127 → action 6). Otherwise he plays SpearThrow (anim 2002; event 126 → action 7 → projectile kind 0, flight `2d+3`). On landing, action 8 runs on the hunter (0x431b9a).
+  - On the same cell he plays Prick (anim 2000; event 127 → action 6). [Corrected by production/animal_trades.md §7: on the same or a neighbouring cell (0x424250 is a ring-1 test); he throws only from hex distance < 16.] Otherwise he plays SpearThrow (anim 2002; event 126 → action 7 → projectile kind 0, flight `2d+3`). On landing, action 8 runs on the hunter (0x431b9a).
   - Actions 6 and 8 (0x45b0d9) call `0x411203(id, 1)` on the first huntable animal at the captured cell: an **instant kill**, with no life, attack, defence or diplomacy involved.
   - The thrown spear kills only if the animal is still on the cell and the hunter is still in that animation (task mode 3), which holds when `12 + 2d + 3 < 57`.
 - Bears, bison and boar are game, not hazards. `AnimalFoodList "rabbits"` on bears and bison is a diet entry, not combat [I: no combat path reads it].

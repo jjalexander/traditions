@@ -50,6 +50,10 @@ Creature_Type :: struct {
 	// up, 1003 put down, 2001/2007/2008 a workshop's work; production.odin).
 	first_slot:     int,
 	slot_count:     int,
+	// An animal's `Corpse` landscape element ("" for none) and `AnimalHuntable`
+	// (economy_animals.odin).
+	corpse:         string,
+	huntable:       bool,
 }
 
 Creature_Slot :: struct {
@@ -196,6 +200,14 @@ parse_creatures :: proc(data: []u8, allocator := context.allocator) -> (Creature
 				if !line_ok { return Creature_Set{}, .Invalid_Field }
 				append(&set.remap_random.lines, line)
 				creature.remap_random.line_count += 1
+			case "Corpse":
+				// Corpse "<landscape>": the cadaver a kill leaves (0x411203(id, 1)).
+				if len(field.args) != 1 { return Creature_Set{}, .Invalid_Field }
+				creature.corpse = field.args[0]
+			case "AnimalHuntable":
+				// The only Animal* flag the game reads (accessor 0x402f83 +6;
+				// animal_trades.md 2.4): hunters target it, regions count it.
+				creature.huntable = true
 			case "Name":
 			case:
 				set.unmodelled_fields += 1

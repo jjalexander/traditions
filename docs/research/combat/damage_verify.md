@@ -160,7 +160,7 @@ Wrong:
 
 ## C19 Death - CONFIRMED (+ details)
 - 0x45bdf8 returns 1 -> 0x45be8c `0x411203(id,1)`; starvation 0x45c1ca likewise. No delay.
-- 0x411203: AI notify 0x45dec7, 0x45ce9b for humans; animals decrement a spawn-area counter.
+- 0x411203: AI notify 0x45dec7, 0x45ce9b for humans; animals decrement a spawn-area counter. [Corrected by production/animal_trades.md §7: the counter is the region's huntable count (record +0xc), not a spawn area.]
   Body when arg==1 and not (`[0x4bcdc7]==2 && [0x4bcdcb]==6 && player==4`, a mission special case):
   landscape = type +0x1D0 (Corpse; set only for animals, `good_cadaver_*`); -1 -> sprintf
   "human_skeleton_%2.2d" (0x4aaf68) with `0x41be55() % 10 + 1`; if the cell's current landscape has

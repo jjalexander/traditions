@@ -120,7 +120,7 @@ growth_sweep_visits_the_map_every_332_seconds :: proc(t: ^testing.T) {
 		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"grain a\""}, {kind = 2, text = "Mode 0"},
 		{kind = 2, text = "AddNextLandscape 1 \"grain b\" 1"},
 		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"grain b\""}, {kind = 2, text = "Mode 0"},
-		{kind = 2, text = "AddNextLandscape 1 \"grain c\" 0"},
+		{kind = 2, text = "AddNextLandscape 1 \"grain c\" 1"},
 		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"grain c\""}, {kind = 2, text = "Mode 22"},
 		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"bush\""}, {kind = 2, text = "Mode 0"},
 		{kind = 2, text = "AddNextLandscape 1 \"bush ripe\" 8"},
@@ -152,15 +152,17 @@ growth_sweep_visits_the_map_every_332_seconds :: proc(t: ^testing.T) {
 	run_until :: proc(field: ^Resource_Field, steps: ^int, seconds: f64) {
 		for f64(steps^ + 1) * SIM_STEP <= seconds + 1e-9 { steps^ += 1; update_resource_field(field, SIM_STEP) }
 	}
-	// Cell 10 is the 11th cell visited: 11 / 12.05 = 0.913 s.
-	run_until(&field, &steps, 0.90)
+	// Each run visits 2 cells, every 2 ticks: cell 10 is in the 6th run, 12
+	// ticks = 0.996 s in.
+	testing.expect_value(t, growth_sweep_cells(100, 40, GROWTH_SWEEP_CELL_DIVISOR), 2)
+	run_until(&field, &steps, 0.98)
 	testing.expect_value(t, int(field.element[0]), grain)
-	run_until(&field, &steps, 0.92)
+	run_until(&field, &steps, 1.0)
 	testing.expect_value(t, int(field.element[0]) != grain, true)
-	// One sweep later (4011 cells, 332.91 s) it grows again, now ripe.
-	run_until(&field, &steps, 332.90)
+	// One sweep later (2000 runs, run 2006 at 332.996 s) it grows again, now ripe.
+	run_until(&field, &steps, 332.98)
 	testing.expect_value(t, int(field.element[0]) != ripe, true)
-	run_until(&field, &steps, 332.92)
+	run_until(&field, &steps, 333.01)
 	testing.expect_value(t, int(field.element[0]), ripe)
 	// The bush ripens with chance 1/8 a visit: after 40 sweeps it almost surely
 	// has (the random sequence is fixed).

@@ -31,6 +31,12 @@ WALK_BLOCKED :: u8(1)
 // terrain step, and the engine models no terrain costs (pathfinding is
 // otherwise unchanged).
 WALK_ROAD :: u8(2)
+// Water (the map's `sfgm` bit 1 clear): blocked to walkers, the ground fish
+// swim in (economy_animals.odin).
+WALK_WATER :: u8(4)
+// A house's door or own cell (the runtime layer [0x4bd034] is not 0xffff
+// there, CULTURES_HOUSE_FORMAT.md): no seedling is placed on it.
+WALK_HOUSE :: u8(8)
 
 // map_road_cell reads one `rtsm` value: a finished road (0x10 is a water
 // channel, 0x20 a snow path) [V 0x41f5b2].
@@ -49,6 +55,9 @@ Walk_Grid :: struct {
 	// be lifted without uncovering a house's ground beneath it).
 	flags:  []u8,
 	covers: []u8,
+	// Per cell: how many objects' ExtendedArea covers it (the cell flag bit 2,
+	// 0x41dbe3): no seedling grows there and the farmer sows nothing there.
+	extended: []u8,
 }
 
 Path_Cell :: struct {
@@ -61,12 +70,31 @@ make_walk_grid :: proc(width, height: int, allocator := context.allocator) -> Wa
 		height = height,
 		flags = make([]u8, width * height, allocator),
 		covers = make([]u8, width * height, allocator),
+		extended = make([]u8, width * height, allocator),
 	}
+}
+
+// walk_grid_extend marks one more ExtendedArea on a cell (or one fewer).
+walk_grid_extend :: proc(grid: ^Walk_Grid, x, y: int, cover: bool) {
+	if !walk_grid_inside(grid, x, y) || len(grid.extended) != len(grid.flags) { return }
+	i := y * grid.width + x
+	if cover {
+		if grid.extended[i] < 255 { grid.extended[i] += 1 }
+	} else if grid.extended[i] > 0 {
+		grid.extended[i] -= 1
+	}
+}
+
+// walk_grid_extended: some object's ExtendedArea covers the cell.
+walk_grid_extended :: proc(grid: ^Walk_Grid, x, y: int) -> bool {
+	if !walk_grid_inside(grid, x, y) || len(grid.extended) != len(grid.flags) { return false }
+	return grid.extended[y * grid.width + x] > 0
 }
 
 destroy_walk_grid :: proc(grid: ^Walk_Grid) {
 	delete(grid.flags)
 	delete(grid.covers)
+	delete(grid.extended)
 	grid^ = Walk_Grid{}
 }
 

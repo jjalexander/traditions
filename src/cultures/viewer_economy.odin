@@ -1,7 +1,9 @@
 package cultures
 
 import "core:fmt"
+import "core:os"
 import "core:time"
+import rl "vendor:raylib"
 
 // The economy in the game session: it starts with the job session, runs in each
 // simulation step after it, and writes every walker's cell, walk frame and
@@ -58,6 +60,56 @@ Viewer_Economy :: struct {
 	animation_cache: map[string]int,
 	// The placement name each landscape element draws with.
 	name_of_element: []u16,
+	// config/economy.yaml: when it was read, last checked, and reloads so far.
+	config_time:    time.Time,
+	config_checked: f64,
+	config_reloads: int,
+	// Per economy animal: its creature draw (-1 none) and the cell it is sorted
+	// at in the world order (viewer_animals.odin).
+	animal_draws:   [dynamic]int,
+	animal_cells:   [dynamic][2]int,
+	// Per economy animal: its walk style's animations, looked up when its type
+	// changes rather than every step.
+	animal_walks:   [dynamic]Walk_Animations,
+	// A draw was added to the world order this step: the visible set is stale.
+	world_changed:  bool,
+	// The computed ground's points that equal the map's stored `oibm` byte.
+	ground_match, ground_points: int,
+}
+
+// viewer_economy_read_config reads config/economy.yaml and notes its time.
+@(private = "file")
+viewer_economy_read_config :: proc(ve: ^Viewer_Economy) -> Economy_Config {
+	config := read_economy_config_file()
+	ve.config_time = {}
+	if info, stat_error := os.stat(ECONOMY_CONFIG_PATH, context.temp_allocator); stat_error == nil { ve.config_time = info.modification_time }
+	ve.config_checked = rl.GetTime()
+	return config
+}
+
+// viewer_economy_watch_config re-reads config/economy.yaml when its
+// modification time changed, at most once per ECONOMY_CONFIG_CHECK_SECONDS.
+viewer_economy_watch_config :: proc(viewer: ^Viewer) {
+	ve := &viewer.jobs.economy
+	if !ve.active { return }
+	if rl.GetTime() - ve.config_checked < ECONOMY_CONFIG_CHECK_SECONDS { return }
+	ve.config_checked = rl.GetTime()
+	viewer_economy_reload_if_changed(viewer)
+}
+
+// viewer_economy_reload_if_changed reloads when the file's time differs from
+// the one last read and gives every store its new total; reports whether it
+// did.
+viewer_economy_reload_if_changed :: proc(viewer: ^Viewer) -> bool {
+	ve := &viewer.jobs.economy
+	if !ve.active { return false }
+	info, stat_error := os.stat(ECONOMY_CONFIG_PATH, context.temp_allocator)
+	changed := stat_error == nil ? info.modification_time != ve.config_time : ve.config_time != {}
+	if !changed { return false }
+	config := viewer_economy_read_config(ve)
+	economy_apply_config(&ve.economy, &viewer.jobs.session, &viewer.map_view.house_set, config)
+	ve.config_reloads += 1
+	return true
 }
 
 begin_viewer_economy :: proc(viewer: ^Viewer) {
@@ -73,6 +125,8 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		if error != .None { destroy_good_set(&goods); fmt.eprintfln("ECONOMY: goods table rejected (%v)", error); return }
 		ve.goods, ve.has_goods = goods, true
 	}
+	// The stores' shared room (config/economy.yaml, the user's design).
+	ve.economy.config = viewer_economy_read_config(ve)
 	begin_economy(&ve.economy, session, &view.mission, &view.house_set, &ve.goods)
 	ground, ground_error := map_decode_layer(view, "sfgm")
 	defer delete(ground)
@@ -99,7 +153,12 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		}
 	}
 	timings := build_job_timings(&view.creature_set, &view.animations, context.temp_allocator)
+	// Water and nutrition from the terrain patterns; the animals and their counts.
+	animal_types, animal_spawns := viewer_economy_animal_inputs(view)
 	begin_economy_world(&ve.economy, session, &view.house_set, &ve.goods, Economy_World{
+		ground_patterns = viewer_economy_ground_patterns(view),
+		animal_types = animal_types,
+		animal_spawns = animal_spawns,
 		width = int(view.parsed.width),
 		height = int(view.parsed.depth),
 		ground = ground,
@@ -120,6 +179,13 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		append(&ve.looks, Walker_Look{draw = settler_draw_index(viewer, walker.settler), sorted_x = walker.x, sorted_y = walker.y})
 	}
 	prepare_economy_names(viewer)
+	// How the computed ground compares with the map's stored layer (overwritten
+	// at mission start by the original, 0x41d6be).
+	if stored, stored_error := map_decode_layer(view, "oibm"); stored_error == .None && stored != nil {
+		ve.ground_match, ve.ground_points = ground_compare_stored(&ve.economy.ground, stored)
+		delete(stored)
+	}
+	viewer_animals_begin(viewer)
 	view.walker_alpha = 1
 	ve.active = true
 }
@@ -129,6 +195,13 @@ end_viewer_economy :: proc(viewer: ^Viewer) {
 	if ve.active { destroy_economy(&ve.economy) }
 	delete(ve.looks)
 	ve.looks = nil
+	delete(ve.animal_draws)
+	ve.animal_draws = nil
+	delete(ve.animal_cells)
+	ve.animal_cells = nil
+	delete(ve.animal_walks)
+	ve.animal_walks = nil
+	ve.world_changed = false
 	delete(ve.name_of_element)
 	ve.name_of_element = nil
 	clear(&ve.walk_cache)
@@ -167,12 +240,25 @@ prepare_economy_names :: proc(viewer: ^Viewer) {
 		needed[element] = true
 		append(&pending, i32(element))
 	}
+	// The animals' corpses (economy_animals.odin), and the grain the farmer sows.
+	for kind in ve.economy.animals.types {
+		if kind.known && kind.corpse >= 0 && kind.corpse < count && !needed[kind.corpse] { needed[kind.corpse] = true; append(&pending, i32(kind.corpse)) }
+	}
+	for seed in ve.economy.grain_seeds {
+		if seed >= 0 && int(seed) < count && !needed[seed] { needed[seed] = true; append(&pending, seed) }
+	}
 	for len(pending) > 0 {
 		element := pop(&pending)
 		for successor in ([3]i32{field.next_take[element], field.next_work[element], field.next_grow[element]}) {
 			if successor < 0 || needed[successor] { continue }
 			needed[successor] = true
 			append(&pending, successor)
+		}
+		// The seedlings its group spreads (resources.odin, reproduction).
+		for seed in resource_seeds(field, int(element)) {
+			if needed[seed] { continue }
+			needed[seed] = true
+			append(&pending, seed)
 		}
 	}
 	added := 0
@@ -235,6 +321,21 @@ slot_animation :: proc(viewer: ^Viewer, settler, slot, direction: int) -> int {
 	result := ok ? index : -1
 	ve.animation_cache[name] = result
 	return result
+}
+
+MERCHANT_WALK_EMPTY :: 1000
+MERCHANT_WALK_FULL :: 1002
+
+// slot_walk_name is the walk style a settler's creature type declares for a
+// WalkType slot.
+@(private = "file")
+slot_walk_name :: proc(viewer: ^Viewer, settler, slot: int) -> (string, bool) {
+	view := &viewer.map_view
+	type_index, found := mission_creature_type_index(&view.creature_set, viewer.jobs.session.settlers[settler].jobs.job)
+	if !found { return "", false }
+	entry, has_slot := creature_slot(&view.creature_set, &view.creature_set.types[type_index], slot, true)
+	if !has_slot || entry.names[0] == "" { return "", false }
+	return entry.names[0], true
 }
 
 // find_animation_index finds a named animation that has frames.
@@ -300,12 +401,16 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 	}
 	economy_step(economy, &viewer.jobs.session, &view.house_set, &view.landscape)
 	for change in economy.resources.changes {
+		// A corpse, a seedling or sown grain on a cell no placement had.
+		if change.added { viewer_add_placement(viewer, change) }
+		if change.placement >= len(view.placements.placements) { continue }
 		name := ECONOMY_REMOVED_NAME
 		if change.to >= 0 && change.to < len(ve.name_of_element) { name = ve.name_of_element[change.to] }
 		view.placements.placements[change.placement].name_id = name
 	}
 	if len(economy.resources.changes) > 0 { view.visible_valid = false }
 	economy_clear_changes(economy)
+	viewer_animals_sim_step(viewer)
 	resorted := false
 	for &look, i in ve.looks {
 		if look.draw < 0 || look.was_ordered { continue }
@@ -323,6 +428,12 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 		if man && task.carry >= 0 {
 			carry := GOOD_CARRY_WALKS
 			if carry[task.carry] != "" { walk_name = carry[task.carry] }
+		}
+		// A merchant walks Walk_Merchant_Full (slot 1002) with goods in his cart,
+		// else Walk_Merchant_Empty (1000) (0x45c7db).
+		if task.role == .Merchant && walker.settler < len(economy.merchants) {
+			slot := merchant_cart_used(&economy.merchants[walker.settler]) > 0 ? MERCHANT_WALK_FULL : MERCHANT_WALK_EMPTY
+			if name, found := slot_walk_name(viewer, walker.settler, slot); found { walk_name = name }
 		}
 		walk := walk_animations(viewer, walk_name)
 		if !walk.ok { walk = walk_animations(viewer, draw.walk_type) }
@@ -355,6 +466,15 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 					rx, ry := int(economy.resources.x[placement]), int(economy.resources.y[placement])
 					direction = heading_direction(f32(map_cell_half_steps(rx, ry) - map_cell_half_steps(cell_x, cell_y)), f32(ry - cell_y))
 				}
+				// The animal trades face their target: the animal's cell, the
+				// water, the cell sown (economy_hunting.odin).
+				if task_trade_phase(task.phase) {
+					tx, ty := task.hunt.x, task.hunt.y
+					if task.phase == .Fish_Act { tx, ty = task.hunt.water_x, task.hunt.water_y }
+					if tx != cell_x || ty != cell_y {
+						direction = heading_direction(f32(map_cell_half_steps(tx, ty) - map_cell_half_steps(cell_x, cell_y)), f32(ty - cell_y))
+					}
+				}
 				// A talk faces the partner (its events follow that facing).
 				if task.need == .Talk { direction = clamp(task.need_direction, 0, 5) }
 				// A good passing a door (TASK_ACTION_DOOR) has no slot: he stands.
@@ -366,7 +486,7 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 			if animation >= 0 { set_animation_frame(view, draw, animation, frame) }
 		}
 		if cell_x != look.sorted_x || cell_y != look.sorted_y {
-			if map_view_move_world_creature_deferred(view, look.draw, cell_x, cell_y) {
+			if map_view_move_world_creature_deferred(view, look.draw, cell_x, cell_y, look.sorted_x, look.sorted_y) {
 				look.sorted_x, look.sorted_y = cell_x, cell_y
 				resorted = true
 			}

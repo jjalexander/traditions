@@ -11,15 +11,18 @@ package cultures
 //   (production.odin). Whole goods go in and out; production deposits tenths,
 //   saturating at 0xffff and not clamped to the row's capacity (0x41a27f).
 // - A storage building (`State` flag 8) takes every good but Cadaver (Types 0 to
-//   26, 0x41a2d9), up to Level x 100 of each (0x45d625): the supply tent and the
-//   Maya, Eskimo and Indian stores 100, the warehouse and the headquarters 200
-//   [M 11.11.3.1-3]. Its additions clamp at the capacity (0x41a1b9).
+//   26, 0x41a2d9). The original gives it Level x 100 of EACH good (0x45d625).
+//   Here, by the user's design (economy_storage.odin, docs/PRODUCTION.md), it has
+//   one total room shared by all goods, Level x storage.total_capacity_per_level
+//   (config/economy.yaml, 200), and the player may cap any good below that
+//   (House_Stock.limit). Its additions clamp at the room left (store_room).
 // - `AddHouseStock <x> <y> <good> <amount>` (handler 0x428599) adds whole goods
 //   to the house placed on that cell. The good is a name, matched without case,
-//   or a Type number (0x4285cf). A store clamps the amount to its capacity, so an
-//   Indian store given 500 food holds 100; a command for a good the house has no
-//   row for is dropped, as is Cadaver at a store. The misspelt `AddHousStock`
-//   is not one of the original's commands (table 0x4abe18) and is ignored.
+//   or a Type number (0x4285cf). A store clamps the amount to its room (the
+//   script's order decides which good fills it first); a command for a good the
+//   house has no row for is dropped, as is Cadaver at a store. The misspelt
+//   `AddHousStock` is not one of the original's commands (table 0x4abe18) and is
+//   ignored.
 //
 // Goods promised to a carrier on his way (to be fetched, or delivered) are
 // counted apart, so two carriers never fetch the same good or fill the same
@@ -27,7 +30,9 @@ package cultures
 //
 // The economy keeps one stock per job-session workplace, in the same order.
 
-STORAGE_CAPACITY_PER_LEVEL :: 100
+// The original's per-good room per Level (0x45d625); kept for reference only:
+// the engine uses the shared total (Economy_Config.total_capacity_per_level).
+ORIGINAL_STORAGE_CAPACITY_PER_LEVEL :: 100
 // Storage buildings take goods below this Type (0x41a2d9 rejects 0x1b).
 STORAGE_GOOD_TYPES :: 27
 STOCK_TENTHS_MAX :: 0xffff
@@ -38,6 +43,8 @@ House_Stock :: struct {
 	// Tenths of a good; a store only ever holds whole goods.
 	tenths:   [GOOD_TYPES]int,
 	// The most the house stores of each good, in goods; 0 means it takes none.
+	// A store sets every good it takes to its total (a marker: its real room is
+	// store_room).
 	capacity: [GOOD_TYPES]int,
 	incoming: Good_Mask,
 	outgoing: Good_Mask,
@@ -45,6 +52,18 @@ House_Stock :: struct {
 	// Goods a carrier is on his way to fetch, and room one is on his way to fill.
 	promised_out: [GOOD_TYPES]int,
 	promised_in:  [GOOD_TYPES]int,
+	// A store only (economy_storage.odin). total: the room all goods share (the
+	// user's design). limited / limit: the player's cap per good, 0..total; a
+	// good not in `limited` has no cap of its own (the default). required,
+	// minimum (0..255) and demand (0..20) are the original's store policy
+	// (0x45d5c7 record +0x3c, +0x57, +0x72), read only by merchants and the
+	// window.
+	total:    int,
+	limited:  Good_Mask,
+	limit:    [STORAGE_GOOD_TYPES]int,
+	required: [STORAGE_GOOD_TYPES]int,
+	minimum:  [STORAGE_GOOD_TYPES]int,
+	demand:   [STORAGE_GOOD_TYPES]int,
 }
 
 Economy_Report :: struct {
@@ -73,20 +92,14 @@ house_is_storage :: proc(houses: ^House_Set, house: int) -> bool {
 	return houses.houses[house].state & HOUSE_STATE_STORAGE != 0
 }
 
-// storage_capacity is how much of each good a storage building holds: Level x
-// 100 (0x45d625 `imul ax, 0x64`).
-storage_capacity :: proc(houses: ^House_Set, house: int) -> int {
-	return houses.houses[house].level * STORAGE_CAPACITY_PER_LEVEL
-}
-
-// house_stock_for builds an empty stock with a house type's stores.
-house_stock_for :: proc(houses: ^House_Set, house: int) -> House_Stock {
+// house_stock_for builds an empty stock with a house type's stores; a store
+// gets its shared total from the config (storage_total).
+house_stock_for :: proc(houses: ^House_Set, house: int, config: ^Economy_Config = nil) -> House_Stock {
 	stock: House_Stock
 	if house < 0 || house >= len(houses.houses) { return stock }
 	if house_is_storage(houses, house) {
-		stock.storage = true
-		capacity := storage_capacity(houses, house)
-		for good in 0 ..< STORAGE_GOOD_TYPES { stock.capacity[good] = capacity }
+		defaults := economy_default_config()
+		store_set_total(&stock, storage_total(config != nil ? config : &defaults, houses, house))
 		return stock
 	}
 	definition := &houses.houses[house]
@@ -104,14 +117,18 @@ stock_units :: proc(stock: ^House_Stock, good: int) -> int {
 	return stock.tenths[good] / 10
 }
 
-// stock_full: the store holds its capacity or more (0x419b44).
+// stock_full: the row holds its capacity or more (0x419b44); a store is full
+// for a good when not even one more fits (!store_has_room(good, 1): the shared
+// total or the good's limit is reached).
 stock_full :: proc(stock: ^House_Stock, good: int) -> bool {
+	if stock.storage { return !store_has_room(stock, good, 1) }
 	return stock_units(stock, good) >= stock.capacity[good]
 }
 
 // stock_room is how many more goods the house takes, after the room already
-// promised to carriers on their way.
+// promised to carriers on their way (a store: store_room with promises).
 stock_room :: proc(stock: ^House_Stock, good: int) -> int {
+	if stock.storage { return store_room(stock, good, true) }
 	return max(stock.capacity[good] - stock_units(stock, good) - stock.promised_in[good], 0)
 }
 
@@ -122,12 +139,14 @@ stock_available :: proc(stock: ^House_Stock, good: int) -> int {
 }
 
 // stock_add puts whole goods in and returns how many went in: a store up to its
-// capacity (0x41a1b9), any other house as long as it has a row for the good,
-// saturating at 0xffff tenths.
+// room (store_room: shared total and the good's limit; the original clamps at
+// its per-good capacity, 0x41a1b9), any other house as long as it has a row for
+// the good, saturating at 0xffff tenths. What does not go in is not destroyed:
+// the caller keeps it.
 stock_add :: proc(stock: ^House_Stock, good, count: int) -> int {
 	if good < 0 || good >= GOOD_TYPES || count <= 0 || stock.capacity[good] <= 0 { return 0 }
 	added := count
-	if stock.storage { added = min(count, max(stock.capacity[good] - stock_units(stock, good), 0)) }
+	if stock.storage { added = min(count, store_room(stock, good, false)) }
 	added = min(added, (STOCK_TENTHS_MAX - stock.tenths[good]) / 10)
 	stock.tenths[good] += added * 10
 	return added
@@ -152,9 +171,11 @@ stock_take :: proc(stock: ^House_Stock, good, count: int) -> int {
 // applies the script's AddHouseStock commands.
 begin_economy :: proc(economy: ^Economy, session: ^Job_Session, mission: ^Mission_Definition, houses: ^House_Set, goods: ^Good_Set, allocator := context.allocator) {
 	economy.stocks = make([dynamic]House_Stock, allocator)
+	economy.merchants = make([dynamic]Merchant, allocator)
+	if !economy.config.loaded { economy.config = economy_default_config() }
 	begin_needs_world(&economy.needs, session, allocator)
 	for place in session.workplaces {
-		stock := house_stock_for(houses, place.house)
+		stock := house_stock_for(houses, place.house, &economy.config)
 		if stock.storage { economy.report.storages += 1 } else if stock.outgoing != {} { economy.report.workshops += 1 }
 		append(&economy.stocks, stock)
 	}
@@ -226,6 +247,26 @@ Economy :: struct {
 	// or, the user's forced exit, its condition is below forced_exit_below.
 	// Combat sets it every step (viewer_combat.odin); empty: every house open.
 	house_closed: [dynamic]bool,
+	// The storage config (config/economy.yaml) the stores' totals come from.
+	config: Economy_Config,
+	// Seconds counted towards the next 360-tick house gate (economy_wells.odin):
+	// stores' demand decay, the idle counter and the wells.
+	demand_clock: f64,
+	// Per settler: his merchant record (economy_merchant.odin), grown on use.
+	merchants: [dynamic]Merchant,
+	// The landscape the placements' elements index (borrowed).
+	landscape: ^Landscape_Set,
+	// Water and nutrition, and the map's regions (economy_ground.odin).
+	ground:    Ground_Layer,
+	regions:   Region_Map,
+	// The simulated animals (economy_animals.odin).
+	animals:   Animal_World,
+	// Per workplace: house gates without a worker (the idle counter, +0x6e).
+	idle_gates: [dynamic]int,
+	// The step's notifications (the idle notice); cleared each step.
+	events:    [dynamic]Economy_Event,
+	// The `grain` group's seedlings the farmer sows.
+	grain_seeds: [dynamic]i32,
 }
 
 // economy_house_closed: the house takes nobody in.
@@ -314,6 +355,8 @@ economy_destroy_house :: proc(economy: ^Economy, session: ^Job_Session, houses: 
 		}
 	}
 	if workplace < len(economy.stocks) { economy.stocks[workplace] = House_Stock{} }
+	// A fallen house is no merchant's post any more (0x45c382).
+	economy_merchants_forget_post(economy, workplace)
 	if workplace < len(economy.needs.site_value) { economy.needs.site_value[workplace] = 0 }
 	if workplace < len(economy.needs.comfort) { economy.needs.comfort[workplace] = {} }
 	// The footprint is cleared from the map (0x41e5bd and the landscape layers).
@@ -321,8 +364,11 @@ economy_destroy_house :: proc(economy: ^Economy, session: ^Job_Session, houses: 
 		definition := &houses.houses[place.house]
 		if definition.has_temp_landscape {
 			if element, found := find_landscape(landscape, definition.temp_landscape); found {
-				stamp_area(&economy.grid, landscape, landscape.elements[element].base_area, place.x, place.y, false)
+				stamp_element(&economy.grid, landscape, element, place.x, place.y, false)
 			}
+		}
+		for cell in ([2][2]int{{place.x, place.y}, economy.doors[workplace]}) {
+			if walk_grid_inside(&economy.grid, cell[0], cell[1]) { economy.grid.flags[cell[1] * economy.grid.width + cell[0]] &~= WALK_HOUSE }
 		}
 	}
 	return ejected
@@ -381,6 +427,13 @@ Economy_World :: struct {
 	road_speeds:      []f32,
 	// Per job number (build_job_timings); empty gives every trade the defaults.
 	timings:          []Walker_Timing,
+	// Per terrain point, the MaxWater and MaxNutritional of its triangles'
+	// patterns (economy_ground.odin); empty leaves the ground dry.
+	ground_patterns:  Ground_Patterns,
+	// The animals' types by MasterJob and the script's animal placements
+	// (economy_animals.odin); empty for none.
+	animal_types:     []Animal_Type,
+	animal_spawns:    []Animal_Spawn,
 }
 
 GROUND_LAND :: u8(2)
@@ -389,6 +442,13 @@ destroy_economy :: proc(economy: ^Economy) {
 	if economy == nil { return }
 	delete(economy.stocks)
 	delete(economy.house_closed)
+	delete(economy.merchants)
+	delete(economy.idle_gates)
+	delete(economy.events)
+	delete(economy.grain_seeds)
+	destroy_ground_layer(&economy.ground)
+	destroy_region_map(&economy.regions)
+	destroy_animal_world(&economy.animals)
 	destroy_needs_world(&economy.needs)
 	if economy.has_world {
 		destroy_walk_grid(&economy.grid)
@@ -412,6 +472,20 @@ stamp_area :: proc(grid: ^Walk_Grid, set: ^Landscape_Set, area: Area_Range, x, y
 	}
 }
 
+// stamp_element covers (or uncovers) an element's ground: its BaseArea blocks
+// walking (flag bit 0), its ExtendedArea blocks growth and sowing (bit 2).
+stamp_element :: proc(grid: ^Walk_Grid, set: ^Landscape_Set, element, x, y: int, cover: bool) {
+	if element < 0 || element >= len(set.elements) { return }
+	entry := &set.elements[element]
+	stamp_area(grid, set, entry.base_area, x, y, cover)
+	for run in landscape_area(set, entry.extended_area) {
+		for offset_x in run.x ..< run.x + run.count {
+			cx, cy := footprint_cell(x, y, offset_x, run.row)
+			walk_grid_extend(grid, cx, cy, cover)
+		}
+	}
+}
+
 // begin_economy_world builds the walk grid, the resources and a walker for every
 // settler. Water blocks, and so does the ground every house and landscape
 // object covers (its BaseArea, ground flag bit 0).
@@ -419,9 +493,17 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 	economy.grid = make_walk_grid(world.width, world.height, allocator)
 	if len(world.ground) == world.width * world.height {
 		for flags, i in world.ground {
-			if flags & GROUND_LAND == 0 { economy.grid.flags[i] = WALK_BLOCKED }
+			if flags & GROUND_LAND == 0 { economy.grid.flags[i] = WALK_BLOCKED | WALK_WATER }
 		}
 	}
+	economy.landscape = world.landscape
+	// Water and nutrition from the terrain patterns and the dug water holes, and
+	// the land and water regions (economy_ground.odin).
+	build_ground_layer(&economy.ground, world.width, world.height, world.ground_patterns, world.roads, allocator)
+	build_region_map(&economy.regions, world.width, world.height, world.ground, allocator)
+	economy.idle_gates = make([dynamic]int, len(session.workplaces), allocator)
+	economy.events = make([dynamic]Economy_Event, allocator)
+	economy.grain_seeds = make([dynamic]i32, allocator)
 	if len(world.roads) == world.width * world.height * 2 {
 		for i in 0 ..< world.width * world.height {
 			value := u16(world.roads[2 * i]) | u16(world.roads[2 * i + 1]) << 8
@@ -449,10 +531,16 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 	}
 	for element, i in economy.resources.element {
 		if element < 0 { continue }
-		stamp_area(&economy.grid, set, set.elements[element].base_area, int(economy.resources.x[i]), int(economy.resources.y[i]), true)
+		stamp_element(&economy.grid, set, int(element), int(economy.resources.x[i]), int(economy.resources.y[i]), true)
 		// What gives a good now, or may once it has grown (a berry bush, grain).
-		field := &economy.resources
-		if field.lies_as[element] >= 0 || field.yields[element] >= 0 || field.next_grow[element] != -1 { append(&economy.resource_list, i) }
+		economy_list_resource(economy, i)
+	}
+	// The farmer's seedlings: the `grain` group's (0x454f42).
+	for &element, i in set.elements {
+		if entry_name_equal(element.group, GRAIN_GROUP) {
+			for seed in resource_seeds(&economy.resources, i) { append(&economy.grain_seeds, seed) }
+			break
+		}
 	}
 	economy.doors = make([dynamic][2]int, allocator)
 	for place in session.workplaces {
@@ -462,9 +550,13 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 			door[0], door[1] = footprint_cell(place.x, place.y, definition.entry_x, definition.entry_y)
 		}
 		append(&economy.doors, door)
+		// The house's own cell and its door take no seedling ([0x4bd034]).
+		for cell in ([2][2]int{{place.x, place.y}, door}) {
+			if walk_grid_inside(&economy.grid, cell[0], cell[1]) { economy.grid.flags[cell[1] * economy.grid.width + cell[0]] |= WALK_HOUSE }
+		}
 		if definition.has_temp_landscape {
 			if element, found := find_landscape(set, definition.temp_landscape); found {
-				stamp_area(&economy.grid, set, set.elements[element].base_area, place.x, place.y, true)
+				stamp_element(&economy.grid, set, element, place.x, place.y, true)
 				// A prayer site: its element's MotivateReligion (needs.odin).
 				w := len(economy.doors) - 1
 				if w < len(economy.needs.site_value) { economy.needs.site_value[w] = set.elements[element].motivate_religion }
@@ -480,9 +572,12 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		walker_index = add_walker(&economy.pool, settler, cell[0], cell[1], world.speeds[settler])
 		walker := &economy.pool.walkers[walker_index]
 		if settler < len(world.road_speeds) { walker.road_speed = world.road_speeds[settler] }
-		walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1, need_house = -1, need_partner = -1, need_resource = -1}
+		walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1, need_house = -1, need_partner = -1, need_resource = -1, hunt = {animal = -1}}
 		for &u in walker.task.unreachable { u = -1 }
 	}
+	// The script's animals, n per SetCreature, once the ground and regions are
+	// known (economy_animals.odin).
+	begin_animals(economy, world.animal_types, world.animal_spawns, allocator)
 	economy.has_world = true
 }
 
@@ -496,7 +591,21 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	economy.seconds = f64(economy.steps) * SIM_STEP
 	// The step's needs events (meals during the tasks, ticks after the walk).
 	clear(&economy.needs.events)
-	update_resource_field(&economy.resources, SIM_STEP)
+	clear(&economy.events)
+	trades := &economy.config.trades
+	update_resource_field(&economy.resources, SIM_STEP, Growth_Ground{
+		layer = &economy.ground, grid = &economy.grid, landscape = landscape,
+		every_ticks = trades.growth_every_ticks, cell_divisor = trades.growth_cell_divisor,
+	})
+	// The 360-tick house gate (0x419826): the idle counter, the wells, then
+	// every store's demand falls by one per good (economy_wells.odin).
+	economy.demand_clock += SIM_STEP
+	gate := house_gate_seconds(trades)
+	for economy.demand_clock >= gate - 1e-9 {
+		economy.demand_clock -= gate
+		economy_house_gate(economy, session, houses)
+	}
+	update_animals(economy, session, houses, SIM_STEP)
 	for i in 0 ..< len(economy.pool.walkers) {
 		update_walker_task(economy, session, houses, landscape, i, SIM_STEP)
 	}
@@ -514,11 +623,15 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 			economy_release_dead_walker(economy, economy.walker_of_settler[event.index])
 		}
 	}
-	// A felled tree or a picked-up stone changes the ground it covers.
+	// A felled tree, a picked-up stone, a corpse or a seedling changes the
+	// ground it covers; what may give a good is listed for the searches.
 	for change in economy.resources.changes[economy.grid_changes:] {
 		x, y := int(economy.resources.x[change.placement]), int(economy.resources.y[change.placement])
-		if change.from >= 0 { stamp_area(&economy.grid, landscape, landscape.elements[change.from].base_area, x, y, false) }
-		if change.to >= 0 { stamp_area(&economy.grid, landscape, landscape.elements[change.to].base_area, x, y, true) }
+		if change.from >= 0 { stamp_element(&economy.grid, landscape, change.from, x, y, false) }
+		if change.to >= 0 {
+			stamp_element(&economy.grid, landscape, change.to, x, y, true)
+			economy_list_resource(economy, change.placement)
+		}
 	}
 	economy.grid_changes = len(economy.resources.changes)
 }
@@ -530,7 +643,7 @@ economy_release_dead_walker :: proc(economy: ^Economy, index: int) {
 	task_release(economy, index)
 	walker_stop(&economy.pool, index)
 	walker := &economy.pool.walkers[index]
-	walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1, need_house = -1, need_partner = -1}
+	walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1, need_house = -1, need_partner = -1, hunt = {animal = -1}}
 	for &u in walker.task.unreachable { u = -1 }
 	walker.fighting = false
 	walker.dead = true

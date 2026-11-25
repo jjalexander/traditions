@@ -20,16 +20,28 @@ import rl "vendor:raylib"
 //
 // Every kind has the close box, a live view of the house, the house's name and
 // a function bar; most add a box of figures, one per person holding a place in
-// the house (people control 0x4483e9). The player's storage adds its capacity,
-// the school its pupils and the trades it teaches. A click on a pupil's slot
-// chooses him, and a click on a course has him study that trade.
+// the house (people control 0x4483e9). The player's storage adds its stock
+// (below), the school its pupils and the trades it teaches. A click on a
+// pupil's slot chooses him, and a click on a course has him study that trade.
+//
+// The player's storage (mode 7, 0x44f6f2; merchants_and_stores.md §3) shows
+// "Capacity" as used/total of its shared room (the user's design,
+// economy_storage.odin; the original prints its per-good Level x 100), up to
+// five goods by descending demand with max(1, demand/4) "!" (0x44f7cd), the
+// goods list with each good's count, a green marker when required > 0 and a
+// red one when minimum > 0 (icons 0x89/0x8a, 0x449c4c), and for the selected
+// good its count and limit and its required and minimum, each with - / + (step
+// 1, 10 with Shift; commands 37-40 and the user's limit). Where these sit is
+// ours [A]: the original's positions for 50004-50007 and the list were not
+// read, and goods are named by goods.cif names (the goods icons' mapping is
+// unknown).
 //
 // Left out, because the session does not model what they show: the condition
 // bar under the name (house +0x52 over a maximum by house level, 0x44f1a8), the
 // goods rows with their counts and arrows (0x44efe5), the dwelling's household
 // goods icons (0x44f27e), Production with its - / + buttons (0x450862),
-// "Required goods" and the storage's goods list and limit buttons (0x44f6f2,
-// 0x450b47), the defence-mode icon and line (0x44f16c, 0x44f124), the
+// "Required goods" of a workshop (0x450b47), the storage's trade page (0x44b14b
+// toggle), the defence-mode icon and line (0x44f16c, 0x44f124), the
 // trade window's offers (0x44faaf), the barracks' recruits (0x44ff38), and the
 // people box's residents and constructors (0x448a21, 0x448aa2). Of the
 // function bar only Jump to house is carried out (a click on the live view does
@@ -244,6 +256,99 @@ HOUSE_PEOPLE_MAX :: 50
 // "Capacity %d", the storage window's line after the condition bar (0x44f782).
 TEXT_HOUSE_CAPACITY :: 329
 
+// The storage window's own controls, placed by us [A] (TO_MEASURE.md): the
+// goods list under the live view, the selected good's limit row and its
+// required / minimum row under the list, above the people box (y 353).
+STORAGE_LIST :: Ingame_List{22, 152, 256, 144}
+STORAGE_GOOD_ROW_Y :: 300
+STORAGE_POLICY_ROW_Y :: 316
+// Marker icons of the goods list: green for required > 0 (0x89), red for
+// minimum > 0 (0x8a) (0x449c4c, 0x449c7d).
+STORAGE_MARK_REQUIRED :: 0x89
+STORAGE_MARK_MINIMUM :: 0x8a
+// "!" rows of the items required, right of the live view.
+STORAGE_REQUIRED_Y :: 46
+
+Storage_Button :: struct {
+	sprite:     int,
+	x, y, w, h: int,
+}
+
+// The - (141) and + (117) buttons, the settler window's bonus art.
+STORAGE_BUTTONS := [Store_Command]Storage_Button{
+	.Limit_Down    = {141, 236, STORAGE_GOOD_ROW_Y - 1, 14, 14},
+	.Limit_Up      = {117, 252, STORAGE_GOOD_ROW_Y - 1, 14, 14},
+	.Required_Down = {141, 106, STORAGE_POLICY_ROW_Y - 1, 14, 14},
+	.Required_Up   = {117, 122, STORAGE_POLICY_ROW_Y - 1, 14, 14},
+	.Minimum_Down  = {141, 236, STORAGE_POLICY_ROW_Y - 1, 14, 14},
+	.Minimum_Up    = {117, 252, STORAGE_POLICY_ROW_Y - 1, 14, 14},
+}
+
+// storage_button_at is the storage window's - / + button under a window
+// point.
+storage_button_at :: proc(origin: rl.Vector2, scale: i32, pointer: rl.Vector2) -> (Store_Command, bool) {
+	for button, command in STORAGE_BUTTONS {
+		if panel_hit(origin, scale, button.x, button.y, button.w, button.h, pointer) { return command, true }
+	}
+	return .Limit_Up, false
+}
+
+// storage_list_goods lists the goods a store takes, by Type, that have a name
+// in goods.cif (all 27 without a goods table).
+storage_list_goods :: proc(goods: ^Good_Set, has_goods: bool, rows: ^[dynamic]int) {
+	clear(rows)
+	for good in 0 ..< STORAGE_GOOD_TYPES {
+		if has_goods && (good >= len(goods.by_type) || goods.by_type[good] < 0) { continue }
+		append(rows, good)
+	}
+}
+
+// storage_window_click applies a click on the storage window's list or
+// buttons: a row selects its good, a button runs its command on the selected
+// good with step 1 (10 with Shift). Reports whether the click hit either.
+storage_window_click :: proc(window: ^House_Window, stock: ^House_Stock, rows: []int, origin: rl.Vector2, scale: i32, pointer: Game_Pointer) -> bool {
+	list := STORAGE_LIST
+	window.offset = ingame_list_clamp_offset(list, window.offset, len(rows))
+	if row, on_row := ingame_list_row_at_offset(list, origin, scale, window.offset, len(rows), pointer.position); on_row {
+		window.good = rows[row]
+		return true
+	}
+	if command, on_button := storage_button_at(origin, scale, pointer.position); on_button {
+		if stock != nil { store_command(stock, command, window.good, store_step(pointer.shift)) }
+		return true
+	}
+	return panel_hit(origin, scale, list.x, list.y, list.w, list.h, pointer.position)
+}
+
+// house_store is the running economy's stock of a storage house, nil without
+// one.
+house_store :: proc(viewer: ^Viewer, index: int) -> ^House_Stock {
+	ve := &viewer.jobs.economy
+	workplace := house_workplace(viewer, index)
+	if !ve.active || workplace < 0 || workplace >= len(ve.economy.stocks) || !ve.economy.stocks[workplace].storage { return nil }
+	return &ve.economy.stocks[workplace]
+}
+
+// storage_capacity_text is the window's capacity line: text 329 with the goods
+// held, then "/" and the shared total; without a running economy, the total the
+// config gives the house type.
+storage_capacity_text :: proc(viewer: ^Viewer, index: int) -> string {
+	gui := &viewer.jobs.gui
+	if stock := house_store(viewer, index); stock != nil {
+		return fmt.tprintf("%s/%d", fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), store_used(stock)), stock.total)
+	}
+	config := viewer.jobs.economy.economy.config
+	if !config.loaded { config = economy_default_config() }
+	return fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), storage_total(&config, &viewer.map_view.house_set, viewer.map_view.mission_houses[index].house))
+}
+
+// storage_limit_text is a good's limit as the window writes it: the number,
+// or "-" without a limit of its own.
+storage_limit_text :: proc(stock: ^House_Stock, good: int) -> string {
+	if good in stock.limited { return fmt.tprintf("%d", store_limit(stock, good)) }
+	return "-"
+}
+
 // house_person_rank orders the figures (0x448995): workers before carriers,
 // carriers before pupils (place flags 0x08, 0x40 and 0x20 rank 100, 200 and
 // 300), and those who only stay at the house last, as the original's visitors
@@ -322,6 +427,9 @@ House_Window :: struct {
 	has_pupil:  bool,
 	course:     int,
 	has_course: bool,
+	// The storage window's selected good (list 0x449ff9); its list scrolls with
+	// `offset`.
+	good:       int,
 }
 
 // viewer_house_window names the selected house when its window is shown: in a
@@ -598,6 +706,11 @@ house_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 		house_school_rows(jobs, house.player, &rows)
 		if ingame_list_scroll_offset(HOUSE_SCHOOL_LIST, &jobs.house.offset, len(rows), origin, scale, pointer) { return true }
 	}
+	if kind == .Storage {
+		storage_list_goods(&jobs.economy.goods, jobs.economy.has_goods, &rows)
+		if ingame_list_scroll_offset(STORAGE_LIST, &jobs.house.offset, len(rows), origin, scale, pointer) { return true }
+		if pointer.left_pressed && storage_window_click(&jobs.house, house_store(viewer, index), rows[:], origin, scale, pointer) { return true }
+	}
 	if !pointer.left_pressed { return true }
 	figures, people := house_figures(viewer, index, origin, scale)
 	if kind == .School {
@@ -713,16 +826,16 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 		lines := Ingame_Lines{left = panel.name_x, right = panel.width - 20, y = panel.name_y}
 		draw_ingame_line(gui, origin, scale, &lines, name)
 		// The player's storage goes on below the condition bar's row (left out,
-		// 0x451fc1) with "Capacity %d": its store's Level x 100 (0x44f77d,
-		// 0x41a419, the store set up at 0x45d625).
+		// 0x451fc1) with "Capacity": used/total of the shared room (0x44f77d
+		// prints the original's per-good capacity).
 		if kind == .Storage {
 			lines.y += INGAME_ROW
-			capacity := storage_capacity(&viewer.map_view.house_set, house.house)
-			draw_ingame_line(gui, origin, scale, &lines, fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), capacity))
+			draw_ingame_line(gui, origin, scale, &lines, storage_capacity_text(viewer, index))
 		}
 	} else {
 		_ = draw_ingame_text(gui, .Small, .White, origin, panel.name_x, panel.name_y, name, scale)
 	}
+	if kind == .Storage { draw_storage_stock(viewer, index, origin, scale) }
 
 	figures, people := house_figures(viewer, index, origin, scale)
 	session := &jobs.session
@@ -804,6 +917,77 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 	if on_figure { draw_ingame_tooltip(gui, house_person_label(jobs, hovered), pointer, screen_width, screen_height, scale) }
 }
 
+// draw_storage_stock draws the player's storage's stock: the items required
+// right of the live view, the goods list, and the selected good's limit,
+// required and minimum with their - / + buttons.
+draw_storage_stock :: proc(viewer: ^Viewer, index: int, origin: rl.Vector2, scale: i32) {
+	jobs := &viewer.jobs
+	gui := &jobs.gui
+	assets := &viewer.assets
+	ve := &jobs.economy
+	stock := house_store(viewer, index)
+	if stock == nil { return }
+	pointer := jobs.last_pointer
+	s := f32(scale)
+	panel := HOUSE_PANELS[House_Window_Kind.Storage]
+
+	// Items required: demand only, never a required amount alone (0x44f7cd).
+	goods, marks, count := store_items_required(stock)
+	for k in 0 ..< count {
+		bangs := "!!!!!"
+		text := fmt.tprintf("%s %s", good_name(&ve.goods, goods[k]), bangs[:clamp(marks[k], 1, 5)])
+		_ = draw_ingame_text(gui, .Small, .White, origin, panel.name_x, STORAGE_REQUIRED_Y + k * INGAME_ROW, text, scale)
+	}
+
+	// The goods list, clipped to its box; the selected row outlined white, the
+	// one under the pointer grey.
+	rows := make([dynamic]int, context.temp_allocator)
+	storage_list_goods(&ve.goods, ve.has_goods, &rows)
+	list := STORAGE_LIST
+	jobs.house.offset = ingame_list_clamp_offset(list, jobs.house.offset, len(rows))
+	width := ingame_list_row_width(list, len(rows))
+	hovered, on_row := ingame_list_row_at_offset(list, origin, scale, jobs.house.offset, len(rows), pointer)
+	draw_ingame_bevel(gui, origin, list.x - 1, list.y - 1, list.w + 2, list.h + 2, scale)
+	rl.BeginScissorMode(i32(origin.x + f32(list.x) * s), i32(origin.y + f32(list.y) * s), i32(f32(width) * s), i32(f32(list.h) * s))
+	for good, row in rows {
+		y := list.y + jobs.house.offset + row * INGAME_ROW
+		if y + INGAME_ROW <= list.y || y >= list.y + list.h { continue }
+		if stock.required[good] > 0 { draw_ingame_sprite(gui, assets, STORAGE_MARK_REQUIRED, origin, list.x + 2, y + 4, scale) }
+		if stock.minimum[good] > 0 { draw_ingame_sprite(gui, assets, STORAGE_MARK_MINIMUM, origin, list.x + 8, y + 4, scale) }
+		units := stock_units(stock, good)
+		ramp := units > 0 ? Ingame_Ramp.White : Ingame_Ramp.Dim
+		_ = draw_ingame_text(gui, .Small, ramp, origin, list.x + 15, y + 1, good_name(&ve.goods, good), scale)
+		amount := good in stock.limited ? fmt.tprintf("%d/%d", units, store_limit(stock, good)) : fmt.tprintf("%d", units)
+		_ = draw_ingame_text(gui, .Small, ramp, origin, list.x + width - 4 - ingame_text_width(gui, .Small, amount), y + 1, amount, scale)
+		if on_row && row == hovered { draw_ingame_outline(origin, list.x, y, width, INGAME_ROW, scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX]) }
+		if good == jobs.house.good { draw_ingame_outline(origin, list.x, y, width, INGAME_ROW, scale, gui.palette[INGAME_SELECTED_OUTLINE_INDEX]) }
+	}
+	rl.EndScissorMode()
+	if len(rows) > ingame_list_visible_rows(list) {
+		up, down := ingame_list_arrows(list)
+		for arrow, i in ([2][2]int{up, down}) {
+			sprite := i == 0 ? 170 : 171
+			state := button_state(jobs, panel_hit(origin, scale, arrow[0] - 8, arrow[1] - 8, 16, 16, pointer))
+			draw_ingame_sprite(gui, assets, sprite, origin, arrow[0], arrow[1], scale, "", true)
+			draw_ingame_sprite(gui, assets, sprite, origin, arrow[0], arrow[1], scale, ingame_button_remap(.Yellow, state))
+		}
+	}
+
+	// The selected good: its count and limit, then its required (green marker)
+	// and minimum (red marker).
+	good := jobs.house.good
+	line := fmt.tprintf("%s: %d   Limit %s", good_name(&ve.goods, good), stock_units(stock, good), storage_limit_text(stock, good))
+	_ = draw_ingame_text(gui, .Small, .White, origin, list.x, STORAGE_GOOD_ROW_Y + 1, line, scale)
+	draw_ingame_sprite(gui, assets, STORAGE_MARK_REQUIRED, origin, list.x + 2, STORAGE_POLICY_ROW_Y + 4, scale)
+	_ = draw_ingame_text(gui, .Small, .White, origin, list.x + 9, STORAGE_POLICY_ROW_Y + 1, fmt.tprintf("Required %d", stock.required[good]), scale)
+	draw_ingame_sprite(gui, assets, STORAGE_MARK_MINIMUM, origin, 150, STORAGE_POLICY_ROW_Y + 4, scale)
+	_ = draw_ingame_text(gui, .Small, .White, origin, 157, STORAGE_POLICY_ROW_Y + 1, fmt.tprintf("Minimum %d", stock.minimum[good]), scale)
+	for button in STORAGE_BUTTONS {
+		state := button_state(jobs, panel_hit(origin, scale, button.x, button.y, button.w, button.h, pointer))
+		draw_ingame_button(gui, assets, button.sprite, origin, button.x, button.y, button.w, button.h, scale, .Small, state)
+	}
+}
+
 // draw_ingame_tooltip writes a hover text in the tooltip style (style 6) at
 // the mouse, y+25, centred and kept on the screen; the picking hint
 // (draw_picking_hint) sits one line below this place.
@@ -855,7 +1039,7 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 	rows := make([dynamic]int, context.temp_allocator)
 	if kind == .School { house_school_rows(jobs, house.player, &rows) }
 	info := ""
-	if kind == .Storage { info = fmt.tprintf(ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_CAPACITY), storage_capacity(&viewer.map_view.house_set, house.house)) }
+	if kind == .Storage { info = storage_capacity_text(viewer, index) }
 
 	scale := ingame_gui_scale(height)
 	origin := house_window_origin(kind, width, height, scale)
@@ -913,10 +1097,63 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 			pupil_check = fmt.tprintf("taken=%v open=%v chosen=%d", taken, viewer.selected_house == index, chosen)
 		}
 	}
-	fmt.printfln("SMOKE GAME house window %s house=%d cell=%d,%d player=%d kind=%v name=%q info=%q frame=%d size=%dx%d shown=%v people=%d [%s] school rows=%d body click taken=%v selection kept=%v close taken=%v deselects=%v escape closes=%v second pupil click %s figure %s",
+	// The player's storage: the capacity line reads used/total, a click on the
+	// second list row selects its good, and its - / + buttons step the good's
+	// limit by 1, by 10 with Shift, and its required; the store is restored.
+	storage_check := "none"
+	storage_ok := true
+	if kind == .Storage {
+		stock := house_store(viewer, index)
+		goods := make([dynamic]int, context.temp_allocator)
+		storage_list_goods(&jobs.economy.goods, jobs.economy.has_goods, &goods)
+		if stock == nil || len(goods) < 2 {
+			storage_ok = false
+			storage_check = "no store"
+		} else {
+			saved := stock^
+			viewer_select_house(viewer, index)
+			press :: proc(viewer: ^Viewer, origin: rl.Vector2, scale: i32, x, y: int, shift: bool, width, height: i32) -> bool {
+				point := origin + rl.Vector2{f32(x), f32(y)} * f32(scale)
+				return viewer_game_pointer(viewer, Game_Pointer{position = point, left_pressed = true, left_down = true, shift = shift}, width, height)
+			}
+			centre :: proc(command: Store_Command) -> (int, int) {
+				b := STORAGE_BUTTONS[command]
+				return b.x + b.w / 2, b.y + b.h / 2
+			}
+			list := STORAGE_LIST
+			jobs.house.offset = 0
+			row_taken := press(viewer, origin, scale, list.x + 20, list.y + INGAME_ROW + 6, false, width, height)
+			good := jobs.house.good
+			selected := row_taken && good == goods[1]
+			dx, dy := centre(.Limit_Down)
+			press(viewer, origin, scale, dx, dy, false, width, height)
+			limit_one := store_limit(stock, good)
+			press(viewer, origin, scale, dx, dy, true, width, height)
+			limit_ten := store_limit(stock, good)
+			ux, uy := centre(.Limit_Up)
+			press(viewer, origin, scale, ux, uy, true, width, height)
+			press(viewer, origin, scale, ux, uy, true, width, height)
+			cleared := good not_in stock.limited
+			rx, ry := centre(.Required_Up)
+			press(viewer, origin, scale, rx, ry, true, width, height)
+			required := stock.required[good]
+			text := storage_capacity_text(viewer, index)
+			used_shown := fmt.tprintf("/%d", stock.total)
+			stock^ = saved
+			// The reload path of config/economy.yaml, as when the file changes on
+			// disk: a forgotten time reads as a change, and the stores keep the
+			// total the file gives.
+			total_before := stock.total
+			jobs.economy.config_time = {}
+			reloaded := viewer_economy_reload_if_changed(viewer)
+			storage_ok = selected && limit_one == stock.total - 1 && limit_ten == stock.total - 11 && cleared && required == 10 && len(text) > len(used_shown) && text[len(text) - len(used_shown):] == used_shown && reloaded && stock.total == total_before
+			storage_check = fmt.tprintf("line=%q selected=%v good=%d limit -1=%d -10=%d +20 clears=%v required +10=%d config reload=%v reloads=%d total %d", text, selected, good, limit_one, limit_ten, cleared, required, reloaded, jobs.economy.config_reloads, stock.total)
+		}
+	}
+	fmt.printfln("SMOKE GAME house window %s house=%d cell=%d,%d player=%d kind=%v name=%q info=%q frame=%d size=%dx%d shown=%v people=%d [%s] school rows=%d body click taken=%v selection kept=%v close taken=%v deselects=%v escape closes=%v second pupil click %s figure %s storage %s",
 		path, index, house.x, house.y, house.player, kind, house_display_name(viewer, index), info, panel.sprite, panel.width, panel.height, shown,
-		len(people), string(labels[:]), len(rows), body_taken, body_kept, close_taken, close_clears, escape_clears, pupil_check, figure_check)
-	return shown && len(people) >= min_people && body_kept && close_clears && escape_clears && pupil_ok && figure_ok && (kind != .School || len(rows) > 0) && (kind != .Storage || info != "")
+		len(people), string(labels[:]), len(rows), body_taken, body_kept, close_taken, close_clears, escape_clears, pupil_check, figure_check, storage_check)
+	return shown && len(people) >= min_people && body_kept && close_clears && escape_clears && pupil_ok && figure_ok && storage_ok && (kind != .School || len(rows) > 0) && (kind != .Storage || info != "")
 }
 
 // smoke_busy_house returns the local player's house of a window kind with the
