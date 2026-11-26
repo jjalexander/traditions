@@ -804,10 +804,14 @@ house_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 		viewer_centre_on_world(viewer, centre.x, centre.y)
 		return true
 	}
-	// A click on one of the player's people in the box selects him (0x44b503).
+	// A click on one of the player's people in the box selects him (0x44b503)
+	// and, the user's addition, centres the camera on him; watching computer
+	// players, anyone's people (viewer_sees_all).
 	box_count := panel.has_people ? len(people) : 0
 	if settler, on_figure := house_figure_at(viewer, panel, origin, figures.settlers[:box_count], figures.points[:box_count], scale, position); on_figure {
-		if jobs.session.settlers[settler].player == viewer_local_player(viewer) { viewer_select_creature(viewer, settler_draw_index(viewer, settler)) }
+		if jobs.session.settlers[settler].player == viewer_local_player(viewer) || viewer_sees_all(viewer) {
+			house_select_person(viewer, settler)
+		}
 		return true
 	}
 	box := panel.people
@@ -1024,6 +1028,18 @@ draw_house_stock_rows :: proc(viewer: ^Viewer, index: int, origin: rl.Vector2, s
 		_ = draw_ingame_text(gui, .Small, .White, origin, x + HOUSE_STOCK_DIRECTION_X, y, row.incoming ? "<" : ">", scale)
 		lines.y += INGAME_ROW
 	}
+}
+
+// house_select_person selects a settler from a house window's people box and
+// centres the camera on him (inside, he stands at the house). False when he
+// has no draw.
+house_select_person :: proc(viewer: ^Viewer, settler: int) -> bool {
+	draw := settler_draw_index(viewer, settler)
+	if draw < 0 { return false }
+	viewer_select_creature(viewer, draw)
+	world_x, world_y := creature_world_position(&viewer.map_view, viewer.map_view.mission_creature_draws[draw])
+	viewer_centre_on_world(viewer, world_x, world_y)
+	return true
 }
 
 // house_held_goods_text is "name: units" for each good the house holds, in
