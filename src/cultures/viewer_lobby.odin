@@ -404,20 +404,23 @@ smoke_lobby_start :: proc(viewer: ^Viewer) -> bool {
 	build_gui_refresh(viewer)
 	built := len(viewer.jobs.build.menu)
 	smoke_capture_jobs(viewer, "test-tmp/game-lobby-spectator.png", width, height, false, false)
-	// Player 0's storage window opens with another player's view (kind 8).
+	// Player 0's storage window opens as an own storage, so its stock shows
+	// (viewer_sees_all), but its policy order is refused.
 	house := -1
 	for h, i in viewer.map_view.mission_houses {
 		if h.player == 0 && house_window_kind(house_state(viewer, i), true) == .Storage { house = i; break }
 	}
 	owned_kind := house >= 0 ? house_kind(viewer, house) : House_Window_Kind{}
+	policy_ok := true
 	if house >= 0 {
 		viewer_select_house(viewer, house)
 		smoke_capture_jobs(viewer, "test-tmp/game-lobby-spectator-house.png", width, height, false, false)
+		policy_ok, _ = viewer_player_command(viewer, viewer_local_player(viewer), Command_Store_Policy{workplace = house_workplace(viewer, house), good = 0, command = .Limit_Down, step = 1})
 		viewer_select_house(viewer, -1)
 	}
-	fmt.printfln("SMOKE LOBBY spectator walk=%v right_click=%v takes_walk=%v build_menu=%d storage=%d kind=%v (expected false Nothing false 0 Foreign_Storage)", moved, click, takes, built, house, owned_kind)
+	fmt.printfln("SMOKE LOBBY spectator walk=%v right_click=%v takes_walk=%v build_menu=%d storage=%d kind=%v policy=%v (expected false Nothing false 0 Storage false)", moved, click, takes, built, house, owned_kind, policy_ok)
 	viewer.selected_creature = -1
-	if moved || click != .Nothing || takes || built != 0 || owned_kind != .Foreign_Storage { return false }
+	if moved || click != .Nothing || takes || built != 0 || owned_kind != .Storage || policy_ok { return false }
 	return smoke_lobby_human(viewer)
 }
 

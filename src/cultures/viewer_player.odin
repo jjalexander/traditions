@@ -20,6 +20,13 @@ viewer_local_player :: proc(viewer: ^Viewer) -> int {
 	return viewer.no_local_player ? NO_LOCAL_PLAYER : viewer.local_player
 }
 
+// viewer_sees_all: every faction is a computer player, so the windows show
+// every house's goods as if it were the human's own (still read-only: the
+// orders are refused).
+viewer_sees_all :: proc(viewer: ^Viewer) -> bool {
+	return viewer.no_local_player
+}
+
 // viewer_player_world borrows the mission's session, economy and combat;
 // combat bodies are refreshed first, so the order sees every settler where
 // he is now.

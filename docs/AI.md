@@ -59,6 +59,11 @@ economy, the job session and the notices. Findings:
   for a start without the lobby, the lobby's Human slot otherwise, and `NO_LOCAL_PLAYER` in a
   spectator game, where the command layer refuses every one of them. Every order goes through the
   same command layer.
+- **House windows in a spectator game** (`viewer_sees_all`) show every house's goods:
+  - any player's storage opens as an own storage, with its stock list (its - / + orders are
+    refused);
+  - a dwelling, school or barracks lists each good it holds (this view is ours [A]);
+  - workshops show their goods rows as in any game.
 - **The smoke cases** pick player 0's houses and soldiers to test. They are not part of a game.
 - **Seeding** is the same for every player:
   - needs start values are seeded by each settler's script source (`needs_seed_settlers`);
@@ -264,8 +269,8 @@ Computer, presses Start and runs 60 game seconds. Every one of the five players 
 orders applied (with this build's brain3: 12, 17, 11, 8 and 9, none refused, the same counts as
 the brain3 autoplay's minute 1 with the default seed). The threshold depends on brain3 giving an
 order within the first game minute. It then checks the spectator: a walk order and a right-click on
-one of player 0's settlers do nothing, the build menu is empty and player 0's storage opens as
-another player's. Last, it starts the lobby again with player 2 Human: he is the local player and
+one of player 0's settlers do nothing, the build menu is empty, and player 0's storage opens with
+its stock (as the player's own storage) while its policy order is refused. Last, it starts the lobby again with player 2 Human: he is the local player and
 has no computer player, his walk order is taken and one for player 0's settler is refused.
 
 ## The autoplay harness (`src/cultures/autoplay.odin`, `autoplay_metrics.odin`)

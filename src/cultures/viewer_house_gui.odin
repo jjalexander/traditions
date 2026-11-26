@@ -481,8 +481,11 @@ house_state :: proc(viewer: ^Viewer, index: int) -> int {
 	return set.houses[house.house].state
 }
 
+// With every faction a computer player a storage opens its own-storage
+// window, so its stock shows (viewer_sees_all).
 house_kind :: proc(viewer: ^Viewer, index: int) -> House_Window_Kind {
-	return house_window_kind(house_state(viewer, index), viewer.map_view.mission_houses[index].player == viewer_local_player(viewer))
+	own := viewer.map_view.mission_houses[index].player == viewer_local_player(viewer)
+	return house_window_kind(house_state(viewer, index), own || viewer_sees_all(viewer))
 }
 
 // house_construction_text is the site's steps and goods, or a damaged
@@ -896,6 +899,11 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 		if kind == .Workshop || kind == .Other {
 			lines.y += INGAME_ROW
 			draw_house_stock_rows(viewer, index, origin, scale, &lines)
+		} else if kind != .Storage && viewer_sees_all(viewer) {
+			// Watching computer players: a dwelling's pantry, a school's or
+			// a barracks' goods, one line per good held [A].
+			lines.y += INGAME_ROW
+			draw_house_held_goods(viewer, index, origin, scale, &lines)
 		}
 	} else {
 		_ = draw_ingame_text(gui, .Small, .White, origin, panel.name_x, panel.name_y, name, scale)
@@ -1014,6 +1022,36 @@ draw_house_stock_rows :: proc(viewer: ^Viewer, index: int, origin: rl.Vector2, s
 		amount := fmt.tprintf("%d/%d", units, row.capacity)
 		_ = draw_ingame_text(gui, .Small, .White, origin, x + HOUSE_STOCK_AMOUNT_RIGHT - ingame_text_width(gui, .Small, amount), y, amount, scale)
 		_ = draw_ingame_text(gui, .Small, .White, origin, x + HOUSE_STOCK_DIRECTION_X, y, row.incoming ? "<" : ">", scale)
+		lines.y += INGAME_ROW
+	}
+}
+
+// house_held_goods_text is "name: units" for each good the house holds, in
+// good order; empty without the economy.
+house_held_goods_text :: proc(viewer: ^Viewer, index: int, out: ^[dynamic]string) {
+	jobs := &viewer.jobs
+	workplace := house_workplace(viewer, index)
+	for good in 0 ..< GOOD_TYPES {
+		units, _, ok := economy_house_units(viewer, workplace, good)
+		if !ok { return }
+		if units <= 0 { continue }
+		name := jobs.economy.has_goods ? good_name(&jobs.economy.goods, good) : "?"
+		append(out, fmt.tprintf("%s: %d", name, units))
+	}
+}
+
+// draw_house_held_goods draws house_held_goods_text as info lines, or
+// "Empty" when it holds nothing.
+draw_house_held_goods :: proc(viewer: ^Viewer, index: int, origin: rl.Vector2, scale: i32, lines: ^Ingame_Lines) {
+	gui := &viewer.jobs.gui
+	held := make([dynamic]string, context.temp_allocator)
+	house_held_goods_text(viewer, index, &held)
+	if len(held) == 0 {
+		draw_ingame_line(gui, origin, scale, lines, "Empty")
+		return
+	}
+	for text in held {
+		draw_ingame_line(gui, origin, scale, lines, text)
 		lines.y += INGAME_ROW
 	}
 }
