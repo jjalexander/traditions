@@ -174,7 +174,11 @@ houses), the same houses as the original's screenshot 74
 table's palette words, as the original's 16-bit drawer does for Mode 29
 (0x4060f1), not from its 8-bit remap. In Ice Age (`f_009`) the human's colour 5
 therefore shows violet, like that faction's clothes. Through the remap it would
-be dark red-brown (`docs/research/rendering/sign_colours.md`). The animated family banners a dwelling without workers shows
+be dark red-brown (`docs/research/rendering/sign_colours.md`). Houses and their
+goods overlays (Mode 2) take their RemapName's palette words the same way, which
+keeps their stonework blue-grey as in screenshot 74. The selection and window
+hearts, build icons and animals stay on the 8-bit remap, as in the original, so a
+violet player's heart is still dark red-brown. The animated family banners a dwelling without workers shows
 (`signresident01`-`03`) are not modelled.
 
 ### Fence rails
