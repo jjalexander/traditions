@@ -180,6 +180,38 @@ script_court_workers_sends_the_food_worker_for_the_one_woman :: proc(t: ^testing
 }
 
 @(test)
+script_takes_a_builder_from_the_least_important_work :: proc(t: ^testing.T) {
+	// A site, no builder and no free man: the woodcutter (rank 1) becomes
+	// one, not the fisherman (rank 3); with a builder kept, nobody else does.
+	script, _, _ := script_parse("(defrule (true) => (court-workers))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view: Player_View
+	defer destroy_player_view(&view)
+	script_test_village(&view)
+	for &s in view.settlers {
+		s.seeks_spouse = false
+		job_set_insert(&s.trades, SCRIPT_BUILDER_ROW)
+	}
+	append(&view.sites, Player_Site_View{workplace = 5})
+	builder_orders :: proc(orders: []Player_Command) -> (settler, count: int) {
+		settler = -1
+		for order in orders {
+			if c, ok := order.(Command_Change_Trade); ok && c.job == SCRIPT_BUILDER_ROW { settler = c.settler; count += 1 }
+		}
+		return
+	}
+	settler, count := builder_orders(script_think(a, &view))
+	testing.expect_value(t, count, 1)
+	testing.expect_value(t, settler, 2)
+	view.settlers[1].job, view.settlers[1].workplace = JOB_BUILDER_TRAINEE, -1
+	_, count = builder_orders(script_think(a, &view))
+	testing.expect_value(t, count, 0)
+}
+
+@(test)
 script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (house-workers))")
 	ai := computer_player_from_script(0, 1, script)

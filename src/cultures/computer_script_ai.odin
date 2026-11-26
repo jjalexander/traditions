@@ -537,10 +537,30 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	builders := 0
 	for &s in view.settlers { if ai_is_builder(&s) { builders += 1 } }
 	if builders < a.sn[.Builders] {
+		made := false
 		for &s in view.settlers {
 			if !ai_free(&s) || ai_is_builder(&s) || ai_named(a, s.settler) || !job_set_has(s.trades, SCRIPT_BUILDER_ROW) { continue }
 			append(&a.orders, Command_Change_Trade{settler = s.settler, job = SCRIPT_BUILDER_ROW})
+			made = true
 			break
+		}
+		// Nobody free: the man whose work counts least leaves it (lowest
+		// ai_worker_rank, from the house with the most workers). A tribe that
+		// starts without builders, its men all placed before the first site,
+		// would otherwise never build (the Mayans on Heirs of Vinland, f_005).
+		if !made && builders == 0 {
+			best, best_rank, best_workers := -1, max(int), -1
+			for &s in view.settlers {
+				rank := ai_worker_rank(view, &s)
+				if rank == 0 || s.studying || ai_named(a, s.settler) || !job_set_has(s.trades, SCRIPT_BUILDER_ROW) { continue }
+				workers := 0
+				if h := ai_house(view, s.workplace); h != nil { workers = h.workers }
+				if rank < best_rank || (rank == best_rank && workers > best_workers) {
+					best, best_rank, best_workers = s.settler, rank, workers
+				}
+			}
+			// Changing trade releases his place.
+			if best >= 0 { append(&a.orders, Command_Change_Trade{settler = best, job = SCRIPT_BUILDER_ROW}) }
 		}
 	}
 	for &s in view.settlers {
