@@ -275,7 +275,11 @@ some art pixels a screen pixel wider than others; the shader keeps each art pixe
 square and blends only the one screen pixel where two meet (alpha-weighted, so
 transparent texels leave no dark fringe), and is plain bilinear when zoomed out. Textures
 keep `.POINT`; the shader reads texels itself. If it fails to compile the pass draws as
-before. Captures (`capture_mission_layer`, the smoke helpers)
+before. `F9` switches to a smooth filter: the same sampling plus corner smoothing after
+Scale2x's test (a quadrant whose two neighbours toward the corner match each other, not
+the pixel, and do not continue past it), filling the corner beyond the 45-degree line
+through the edge midpoints, antialiased; it applies once an art pixel spans more than
+1.5 screen pixels. Captures (`capture_mission_layer`, the smoke helpers)
 still draw at 800x600 so reference images stay comparable.
 
 Landscape animation uses the 71 ms frame clock plus a per-placement phase

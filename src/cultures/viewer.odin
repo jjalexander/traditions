@@ -243,10 +243,10 @@ draw_game_layer :: proc(viewer: ^Viewer, game_time: f64) -> (fit, source: rl.Rec
 	// slack, not to the window: the window may cut off part of the layer.
 	visible := viewer_camera_view(viewer)
 	map_cull_rect = rl.Rectangle{visible.x * layer_scale - 2, visible.y * layer_scale - 2, visible.width * layer_scale + 4, visible.height * layer_scale + 4}
-	sharp := sharp_bilinear_begin()
+	sharp := pixel_art_begin()
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &draw_camera)
 	draw_map_world(&viewer.map_view, &viewer.assets, &draw_camera, game_time)
-	sharp_bilinear_end(sharp)
+	pixel_art_end(sharp)
 	map_cull_rect = {}
 	if viewer.show_ground { draw_house_ground(&viewer.map_view, &draw_camera, layer_width, layer_height) }
 	draw_build_preview(viewer, &draw_camera)
@@ -786,6 +786,11 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		if viewer.mode == .Game && rl.IsKeyPressed(.G) { viewer.show_ground = !viewer.show_ground }
+		// F9 switches the world's pixel art filter (render_sharp.odin).
+		if viewer.mode == .Game && rl.IsKeyPressed(.F9) {
+			pixel_art_filter = pixel_art_filter == .Sharp ? .Smooth : .Sharp
+			job_notice(&viewer.jobs, "Pixel art: %s", pixel_art_filter_name(pixel_art_filter))
+		}
 		// + and - change the game speed (SIM_SPEEDS); Backspace returns to 1x.
 		if viewer.mode == .Game {
 			if rl.IsKeyPressed(.EQUAL) || rl.IsKeyPressed(.KP_ADD) { sim_clock_change_speed(&viewer.sim, 1) }
