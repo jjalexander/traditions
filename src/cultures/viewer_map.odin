@@ -2598,7 +2598,9 @@ draw_sprite_entry :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vec
 	// The original common BMD drawer copies the signed directory hotspot into
 	// its destination rectangle, then adds the supplied draw origin before
 	// dispatching to packed or masked encodings (0x48479b, 0x4847b0, 0x48d180).
-	p := rl.Vector2{position.x + f32(entry.hotspot.x) * zoom, position.y + f32(entry.hotspot.y) * zoom}
+	// Whole target pixels: a sprite at a fractional position is sampled between
+	// texels, so it shimmers as the camera or the walker moves (engine presentation).
+	p := rl.Vector2{math.round(position.x + f32(entry.hotspot.x) * zoom), math.round(position.y + f32(entry.hotspot.y) * zoom)}
 	if entry.packed {
 		destination := rl.Rectangle{p.x, p.y, f32(entry.width) * zoom, f32(entry.height) * zoom}
 		rl.DrawTexturePro(entry.texture, entry.rect, destination, rl.Vector2{}, 0, tint)

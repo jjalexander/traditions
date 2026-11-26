@@ -757,7 +757,12 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			// one that keeps its place, so the camera does not wander with the pointer.
 			view := viewer_camera_view(viewer)
 			centre := rl.Vector2{view.x + view.width / 2, view.y + view.height / 2 - f32(MAP_VIEW_OFFSET_Y)}
-			map_zoom_about(&viewer.camera, wheel, centre)
+			screen_scale := f32(1)
+			if viewer.mode == .Game {
+				view_width, view_height := game_view_size(viewer)
+				screen_scale = game_layer_scale(aspect_cover_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height), view_width)
+			}
+			map_zoom_about(&viewer.camera, wheel, centre, screen_scale)
 			map_width, map_height := map_world_size(&viewer.map_view)
 			map_clamp_camera_to(&viewer.camera, view, map_width, map_height)
 		}
@@ -1395,14 +1400,44 @@ smoke_house_selection :: proc(viewer: ^Viewer) -> bool {
 // `centre` where it is. `centre` is in camera space, i.e. a screen position with the
 // map's vertical viewport offset already removed, because that offset is added after the
 // camera transform and would otherwise be scaled by the zoom.
-map_zoom_about :: proc(camera: ^Map_Camera, wheel: f32, centre: rl.Vector2) {
+//
+// A notch moves to the next of ZOOM_SCREEN_LEVELS, counted in screen pixels per art
+// pixel: `screen_scale` is how many window pixels one pixel of the camera's view
+// covers (game_layer_scale; 1 in the inspector modes). Fixed levels keep art pixels
+// the same size across the screen (whole numbers, or halves that sharp bilinear
+// evens out) instead of the 1.1-step zooms that left them uneven.
+ZOOM_SCREEN_LEVELS :: [?]f32{0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6}
+MAP_ZOOM_MIN :: 0.20
+MAP_ZOOM_MAX :: 3.0
+
+map_zoom_about :: proc(camera: ^Map_Camera, wheel: f32, centre: rl.Vector2, screen_scale: f32 = 1) {
 	old := camera.zoom
-	if old <= 0 || wheel == 0 { return }
-	next := clamp(old * (wheel > 0 ? 1.1 : 1.0 / 1.1), 0.20, 3.0)
+	if old <= 0 || wheel == 0 || screen_scale <= 0 { return }
+	next := map_zoom_next_level(old, wheel > 0, screen_scale)
 	if next == old { return }
 	camera.x = centre.x - (centre.x - camera.x) * next / old
 	camera.y = centre.y - (centre.y - camera.y) * next / old
 	camera.zoom = next
+}
+
+// map_zoom_next_level is the camera zoom of the next screen level above (or below)
+// the current one, within the camera's zoom range; the current zoom when there is none.
+map_zoom_next_level :: proc(zoom: f32, zoom_in: bool, screen_scale: f32) -> f32 {
+	current := zoom * screen_scale
+	levels := ZOOM_SCREEN_LEVELS
+	EPSILON :: 0.001
+	if zoom_in {
+		for level in levels {
+			candidate := level / screen_scale
+			if level > current + EPSILON && candidate <= MAP_ZOOM_MAX + EPSILON { return candidate }
+		}
+	} else {
+		#reverse for level in levels {
+			candidate := level / screen_scale
+			if level < current - EPSILON && candidate >= MAP_ZOOM_MIN - EPSILON { return candidate }
+		}
+	}
+	return zoom
 }
 
 // game_pointer_to_layer maps a window pointer into the mission layer's own coordinates.

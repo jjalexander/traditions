@@ -279,7 +279,14 @@ before. `F9` switches to a smooth filter: the same sampling plus corner smoothin
 Scale2x's test (a quadrant whose two neighbours toward the corner match each other, not
 the pixel, and do not continue past it), filling the corner beyond the 45-degree line
 through the edge midpoints, antialiased; it applies once an art pixel spans more than
-1.5 screen pixels. Captures (`capture_mission_layer`, the smoke helpers)
+1.5 screen pixels.
+
+The wheel moves between fixed zoom levels counted in screen pixels per art pixel
+(`ZOOM_SCREEN_LEVELS`: 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6), converted to the camera's
+zoom with the window's scale (`map_zoom_next_level`), instead of 1.1x steps that left
+art pixels unevenly sized. Sprites are drawn at whole target pixels
+(`draw_sprite_entry` rounds the position), so they do not shimmer while the camera or a
+walker moves by fractions of a pixel. Captures (`capture_mission_layer`, the smoke helpers)
 still draw at 800x600 so reference images stay comparable.
 
 Landscape animation uses the 71 ms frame clock plus a per-placement phase
