@@ -1006,7 +1006,7 @@ viewer_order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int)
 // (pathfinding.odin) run whole, on its own arrays so a walker's resumable search
 // is left alone.
 order_route :: proc(grid: ^Walk_Grid, from_x, from_y, to_x, to_y: int, path: ^[dynamic]Path_Cell) -> bool {
-	goal_x, goal_y, open := walk_grid_nearest_open(grid, to_x, to_y)
+	goal_x, goal_y, _, open := walk_grid_nearest_open(grid, to_x, to_y)
 	if !open { return false }
 	search := make_path_search(grid.width, grid.height, context.temp_allocator)
 	return find_path(&search, grid, from_x, from_y, Path_Goal{x = goal_x, y = goal_y}, path)
@@ -1034,7 +1034,10 @@ order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int, grid: 
 			start_x, start_y = running.world_cell_x, running.world_cell_y
 		}
 		path := make([dynamic]Path_Cell, context.temp_allocator)
-		if !order_route(grid, start_x, start_y, cell_x, cell_y, &path) || len(path) == 0 { return false }
+		if !order_route(grid, start_x, start_y, cell_x, cell_y, &path) { return false }
+		// Already on the cell (an order onto his own cell mid-walk): back to its
+		// middle, as a straight order does.
+		if len(path) == 0 { append(&path, Path_Cell{i32(start_x), i32(start_y)}) }
 		waypoints = make([dynamic]Move_Waypoint, 0, len(path) + 1)
 		append(&waypoints, Move_Waypoint{x = from_x, y = from_y, cell_x = start_x, cell_y = start_y})
 		for cell in path {
@@ -1096,6 +1099,41 @@ order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int, grid: 
 		slot^ = move
 	} else {
 		append(&viewer.moves, move)
+	}
+	return true
+}
+
+// smoke_order_onto_house orders the selected settler onto the anchor cell of the
+// house nearest him and steps the walk: every cell he is drawn on must be open on
+// the economy's walk grid, and he must stop on the open cell nearest the anchor.
+smoke_order_onto_house :: proc(viewer: ^Viewer) -> bool {
+	index := viewer.selected_creature
+	grid := viewer_order_grid(viewer, index)
+	if grid == nil { fmt.eprintln("SMOKE GAME house walk: no walk grid for the settler"); return false }
+	draw := &viewer.map_view.mission_creature_draws[index]
+	house, best := -1, max(int)
+	for place, w in viewer.jobs.session.workplaces {
+		if place.destroyed || !walk_grid_blocked(grid, place.x, place.y) { continue }
+		if d := cell_steps(draw.x, draw.y, place.x, place.y); d < best { house, best = w, d }
+	}
+	if house < 0 { fmt.eprintln("SMOKE GAME house walk: no house on blocked ground"); return false }
+	place := viewer.jobs.session.workplaces[house]
+	if !viewer_order_move(viewer, place.x, place.y) { fmt.eprintfln("SMOKE GAME house walk: the order onto %d,%d was refused", place.x, place.y); return false }
+	move := viewer_move_of(viewer, index)
+	near_x, near_y, _, _ := walk_grid_nearest_open(grid, place.x, place.y)
+	frames, blocked := 0, 0
+	for move.active && frames < 20000 {
+		viewer_update_moves(viewer, f32(ANIMATION_FRAME_SECONDS))
+		frames += 1
+		cx, cy := mission_move_cell(move)
+		if walk_grid_blocked(grid, cx, cy) { blocked += 1 }
+	}
+	landed := move.arrived && draw.x == near_x && draw.y == near_y
+	fmt.printfln("SMOKE GAME house walk house=%s at=%d,%d from_steps=%d waypoints=%d frames=%d blocked_frames=%d landed=%d,%d near=%d,%d",
+		place.name, place.x, place.y, best, len(move.waypoints), frames, blocked, draw.x, draw.y, near_x, near_y)
+	if blocked > 0 || !landed {
+		fmt.eprintln("SMOKE GAME house walk: the walk crossed blocked ground or did not stop beside the house")
+		return false
 	}
 	return true
 }
@@ -1890,11 +1928,18 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 								// His own order; a second order on him reuses the same entry.
 								move := viewer_move_of(&viewer, viewer.selected_creature)
 								fmt.printfln(
-									"SMOKE GAME order creature=%d from=%d,%d target=%d,%d speed=%.1f ticks=%d frames=%d animation=%s",
+									"SMOKE GAME order creature=%d from=%d,%d target=%d,%d speed=%.1f ticks=%d frames=%d animation=%s waypoints=%d",
 									viewer.selected_creature, ordered.x, ordered.y, target_x, target_y,
 									move.speed, move.ticks, move.walk_frames,
 									viewer.map_view.animations.animations[move.walk_animation].name,
+									len(move.waypoints),
 								)
+								// A settler's order follows a path over the economy's walk grid.
+								if viewer_order_grid(&viewer, viewer.selected_creature) == nil || len(move.waypoints) < 2 {
+									fmt.eprintln("SMOKE GAME the settler's walk order is not routed over the walk grid")
+									rl.CloseWindow()
+									os.exit(2)
+								}
 								step := f32(ANIMATION_FRAME_SECONDS)
 								walk_captured := false
 								reordered := false
@@ -1944,6 +1989,12 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 								capture_mission_layer(&viewer, "test-tmp/game-order-after.png")
 								if !move.arrived || arrived.x != target_x || arrived.y != target_y || !reordered || !stand_restored || !depth_follows {
 									fmt.eprintfln("SMOKE GAME order did not land in the target cell in its stand pose")
+									rl.CloseWindow()
+									os.exit(2)
+								}
+								// Sent onto the nearest house's own cell, he walks to the open
+								// cell beside it, never onto blocked ground on the way.
+								if !smoke_order_onto_house(&viewer) {
 									rl.CloseWindow()
 									os.exit(2)
 								}

@@ -72,12 +72,15 @@ measurement of the engine, not of the original):
 No walker walked across a house on open ground before or after: the economy's walks already
 went round. The remaining steps are people a site was placed on, between the placement and their
 next walk, and the steps of their walk off the footprint. Autoplay gives no Go to orders, so the
-Go to change is checked by unit tests instead (pathfinding_test.odin).
+Go to change is checked by unit tests (pathfinding_test.odin) and by the game smoke test, which
+orders a settler of c1_01 onto the nearest house's anchor cell and checks every drawn frame's
+cell is open on the walk grid (headquarters at 258,216 from 10 steps: 12 waypoints, 89 frames,
+0 on blocked ground, stopped on the open cell beside it).
 
 ## 3. What the engine does now (engine choices, not the original's)
 
-- **Go to follows a path** [A: the original's Go to is pathed, as every walk is; its search is
-  unknown]: the order runs the economy's A* over the walk grid at once (its own search arrays)
+- **Go to follows a path** ([I] the original's Go to is pathed, as its other walks are; [U] its
+  search): the order runs the economy's A* over the walk grid at once (its own search arrays)
   from the cell the settler is sorted at, and the drawn walk follows the path's cells at the walk
   type's speed, turning to face each leg. A blocked target (a house, a tree, water) sends him to
   the open cell fewest steps from it [A]; no way there refuses the order (`Cannot_Walk`) [A]. If a
@@ -85,9 +88,15 @@ Go to change is checked by unit tests instead (pathfinding_test.odin).
   creatures of a map without an economy still walk straight.
 - **A walker on blocked ground walks off it** [A]: the search may step from blocked cell to
   blocked cell while it is still on the start's blocked ground, each such step costing
-  `PATH_COST_ESCAPE` (65536) on top, so the way out crosses the fewest blocked cells and never
-  cuts through a house when open ground leads round. Once on open ground it never steps back
-  onto blocked ground, the target aside.
+  `PATH_COST_ESCAPE` (65536) on top, and no more such steps than the nearest open cell needs
+  (`walk_grid_nearest_open`), so the way out crosses the fewest blocked cells, never cuts
+  through a house when open ground leads round, and cannot run on through water or a forest
+  joined to the house. Once on open ground it never steps back onto blocked ground, the target
+  aside. If every open cell that near is cut off from the goal, the walk fails.
+- **Still not covered**: animals the player orders walk straight; an economy or combat walk
+  whose goal is itself a blocked cell (Eat! onto a picked cell, a combat walk onto a cell) still
+  steps onto that one cell at the end, and the capture check exempted goal cells, so it does not
+  measure that.
 - **Terrain costs** are not modelled: every open step costs the same per direction
   (32 along a row, 21 to the next row, docs/TO_MEASURE.md), roads are not preferred in the
   search, and only water blocks.

@@ -219,6 +219,18 @@ walkers_on_a_footprint_take_the_shortest_way_off_it :: proc(t: ^testing.T) {
 	walker_send(&pool, a, Path_Goal{x = hx + 8, y = hy - 1})
 	walkers_run(&pool, &grid, 60 * 30)
 	testing.expect(t, pool.walkers[a].arrived)
+
+	// The way off does not tunnel on through blocked ground joined to the house:
+	// a water strip touching the footprint's east edge splits the map, and
+	// from the footprint the far side stays out of reach.
+	for y in 0 ..< 40 {
+		for x in 23 ..< 26 { grid.flags[y * 40 + x] |= WALK_BLOCKED | WALK_WATER }
+	}
+	testing.expect(t, !find_path(&search, &grid, hx + 2, hy - 1, Path_Goal{x = hx + 12, y = hy - 1}, &path))
+	testing.expect(t, !find_path(&search, &grid, hx, hy - 2, Path_Goal{x = hx + 12, y = hy - 1}, &path))
+	// The near side is still reached, off the footprint first.
+	testing.expect(t, find_path(&search, &grid, hx + 2, hy - 1, Path_Goal{x = hx - 8, y = hy - 1}, &path))
+	for cell in path[1:] { testing.expect(t, !walk_grid_blocked(&grid, int(cell.x), int(cell.y))) }
 }
 
 @(test)
@@ -270,9 +282,10 @@ go_to_orders_walk_round_a_house :: proc(t: ^testing.T) {
 	move = viewer_move_of(&viewer, 0)
 	testing.expect(t, move.target_cell_x == hx && move.target_cell_y == hy - 1)
 	testing.expect(t, !test_in_footprint(&set, hx, hy, move.to_cell_x, move.to_cell_y))
-	near_x, near_y, near_ok := walk_grid_nearest_open(&grid, hx, hy - 1)
+	near_x, near_y, near_steps, near_ok := walk_grid_nearest_open(&grid, hx, hy - 1)
 	testing.expect(t, near_ok && move.to_cell_x == near_x && move.to_cell_y == near_y)
 	// The house's south edge is one row below the clicked row: two steps.
+	testing.expect_value(t, near_steps, 2)
 	testing.expect_value(t, cell_steps(near_x, near_y, hx, hy - 1), 2)
 	for move.active { viewer_update_moves(&viewer, 1.0 / 60) }
 	testing.expect(t, !test_in_footprint(&set, hx, hy, draw.x, draw.y))
