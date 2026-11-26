@@ -44,6 +44,7 @@ This folder holds the research into the original Cultures (2000): how its mechan
 | production/wells_growth_planting.md | Ground water and nutrition (the `oibm` layer, recomputed from terrain patterns and dug water holes), well placement and production, growth sweep and reproduction rules, sowing, the PlantTree handler (trigger not found), scout tree burning, the 30 s idle counter, with corrections to spec_production.md |
 | production/trades_data_check.md | Engine-side checks of the animal trades and wells research: the recomputed ground layer against f_010's stored `oibm` (25600/25600), and the installation facts the implementation relies on (trade jobs and houses, animal data, event frames, grain seedlings, test missions) |
 | production/merchants_and_stores.md | Merchants' trip loop, mixed-cart loading and foreign trade; warehouse required/minimum/demand, window controls, who honours them, and every per-good capacity read point |
+| production/house_stock_display.md | How a workshop shows its stock: the `StockGFX` piles drawn on the house (frame by units, stores excepted) and the house window's goods rows (icon, name, units/capacity, in/out mark) |
 
 ## timing/
 

@@ -230,6 +230,11 @@ House_Definition :: struct {
 	// storerooms (goods.odin, economy.odin). The barracks has the most, eight.
 	stocks:             [MAX_HOUSE_STOCK_ROWS]House_Stock_Row,
 	stock_count:        int,
+	// `StockGFX <good> "<landscape element>"` (type+0x194, parser 'stog'
+	// 0x403f7d): the pile drawn on the house for a Stock row whose flag is set
+	// (house_stock_display.md 2).
+	stock_gfx:          [MAX_HOUSE_STOCK_GFX]House_Stock_Gfx,
+	stock_gfx_count:    int,
 	// `Production <base> <bonus>` (type+0x1b6/+0x1b8, 0x403de3); production_rate
 	// reads them, with 100/25 when the line is absent (0x4039ae).
 	production:         [2]int,
@@ -251,6 +256,17 @@ House_Definition :: struct {
 }
 
 MAX_HOUSE_STOCK_ROWS :: 8
+// The house-type record has room for 8 StockGFX entries (+0x196 .. +0x1b6).
+MAX_HOUSE_STOCK_GFX :: 8
+
+// One StockGFX entry: the landscape element drawn as the pile of `good`;
+// `landscape` is its index once the map view resolved it, -1 before, -2 when
+// the name is unknown.
+House_Stock_Gfx :: struct {
+	good:      int,
+	element:   string,
+	landscape: int,
+}
 // The house-type record has room for 60 Overlay entries (+0x1c4 .. +0x674).
 MAX_HOUSE_OVERLAYS :: 60
 
@@ -358,6 +374,13 @@ parse_houses :: proc(data: []u8, allocator := context.allocator) -> (House_Set, 
 				if !ok || values[0] < 0 || values[0] > 1 || values[1] < 0 || values[1] >= GOOD_TYPES || values[2] < 0 { return House_Set{}, .Invalid_Field }
 				house.stocks[house.stock_count] = House_Stock_Row{incoming = values[0] == 0, good = values[1], capacity = values[2], flag = values[3]}
 				house.stock_count += 1
+			case "StockGFX":
+				// Entries beyond the record's room are dropped.
+				if len(field.args) != 2 || house.stock_gfx_count >= MAX_HOUSE_STOCK_GFX { set.unmodelled_fields += 1; continue }
+				good, ok := definition_integer(field.args[0])
+				if !ok || good < 0 || good >= GOOD_TYPES { return House_Set{}, .Invalid_Field }
+				house.stock_gfx[house.stock_gfx_count] = House_Stock_Gfx{good = good, element = field.args[1], landscape = -1}
+				house.stock_gfx_count += 1
 			case "Production":
 				ok := len(field.args) == 2 && !house.has_production
 				for i in 0 ..< 2 {

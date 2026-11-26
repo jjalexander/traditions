@@ -41,6 +41,20 @@ neither is modelled.
   draw-the-pile flag (0x418e86) [D, V].
 - Stock is kept in tenths (0x41a24c reads tenths/10). Windows and decisions use
   whole goods (`stock_units`, also `economy_house_units` for the house window).
+- Showing the stock (research/production/house_stock_display.md):
+  - In the world, every house but a store draws, after its body, a pile for each
+    `Stock` row whose flag is set and that holds goods. The pile is the row good's
+    `StockGFX` element, at the body's position, frame `FirstBob + min(units - 1,
+    Elements - 1)` (0x418e4b, 0x405ec2) [V]. The economy copies each house's
+    whole goods per row into its draw every step (`viewer_economy_sync_stock`,
+    `draw_house_stock`).
+  - A flag-1 row without a `StockGFX` entry would take the generic `goods.cif`
+    pile at an offset from the row's last two numbers [V]. No installed house has
+    one, so that path is not drawn.
+  - The workshop window lists every `Stock` row under the condition bar's row
+    (0x44efe5) [V]: the good's icon (GUI sprite 40 + Type), its name, units/capacity
+    and `<` for incoming or `>` for outgoing. Names come from `goods.cif` rather
+    than the original's count-dependent goods text [A].
 - A storage building has `State` flag 8 and takes goods 0-26; Cadaver (27) is
   never stored (0x41a2d9) [V]. Its room is the user's design, not the
   original's (next section).
@@ -341,7 +355,8 @@ for carriers is ours [A].
   regions, animal wander bounds and deletion, fish step-down, the fisher's
   shore test and empty water, the hunt and its pieces, the four retries,
   rabbit respawn, shearing, regrowth odds, wells, the idle notice, growth and
-  spreading, sowing, the trade config sections).
+  spreading, sowing, the trade config sections) and mission_test.odin
+  (`StockGFX` parsing, the pile frame by units).
 - Game smoke: f_010's woodcutter trainee earns his certificate after exactly
   5 deliveries; later his wood reaches the main store. The main stock house's
   window reads "Capacity 130/400", a click selects a good, its limit steps by 1
@@ -350,5 +365,7 @@ for carriers is ours [A].
   f_010's and f_001's animals and regions and the ground layer's match with
   `oibm`; f_001's shepherd must shear a sheep and bring the Wool home, and on
   tutorial i_003 the huntsman must kill and bring Pelt home and the well must
-  draw Water, each within ten game minutes. A `SMOKE GAME trades f_010` line
+  draw Water, each within ten game minutes; the tent must then hold goods in
+  piled rows, and its window and piles are captured to
+  `test-tmp/game-house-hunter.png`. A `SMOKE GAME trades f_010` line
   gives what sowing, growth, spreading and the idle counter did.

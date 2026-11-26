@@ -609,6 +609,9 @@ Mission_House_Draw :: struct {
 	fire_stage: int,
 	// It fell: neither drawn nor picked.
 	destroyed:  bool,
+	// Whole goods held per Stock row of its type (the economy's, kept current
+	// by viewer_economy_sync_stock): what its piles show.
+	stock:      [MAX_HOUSE_STOCK_ROWS]int,
 }
 
 Mission_Creature_Draw :: struct {
@@ -2214,9 +2217,52 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	selected := view.selection_heart.house_active && view.selection_heart.house == index
 	brightness := selected ? selection_house_brightness(view) : 1
 	draw_lit_sprite(view, &view.textures[packed_index], position, camera.zoom, brightness)
+	// The goods piles follow the body, before the Overlay rows (0x418e4b).
+	draw_house_stock(view, assets, camera, house, position, brightness)
 	draw_house_fire(view, assets, camera, house, position, frame_clock)
 	// The employee signs follow the body inside the house's draw (0x418d1d).
 	draw_house_signs(view, assets, camera, index, position)
+}
+
+// house_pile_frame is the bob a pile element shows for `units` goods: FirstBob
+// plus units - 1, held at the element's last frame (0x405ec2); none at 0.
+house_pile_frame :: proc(first_bob, elements, units: int) -> (frame: int, ok: bool) {
+	if units <= 0 || elements <= 0 { return 0, false }
+	return first_bob + min(units - 1, elements - 1), true
+}
+
+// draw_house_stock draws a house's goods piles (0x418e4b-0x418faa,
+// house_stock_display.md 2): a storage house none; otherwise every Stock row
+// whose flag is set and that holds goods, as its good's StockGFX element at the
+// body's draw position, frame by house_pile_frame, with the body's selection
+// pulse (the same flag argument, 0x418ec7). A flag-1 row without a StockGFX
+// entry takes the original's generic goods pile; the installed houses have
+// none, and it is not drawn here.
+draw_house_stock :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, house: Mission_House_Draw, position: rl.Vector2, brightness: f32) {
+	if !view.has_house_set || house.house < 0 || house.house >= len(view.house_set.houses) { return }
+	definition := &view.house_set.houses[house.house]
+	if definition.state & HOUSE_STATE_STORAGE != 0 { return }
+	for row, r in definition.stocks[:definition.stock_count] {
+		if row.flag == 0 || house.stock[r] <= 0 { continue }
+		gfx: ^House_Stock_Gfx
+		for &entry in definition.stock_gfx[:definition.stock_gfx_count] {
+			if entry.good == row.good { gfx = &entry; break }
+		}
+		if gfx == nil { continue }
+		if gfx.landscape == -1 {
+			// Resolved once, on first use.
+			index, found := find_landscape(&view.landscape, gfx.element)
+			gfx.landscape = found ? index : -2
+		}
+		if gfx.landscape < 0 || gfx.landscape >= len(view.landscape.elements) { continue }
+		element := &view.landscape.elements[gfx.landscape]
+		if !element.has_graphics { continue }
+		frame, shown := house_pile_frame(element.first_bob, element.elements, house.stock[r])
+		if !shown { continue }
+		cached, ok := landscape_texture(view, assets, gfx.landscape, frame, false)
+		if !ok { continue }
+		draw_lit_sprite(view, &view.textures[cached], position, camera.zoom, brightness)
+	}
 }
 
 // draw_house_fire draws a damaged house's fire (0x419070, buildings.md 4):

@@ -75,6 +75,8 @@ Viewer_Economy :: struct {
 	world_changed:  bool,
 	// The computed ground's points that equal the map's stored `oibm` byte.
 	ground_match, ground_points: int,
+	// Per workplace (economy stock): its house draw, -1 for none.
+	house_draws:    [dynamic]int,
 }
 
 // viewer_economy_read_config reads config/economy.yaml and notes its time.
@@ -186,8 +188,27 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		delete(stored)
 	}
 	viewer_animals_begin(viewer)
+	ve.house_draws = make([dynamic]int)
+	for &place in session.workplaces { append(&ve.house_draws, mission_house_at(view, place.x, place.y)) }
 	view.walker_alpha = 1
 	ve.active = true
+	viewer_economy_sync_stock(viewer)
+}
+
+// viewer_economy_sync_stock copies each house's whole goods per Stock row of
+// its type into its draw, for the piles (draw_house_stock).
+viewer_economy_sync_stock :: proc(viewer: ^Viewer) {
+	ve := &viewer.jobs.economy
+	view := &viewer.map_view
+	if !view.has_house_set { return }
+	for d, w in ve.house_draws {
+		if d < 0 || d >= len(view.mission_houses) || w >= len(ve.economy.stocks) { continue }
+		draw := &view.mission_houses[d]
+		if draw.house < 0 || draw.house >= len(view.house_set.houses) { continue }
+		definition := &view.house_set.houses[draw.house]
+		stock := &ve.economy.stocks[w]
+		for row, r in definition.stocks[:definition.stock_count] { draw.stock[r] = stock_units(stock, row.good) }
+	}
 }
 
 end_viewer_economy :: proc(viewer: ^Viewer) {
@@ -201,6 +222,12 @@ end_viewer_economy :: proc(viewer: ^Viewer) {
 	ve.animal_cells = nil
 	delete(ve.animal_walks)
 	ve.animal_walks = nil
+	// Without an economy the houses hold nothing to pile.
+	for d in ve.house_draws {
+		if d >= 0 && d < len(viewer.map_view.mission_houses) { viewer.map_view.mission_houses[d].stock = {} }
+	}
+	delete(ve.house_draws)
+	ve.house_draws = nil
 	ve.world_changed = false
 	delete(ve.name_of_element)
 	ve.name_of_element = nil
@@ -400,6 +427,7 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 		look.was_ordered = ordered
 	}
 	economy_step(economy, &viewer.jobs.session, &view.house_set, &view.landscape)
+	viewer_economy_sync_stock(viewer)
 	for change in economy.resources.changes {
 		// A corpse, a seedling or sown grain on a cell no placement had.
 		if change.added { viewer_add_placement(viewer, change) }
