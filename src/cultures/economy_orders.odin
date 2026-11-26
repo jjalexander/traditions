@@ -288,7 +288,9 @@ task_birth_decide :: proc(economy: ^Economy, session: ^Job_Session, index: int) 
 	if entry.birth_order == 0 || !entry.has_home { return false }
 	pantry, ok := needs_home_pantry(session, economy.stocks[:], walker.settler)
 	if !ok { return false }
-	if stock_units(pantry, GOOD_FOOD) < economy.needs.config.birth_pantry {
+	// Short of food: she fetches unless her husband brings what is missing
+	// (birth_should_fetch); then she goes home and waits for him.
+	if stock_units(pantry, GOOD_FOOD) < economy.needs.config.birth_pantry && birth_should_fetch(economy, session, walker.settler) {
 		work, found := housework_begin(economy, session, walker.settler, needs_random(&walker.task.rolls), walker.x, walker.y, walker.hidden, true)
 		if !found {
 			task_need_fail(economy, session, index, .Housekeep)
@@ -307,6 +309,82 @@ task_birth_decide :: proc(economy: ^Economy, session: ^Job_Session, index: int) 
 	return true
 }
 
+// The couple works together on a birth order [O: the user; docs/research/
+// needs/birth_order_husband.md]: each counts the food the other is already
+// carrying home, and when one unit is missing the one with the shorter run
+// (to the nearest food in reach, then home) fetches it while the other waits
+// at home; when more is missing both fetch.
+
+// birth_fetching: his or her walker is on a food run to this home.
+birth_fetching :: proc(economy: ^Economy, settler, home: int) -> bool {
+	if settler < 0 || settler >= len(economy.walker_of_settler) { return false }
+	w := economy.walker_of_settler[settler]
+	if w < 0 { return false }
+	task := &economy.pool.walkers[w].task
+	work := task.housework
+	return task.phase == .Housework_Walk && work.kind == .Bring_Food && work.home == home && (work.phase == .Home_First || work.phase == .To_Source || work.phase == .To_Home)
+}
+
+// birth_food_needed: the pantry's units still missing for the birth, less the
+// units the couple is carrying home now.
+birth_food_needed :: proc(economy: ^Economy, session: ^Job_Session, settler: int) -> int {
+	entry := &session.settlers[settler]
+	pantry, ok := needs_home_pantry(session, economy.stocks[:], settler)
+	if !ok { return 0 }
+	need := economy.needs.config.birth_pantry - stock_units(pantry, GOOD_FOOD)
+	if birth_fetching(economy, settler, entry.home) { need -= 1 }
+	if entry.has_partner && birth_fetching(economy, entry.partner, entry.home) { need -= 1 }
+	return need
+}
+
+// birth_run_cost: cells from where he stands to the nearest food within his
+// walk range and on to the home; max(int) when there is none.
+birth_run_cost :: proc(economy: ^Economy, session: ^Job_Session, settler, home: int) -> int {
+	if settler < 0 || settler >= len(economy.walker_of_settler) || home < 0 || home >= len(economy.doors) { return max(int) }
+	w := economy.walker_of_settler[settler]
+	if w < 0 { return max(int) }
+	walker := &economy.pool.walkers[w]
+	anim := needs_animation(&economy.needs, session, settler)
+	source := nearest_supply_quiet(economy, session, session.settlers[settler].player, GOOD_FOOD, home, walker.x, walker.y, anim.walk_range_steps)
+	if source < 0 { return max(int) }
+	door, back := economy.doors[source], economy.doors[home]
+	return cell_steps(walker.x, walker.y, door[0], door[1]) + cell_steps(door[0], door[1], back[0], back[1])
+}
+
+// birth_should_fetch: he or she goes for food now: some is still missing and
+// nobody brings it; with more than one unit missing, or the spouse already on
+// a run, both go; with one, the shorter run goes (the wife on a tie). When
+// neither has food in reach the wife tries (her housework then fails as
+// before) and he waits.
+birth_should_fetch :: proc(economy: ^Economy, session: ^Job_Session, settler: int) -> bool {
+	entry := &session.settlers[settler]
+	if !entry.has_home { return false }
+	need := birth_food_needed(economy, session, settler)
+	if need <= 0 { return false }
+	female := settler_is_female(session, settler)
+	if !entry.has_partner || entry.partner < 0 || entry.partner >= len(session.settlers) { return female }
+	if birth_fetching(economy, entry.partner, entry.home) || need >= 2 { return birth_run_cost(economy, session, settler, entry.home) < max(int) || female }
+	mine := birth_run_cost(economy, session, settler, entry.home)
+	theirs := birth_run_cost(economy, session, entry.partner, entry.home)
+	if mine == max(int) && theirs == max(int) { return female }
+	return female ? mine <= theirs : mine < theirs
+}
+
+// task_birth_wife_fetch: she leaves her wait at home for a food run (task 37,
+// forced); her housekeeping brings her back to the birth.
+task_birth_wife_fetch :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> bool {
+	walker := &economy.pool.walkers[index]
+	work, found := housework_begin(economy, session, walker.settler, needs_random(&walker.task.rolls), walker.x, walker.y, walker.hidden, true)
+	if !found { return false }
+	task_need_release(economy, index)
+	task := &walker.task
+	task.need = .None
+	task.need_stage = .None
+	task.housework = work
+	task_send_to_house(economy, index, work.phase == .Home_First ? work.home : work.source, .Housework_Walk)
+	return true
+}
+
 // task_birth_help: a husband whose wife has a birth order while their pantry
 // holds fewer than birth_pantry units brings food too, one unit a run, from
 // the nearest house holding it within his walk range (as her task 37), and
@@ -319,9 +397,7 @@ task_birth_help :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	settler := walker.settler
 	entry := &session.settlers[settler]
 	if settler_is_female(session, settler) || !entry.has_home || !entry.has_partner || entry.partner < 0 || entry.partner >= len(session.settlers) { return false }
-	if session.settlers[entry.partner].birth_order == 0 { return false }
-	pantry, ok := needs_home_pantry(session, economy.stocks[:], settler)
-	if !ok || stock_units(pantry, GOOD_FOOD) >= economy.needs.config.birth_pantry { return false }
+	if session.settlers[entry.partner].birth_order == 0 || !birth_should_fetch(economy, session, settler) { return false }
 	work := Housework{kind = .Bring_Food, phase = .Home_First, good = GOOD_FOOD, source = -1, home = entry.home, for_birth = true}
 	if !housework_find_source(economy, session, settler, &work, walker.x, walker.y) { return false }
 	task_need_release(economy, index)
@@ -385,15 +461,21 @@ task_birth_home :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 		if wife.birth_order == 0 && !on_it { task_need_end(economy, session, index); return }
 	}
 	inside := spouse_walker >= 0 && economy.pool.walkers[spouse_walker].hidden && economy.pool.walkers[spouse_walker].inside == entry.home
-	if inside {
+	// They begin once both are in and the pantry holds the birth's food: one
+	// may be home before the last unit is (the other brings it).
+	pantry_ready := stock_units(&economy.stocks[entry.home], GOOD_FOOD) >= economy.needs.config.birth_pantry
+	if inside && pantry_ready {
 		task_need_act_stage(walker, .Birth_Together, economy.needs.config.birth_wait_seconds)
 		return
 	}
-	if female && (spouse_walker < 0 || economy.pool.walkers[spouse_walker].task.need != .Birth) {
+	if female && (spouse_walker < 0 || (economy.pool.walkers[spouse_walker].task.need != .Birth && !birth_fetching(economy, spouse, entry.home))) {
 		session.settlers[spouse].birth_call = true
 	}
-	// He waits for her while the pantry is short: he brings food meanwhile.
+	// Whoever waits while food is still missing and nobody better placed
+	// brings it goes for it (birth_should_fetch).
+	if pantry_ready { return }
 	if !female && task_birth_help(economy, session, index) { return }
+	if female && birth_should_fetch(economy, session, settler) { task_birth_wife_fetch(economy, session, index) }
 }
 
 // task_birth_done is task 46 state 3: the woman, still with her home and no

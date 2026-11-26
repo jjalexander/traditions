@@ -141,7 +141,11 @@ left_out_mechanics.md Q4, Q10, Q11, combat/data.md §7 and combat/ranged_verify.
   docs/research/needs/birth_order_husband.md]. Both work to fulfil it [O: the user]: at his next
   decision, and while he waits at home, he brings food to their pantry while it holds fewer than
   `birth_pantry` units (one unit a run from the nearest house holding food within his walk range,
-  `task_birth_help`), then goes home and waits for her. At her next housekeeping decision: with fewer than `birth_pantry` (4) pantry units she
+  `task_birth_help`), then goes home and waits for her. They coordinate (`birth_should_fetch`):
+  food either is carrying home counts; with one unit missing only the one with the shorter run to
+  food and home goes (the wife on a tie) while the other waits at home; with more missing both go;
+  the birth's wait starts only once both are in and the pantry holds its units. At her next
+  housekeeping decision: with fewer than `birth_pantry` (4) pantry units she
   brings food (task 37, forced); with no spouse the order is cleared; otherwise she walks home and
   her husband gets the pending order 46 again (if he is not already on it). Once both are
   inside, both wait `birth_wait_seconds` (50 ticks, [A]); she takes 4 pantry units and the baby is

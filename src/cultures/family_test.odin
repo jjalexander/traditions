@@ -123,6 +123,49 @@ family_husband_helps :: proc(fixture: ^Economy_World_Fixture) -> bool {
 }
 
 @(test)
+family_birth_couple_sends_the_closer_one_for_the_last_unit :: proc(t: ^testing.T) {
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := family_world_lines()
+	testing.expect(t, build_economy_world(&fixture, lines[:], {}))
+	session := &fixture.base.session
+	economy := &fixture.base.economy
+	economy.needs.active = true
+	hut := family_place(session, 20, 20)
+	woman, man := 0, 1
+	for s in ([]int{woman, man}) {
+		session.settlers[s].home, session.settlers[s].has_home = hut, true
+	}
+	session.settlers[woman].partner, session.settlers[woman].has_partner = man, true
+	session.settlers[man].partner, session.settlers[man].has_partner = woman, true
+	session.settlers[woman].birth_order = BIRTH_ORDER_BOY
+	// Three of the four units: one is missing.
+	stock_add(&economy.stocks[hut], GOOD_FOOD, 3)
+	testing.expect_value(t, birth_food_needed(economy, session, woman), 1)
+	// He stands by the headquarters' food, she by the hut: he goes, she waits.
+	hq := economy.doors[family_place(session, 40, 40)]
+	he := &economy.pool.walkers[economy.walker_of_settler[man]]
+	she := &economy.pool.walkers[economy.walker_of_settler[woman]]
+	he.x, he.y = hq[0], hq[1]
+	she.x, she.y = 21, 21
+	testing.expect(t, birth_should_fetch(economy, session, man))
+	testing.expect(t, !birth_should_fetch(economy, session, woman))
+	// The other way round: she goes and he waits.
+	he.x, he.y, she.x, she.y = she.x, she.y, he.x, he.y
+	testing.expect(t, !birth_should_fetch(economy, session, man))
+	testing.expect(t, birth_should_fetch(economy, session, woman))
+	// Once he is on his run nothing is missing: she does not go too.
+	he.x, he.y, she.x, she.y = hq[0], hq[1], 21, 21
+	testing.expect(t, task_birth_help(economy, session, economy.walker_of_settler[man]))
+	testing.expect_value(t, birth_food_needed(economy, session, woman), 0)
+	testing.expect(t, !birth_should_fetch(economy, session, woman))
+	// Two missing while he brings one: she goes too.
+	stock_take(&economy.stocks[hut], GOOD_FOOD, 1)
+	testing.expect_value(t, birth_food_needed(economy, session, woman), 1)
+	testing.expect(t, birth_should_fetch(economy, session, woman))
+}
+
+@(test)
 family_marriage_home_move_and_birth :: proc(t: ^testing.T) {
 	fixture: Economy_World_Fixture
 	defer destroy_economy_world_fixture(&fixture)

@@ -383,6 +383,12 @@ nearest_supply_within :: proc(economy: ^Economy, session: ^Job_Session, player, 
 	return best
 }
 
+// nearest_supply_quiet is nearest_supply_within without the failed-search
+// demand note: a look, not an errand (a couple weighing who fetches).
+nearest_supply_quiet :: proc(economy: ^Economy, session: ^Job_Session, player, good, except, from_x, from_y, reach: int) -> int {
+	return nearest_supply_within_search(economy, session, player, good, except, from_x, from_y, reach)
+}
+
 @(private = "file")
 nearest_supply_within_search :: proc(economy: ^Economy, session: ^Job_Session, player, good, except, from_x, from_y, reach: int) -> int {
 	best, best_distance := -1, max(int)
