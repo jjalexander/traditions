@@ -269,7 +269,13 @@ session draws the layer at the size the window shows it (`game_layer_scale`,
 `scaled_map_camera`): a 1600x1200 window gets a 1600x1200 layer drawn with the zoom and
 offsets doubled. Drawing at 800x600 and stretching that to the window scaled every sprite
 twice, nearest-neighbour by the zoom and then bilinear by the window, which made zoomed-in
-art blocky and blurred at once. Captures (`capture_mission_layer`, the smoke helpers)
+art blocky and blurred at once. The world pass also draws through a sharp bilinear
+shader (`render_sharp.odin`): at a zoom that is no whole number, nearest sampling made
+some art pixels a screen pixel wider than others; the shader keeps each art pixel a hard
+square and blends only the one screen pixel where two meet (alpha-weighted, so
+transparent texels leave no dark fringe), and is plain bilinear when zoomed out. Textures
+keep `.POINT`; the shader reads texels itself. If it fails to compile the pass draws as
+before. Captures (`capture_mission_layer`, the smoke helpers)
 still draw at 800x600 so reference images stay comparable.
 
 Landscape animation uses the 71 ms frame clock plus a per-placement phase

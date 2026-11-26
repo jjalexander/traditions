@@ -219,6 +219,44 @@ scaled_map_camera :: proc(camera: Map_Camera, scale: f32) -> Map_Camera {
 	}
 }
 
+// draw_game_layer draws the session's world into viewer.game_layer and returns
+// where the window shows it (`fit`) and the layer's source rectangle. The
+// session frames the declared 800x600 view (camera, picking and culling work in
+// its coordinates) but draws it at the size the window shows it, so the sprites
+// are scaled once, by the camera zoom times the window's scale, instead of
+// drawn at 800x600 and stretched again; sharp bilinear sampling keeps the art
+// pixels even at any zoom (render_sharp.odin).
+draw_game_layer :: proc(viewer: ^Viewer, game_time: f64) -> (fit, source: rl.Rectangle) {
+	view_width, view_height := game_view_size(viewer)
+	fit = aspect_cover_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
+	layer_scale := game_layer_scale(fit, view_width)
+	layer_width, layer_height := int(math.round(f32(view_width) * layer_scale)), int(math.round(f32(view_height) * layer_scale))
+	if viewer.game_layer.id == 0 || viewer.game_layer.texture.width != i32(layer_width) || viewer.game_layer.texture.height != i32(layer_height) {
+		if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
+		viewer.game_layer = rl.LoadRenderTexture(i32(layer_width), i32(layer_height))
+		rl.SetTextureFilter(viewer.game_layer.texture, .BILINEAR)
+	}
+	draw_camera := scaled_map_camera(viewer.camera, layer_scale)
+	rl.BeginTextureMode(viewer.game_layer)
+	rl.ClearBackground(rl.Color{12, 16, 18, 255})
+	// Cull to the part of the layer the window shows, with two layer pixels of
+	// slack, not to the window: the window may cut off part of the layer.
+	visible := viewer_camera_view(viewer)
+	map_cull_rect = rl.Rectangle{visible.x * layer_scale - 2, visible.y * layer_scale - 2, visible.width * layer_scale + 4, visible.height * layer_scale + 4}
+	sharp := sharp_bilinear_begin()
+	draw_map_terrain(&viewer.map_view, &viewer.assets, &draw_camera)
+	draw_map_world(&viewer.map_view, &viewer.assets, &draw_camera, game_time)
+	sharp_bilinear_end(sharp)
+	map_cull_rect = {}
+	if viewer.show_ground { draw_house_ground(&viewer.map_view, &draw_camera, layer_width, layer_height) }
+	draw_build_preview(viewer, &draw_camera)
+	// Flush raylib's queued sprite geometry into the mission layer before it is
+	// unbound; otherwise those draws land on the window at the wrong scale.
+	rlgl.DrawRenderBatchActive()
+	rl.EndTextureMode()
+	return fit, rl.Rectangle{0, 0, f32(layer_width), -f32(layer_height)}
+}
+
 // viewer_camera_view is the area the camera's view shows, in the coordinates of
 // map_screen_point: the window in the inspector modes, and in the game session
 // the part of the mission layer that the window does not cut off.
@@ -2182,20 +2220,6 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		switch viewer.mode {
 		case .Game:
 			if viewer.map_loaded {
-				// The session frames the declared 800x600 view (camera, picking and culling
-				// all work in its coordinates) but draws it at the size the window shows
-				// it, so the sprites are scaled once, by the camera zoom times the window's
-				// scale, instead of drawn at 800x600 and stretched again.
-				view_width, view_height := game_view_size(&viewer)
-				fit := aspect_cover_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
-				layer_scale := game_layer_scale(fit, view_width)
-				layer_width, layer_height := int(math.round(f32(view_width) * layer_scale)), int(math.round(f32(view_height) * layer_scale))
-				if viewer.game_layer.id == 0 || viewer.game_layer.texture.width != i32(layer_width) || viewer.game_layer.texture.height != i32(layer_height) {
-					if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
-					viewer.game_layer = rl.LoadRenderTexture(i32(layer_width), i32(layer_height))
-					rl.SetTextureFilter(viewer.game_layer.texture, .BILINEAR)
-				}
-				draw_camera := scaled_map_camera(viewer.camera, layer_scale)
 				game_time := smoke == .None ? rl.GetTime() : 0
 				// The walker is drawn between his last two steps, and a followed settler
 				// is centred where he is drawn, so neither moves in 60 Hz jumps.
@@ -2203,26 +2227,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				viewer_jobs_follow(&viewer)
 				// The heart and pulse serve this world pass and the live view after it.
 				prepare_selection_heart(&viewer, game_time)
-				rl.BeginTextureMode(viewer.game_layer)
-				rl.ClearBackground(rl.Color{12, 16, 18, 255})
-				// Cull to the part of the layer the window shows, with two layer pixels of
-				// slack, not to the window: the window may cut off part of the layer.
-				visible := viewer_camera_view(&viewer)
-				map_cull_rect = rl.Rectangle{visible.x * layer_scale - 2, visible.y * layer_scale - 2, visible.width * layer_scale + 4, visible.height * layer_scale + 4}
-				draw_map_terrain(&viewer.map_view, &viewer.assets, &draw_camera)
-				draw_map_world(&viewer.map_view, &viewer.assets, &draw_camera, game_time)
-				map_cull_rect = {}
-				if viewer.show_ground { draw_house_ground(&viewer.map_view, &draw_camera, layer_width, layer_height) }
-				draw_build_preview(&viewer, &draw_camera)
-				// Flush raylib's queued sprite geometry into the mission layer before it is
-				// unbound; otherwise those draws land on the window at the wrong scale.
-				rlgl.DrawRenderBatchActive()
-				rl.EndTextureMode()
+				fit, source := draw_game_layer(&viewer, game_time)
 				prepare_viewer_jobs(&viewer, game_time)
 				resume_frame_target()
 				// Cover, not fit: the window is filled edge to edge so the mission never
 				// shows black bars around the play area.
-				source := rl.Rectangle{0, 0, f32(layer_width), -f32(layer_height)}
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
 				draw_viewer_jobs(&viewer, rl.GetScreenWidth(), rl.GetScreenHeight())
 				viewer.map_view.walker_alpha = 1
