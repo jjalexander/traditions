@@ -138,7 +138,8 @@ house_sign_texture :: proc(view: ^Map_View, assets: ^Render_Assets, frame, colou
 	// In a 16-bit display the original draws a Mode 29 element through its
 	// remap table's palette words, not its 8-bit remap (0x4060ac -> 0x487e70
 	// with [entry+4]). The two differ for colour 5: the words are violet, the
-	// remap's nearest system-palette entries brown.
+	// remap's nearest system-palette entries brown. Screenshot 74's colour-0
+	// posts and planks match the words, not the remap.
 	colours, colours_ok := remap_table_rgb(&assets.remaps, house_sign_remap(colour))
 	if !colours_ok { return absent(view, cache_key) }
 	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, "", false, context.temp_allocator, &colours)
