@@ -433,6 +433,21 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		sites := strings.builder_make(context.temp_allocator)
 		for &s in view.sites { fmt.sbprintf(&sites, " %s(%d,%d builders=%d needed=%v delivered=%v)", s.name, s.x, s.y, s.builders, s.needed, s.delivered) }
 		fmt.printfln("AUTOPLAY end sites %d:%s", view.player, strings.to_string(sites))
+		// Each well: its product, stock and the ground water round it.
+		wells := strings.builder_make(context.temp_allocator)
+		if economy, houses := view.place_world.economy, view.place_world.houses; economy != nil && houses != nil {
+			for &h in view.houses {
+				if !house_is_well(houses, h.house) || h.workplace >= len(economy.stocks) { continue }
+				stock := &economy.stocks[h.workplace]
+				good := house_product(stock)
+				units := good >= 0 ? stock_units(stock, good) : 0
+				capacity := good >= 0 ? stock.capacity[good] : 0
+				water := ground_ring_water(&economy.ground, h.x, h.y, economy.config.trades.well_rings)
+				fmt.sbprintf(&wells, " %s(%d,%d good=%d %d/%d ground_water=%d)", h.name, h.x, h.y, good, units, capacity, water)
+			}
+			fmt.sbprintf(&wells, " drawn=%d", economy.counts.well_water)
+		}
+		fmt.printfln("AUTOPLAY end wells %d:%s", view.player, strings.to_string(wells))
 		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d kitted=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.kitted, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory

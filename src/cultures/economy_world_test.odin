@@ -159,6 +159,63 @@ economy_world_mission_lines :: proc() -> [16]Cif_Line {
 	}
 }
 
+// worker_errand_lines: the joiner alone at his tent (no carrier walks), the
+// headquarters with 5 wood; his house is made to count a carrier.
+@(private = "file")
+worker_errand_lines :: proc() -> [8]Cif_Line {
+	return [8]Cif_Line{
+		{kind = 1, text = "Control"},
+		{kind = 2, text = "MapFile \"x.map\""},
+		{kind = 1, text = "StartUp"},
+		{kind = 2, text = "SetHouse 0 \"joiner_tent\" 30 40 1"},
+		{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+		{kind = 2, text = "AddHouseStock 40 40 \"Wood\" 5"},
+		{kind = 2, text = "SetCreature 0 59 30 42 1"},
+		{kind = 2, text = "SetCreatureWork 30 42 30 40"},
+	}
+}
+
+@(test)
+a_worker_carries_a_full_row_to_the_store_even_with_a_carrier :: proc(t: ^testing.T) {
+	// His tools row is full: he takes tools to the store himself instead of
+	// waiting for the carrier his house counts.
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := worker_errand_lines()
+	testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+	economy, session := &fixture.base.economy, &fixture.base.session
+	tools :: 12
+	joiner, hq := 0, 1
+	stock := &economy.stocks[joiner]
+	stock.tenths[tools] = stock.capacity[tools] * 10
+	session.workplaces[joiner].carriers = 1
+	testing.expect_value(t, house_full_output(stock), tools)
+	run_economy(&fixture, 60)
+	testing.expect(t, stock_units(&economy.stocks[hq], tools) >= 1)
+}
+
+@(test)
+a_worker_fetches_a_missing_input_nobody_is_bringing :: proc(t: ^testing.T) {
+	// No wood and no carrier on his way with any: he fetches wood from the
+	// headquarters himself, though his house counts a carrier; with wood
+	// promised to the house he waits for it.
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := worker_errand_lines()
+	testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+	economy, session := &fixture.base.economy, &fixture.base.session
+	wood :: 1
+	joiner, hq := 0, 1
+	session.workplaces[joiner].carriers = 1
+	economy.stocks[joiner].promised_in[wood] = 1
+	run_economy(&fixture, 30)
+	testing.expect_value(t, stock_units(&economy.stocks[hq], wood), 5)
+	economy.stocks[joiner].promised_in[wood] = 0
+	run_economy(&fixture, 60)
+	testing.expect(t, stock_units(&economy.stocks[hq], wood) < 5)
+	testing.expect(t, economy.counts.cycles >= 1)
+}
+
 @(test)
 gathered_wood_reaches_the_store_and_becomes_tools :: proc(t: ^testing.T) {
 	fixture: Economy_World_Fixture

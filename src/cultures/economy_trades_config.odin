@@ -11,12 +11,13 @@ Trades_Config :: struct {
 	// counter reaches idle_notice_gates (40, 20 min).
 	house_gate_ticks:  int,
 	idle_notice_gates: int,
-	// wells: a well draws well_amount Water a gate while the most water over hex
-	// rings 1..well_rings round it is at least well_water_needed (0x41c4df(cell,
-	// 4) >= 10), up to its row's capacity.
-	well_water_needed: int,
-	well_rings:        int,
-	well_amount:       int,
+	// wells: a well gives water while the most water over hex rings
+	// 1..well_rings round it is at least well_water_needed (0x41c4df(cell, 4)
+	// >= 10); whoever comes for it works well_draw_seconds there for a bucket
+	// (the user's rule; the original fills the well by itself).
+	well_water_needed:  int,
+	well_rings:         int,
+	well_draw_seconds:  f64,
 	// growth: a sweep run every growth_every_ticks over width x height /
 	// growth_cell_divisor cells (0x42397b, 0x4239a5).
 	growth_every_ticks:  int,
@@ -68,7 +69,7 @@ trades_default_config :: proc() -> Trades_Config {
 		idle_notice_gates = 40,
 		well_water_needed = 10,
 		well_rings = 3,
-		well_amount = 1,
+		well_draw_seconds = 10,
 		growth_every_ticks = GROWTH_SWEEP_EVERY_TICKS,
 		growth_cell_divisor = GROWTH_SWEEP_CELL_DIVISOR,
 		animal_stand_one_in = 3,
@@ -111,10 +112,10 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 		config_int(reader, node, "idle_notice_gates", &config.idle_notice_gates, 1, BIG)
 	}
 	if node, found := yaml_get(doc, "wells"); found && node.kind == .Map {
-		config_keys(reader, node, {"water_needed", "rings", "amount"})
+		config_keys(reader, node, {"water_needed", "rings", "draw_seconds"})
 		config_int(reader, node, "water_needed", &config.well_water_needed, 0, 16)
 		config_int(reader, node, "rings", &config.well_rings, 1, 16)
-		config_int(reader, node, "amount", &config.well_amount, 0, 100)
+		config_float(reader, node, "draw_seconds", &config.well_draw_seconds, 0, 600)
 	}
 	if node, found := yaml_get(doc, "growth"); found && node.kind == .Map {
 		config_keys(reader, node, {"every_ticks", "cell_divisor"})

@@ -46,6 +46,7 @@ When a value is settled: put the measured number in its place, change its tag to
 
 | Value | Guess | Where | Settle by |
 |---|---|---|---|
+| How long a carrier works at a well for one bucket (the user's rule: water is drawn by whoever fetches it) | 10 s | `well_draw_seconds`, economy_trades_config.odin; economy.yaml `wells.draw_seconds`; research/production/well_drawing.md | Watch a bakery's carrier at the well in the original and time his stay |
 | A wandering animal's direction | each of the 6 equally likely (the original's draw was not traced to its bias) | `animal_decide`, economy_animals.odin | Disassemble the direction draw in the wander branch of 0x411a08 |
 | How long one wander step takes | the animal type's `walk_step_seconds` (ceil(256 / WalkSpeed) ticks), as for settlers | `Animal_Type.step_seconds`, viewer_animals.odin | Probe: a rabbit's cell changes over 200 ticks |
 | Region flood fill: land and water by `sfgm` bit 1, 6-neighbour flood, regions under 10 cells dropped | as stated | `build_region_map`, economy_ground.odin | Compare with the original's region map (map record table) on f_010 |

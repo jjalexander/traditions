@@ -220,6 +220,15 @@ house_product :: proc(stock: ^House_Stock) -> int {
 	return -1
 }
 
+// house_full_output is the first of the house's outputs whose row is full
+// (a huntsman's Pelt or Food, a workshop's second product), -1 for none.
+house_full_output :: proc(stock: ^House_Stock) -> int {
+	for good in 0 ..< GOOD_TYPES {
+		if good in stock.outgoing && stock.capacity[good] > 0 && stock_full(stock, good) { return good }
+	}
+	return -1
+}
+
 // walker_role reads what the settler does from his place in the session.
 walker_role :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, settler: int) -> (Walker_Role, int) {
 	entry := &session.settlers[settler]
@@ -264,10 +273,6 @@ walker_role :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 	return .None, -1
 }
 
-@(private = "file")
-house_has_carrier :: proc(session: ^Job_Session, workplace: int) -> bool {
-	return session.workplaces[workplace].carriers > 0
-}
 
 // walker_go_inside hides him in a house; walker_go_outside brings him out.
 walker_go_inside :: proc(walker: ^Walker, house: int) {
@@ -408,7 +413,8 @@ nearest_supply :: proc(economy: ^Economy, session: ^Job_Session, player, good, e
 		if i == except || place.player != player { continue }
 		stock := &economy.stocks[i]
 		if !stock.storage && good not_in stock.outgoing { continue }
-		if stock_available(stock, good) <= 0 { continue }
+		// A wet well always gives its water: it is drawn on the spot.
+		if stock_available(stock, good) <= 0 && !well_supplies(economy, session, i, good) { continue }
 		door := economy.doors[i]
 		distance := cell_distance(from_x, from_y, door[0], door[1])
 		if distance < best_distance { best, best_distance = i, distance }
@@ -674,8 +680,25 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			task_send_home(economy, session, index)
 			return
 		}
-		if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return }
 		source := &economy.stocks[task.source]
+		// At a well he draws the bucket himself, which takes longer.
+		if source.well {
+			if !task_at_door(task, seconds, economy.config.trades.well_draw_seconds) { return }
+			source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
+			if !well_supplies(economy, session, task.source, task.good) {
+				economy.stocks[task.delivery].promised_in[task.good] = max(economy.stocks[task.delivery].promised_in[task.good] - 1, 0)
+				task.good = -1
+				task_send_home(economy, session, index)
+				return
+			}
+			economy.counts.well_water += 1
+			economy.counts.produced[task.good] += 10
+			task.carry = task.good
+			task.source = -1
+			task_send_to_house(economy, index, task.delivery, .To_Delivery)
+			return
+		}
+		if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return }
 		source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
 		if stock_take(source, task.good, 1) != 1 {
 			economy.stocks[task.delivery].promised_in[task.good] = max(economy.stocks[task.delivery].promised_in[task.good] - 1, 0)
@@ -794,13 +817,18 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		task_housekeeper_decide(economy, session, index)
 	case .None, .Merchant, .Builder, .Repairer:
 	case .Hunter, .Fisher, .Shepherd:
-		good := house_product(stock)
-		if good >= 0 && stock_full(stock, good) {
-			if !house_has_carrier(session, workplace) {
-				if target := nearest_storage_with_room(economy, session, player, good, door[0], door[1]); target >= 0 {
-					task_begin_delivery(economy, index, good, target)
-					return
-				}
+		// Any full output row stops him. A huntsman's kill fills two rows
+		// (Pelt and Food, trade_deposit), so either full one stops him and is
+		// the one he carries away; else pelts piled up past their row while
+		// the food was taken (whether the original tests the Pelt row is
+		// untraced, animal_trades.md open questions; the engine's rule [I]).
+		// He carries a load to the store himself, carrier or not, rather
+		// than stand idle (the user's rule for every worker; the original
+		// leaves it to the carrier [U]).
+		if good := house_full_output(stock); good >= 0 {
+			if target := nearest_storage_with_room(economy, session, player, good, door[0], door[1]); target >= 0 {
+				task_begin_delivery(economy, index, good, target)
+				return
 			}
 			task_wait_inside(walker, TASK_RETRY_SECONDS)
 			return
@@ -809,11 +837,9 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 	case .Gatherer:
 		good, _ := house_gathers_from_land(economy, workplace)
 		if stock_full(stock, good) {
-			if !house_has_carrier(session, workplace) {
-				if target := nearest_storage_with_room(economy, session, player, good, door[0], door[1]); target >= 0 {
-					task_begin_delivery(economy, index, good, target)
-					return
-				}
+			if target := nearest_storage_with_room(economy, session, player, good, door[0], door[1]); target >= 0 {
+				task_begin_delivery(economy, index, good, target)
+				return
 			}
 			task_wait_inside(walker, TASK_RETRY_SECONDS)
 			return
@@ -845,18 +871,21 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			walker_go_inside(walker, workplace)
 			return
 		}
-		if !house_has_carrier(session, workplace) {
-			if product >= 0 && stock_full(stock, product) {
-				if target := nearest_storage_with_room(economy, session, player, product, door[0], door[1]); target >= 0 {
-					task_begin_delivery(economy, index, product, target)
-					return
-				}
+		// A full output row: he carries one to the store himself, carrier or
+		// not (the user's rule, as for the trades above).
+		if full := house_full_output(stock); full >= 0 {
+			if target := nearest_storage_with_room(economy, session, player, full, door[0], door[1]); target >= 0 {
+				task_begin_delivery(economy, index, full, target)
+				return
 			}
-			if missing >= 0 && stock_room(stock, missing) > 0 {
-				if source := nearest_supply(economy, session, player, missing, workplace, door[0], door[1]); source >= 0 {
-					task_begin_fetch(economy, index, missing, source, workplace)
-					return
-				}
+		}
+		// A missing input nobody is bringing (no carrier on his way with
+		// one): he fetches it himself, carrier in the house or not (the
+		// user's rule).
+		if missing >= 0 && stock.promised_in[missing] == 0 && stock_room(stock, missing) > 0 {
+			if source := nearest_supply(economy, session, player, missing, workplace, door[0], door[1]); source >= 0 {
+				task_begin_fetch(economy, index, missing, source, workplace)
+				return
 			}
 		}
 		task_wait_inside(walker, TASK_RETRY_SECONDS)

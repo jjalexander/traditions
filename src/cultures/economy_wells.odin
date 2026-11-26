@@ -8,11 +8,14 @@ package cultures
 //   otherwise it counts up and, on reaching exactly 40 (20 min), raises
 //   notification 0x16 for the house once. It counts on without firing again
 //   until a worker comes. Nothing else reads it.
-// - **Well** (State 16): while the most water over hex rings 1..3 round the
-//   house (0x41c4df(cell, 4)) is at least 10, re-checked every gate, and its
-//   Water row is not full, one whole Water goes in (0x419961(8, 1)). No worker.
-//   Bakeries and breweries take it through their raw-material rows.
 // - **Stores**: every good's demand falls by one (economy_storage.odin).
+//
+// The original's gate also fills each well whose ground is wet, one Water a
+// gate up to 5, with no worker [V 0x419826..0x4198f1]. The engine does not:
+// by the user's rule, whoever needs water (a bakery's or brewery's carrier)
+// walks to a well whose ground is wet, works there `well_draw_seconds` and
+// leaves with one bucket (well_supplies; the To_Source phase in
+// economy_tasks.odin). docs/research/production/well_drawing.md.
 //
 // The well's placement test (the same ring test, 0x436880) is part of
 // construction_check_place (economy_construction.odin).
@@ -51,6 +54,16 @@ well_has_water :: proc(economy: ^Economy, x, y: int) -> bool {
 	return ground_ring_water(&economy.ground, x, y, config.well_rings) >= config.well_water_needed
 }
 
+// well_supplies: workplace w is a finished well whose ground is wet, so one
+// can draw `good` there whatever its stock holds.
+well_supplies :: proc(economy: ^Economy, session: ^Job_Session, w, good: int) -> bool {
+	if w < 0 || w >= len(economy.stocks) || w >= len(session.workplaces) { return false }
+	stock := &economy.stocks[w]
+	place := &session.workplaces[w]
+	if !stock.well || good not_in stock.outgoing || place.building || place.destroyed { return false }
+	return well_has_water(economy, place.x, place.y)
+}
+
 // economy_house_gate runs one 360-tick gate over every house.
 economy_house_gate :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set) {
 	config := &economy.config.trades
@@ -67,15 +80,6 @@ economy_house_gate :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 				append(&economy.events, Economy_Event{kind = .Idle_Workplace, workplace = i, player = place.player})
 				economy.counts.idle_notices += 1
 			}
-		}
-		// The well draws water by itself.
-		if house_is_well(houses, place.house) {
-			stock := &economy.stocks[i]
-			good := house_product(stock)
-			if good < 0 || stock_full(stock, good) || !well_has_water(economy, place.x, place.y) { continue }
-			added := stock_add(stock, good, min(config.well_amount, max(stock.capacity[good] - stock_units(stock, good), 0)))
-			economy.counts.well_water += added
-			economy.counts.produced[good] += added * 10
 		}
 	}
 	for &stock in economy.stocks { store_demand_decay(&stock) }

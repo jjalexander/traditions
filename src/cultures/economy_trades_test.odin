@@ -406,6 +406,25 @@ the_hunter_kills_and_brings_home_every_piece :: proc(t: ^testing.T) {
 	testing.expect_value(t, economy.counts.deliveries, 2)
 }
 
+// A full Pelt row stops the huntsman even while his Food row has room (the
+// food was taken, the pelts were not): he does not hunt on past the row.
+@(test)
+the_hunter_stops_when_his_pelt_row_is_full :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("hunter_tent", 56)
+	spawns := []Animal_Spawn{{job = 180, x = 26, y = 20, count = 1, source = 7}}
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns}))
+	economy := &f.economy
+	stock := &economy.stocks[0]
+	testing.expect(t, stock.capacity[GOOD_PELT] > 0)
+	stock.tenths[GOOD_PELT] = stock.capacity[GOOD_PELT] * 10
+	stock.tenths[GOOD_FOOD] = 0
+	run_trades(&f, 120)
+	testing.expect_value(t, economy.animals.counts.kills, 0)
+	testing.expect_value(t, stock_units(stock, GOOD_PELT), stock.capacity[GOOD_PELT])
+}
+
 @(test)
 the_hunter_gives_up_after_four_retries :: proc(t: ^testing.T) {
 	f: Trades_Fixture
@@ -516,8 +535,10 @@ a_shorn_sheep_regrows_on_one_idle_decision_in_twelve :: proc(t: ^testing.T) {
 	testing.expect_value(t, economy.animals.counts.regrown, regrown)
 }
 
+// The well fills nothing by itself (the user's rule): it holds no water, but
+// on wet ground it is a supply of water that the fetcher draws on the spot.
 @(test)
-a_well_draws_water_every_house_gate_while_the_ground_is_wet :: proc(t: ^testing.T) {
+a_well_gives_water_to_whoever_draws_it_while_the_ground_is_wet :: proc(t: ^testing.T) {
 	lines := trades_mission("fountain_tent", 0)
 	{
 		f: Trades_Fixture
@@ -525,17 +546,15 @@ a_well_draws_water_every_house_gate_while_the_ground_is_wet :: proc(t: ^testing.
 		// Every triangle MaxWater 10: every point 10, so the ring test passes.
 		testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 40, water = 10, food = 4}))
 		economy := &f.economy
+		testing.expect(t, economy.stocks[0].well)
 		testing.expect(t, well_has_water(economy, 20, 20))
 		gate := house_gate_seconds(&economy.config.trades)
-		testing.expect(t, abs(gate - 29.88) < 1e-9)
-		run_trades(&f, gate - 0.1)
-		testing.expect_value(t, stock_units(&economy.stocks[0], GOOD_WATER), 0)
-		run_trades(&f, 0.2)
-		testing.expect_value(t, stock_units(&economy.stocks[0], GOOD_WATER), 1)
-		// Up to its row's 5.
 		run_trades(&f, gate * 8)
-		testing.expect_value(t, stock_units(&economy.stocks[0], GOOD_WATER), 5)
-		testing.expect_value(t, economy.counts.well_water, 5)
+		testing.expect_value(t, stock_units(&economy.stocks[0], GOOD_WATER), 0)
+		testing.expect_value(t, economy.counts.well_water, 0)
+		// Yet it supplies water: a carrier is sent there.
+		testing.expect(t, well_supplies(economy, &f.session, 0, GOOD_WATER))
+		testing.expect_value(t, nearest_supply(economy, &f.session, 0, GOOD_WATER, -1, 10, 10), 0)
 		// The well never counts as idle.
 		testing.expect_value(t, economy.idle_gates[0], 0)
 	}
@@ -545,8 +564,8 @@ a_well_draws_water_every_house_gate_while_the_ground_is_wet :: proc(t: ^testing.
 		// Meadow wetness (6): no water.
 		testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 40, water = 6, food = 4}))
 		testing.expect(t, !well_has_water(&f.economy, 20, 20))
-		run_trades(&f, 100)
-		testing.expect_value(t, stock_units(&f.economy.stocks[0], GOOD_WATER), 0)
+		testing.expect(t, !well_supplies(&f.economy, &f.session, 0, GOOD_WATER))
+		testing.expect_value(t, nearest_supply(&f.economy, &f.session, 0, GOOD_WATER, -1, 10, 10), -1)
 	}
 }
 

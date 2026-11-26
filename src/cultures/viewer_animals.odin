@@ -345,17 +345,24 @@ smoke_hunter_and_well :: proc(viewer: ^Viewer) -> bool {
 		if place.player == LOCAL_PLAYER && entry_name_equal(place.name, RABBIT_TENT_HOUSE) { tent = i; break }
 	}
 	pelt_before := tent >= 0 ? economy.stocks[tent].tenths[GOOD_PELT] : 0
+	// The well fills nothing by itself (economy_wells.odin): it must stand on
+	// wet ground, so a carrier could draw its water.
+	well := -1
+	for &place, i in session.workplaces {
+		if place.player == LOCAL_PLAYER && i < len(economy.stocks) && economy.stocks[i].well { well = i; break }
+	}
+	well_ok := well >= 0 && well_supplies(economy, session, well, GOOD_WATER)
 	steps := 0
 	done :: proc(economy: ^Economy, tent, pelt_before: int) -> bool {
 		pelt := tent >= 0 && economy.stocks[tent].tenths[GOOD_PELT] > pelt_before
-		return economy.animals.counts.kills > 0 && pelt && economy.counts.well_water > 0
+		return economy.animals.counts.kills > 0 && pelt
 	}
 	for ; steps < 60 * 600 && !done(economy, tent, pelt_before); steps += 1 { viewer_jobs_sim_step(viewer) }
 	pelt, food := 0, 0
 	if tent >= 0 { pelt, food = economy.stocks[tent].tenths[GOOD_PELT], economy.stocks[tent].tenths[GOOD_FOOD] }
-	fmt.printfln("SMOKE GAME hunter i_003 tent=%d kills=%d cadavers_brought=%d tent Pelt=%d Food=%d tenths, wells water=%d, spawned=%d after %.1f s",
-		tent, economy.animals.counts.kills, economy.counts.gathered[GOOD_CADAVER], pelt, food, economy.counts.well_water, economy.animals.counts.spawned, f64(steps) * SIM_STEP)
-	return done(economy, tent, pelt_before)
+	fmt.printfln("SMOKE GAME hunter i_003 tent=%d kills=%d cadavers_brought=%d tent Pelt=%d Food=%d tenths, well=%d gives water=%v drawn=%d, spawned=%d after %.1f s",
+		tent, economy.animals.counts.kills, economy.counts.gathered[GOOD_CADAVER], pelt, food, well, well_ok, economy.counts.well_water, economy.animals.counts.spawned, f64(steps) * SIM_STEP)
+	return done(economy, tent, pelt_before) && well_ok
 }
 
 // smoke_hunter_tent_stock captures the local hunter tent's window and the tent

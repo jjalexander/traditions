@@ -45,6 +45,7 @@ This folder holds the research into the original Cultures (2000): how its mechan
 |---|---|
 | production/spec_production.md | Resource production: goods, workshop cycle and rates, gathering, landscape growth, storage, transport, mission stock commands, implementation plan |
 | production/animal_trades.md | Huntsman, fisherman and shepherd work loops, the animals' life cycle (wandering, no breeding), rabbit respawn at hunter tents, finite fish, wool regrowth, cadaver yields, with implementation rules |
+| production/well_drawing.md | Water is drawn at the well by whoever needs it (10 s a bucket), the user's rule in place of the original's self-filling well |
 | production/wells_growth_planting.md | Ground water and nutrition (the `oibm` layer, recomputed from terrain patterns and dug water holes), well placement and production, growth sweep and reproduction rules, sowing, the PlantTree handler (trigger not found), scout tree burning, the 30 s idle counter, with corrections to spec_production.md |
 | production/trades_data_check.md | Engine-side checks of the animal trades and wells research: the recomputed ground layer against f_010's stored `oibm` (25600/25600), and the installation facts the implementation relies on (trade jobs and houses, animal data, event frames, grain seedlings, test missions) |
 | production/merchants_and_stores.md | Merchants' trip loop, mixed-cart loading and foreign trade; warehouse required/minimum/demand, window controls, who honours them, and every per-good capacity read point |

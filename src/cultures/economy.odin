@@ -49,6 +49,9 @@ House_Stock :: struct {
 	incoming: Good_Mask,
 	outgoing: Good_Mask,
 	storage:  bool,
+	// A well (State 16): it holds no water; whoever comes for its product draws
+	// it there (economy_wells.odin).
+	well:     bool,
 	// Goods a carrier is on his way to fetch, and room one is on his way to fill.
 	promised_out: [GOOD_TYPES]int,
 	promised_in:  [GOOD_TYPES]int,
@@ -107,6 +110,7 @@ house_stock_for :: proc(houses: ^House_Set, house: int, config: ^Economy_Config 
 		stock.capacity[row.good] = max(stock.capacity[row.good], row.capacity)
 		if row.incoming { stock.incoming += {row.good} } else { stock.outgoing += {row.good} }
 	}
+	stock.well = house_is_well(houses, house)
 	return stock
 }
 

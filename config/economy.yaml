@@ -27,11 +27,13 @@ houses:
   idle_notice_gates: 40
 
 wells:
-  # A well draws `amount` Water a gate, up to its row's capacity, while the wettest point on hex
-  # rings 1..rings round it has at least `water_needed` (0..15) ground water.
+  # A well gives water while the wettest point on hex rings 1..rings round it has at least
+  # `water_needed` (0..15) ground water. It holds none: whoever comes for water works there
+  # `draw_seconds` (game seconds) and leaves with one bucket (the user's rule; the original fills
+  # the well by itself, 1 a gate up to 5).
   water_needed: 10
   rings: 3
-  amount: 1
+  draw_seconds: 10
 
 growth:
   # Every `every_ticks` the growth sweep visits width x height / cell_divisor cells.

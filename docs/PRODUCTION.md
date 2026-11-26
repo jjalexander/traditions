@@ -202,6 +202,11 @@ experience or tools [M 11.10.3.1.1].
   up (1002), carries it home (carry walk), puts it down (1003), adds rate/10
   tenths and gains experience. With his hut full and no carrier he carries
   products to the nearest store [M 11.10.4.2.3].
+- **A full row: the worker carries it himself** (the user's rule): every worker whose product row
+  is full (gatherer, huntsman, fisherman, shepherd, workshop worker) takes one good to the nearest
+  store with room, carrier or not, instead of standing idle until a carrier comes. He waits only
+  when no store has room for it. A workshop worker also fetches a missing input himself when nobody
+  is bringing one (nothing promised to the house), carrier or not. He runs no other errands.
 - **Known enemies** (the user's rule, not the original's): gatherers, huntsmen, fishermen,
   shepherds and the farmer's sowing pass over any target within 12 cells of a hostile soldier or
   15 cells of a hostile house that the player knows of (`economy_near_enemy`; the spots are written
@@ -293,9 +298,13 @@ Research: wells_growth_planting.md §3 and §7.
   counts one more gate (a store, barracks, school, well or dwelling never
   counts; a worker resets it) and raises
   the idle notice 0x16 once, at 40 (20 minutes) [V; the notice's wording is
-  ours, A]; each well (`State 16`) whose wettest point on rings 1..3 round it
-  has water >= 10 adds 1 Water, up to its row's 5; then every store's demand
-  falls (Storage, above) [V].
+  ours, A]; then every store's demand falls (Storage, above) [V].
+- **Wells** (the user's rule, in place of the original's): the original's gate
+  fills each well on wet ground with 1 Water, up to 5 [V]. The engine fills
+  nothing. A well (`State 16`) whose wettest point on rings 1..3 has water
+  >= 10 is a supply of Water to anyone. A bakery's or brewery's carrier walks
+  there, works `wells.draw_seconds` (10 s [A]) at its door and carries one
+  bucket away. Research: [well_drawing.md](research/production/well_drawing.md).
 
 ## Growth and spreading (resources.odin)
 
