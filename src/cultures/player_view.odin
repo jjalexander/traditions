@@ -512,6 +512,18 @@ player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: 
 	}
 }
 
+// player_view_field_ground: the ground at (x, y) suits the farmer's grain
+// (the green land the map shows; ground_fits for a grain seedling).
+player_view_field_ground :: proc(view: ^Player_View, x, y: int) -> bool {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world || economy.landscape == nil || !walk_grid_inside(&economy.grid, x, y) { return false }
+	for seed in economy.grain_seeds {
+		if int(seed) < 0 || int(seed) >= len(economy.landscape.elements) { continue }
+		if ground_fits(&economy.ground, &economy.landscape.elements[seed], x, y) { return true }
+	}
+	return false
+}
+
 // player_view_door is the door cell of one of his houses; false without one.
 player_view_door :: proc(view: ^Player_View, workplace: int) -> (x, y: int, ok: bool) {
 	economy := view.place_world.economy

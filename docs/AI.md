@@ -1181,11 +1181,21 @@ path, school, barracks, defence and births.
   - The distances are flooded again every 15 s.
 - **By the resource.** Fishers and hunters need fish or game within their search range, as before.
   A house that gathers from the land (trees, stone, clay, ore, gold, berries) needs 3 placements of
-  its good within 10 cells of the site. When no such site lies in the near rings, it takes a plain
-  near site, and so does a farm, since the farmer sows.
-- **Measured and left out: the wider rings for gatherers.** Searching 21-40 cells out for the
-  resource put houses and men in the neighbours' reach. Player 0 lost 33-63 settlers to attacks on
-  every seed (totals 2374-3299).
+  its good within 10 cells of the site. When no such site lies in the near rings, it searches the
+  wider rings (21-40 cells), and failing that only a farm takes a plain near site, since the farmer
+  sows. Any other gatherer is not built without its resource (a fruit farm went up with no berry
+  bush near [O: the user]); the row waits site-retry seconds.
+- **Off the enemy.** Every site keeps 15 cells off hostile houses and soldiers
+  (`SCRIPT_SITE_KEEP`); a gatherer, whose men walk out, keeps 40 (`SCRIPT_HOSTILE_KEEP` plus
+  `SCRIPT_GATHER_ROAM`). This is what lets gatherers use the wider rings again: searching them
+  without the keep put houses and men in the neighbours' reach, and player 0 lost 33-63 settlers to
+  attacks on every seed (totals 2374-3299).
+- **Off the farms' green land, if possible.** A house other than a farm avoids the green land (the
+  ground a grain seedling fits) within 10 cells of his farms and farm sites (`SCRIPT_FIELD_RANGE`,
+  `ai_on_field`): the user saw a house built on a farm's field [O: the user]. It is a preference: when
+  no near site is off the field, a near site on it beats a far one. As a hard rule it stopped player
+  1, whose base is ringed by green land, at about 35 people on three of four seeds (score 232-527
+  against about 1250).
 
 Bone Valley, 180 minutes, totals with the placement rules (near rings, walking distance):
 
@@ -1200,6 +1210,19 @@ Bone Valley, 180 minutes, totals with the placement rules (near rings, walking d
 On seed 6, player 0 lost 41 settlers to an attack in the last 20 minutes. The script's defence is
 still the weak spot: it arms no soldiers at the barracks. The Mayans (player 2) gained the most,
 501-661 against 410-493.
+
+With the enemy keep, the berry rule and the green land (the builds also have the wells drawn by
+hand; the last two have the huntsman's pelt row too):
+
+| Seed | Green land as a ban | No green land rule | Green land preferred |
+|---|---|---|---|
+| 1 | 3554 | 2300 | 2998 |
+| 2 | 4337 | 2713 | 4414 |
+| 4 | 2498 | 3091 | 2784 |
+| 6 | 4041 | 4308 | 4408 |
+| mean | 3607 | 3103 | 3651 |
+
+The swings are mostly player 0, killed by soldiers on seeds 1 and 4 (score about -800).
 
 ### Important workers marry and live near their work
 
