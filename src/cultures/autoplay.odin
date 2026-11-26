@@ -60,7 +60,10 @@ computer_player_make :: proc(name: string, player: int, seed: u32) -> (Computer_
 	case "brain2": return computer_player_brain2(player, seed), true
 	case "brain3": return computer_player_brain3(player, seed), true
 	case "brain4": return computer_player_brain4(player, seed), true
+	case "script": return computer_player_script(player, seed)
 	}
+	// script:PATH plays another script file.
+	if strings.has_prefix(name, "script:") { return computer_player_script(player, seed, name[len("script:"):]) }
 	// brain4-s4 is brain v4 without S4 (docs/AI.md).
 	if strings.has_prefix(name, "brain4-") {
 		off: bit_set[Brain4_Rule]
@@ -410,6 +413,28 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 	if ai.name == "brain1" { brain1_memory = (^Brain1_Memory)(ai.memory) }
 	brain2_memory: ^Brain2_Memory
 	if ai.name == "brain2" { brain2_memory = (^Brain2_Memory)(ai.memory) }
+	if ai.name == "script" && ai.memory != nil {
+		sa := (^Script_Ai)(ai.memory)
+		acted := strings.builder_make(context.temp_allocator)
+		for kind in Script_Action_Kind {
+			if sa.acted[kind] > 0 { fmt.sbprintf(&acted, " %v=%d", kind, sa.acted[kind]) }
+		}
+		women := strings.builder_make(context.temp_allocator)
+		for &s in view.settlers {
+			if !s.adult || !s.female { continue }
+			pantry := -1
+			if home := ai_house(view, s.home); home != nil { pantry = stock_units(&home.stock, GOOD_FOOD) }
+			fmt.sbprintf(&women, " %d(home=%d partner=%v fertile=%v birth=%d pantry=%d seeks=%v)", s.settler, s.home, s.has_partner, s.fertile, s.birth_order, pantry, s.seeks_spouse)
+			if husband := ai_settler(view, s.partner); s.has_partner && husband != nil {
+				fmt.sbprintf(&women, "[husband %d job=%d work=%d slot=%v errand=%v inside=%v in=%d home=%d]", husband.settler, husband.job, husband.workplace, husband.slot, husband.errand, husband.inside, husband.in_house, husband.home)
+			}
+		}
+		fmt.printfln("AUTOPLAY end women %d:%s", view.player, strings.to_string(women))
+		sites := strings.builder_make(context.temp_allocator)
+		for &s in view.sites { fmt.sbprintf(&sites, " %s(%d,%d builders=%d needed=%v delivered=%v)", s.name, s.x, s.y, s.builders, s.needed, s.delivered) }
+		fmt.printfln("AUTOPLAY end sites %d:%s", view.player, strings.to_string(sites))
+		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d recruits=%d kitted=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.recruits, sa.kitted, ai_food_workers(sa, view), strings.to_string(acted))
+	}
 	brain3_memory: ^Brain3_Memory
 	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }
 	if ai.name == "brain4" && ai.memory != nil {

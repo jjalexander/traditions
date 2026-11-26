@@ -1,0 +1,256 @@
+; The default computer player script (docs/AI.md, "Scripted computer players").
+;
+; Every game second each rule whose facts all hold carries out its actions,
+; top to bottom. Actions say what; the engine side (computer_script_ai.odin)
+; does how: it finds the site, picks the man, and keeps staffing, builders,
+; homes, soldiers' meals and sleep, beer and bonus points going without rules.
+; A computer player sees only what the human sees and gives only the orders
+; the human can give.
+;
+; One site is placed per turn at most (sn sites-per-turn), so of the build
+; rules below the first that finds a site wins the pass.
+;
+; Measured and left out (docs/AI.md):
+; - food tents in the wider rings (21-40 cells): more men killed, then starving;
+; - detaching food workers and hoping another rule re-hires them: the men churned;
+; - one worker per food tent: worse at 180 minutes;
+; - hunters and fishers in the bread chain's houses: growth stalled at 28.
+
+(defconst build-timer 1)
+(defconst staff-timer 2)
+(defconst defend-timer 3)
+(defconst family-timer 4)
+(defconst feed-timer 5)
+(defconst settle-timer 6)
+(defconst bread-goal 1)
+(defconst population-limit 80)
+
+; ------------------------------------------------------------------ start
+
+(defrule
+	(true)
+=>
+	(enable-timer build-timer 10)
+	(enable-timer settle-timer 3)
+	(enable-timer staff-timer 1)
+	(enable-timer defend-timer 10)
+	(enable-timer family-timer 7)
+	(enable-timer feed-timer 30)
+	(disable-self))
+
+; ------------------------------------------------------------------ families
+; Marriage and births once a minute. A birth needs the food to be healthy
+; (stock 1 a head, average food bar 35 %) and the staffed food houses to feed
+; everyone, the births already ordered and the newborn.
+
+(defrule
+	(timer-triggered family-timer)
+=>
+	(seek-spouses))
+
+(defrule
+	(timer-triggered family-timer)
+	(food-healthy)
+	(birth-capacity)
+	(population < population-limit)
+=>
+	(give-births))
+
+(defrule
+	(timer-triggered family-timer)
+=>
+	(enable-timer family-timer 60))
+
+; ------------------------------------------------------------------ work
+; Every 5 seconds. Fill-places runs only for a tribe with unlock lines on its
+; technology chart and not while a food house waits for staff.
+
+(defrule
+	(timer-triggered staff-timer)
+=>
+	(staff-empty-food)
+	(pioneer)
+	(release-dead-ground)
+	(quarry))
+
+(defrule
+	(timer-triggered staff-timer)
+	(unlock-lines > 0)
+=>
+	(release-for-food))
+
+(defrule
+	(timer-triggered staff-timer)
+	(unlock-lines > 0)
+	(not (food-staffing-open))
+=>
+	(fill-places))
+
+(defrule
+	(timer-triggered staff-timer)
+=>
+	(enroll-certificate)
+	(arm-recruits))
+
+(defrule
+	(timer-triggered staff-timer)
+=>
+	(enable-timer staff-timer 5))
+
+; Food first: while food is short, one man every 30 s goes into a food house
+; with game or fish left (a free man, else one from a workshop whose goods
+; pile up in the store).
+(defrule
+	(timer-triggered feed-timer)
+	(food-short)
+=>
+	(feed)
+	(enable-timer feed-timer 30))
+
+(defrule
+	(timer-triggered defend-timer)
+=>
+	(defend)
+	(enable-timer defend-timer 10))
+
+; ------------------------------------------------------------------ settling
+; Every 15 seconds, between the build passes: food, homes for homeless women
+; when the staffed food houses feed everyone, a school for a trade nobody can
+; take from his list, and a barracks once there is a kit to put in it.
+
+(defrule
+	(timer-triggered settle-timer)
+	(food-wanted)
+=>
+	(build-food))
+
+(defrule
+	(timer-triggered settle-timer)
+	(homeless-left)
+	(food-covers-population)
+=>
+	(build-dwelling))
+
+(defrule
+	(timer-triggered settle-timer)
+	(school-count == 0)
+	(school-needed)
+=>
+	(build-school))
+
+(defrule
+	(timer-triggered settle-timer)
+	(makes-kit)
+	(barracks-count == 0)
+=>
+	(build-barracks))
+
+(defrule
+	(timer-triggered settle-timer)
+=>
+	(enable-timer settle-timer 15))
+
+; ------------------------------------------------------------------ building
+; Every 15 seconds.
+
+(defrule
+	(timer-triggered build-timer)
+	(makes-kit)
+	(barracks-count == 0)
+=>
+	(build-barracks))
+
+(defrule
+	(timer-triggered build-timer)
+	(food-wanted)
+=>
+	(build-food))
+
+; The bread chain: grain regrows, game and fish do not come back fast enough
+; for a large tribe. It starts at 40 settlers, when a food house's ground is
+; dead, or when no food tent fits where game or fish are seen.
+(defrule
+	(timer-triggered build-timer)
+	(or (bread-wanted)
+	    (and (food-wanted) (food-search-failed)))
+=>
+	(set-goal bread-goal 1))
+
+(defrule
+	(timer-triggered build-timer)
+	(goal bread-goal == 1)
+	(house-count farmer_tent == 0)
+=>
+	(build farmer_tent))
+
+(defrule
+	(timer-triggered build-timer)
+	(goal bread-goal == 1)
+	(house-count farmer_tent > 0)
+	(house-count miller_house == 0)
+=>
+	(build miller_house))
+
+(defrule
+	(timer-triggered build-timer)
+	(goal bread-goal == 1)
+	(house-count miller_house > 0)
+	(house-count fountain_tent == 0)
+=>
+	(build fountain_tent))
+
+(defrule
+	(timer-triggered build-timer)
+	(goal bread-goal == 1)
+	(house-count fountain_tent > 0)
+	(house-count baker_house == 0)
+=>
+	(build baker_house))
+
+(defrule
+	(timer-triggered build-timer)
+	(not (food-wanted))
+	(food-stock-low)
+=>
+	(build-food))
+
+(defrule
+	(timer-triggered build-timer)
+	(not (food-wanted))
+	(school-count == 0)
+	(certificate-wanted)
+=>
+	(build-school))
+
+; The unlock path, the human's reading of the technology chart toward tools,
+; shoes, the spearman's kit (no iron needed), bread, iron, beer and arms. Each
+; house is built when the window offers it and a man can work it; when the
+; window does not offer it yet, a workshop of the master trade that opens it.
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path joiner_tent))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path shoemaker_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path coatcutter_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path weaponsmithery_spears_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path miller_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path baker_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path miner_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path iron_smelter_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path toolsmith_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path brewery_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path weapon_smithery_armory))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path weaponsmithery_swords_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path weaponsmithery_bows_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path potter_house))
+(defrule (timer-triggered build-timer) (not (food-wanted)) => (build-path shepherd_house))
+
+; Work for idle men: three or more free men with no open place.
+(defrule
+	(timer-triggered build-timer)
+	(not (food-wanted))
+	(idle-without-place >= 3)
+=>
+	(build-workshop))
+
+(defrule
+	(timer-triggered build-timer)
+=>
+	(enable-timer build-timer 15))

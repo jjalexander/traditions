@@ -166,6 +166,8 @@ Player_View :: struct {
 	foreign_houses: [dynamic]Player_Foreign_House,
 	// The tribe's mastered trades (what his school can teach).
 	mastered:       Job_Set,
+	// His tribe (tribes.cif id; the lobby and the house window name it).
+	tribe:          int,
 	// Game seconds since the mission started.
 	seconds:        f64,
 	eliminated:     bool,
@@ -284,7 +286,10 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 	book := &session.book
 	// The trade tree depends on the book alone; made once per build.
 	clear(&view.trade_tree)
-	if player >= 0 && player < MAX_JOB_PLAYERS { view.mastered = session.tribes[player].mastered }
+	if player >= 0 && player < MAX_JOB_PLAYERS {
+		view.mastered = session.tribes[player].mastered
+		view.tribe = session.tribes[player].tribe
+	}
 	config := needs_default_config()
 	needs_config := economy != nil ? &economy.needs.config : &config
 	hostile :: proc(combat: ^Combat_State, rules: ^Combat_Rules, a, b: int) -> bool {

@@ -1,0 +1,155 @@
+package cultures
+
+import "core:strings"
+import "core:testing"
+
+// The rule language (computer_script.odin) and its engine side
+// (computer_script_ai.odin) on hand-built views.
+
+@(test)
+script_parse_reads_rules_consts_and_path :: proc(t: ^testing.T) {
+	text := `
+; a comment
+(defconst t 3)
+(defrule
+	(timer-triggered t)
+	(not (food-wanted))
+	(house-count joiner_tent < 2)
+=>
+	(build-path joiner_tent)
+	(enable-timer t 15))
+(defrule (sn builders == 2) (goods spear >= 1) => (set-sn builders 3) (disable-self))
+`
+	script, err, _ := script_parse(text)
+	defer destroy_script(&script)
+	testing.expect_value(t, err, "")
+	testing.expect_value(t, len(script.rules), 2)
+	if len(script.rules) == 2 {
+		r := script.rules[0]
+		testing.expect_value(t, r.line, 4)
+		testing.expect_value(t, len(r.facts), 3)
+		testing.expect(t, r.facts[0].kind == .Timer_Triggered && r.facts[0].index == 3)
+		testing.expect(t, r.facts[1].kind == .Not && len(r.facts[1].children) == 1)
+		testing.expect(t, r.facts[2].kind == .House_Count && r.facts[2].arg == "joiner_tent" && r.facts[2].op == .Lt && r.facts[2].value == 2)
+		testing.expect(t, r.actions[1].kind == .Enable_Timer && r.actions[1].index == 3 && r.actions[1].value == 15)
+		testing.expect(t, script.rules[1].facts[0].index == int(Script_Sn.Builders))
+	}
+	testing.expect_value(t, len(script.path), 1)
+}
+
+@(test)
+script_parse_rejects_with_the_line :: proc(t: ^testing.T) {
+	Case :: struct { text: string, line: int, says: string }
+	cases := [?]Case{
+		{"(defrule (true) => (no-such-action))", 1, "unknown action"},
+		{"\n(defrule (no-such-fact) => (feed))", 2, "unknown fact"},
+		{"(defrule (true) (feed))", 1, "=>"},
+		{"(defrule (population <> 3) => (feed))", 1, "comparison"},
+		{"(defrule (population < lots) => (feed))", 1, "unknown value"},
+		{"(defrule (goods gold-bars > 1) => (feed))", 1, "unknown good"},
+		{"(defrule (true) => (set-sn nonsense 1))", 1, "strategic number"},
+		{"(defrule (goal 40 == 1) => (feed))", 1, "goal 40"},
+		{"(defrule (true) =>\n (feed)", 1, "never closed"},
+		{"(defrule (true) => (feed)))", 1, "unbalanced"},
+		{"(defrule => (feed))", 1, "at least one fact"},
+	}
+	for c in cases {
+		script, err, line := script_parse(c.text)
+		testing.expectf(t, strings.contains(err, c.says), "%q: error %q, wanted %q", c.text, err, c.says)
+		testing.expectf(t, line == c.line, "%q: line %d, wanted %d", c.text, line, c.line)
+		testing.expect_value(t, len(script.rules), 0)
+		delete(err)
+	}
+}
+
+@(test)
+script_built_in_script_loads :: proc(t: ^testing.T) {
+	script, err, line := script_parse(SCRIPT_BUILT_IN)
+	defer destroy_script(&script)
+	testing.expectf(t, err == "", "default.per:%d: %s", line, err)
+	testing.expect(t, len(script.rules) > 20)
+	testing.expect_value(t, script.path[0], "joiner_tent")
+}
+
+@(test)
+script_rules_fire_in_order_with_goals_timers_and_disable_self :: proc(t: ^testing.T) {
+	text := `
+(defrule (true) => (enable-timer 1 10) (add-goal 1 1) (disable-self))
+(defrule (timer-triggered 1) => (add-goal 2 1) (enable-timer 1 10))
+(defrule (goal 1 == 1) (or (goal 2 >= 2) (tribe mayans)) => (set-goal 3 7) (set-sn max-sites 4))
+`
+	script, err, _ := script_parse(text)
+	testing.expect_value(t, err, "")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	for second in 0 ..= 25 {
+		view.seconds = f64(second)
+		_ = script_think(a, &view)
+	}
+	// The first rule ran once; the timer fired at 10 and 20.
+	testing.expect_value(t, a.goals[0], 1)
+	testing.expect_value(t, a.goals[1], 2)
+	testing.expect(t, a.disabled[0])
+	testing.expect_value(t, a.goals[2], 7)
+	testing.expect_value(t, a.sn[.Max_Sites], 4)
+	// Every other strategic number keeps its default.
+	testing.expect_value(t, a.sn[.Builders], SCRIPT_SN_DEFAULTS[.Builders])
+}
+
+@(test)
+script_feed_moves_a_surplus_worker_in_one_turn :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (food-short) => (feed))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	hunter := Player_House_View{workplace = 0, house = 1, name = "hunter_tent", kind = .Workshop, places = 3, workers = 1}
+	job_set_insert(&hunter.jobs, 56)
+	hunter.stock.outgoing = {GOOD_FOOD}
+	tannery := Player_House_View{workplace = 1, house = 2, name = "coatcutter_house", kind = .Workshop, places = 3, workers = 1, x = 5}
+	job_set_insert(&tannery.jobs, 50)
+	tannery.stock.outgoing = {GOOD_PELT}
+	append(&view.houses, hunter, tannery)
+	for i in 0 ..< 20 { append(&view.settlers, Player_Settler_View{settler = 100 + i, workplace = -1}) }
+	worker := Player_Settler_View{settler = 1, job = 50, workplace = 1, slot = .Worker, takes_workplace = true, takes_trade = true, home = -1, partner = -1, in_house = -1, adult = true}
+	job_set_insert(&worker.trades, 50)
+	job_set_insert(&worker.trades, 56)
+	append(&view.settlers, worker)
+	// No surplus of pelt: he stays.
+	view.seconds = 100
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	orders := script_think(a, &view)
+	testing.expect_value(t, len(orders), 0)
+	// With the surplus he changes trade and is assigned in the same turn.
+	view.goods[GOOD_PELT] = SCRIPT_SN_DEFAULTS[.Surplus]
+	view.seconds = 101
+	orders = script_think(a, &view)
+	testing.expect_value(t, len(orders), 2)
+	if len(orders) == 2 {
+		c, ok := orders[0].(Command_Change_Trade)
+		testing.expect(t, ok && c.settler == 1 && c.job == 56)
+		w, ok2 := orders[1].(Command_Assign_Workplace)
+		testing.expect(t, ok2 && w.settler == 1 && w.workplace == 0)
+	}
+	testing.expect_value(t, a.acted[.Feed], 1)
+}
+
+@(test)
+script_named_settler_has_one_owner_per_turn :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (feed))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	append(&a.orders, Command_Eat{settler = 4})
+	append(&a.pending, Script_Pending{settler = 5, workplace = 0})
+	append(&a.resting, Script_Rest{settler = 6, until = 10})
+	testing.expect(t, ai_named(a, 4))
+	testing.expect(t, ai_named(a, 5))
+	testing.expect(t, ai_named(a, 6))
+	testing.expect(t, !ai_named(a, 7))
+	testing.expect_value(t, ai_command_settler(Command_Place_Site{house = 1}), -1)
+}
