@@ -83,6 +83,11 @@ SCRIPT_DETOUR_FACTOR :: 2
 SCRIPT_DETOUR_SLACK :: 4
 SCRIPT_DOOR_OFFSET :: 3
 SCRIPT_BUILDER_ROW :: 55
+// The carrier's trainee and master jobs and their job level (jobdescription:
+// level 6 is the carriers').
+SCRIPT_CARRIER_ROW :: 60
+SCRIPT_CARRIER_MASTER :: 17
+SCRIPT_CARRIER_LEVEL :: 6
 
 Script_Pending_Kind :: enum u8 { Trade, School }
 
@@ -128,6 +133,9 @@ Script_Ai :: struct {
 	ground:   [dynamic]Script_Ground,
 	kits:     [dynamic]Script_Kit,
 	reserved: [dynamic]int,
+	// The builder crew: up to `builders` men kept for building, who carry at a
+	// store while nothing is being built (ai_builders).
+	crew:     [dynamic]int,
 	disabled: [dynamic]bool,
 	goals:    [SCRIPT_GOALS]int,
 	timers:   [SCRIPT_TIMERS]Script_Timer,
@@ -183,6 +191,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.ground)
 	delete(a.kits)
 	delete(a.reserved)
+	delete(a.crew)
 	delete(a.disabled)
 	delete(a.walk)
 	delete(a.walk_queue)
@@ -520,10 +529,13 @@ ai_staff_house :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View)
 ai_reserve_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	clear(&a.reserved)
 	if len(view.menu) == 0 { return }
+	// The crew first, carrying or building: no other rule takes them.
+	ai_crew_prune(a, view)
+	for c in a.crew { append(&a.reserved, c) }
 	for pass in 0 ..< 2 {
 		for &s in view.settlers {
 			if len(a.reserved) >= a.sn[.Builders] { return }
-			if !ai_is_builder(&s) { continue }
+			if !ai_is_builder(&s) || ai_reserved(a, s.settler) { continue }
 			at_site := s.workplace >= 0 && s.slot == .Builder
 			idle := s.workplace < 0
 			if (pass == 0 && at_site) || (pass == 1 && idle) { append(&a.reserved, s.settler) }
@@ -531,10 +543,77 @@ ai_reserve_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
+// ai_is_carrier: a carrier's trade (job level 6, trainee or master).
+ai_is_carrier :: proc(s: ^Player_Settler_View) -> bool {
+	return s.level == SCRIPT_CARRIER_LEVEL
+}
+
+// ai_crew_prune drops crew members who died, are gone, became soldiers or
+// took a trade other than builder or carrier, and keeps the crew within
+// `builders`.
+@(private = "file")
+ai_crew_prune :: proc(a: ^Script_Ai, view: ^Player_View) {
+	for i := len(a.crew) - 1; i >= 0; i -= 1 {
+		s := ai_settler(view, a.crew[i])
+		if s == nil || s.class == .Soldier || !(ai_is_builder(s) || ai_is_carrier(s)) || i >= a.sn[.Builders] {
+			ordered_remove(&a.crew, i)
+		}
+	}
+}
+
+@(private = "file")
+ai_in_crew :: proc(a: ^Script_Ai, settler: int) -> bool {
+	for c in a.crew { if c == settler { return true } }
+	return false
+}
+
+// ai_trade_job: the master's job when his Change Trade list offers it, else
+// the trainee's; -1 when it offers neither.
+@(private = "file")
+ai_trade_job :: proc(s: ^Player_Settler_View, trainee, master: int) -> int {
+	if job_set_has(s.trades, master) { return master }
+	if job_set_has(s.trades, trainee) { return trainee }
+	return -1
+}
+
+// ai_builders keeps the builder crew, the user's way of playing the original:
+// a few men reserved for building carry at a store while nothing is being
+// built, and go back to building when a site stands [O: the user].
 @(private = "file")
 ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
-	if len(view.sites) == 0 { return }
-	builders := 0
+	// Builders join the crew up to its size.
+	for &s in view.settlers {
+		if len(a.crew) >= a.sn[.Builders] { break }
+		if ai_is_builder(&s) && !ai_in_crew(a, s.settler) { append(&a.crew, s.settler) }
+	}
+	if len(view.sites) == 0 {
+		// Nothing to build: an idle crew builder carries at a store with room.
+		for c in a.crew {
+			s := ai_settler(view, c)
+			if s == nil || !ai_is_builder(s) || s.workplace >= 0 || ai_named(a, c) { continue }
+			job := ai_trade_job(s, SCRIPT_CARRIER_ROW, SCRIPT_CARRIER_MASTER)
+			if job < 0 { continue }
+			for &h in view.houses {
+				if h.kind != .Storage || !job_set_has(h.jobs, job) || h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+				append(&a.orders, Command_Change_Trade{settler = c, job = job})
+				append(&a.orders, Command_Assign_Workplace{settler = c, workplace = h.workplace})
+				break
+			}
+		}
+		return
+	}
+	// A site stands: the crew's carriers go back to building (changing trade
+	// releases their place).
+	back := 0
+	for c in a.crew {
+		s := ai_settler(view, c)
+		if s == nil || !ai_is_carrier(s) || ai_named(a, c) { continue }
+		if job := ai_trade_job(s, SCRIPT_BUILDER_ROW, JOB_BUILDER_MASTER); job >= 0 {
+			append(&a.orders, Command_Change_Trade{settler = c, job = job})
+			back += 1
+		}
+	}
+	builders := back
 	for &s in view.settlers { if ai_is_builder(&s) { builders += 1 } }
 	if builders < a.sn[.Builders] {
 		made := false

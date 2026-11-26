@@ -212,6 +212,44 @@ script_takes_a_builder_from_the_least_important_work :: proc(t: ^testing.T) {
 }
 
 @(test)
+script_builder_crew_carries_at_the_store_between_sites :: proc(t: ^testing.T) {
+	// No site: the idle builder becomes the store's carrier. A site: he goes
+	// back to building.
+	script, _, _ := script_parse("(defrule (true) => (court-workers))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view: Player_View
+	defer destroy_player_view(&view)
+	store := Player_House_View{workplace = 4, kind = .Storage, places = 3}
+	job_set_insert(&store.jobs, SCRIPT_CARRIER_ROW)
+	append(&view.houses, store)
+	man := Player_Settler_View{settler = 7, job = JOB_BUILDER_TRAINEE, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true}
+	job_set_insert(&man.trades, SCRIPT_CARRIER_ROW)
+	job_set_insert(&man.trades, SCRIPT_BUILDER_ROW)
+	append(&view.settlers, man)
+	orders := script_think(a, &view)
+	testing.expect_value(t, len(orders), 2)
+	if len(orders) == 2 {
+		c, ok := orders[0].(Command_Change_Trade)
+		testing.expect(t, ok && c.settler == 7 && c.job == SCRIPT_CARRIER_ROW)
+		w, assigned := orders[1].(Command_Assign_Workplace)
+		testing.expect(t, assigned && w.settler == 7 && w.workplace == 4)
+	}
+	testing.expect_value(t, len(a.crew), 1)
+	view.settlers[0].job, view.settlers[0].level, view.settlers[0].workplace, view.settlers[0].slot = SCRIPT_CARRIER_ROW, SCRIPT_CARRIER_LEVEL, 4, .Worker
+	view.houses[0].workers = 1
+	append(&view.sites, Player_Site_View{workplace = 5})
+	orders = script_think(a, &view)
+	back := false
+	for order in orders {
+		if c, ok := order.(Command_Change_Trade); ok && c.settler == 7 && c.job == SCRIPT_BUILDER_ROW { back = true }
+	}
+	testing.expect(t, back)
+}
+
+@(test)
 script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (house-workers))")
 	ai := computer_player_from_script(0, 1, script)

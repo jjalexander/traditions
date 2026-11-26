@@ -1169,7 +1169,12 @@ soldiers' meals and sleep, beer, bonus points, merchant posts. It also gives eac
 turn. The rules port brains v0-v4: food first, two build passes, the bread chain, the technology
 path, school, barracks, defence and births.
 
-**Builders.** While a site stands and fewer than `builders` (sn, 2) men are builders, a free man
+**Builders.** The script keeps a builder crew of up to `builders` (sn, 2) men, as the user played
+the original: a few men reserved for building carry at a store while nothing is being built [O: the
+user]. With no site, an idle crew builder changes trade to carrier (the master's job when he holds
+it) and takes a free place at a store; when a site stands, the crew's carriers change back to
+builder (which releases their place) and go to the site with fewest builders. No other rule takes
+a crew member. While a site stands and fewer than `builders` men are builders, a free man
 with the builder row changes trade. When he has no builder at all and no man is free, the man
 whose work counts least (lowest worker rank, then the house with most workers) changes trade
 instead. On Heirs of Vinland (`f_005`) the Mayans start without a builder, and staffing places all
