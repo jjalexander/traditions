@@ -34,6 +34,7 @@ This folder holds the research into the original Cultures (2000): how its mechan
 | needs/left_out_mechanics.md | Second pass on the 13 needs mechanics the first pass left out, with one probe run; wins over the fork files |
 | needs/fork_a.md | Full static trace: death, player elimination, births, families and marriage |
 | needs/fork_b.md | Full static trace: soldiers' rest, Eat/Sleep orders, equipment shopping, barracks beer, roads |
+| needs/spouse_freeze.md | How long the man a Look for spouse targets stands still (unit untraced); a 4.15 s freeze makes marriages rare in autoplay |
 | needs/birth_order_husband.md | The birth order is also the husband's next order at once (user observation; the ring handler's part untraced) |
 
 ## production/
