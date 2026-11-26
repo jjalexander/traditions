@@ -1506,9 +1506,6 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	game_presentation := start_mode == .GUI && !gui_focus.all_screens
 	window_width: i32 = game_presentation ? GAME_VIEW_WIDTH : 1280
 	window_height: i32 = game_presentation ? GAME_VIEW_HEIGHT : 900
-	// raylib reports every texture load at INFO: thousands of lines a game.
-	// Only its warnings and errors reach the terminal.
-	rl.SetTraceLogLevel(.WARNING)
 	rl.InitWindow(window_width, window_height, "Traditions - Cultures (2000)")
 	defer rl.CloseWindow()
 	// Open centred on the second monitor: the window manager's default placement can land it
