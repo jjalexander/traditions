@@ -11,7 +11,8 @@ import rl "vendor:raylib"
 // - Art: the landscape elements sign01-03, FirstBob 1-3 of house_signs_packed.
 //   The exe looks up sign01-05 at startup (0x4011c5) but reads only the first
 //   three (0x4147b9). The elements' own remap (sign_Player01) is replaced by
-//   sign_playerNN for the worker's player colour NN (0x406011, 0x42a3a5).
+//   sign_playerNN for the worker's player colour NN (0x406011, 0x42a3a5),
+//   drawn through that table's palette words as the 16-bit drawer does.
 // - Shield (0x414787): round for a carrier (MasterJob 17 or 60), octagonal for
 //   a soldier (MasterType 128, tested last), a heart on a plank for the rest.
 // - Who: settlers in a worker or carrier place (slot flags 0x08 and 0x40,
@@ -109,6 +110,11 @@ rebuild_house_signs :: proc(view: ^Map_View, session: ^Job_Session) {
 	})
 }
 
+// house_sign_remap names a player colour's sign table (0x42b74f).
+house_sign_remap :: proc(colour: int) -> string {
+	return fmt.tprintf("sign_player%02d", colour)
+}
+
 // house_sign_texture is a sign's sprite in one player colour.
 house_sign_texture :: proc(view: ^Map_View, assets: ^Render_Assets, frame, colour: int) -> (int, bool) {
 	if frame < 1 || frame > len(view.sign_elements) { return 0, false }
@@ -129,8 +135,13 @@ house_sign_texture :: proc(view: ^Map_View, assets: ^Render_Assets, frame, colou
 	if decode_error != .None || !found { return absent(view, cache_key) }
 	sprite, sprite_ok := bmd_bob(&assets.animation_libraries[library_index].library, element.first_bob)
 	if !sprite_ok { return absent(view, cache_key) }
-	remap := fmt.tprintf("sign_player%02d", colour)
-	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, remap, false, context.temp_allocator)
+	// In a 16-bit display the original draws a Mode 29 element through its
+	// remap table's palette words, not its 8-bit remap (0x4060ac -> 0x487e70
+	// with [entry+4]). The two differ for colour 5: the words are violet, the
+	// remap's nearest system-palette entries brown.
+	colours, colours_ok := remap_table_rgb(&assets.remaps, house_sign_remap(colour))
+	if !colours_ok { return absent(view, cache_key) }
+	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, "", false, context.temp_allocator, &colours)
 	if !pixels_ok { return absent(view, cache_key) }
 	defer delete(pixels, context.temp_allocator)
 	entry := Map_Texture{
