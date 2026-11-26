@@ -105,6 +105,26 @@ house_people_fill_places_before_visitors_up_to_fifty :: proc(t: ^testing.T) {
 }
 
 @(test)
+house_people_list_a_dwellings_residents :: proc(t: ^testing.T) {
+	// The residents of dwelling 4 come after its places and before its
+	// visitors, wherever they work; the dead and other homes are left out.
+	settlers := []Job_Settler{
+		{workplace = 4, slot = .Visitor},
+		{workplace = 7, slot = .Worker, home = 4, has_home = true},
+		{workplace = -1, home = 4, has_home = true},
+		{workplace = -1, home = 4, has_home = true, dead = true},
+		{workplace = -1, home = 5, has_home = true},
+		{workplace = 4, slot = .Worker, place = 0},
+	}
+	list := make([dynamic]int)
+	defer delete(list)
+	house_people(settlers, 4, &list)
+	testing.expect_value(t, len(list), 4)
+	order := [4]int{5, 1, 2, 0}
+	for settler, i in order { testing.expect_value(t, list[i], settler) }
+}
+
+@(test)
 school_pupil_falls_back_to_the_first :: proc(t: ^testing.T) {
 	pupils := []int{12, 7, 30}
 	testing.expect_value(t, house_school_pupil_slot(pupils, 7, true), 1)

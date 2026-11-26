@@ -404,6 +404,12 @@ house_people :: proc(settlers: []Job_Settler, workplace: int, list: ^[dynamic]in
 			list[j], list[j - 1] = list[j - 1], list[j]
 		}
 	}
+	// A dwelling's residents follow its places, wherever they are (the user's
+	// rule: selecting a house shows who lives there).
+	for &settler, i in settlers {
+		if len(list) >= HOUSE_PEOPLE_MAX { break }
+		if settler.has_home && settler.home == workplace && settler.workplace != workplace && !settler.dead { append(list, i) }
+	}
 	for &settler, i in settlers {
 		if len(list) >= HOUSE_PEOPLE_MAX { break }
 		if settler.workplace == workplace && (settler.slot == .Visitor || settler.slot == .None) { append(list, i) }
