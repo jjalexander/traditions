@@ -65,9 +65,15 @@ SCRIPT_GAME_RANGE :: 15
 // Policy.
 SCRIPT_LAND_RANGE :: 10
 SCRIPT_LAND_ENOUGH :: 3
-// A site's door must be reachable on foot from his store's door; the
-// walkable ground is flooded again every SCRIPT_REACH_PERIOD seconds.
+// Sites go by the walk to their door from the store's door (or the door a
+// build rule names), flooded again every SCRIPT_REACH_PERIOD seconds: the
+// shortest walk wins, and none longer than SCRIPT_DETOUR_FACTOR x its ring +
+// SCRIPT_DETOUR_SLACK steps. SCRIPT_DOOR_OFFSET: how far a door may lie from
+// its anchor. Policy.
 SCRIPT_REACH_PERIOD :: 15.0
+SCRIPT_DETOUR_FACTOR :: 2
+SCRIPT_DETOUR_SLACK :: 4
+SCRIPT_DOOR_OFFSET :: 3
 SCRIPT_BUILDER_ROW :: 55
 
 Script_Pending_Kind :: enum u8 { Trade, School }
@@ -125,12 +131,13 @@ Script_Ai :: struct {
 	fired:    int,
 	staffed, births, searches, homes, recruits, kitted: int,
 	courted, rehoused: int,
-	// The ground his store's door reaches on foot (ai_reach_mask), by cell,
-	// and when it is flooded again.
-	reach:       [dynamic]bool,
-	reach_queue: [dynamic][2]int,
-	reach_at:    f64,
-	reach_width: int,
+	// The walking distances from a door (ai_walk_steps), by cell, which door,
+	// and when they are flooded again.
+	walk:       [dynamic]i32,
+	walk_queue: [dynamic][2]int,
+	walk_from:  [2]int,
+	walk_at:    f64,
+	walk_width: int,
 }
 
 // computer_player_script loads config/ai/default.per (or `path`) and makes the
@@ -169,8 +176,8 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.kits)
 	delete(a.reserved)
 	delete(a.disabled)
-	delete(a.reach)
-	delete(a.reach_queue)
+	delete(a.walk)
+	delete(a.walk_queue)
 	free(a)
 }
 
@@ -685,7 +692,12 @@ ai_dwelling_anchor :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 		case !s.has_home: need = 1
 		}
 		if need == 0 { continue }
-		if key := need * 10 + rank; key > best_key { x, y, ok, best_key = w.x, w.y, true, key }
+		if key := need * 10 + rank; key > best_key {
+			// His workplace's door: the walk from there decides the site.
+			dx, dy, has_door := player_view_door(view, w.workplace)
+			if !has_door { dx, dy = w.x, w.y }
+			x, y, ok, best_key = dx, dy, true, key
+		}
 	}
 	return
 }
@@ -1016,37 +1028,44 @@ ai_near_hostile :: proc(view: ^Player_View, x, y: int) -> bool {
 	return false
 }
 
-// ai_find_site: the anchor nearest the centre, ring by ring from `near` to
-// `reach`, on the terrain-point lattice, that the preview accepts (the
-// human's check) and, with `needs`, near that resource; `far` also keeps off
-// hostile ground.
-// ai_reach_mask is the walkable ground his first store's door reaches, by
-// cell (player_view_walk_flood), flooded again every SCRIPT_REACH_PERIOD;
-// nil without a store.
-ai_reach_mask :: proc(a: ^Script_Ai, view: ^Player_View) -> []bool {
-	if a.reach_width > 0 && view.seconds < a.reach_at { return a.reach[:] }
-	a.reach_at = view.seconds + SCRIPT_REACH_PERIOD
-	a.reach_width = 0
+// ai_store_door: the door of his first storage house.
+ai_store_door :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 	for &h in view.houses {
-		if h.kind != .Storage { continue }
-		if x, y, ok := player_view_door(view, h.workplace); ok {
-			a.reach_width = player_view_walk_flood(view, x, y, &a.reach, &a.reach_queue)
-		}
-		break
+		if h.kind == .Storage { return player_view_door(view, h.workplace) }
 	}
-	return a.reach_width > 0 ? a.reach[:] : nil
+	return 0, 0, false
 }
 
-// ai_site_reachable: the door a house of this type would have at (x, y)
-// lies on ground his store reaches (true without a mask).
-ai_site_reachable :: proc(view: ^Player_View, mask: []bool, width, house, x, y: int) -> bool {
-	if mask == nil || width <= 0 { return true }
+// ai_walk_steps is the walking distance from the door (ox, oy) to every cell
+// (player_view_walk_flood), flooded again for another door or every
+// SCRIPT_REACH_PERIOD; nil without a map.
+ai_walk_steps :: proc(a: ^Script_Ai, view: ^Player_View, ox, oy: int) -> []i32 {
+	if a.walk_width > 0 && view.seconds < a.walk_at && a.walk_from == {ox, oy} { return a.walk[:] }
+	a.walk_at = view.seconds + SCRIPT_REACH_PERIOD
+	a.walk_from = {ox, oy}
+	a.walk_width = player_view_walk_flood(view, ox, oy, &a.walk, &a.walk_queue)
+	return a.walk_width > 0 ? a.walk[:] : nil
+}
+
+// ai_site_steps: the walking distance to the door a house of this type would
+// have at (x, y), -1 where nobody can walk.
+ai_site_steps :: proc(view: ^Player_View, steps: []i32, width, house, x, y: int) -> int {
 	dx, dy := player_view_site_door(view, house, x, y)
 	i := dy * width + dx
-	return dx >= 0 && dy >= 0 && dx < width && i < len(mask) && mask[i]
+	if dx < 0 || dy < 0 || dx >= width || i >= len(steps) { return -1 }
+	return int(steps[i])
 }
 
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), far := false, land := -1, walkable: []bool = nil, walk_width := 0) -> (x, y: int, found: bool) {
+// ai_find_site: an anchor ring by ring round the door (cx, cy) from `near` to
+// `reach`, on the terrain-point lattice, that the preview accepts (the
+// human's check) and, with `needs` or `land`, near that resource; `far` also
+// keeps off hostile ground. With `steps` (the walking distances from the
+// door) the site whose door is the shortest walk wins, nobody's way there
+// blocked, and none whose walk is more than SCRIPT_DETOUR_FACTOR times its
+// ring plus SCRIPT_DETOUR_SLACK (the long way round a mountain or a lake);
+// rings stop once they lie beyond the best walk. Without, the nearest anchor
+// in the first ring with one.
+ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), far := false, land := -1, steps: []i32 = nil, width := 0) -> (x, y: int, found: bool) {
 	// A gatherer's site needs SCRIPT_LAND_ENOUGH of its good within
 	// SCRIPT_LAND_RANGE: those within the search's reach are listed once.
 	spots := make([dynamic][2]int, context.temp_allocator)
@@ -1054,8 +1073,12 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 		player_view_land_spots(view, land, cx, cy, reach + SCRIPT_LAND_RANGE, &spots)
 		if len(spots) < SCRIPT_LAND_ENOUGH { return 0, 0, false }
 	}
+	walking := steps != nil && width > 0
+	best_x, best_y, best_walk, best_d := 0, 0, max(int), max(int)
 	for r in near ..= reach {
-		best_x, best_y, best_d := 0, 0, max(int)
+		// A walk is never shorter than the ring (a step moves one cell at
+		// most); the door may sit a few cells off the anchor.
+		if walking && best_walk < max(int) && r - SCRIPT_DOOR_OFFSET > best_walk { break }
 		for dy in -r ..= r {
 			for dx in -r ..= r {
 				if max(abs(dx), abs(dy)) != r { continue }
@@ -1064,10 +1087,15 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				// One cell in four is a terrain point's own cell.
 				if _, _, sx, sy := ground_cell_point(ax, ay); sx != 0 || sy != 0 { continue }
 				d := dx * dx + dy * dy
-				if d >= best_d { continue }
+				if !walking && d >= best_d { continue }
 				if far && ai_near_hostile(view, ax, ay) { continue }
 				if player_view_check_place(view, house, ax, ay) != .None { continue }
-				if !ai_site_reachable(view, walkable, walk_width, house, ax, ay) { continue }
+				walk := 0
+				if walking {
+					walk = ai_site_steps(view, steps, width, house, ax, ay)
+					if walk < 0 || walk > SCRIPT_DETOUR_FACTOR * r + SCRIPT_DETOUR_SLACK { continue }
+					if walk > best_walk || (walk == best_walk && d >= best_d) { continue }
+				}
 				if resource, has := needs.?; has {
 					range := resource == .Fish ? SCRIPT_FISH_RANGE : SCRIPT_GAME_RANGE
 					if !player_view_resource_near(view, resource, ax, ay, range) { continue }
@@ -1079,12 +1107,12 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 					}
 					if n < SCRIPT_LAND_ENOUGH { continue }
 				}
-				best_x, best_y, best_d = ax, ay, d
+				best_x, best_y, best_walk, best_d = ax, ay, walk, d
 			}
 		}
-		if best_d < max(int) { return best_x, best_y, true }
+		if !walking && best_d < max(int) { return best_x, best_y, true }
 	}
-	return 0, 0, false
+	return best_x, best_y, best_d < max(int)
 }
 
 ai_may_place :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
@@ -1099,8 +1127,11 @@ ai_may_place :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 // again for site-retry seconds.
 ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil) -> bool {
 	if row == nil || !ai_may_place(a, view) || ai_retrying(a, view, row.house) || !ai_affordable(view, row) { return false }
+	// Round the store's door, or the door `at` names; the anchor when the
+	// store has no door.
 	cx, cy, ok := ai_centre(view)
 	if !ok { return false }
+	if x, y, has_door := ai_store_door(view); has_door { cx, cy = x, y }
 	if p, has := at.?; has { cx, cy = p[0], p[1] }
 	needs := ai_food_resource(row)
 	// A house that gathers from the land goes where its good lies (trees for
@@ -1108,11 +1139,13 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// wider rings too; a farm may stand anywhere, as the farmer sows.
 	land := -1
 	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
-	// Never where nobody can walk to (across water, inside a forest).
-	walkable, width := ai_reach_mask(a, view), a.reach_width
-	x, y, found := ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, false, land, walkable, width)
-	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, true, land, walkable, width) }
-	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, false, -1, walkable, width) }
+	// By the walk there, not the straight line: never where nobody can walk
+	// (across water, inside a forest), nor the long way round a mountain.
+	steps := ai_walk_steps(a, view, cx, cy)
+	width := a.walk_width
+	x, y, found := ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, false, land, steps, width)
+	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, true, land, steps, width) }
+	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, false, -1, steps, width) }
 	if !found {
 		append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
 		return false

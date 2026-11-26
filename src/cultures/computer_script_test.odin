@@ -217,21 +217,22 @@ script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(orders), 0)
 }
 
-// A wall of water splits the map: a site whose door lies beyond it is
-// unreachable from the store, one on the store's side is fine.
+// A wall splits the map with one gap at its far end: a spot just beyond the
+// wall is close in a straight line but a long walk round. Without the gap
+// it cannot be reached at all.
 @(test)
-script_sites_only_where_the_store_reaches :: proc(t: ^testing.T) {
+script_sites_go_by_the_walk_not_the_straight_line :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (false) => (feed))")
 	ai := computer_player_from_script(0, 1, script)
 	defer destroy_computer_player(&ai)
 	a := (^Script_Ai)(ai.memory)
 	economy: Economy
 	economy.has_world = true
-	economy.grid = make_walk_grid(12, 12)
+	economy.grid = make_walk_grid(40, 40)
 	defer destroy_walk_grid(&economy.grid)
 	defer delete(economy.doors)
 	append(&economy.doors, [2]int{2, 2})
-	for y in 0 ..< 12 { economy.grid.flags[y * 12 + 6] = WALK_BLOCKED }
+	for y in 0 ..< 39 { economy.grid.flags[y * 40 + 6] = WALK_BLOCKED }
 	houses: House_Set
 	defer delete(houses.houses)
 	append(&houses.houses, House_Definition{})
@@ -239,12 +240,21 @@ script_sites_only_where_the_store_reaches :: proc(t: ^testing.T) {
 	defer destroy_player_view(&view)
 	view.place_world = Player_Place_World{economy = &economy, houses = &houses}
 	append(&view.houses, Player_House_View{workplace = 0, kind = .Storage, x = 2, y = 2})
-	mask := ai_reach_mask(a, &view)
-	testing.expect(t, mask != nil)
-	testing.expect_value(t, a.reach_width, 12)
-	testing.expect(t, ai_site_reachable(&view, mask, a.reach_width, 0, 4, 4))
-	testing.expect(t, !ai_site_reachable(&view, mask, a.reach_width, 0, 9, 4))
-	testing.expect(t, !ai_site_reachable(&view, mask, a.reach_width, 0, 6, 4))
+	x, y, ok := ai_store_door(&view)
+	testing.expect(t, ok && x == 2 && y == 2)
+	steps := ai_walk_steps(a, &view, 2, 2)
+	testing.expect_value(t, a.walk_width, 40)
+	near := ai_site_steps(&view, steps, a.walk_width, 0, 4, 2)
+	behind := ai_site_steps(&view, steps, a.walk_width, 0, 8, 2)
+	testing.expect_value(t, near, 2)
+	// 6 cells away in a straight line, but round the wall's end at row 39.
+	testing.expect(t, behind > 2 * 6 + SCRIPT_DETOUR_SLACK)
+	testing.expect_value(t, ai_site_steps(&view, steps, a.walk_width, 0, 6, 2), -1)
+	// Closed off entirely: unreachable.
+	economy.grid.flags[39 * 40 + 6] = WALK_BLOCKED
+	a.walk_at = 0
+	steps = ai_walk_steps(a, &view, 2, 2)
+	testing.expect_value(t, ai_site_steps(&view, steps, a.walk_width, 0, 8, 2), -1)
 }
 
 @(test)

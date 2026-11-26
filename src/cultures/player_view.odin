@@ -528,27 +528,29 @@ player_view_site_door :: proc(view: ^Player_View, house, x, y: int) -> (dx, dy: 
 	return x, y
 }
 
-// player_view_walk_flood marks the ground one can walk to from (x, y), by
-// cell index (y * width + x), over the cells the walkers' search may enter:
-// the map shows water, houses and forest. Returns the map width, 0 without a
-// map.
-player_view_walk_flood :: proc(view: ^Player_View, x, y: int, mask: ^[dynamic]bool, queue: ^[dynamic][2]int) -> int {
+// player_view_walk_flood writes the walking distance in steps from (x, y) to
+// every cell, by cell index (y * width + x), -1 where one cannot walk: a
+// flood over the cells the walkers' search may enter (the map shows water,
+// houses, mountains and forest), so a spot behind an obstacle counts the
+// whole way round. Returns the map width, 0 without a map.
+player_view_walk_flood :: proc(view: ^Player_View, x, y: int, steps: ^[dynamic]i32, queue: ^[dynamic][2]int) -> int {
 	economy := view.place_world.economy
 	if economy == nil || !economy.has_world { return 0 }
 	grid := &economy.grid
 	if !walk_grid_inside(grid, x, y) { return 0 }
-	resize(mask, grid.width * grid.height)
-	for &m in mask { m = false }
+	resize(steps, grid.width * grid.height)
+	for &s in steps { s = -1 }
 	clear(queue)
-	mask[y * grid.width + x] = true
+	steps[y * grid.width + x] = 0
 	append(queue, [2]int{x, y})
 	for head := 0; head < len(queue); head += 1 {
 		c := queue[head]
+		next := steps[c[1] * grid.width + c[0]] + 1
 		for nb in cell_neighbours(c[0], c[1]) {
 			if walk_grid_blocked(grid, nb[0], nb[1]) { continue }
 			i := nb[1] * grid.width + nb[0]
-			if mask[i] { continue }
-			mask[i] = true
+			if steps[i] >= 0 { continue }
+			steps[i] = next
 			append(queue, nb)
 		}
 	}

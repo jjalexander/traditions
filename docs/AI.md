@@ -1168,6 +1168,21 @@ soldiers' meals and sleep, beer, bonus points, merchant posts. It also gives eac
 turn. The rules port brains v0-v4: food first, two build passes, the bread chain, the technology
 path, school, barracks, defence and births.
 
+### Where sites go
+
+- **By the walk, not the straight line.** The site search floods the walking distance from the
+  store's door, or from the door of the workplace a dwelling is meant for
+  (`player_view_walk_flood`, over the cells the walkers' search may enter). The site whose door is
+  the shortest walk wins.
+  - A spot nobody can walk to (across water, inside a forest) is never chosen.
+  - Neither is one whose walk is more than twice its ring plus 4 steps: close in a straight line,
+    but the long way round a mountain or a lake (`SCRIPT_DETOUR_FACTOR`, `SCRIPT_DETOUR_SLACK`).
+  - The distances are flooded again every 15 s.
+- **By the resource.** Fishers and hunters need fish or game within their search range, as before.
+  A house that gathers from the land (trees, stone, clay, ore, gold, berries) needs 3 placements of
+  its good within 10 cells, and is searched for in the wider rings when none lie near. A farm may
+  still stand anywhere, since the farmer sows.
+
 ### Important workers marry and live near their work
 
 This follows the user's way of playing the original: get the important workers married and housed,
