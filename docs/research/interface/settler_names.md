@@ -194,6 +194,29 @@ Handler at 0x428ac5 (second StartUp pass):
 - [U] Whether a rename in a multiplayer game is sent to the other machines. Code path 0x44b67b writes
   locally only.
 
+## Engine check, 2026-11-26
+
+Headless load of c1_03 (Native Americans), c1_11 (Maya) and f_009 (Inuit, three Viking
+players) with the engine's job session, then 30 game minutes each (scratch probe, not kept).
+
+- [O] Every placed human of every player has a name from its own tribe's list (Viking,
+  Mayan, Inuit and Native American samples as in section 4); no `#<NO NAME>` or `(?)`.
+- [D] One empty name: c1_03's `SetCreatureName 242 94 20` points at text 20 of
+  `C1_03_A_txt.cif`, which exists but is empty (so is text 12). The engine shows the empty
+  text, as the original's null test (section 6) would let an empty string through [I]; it
+  breaks implementation rule 5. Whether the original shows an empty name here is [U].
+- [O] No birth in 30 minutes on any of the three maps, so naming at birth is covered by
+  code (`family.odin` calls `job_session_name_new_human`) but was not observed.
+- Engine gap: names are drawn from a seed per settler index (`u32(source + 1) * ...` in
+  `job_session.odin` and `family.odin`), not one running sim RNG, so the first settlers of
+  player 0 get the same names on every map (Thorstein, Thrain, Otrygg, Soren in all three).
+  The original's seeding is [U] (open questions), but its single running RNG would not
+  repeat like this.
+- Engine gaps against the implementation rules: no Rename button (rule 8; the settler
+  window leaves its slot empty), `SetCreatureName` with a literal `"string"` is not read
+  (rule 7; the corpus uses only text ids), and names are not saved (rule 9; there is no
+  savegame yet).
+
 ## Tribe and chief names
 
 Tribes have names of their own, separate from settler names: the mission's `NameTribe <p> <textId>`
