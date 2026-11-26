@@ -1144,8 +1144,10 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	steps := ai_walk_steps(a, view, cx, cy)
 	width := a.walk_width
 	x, y, found := ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, false, land, steps, width)
-	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, true, land, steps, width) }
-	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, false, -1, steps, width) }
+	if !found && far { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, true, land, steps, width) }
+	// No resource in the near rings: a plain near site, as before (the wider
+	// rings put men in reach of the neighbours and got them killed).
+	if !found && land >= 0 { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, false, -1, steps, width) }
 	if !found {
 		append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
 		return false
