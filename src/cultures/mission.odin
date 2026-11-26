@@ -286,6 +286,8 @@ House_Set :: struct {
 	variant_sources:   [dynamic]int,
 	variant_names:     [dynamic]string,
 	tribe_houses:      [dynamic]Tribe_House_Map,
+	// Placed tribal buildings that play runs as one of the variants.
+	tribe_house_switches: [dynamic]Tribe_House_Switch,
 }
 
 destroy_house_set :: proc(set: ^House_Set) {
@@ -295,6 +297,7 @@ destroy_house_set :: proc(set: ^House_Set) {
 	for name in set.variant_names { delete(name) }
 	delete(set.variant_names)
 	delete(set.tribe_houses)
+	delete(set.tribe_house_switches)
 	destroy_definition(&set.definition)
 	set^ = House_Set{}
 }

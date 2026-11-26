@@ -189,6 +189,62 @@ add_tribe_house_variants :: proc(set: ^House_Set, allocator := context.allocator
 			append(&set.tribe_houses, Tribe_House_Map{entry.tribe, role.house, len(set.houses) - 1})
 		}
 	}
+	record_tribe_house_switches(set, allocator)
+}
+
+// A placed tribal building that joins the tree: missions place it as `house`,
+// and play runs it as `variant`.
+Tribe_House_Switch :: struct {
+	house:   int,
+	variant: int,
+}
+
+// record_tribe_house_switches: a tribal building that a variant draws joins
+// the tree as that variant when the Viking house's trades include all of its
+// own, or when both are dwellings without trades (the first such variant in
+// role order). A mission that starts a tribe with advanced buildings is then
+// like one that starts the Vikings with them. Buildings with no such variant
+// (the Maya temple, the Native American workhouse and war tent) keep their own
+// logic.
+@(private = "file")
+record_tribe_house_switches :: proc(set: ^House_Set, allocator := context.allocator) {
+	jobs := make([dynamic]House_Jobs, context.temp_allocator)
+	defer for &row in jobs { delete(row.inhabitants) }
+	redeclared := 0
+	if read_house_jobs(set, &jobs, &redeclared, context.temp_allocator) != .None { return }
+	first := len(set.houses) - len(set.variant_sources)
+	if len(jobs) != first { return }
+	for source, k in set.variant_sources {
+		variant := first + k
+		house := -1
+		for i in 0 ..< first {
+			if entry_name_equal(set.houses[i].temp_landscape, set.houses[variant].temp_landscape) && set.houses[i].has_temp_landscape { house = i; break }
+		}
+		if house < 0 || house == source { continue }
+		taken := false
+		for s in set.tribe_house_switches { if s.house == house { taken = true } }
+		if taken { continue }
+		own, viking := jobs[house].inhabitants[:], jobs[source].inhabitants[:]
+		matches := false
+		if len(own) == 0 {
+			matches = len(viking) == 0 && set.houses[house].state & HOUSE_STATE_DWELLING != 0 && set.houses[source].state & HOUSE_STATE_DWELLING != 0
+		} else {
+			matches = true
+			for job in own {
+				found := false
+				for other in viking { if other == job { found = true } }
+				if !found { matches = false }
+			}
+		}
+		if matches { append(&set.tribe_house_switches, Tribe_House_Switch{house, variant}) }
+	}
+}
+
+// placed_house_type: the type play runs for a house a mission placed as `house`.
+placed_house_type :: proc(set: ^House_Set, house: int) -> int {
+	if set == nil { return house }
+	for s in set.tribe_house_switches { if s.house == house { return s.variant } }
+	return house
 }
 
 // house_variant_source: the houses.cif type whose logic a house runs; itself

@@ -1,6 +1,64 @@
 package cultures
 
+import "core:fmt"
 import "core:testing"
+
+@(test)
+placed_tribal_buildings_switch_when_their_trades_fit :: proc(t: ^testing.T) {
+	lines := make([dynamic]Cif_Line)
+	defer delete(lines)
+	house :: proc(lines: ^[dynamic]Cif_Line, name, look: string, state: int, jobs: string) {
+		append(lines, Cif_Line{kind = 1, text = "House"})
+		append(lines, Cif_Line{kind = 2, text = fmt.tprintf("Name \"%s\"", name)})
+		append(lines, Cif_Line{kind = 2, text = fmt.tprintf("TempLandscape \"%s\"", look)})
+		append(lines, Cif_Line{kind = 2, text = fmt.tprintf("State %d", state)})
+		if jobs != "" { append(lines, Cif_Line{kind = 2, text = fmt.tprintf("Inhabitant %s", jobs)}) }
+	}
+	roles := VIKING_HOUSE_ROLES
+	for role in roles {
+		jobs := ""
+		switch role.house {
+		case "hunter_tent": jobs = "56 12"
+		case "stock_tent": jobs = "60 17 79"
+		case "temple": jobs = "90 36"
+		}
+		state := 2
+		if role.role == .Small_Home || role.role == .Home || role.role == .Big_Home { state = 1 }
+		house(&lines, role.house, role.house, state, jobs)
+	}
+	donors := TRIBE_HOUSE_DONORS
+	for role in Tribe_House_Role {
+		name := donors[0].donors[role]
+		duplicate := false
+		for other in Tribe_House_Role { if other < role && entry_name_equal(donors[0].donors[other], name) { duplicate = true } }
+		if duplicate { continue }
+		jobs, state := "", 1542
+		switch name {
+		case "maya_hunter": jobs = "56 12"
+		case "maya_stock": jobs = "60 17"
+		case "maya_littleHomeB": state = 1541
+		}
+		house(&lines, name, name, state, jobs)
+	}
+	data := make_cif_text_fixture(lines[:])
+	defer delete(data)
+	set, error := parse_houses(data[:])
+	defer destroy_house_set(&set)
+	testing.expect_value(t, error, Definition_Error.None)
+	add_tribe_house_variants(&set)
+	expect_switch :: proc(t: ^testing.T, set: ^House_Set, placed, runs: string) {
+		index, _ := find_house(set, placed)
+		testing.expect_value(t, set.houses[placed_house_type(set, index)].name, runs)
+	}
+	expect_switch(t, &set, "maya_hunter", "tribe2:hunter_tent")
+	// The Maya store's carriers are among the Viking store's inhabitants.
+	expect_switch(t, &set, "maya_stock", "tribe2:stock_tent")
+	expect_switch(t, &set, "maya_littleHomeB", "tribe2:residence_tent")
+	// A building with no trades that is no dwelling keeps its own logic: the
+	// temple is not turned into the school it draws.
+	expect_switch(t, &set, "maya_temple", "maya_temple")
+	expect_switch(t, &set, "hunter_tent", "hunter_tent")
+}
 
 // tribe_house_test_set: every Viking house and the Maya donors, each with
 // fields that tell its logic from its look; no Inuit or Native American houses.

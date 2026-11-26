@@ -130,8 +130,16 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
   building (`eskimoes_barracks`, `indians_tower` with its job 40) instead;
 - the tribe's description takes the Viking `AllowedHouses`, `StartHouses`,
   `JobsAllowsHouse` and `HouseNeedsHouses` lines with each name mapped. Its jobs,
-  colours and overlays stay its own. Their original houses stay defined, so
-  scripts that place them still work, but leave the build lists;
+  colours and overlays stay its own. Their original houses leave the build
+  lists;
+- a mission that starts a tribe with its own buildings is treated like one that
+  starts the Vikings with advanced buildings: a placed tribal building joins the
+  tree as the variant it draws when that Viking house's trades include all of
+  its own, or both are dwellings without trades (`placed_house_type`). On the
+  installed data that switches 22 types (homes, woodcutter, hunter, fisher,
+  farmer, berry collector, gold mine, goldsmith, store, Maya tower). The Maya
+  temple, little home C and barrack, the Inuit temple and barracks, and the
+  Native American workhouse, war tent, tower and temple keep their own logic;
 - rules keyed on a house name (the school, the rabbit tent, the economy
   config's per-type store totals) compare a variant's Viking source
   (`house_logic_name`).

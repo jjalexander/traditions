@@ -192,6 +192,7 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 		if house.player < 0 || house.player >= MAX_JOB_PLAYERS { continue }
 		index, found := find_house(houses, house.house_type)
 		if !found { continue }
+		index = placed_house_type(houses, index)
 		append(&session.workplaces, Job_Workplace{source = source, player = house.player, house = index, name = house_logic_name(houses, index), x = house.x, y = house.y})
 	}
 	read_scripted_work(session, mission)

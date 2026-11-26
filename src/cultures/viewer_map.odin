@@ -796,7 +796,9 @@ load_map_mission :: proc(view: ^Map_View, assets: ^Render_Assets, allocator := c
 			x = house.x,
 			y = house.y,
 			player = house.player,
-			house = house_index,
+			// A tribal building that joined its tribe's tree runs as that variant;
+			// it draws the same element (tribe_houses.odin).
+			house = placed_house_type(&view.house_set, house_index),
 		})
 	}
 }
