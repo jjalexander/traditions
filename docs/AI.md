@@ -1180,8 +1180,25 @@ path, school, barracks, defence and births.
   - The distances are flooded again every 15 s.
 - **By the resource.** Fishers and hunters need fish or game within their search range, as before.
   A house that gathers from the land (trees, stone, clay, ore, gold, berries) needs 3 placements of
-  its good within 10 cells, and is searched for in the wider rings when none lie near. A farm may
-  still stand anywhere, since the farmer sows.
+  its good within 10 cells of the site. When no such site lies in the near rings, it takes a plain
+  near site, and so does a farm, since the farmer sows.
+- **Measured and left out: the wider rings for gatherers.** Searching 21-40 cells out for the
+  resource put houses and men in the neighbours' reach. Player 0 lost 33-63 settlers to attacks on
+  every seed (totals 2374-3299).
+
+Bone Valley, 180 minutes, totals with the placement rules (near rings, walking distance):
+
+| Seed | Before (courting only) | Placement |
+|---|---|---|
+| 1 | 4528 | 4281 |
+| 2 | 3903 | 4190 |
+| 4 | 3840 | 4127 |
+| 6 | 3507 | 2820 |
+| mean | 3944 | 3855 |
+
+On seed 6, player 0 lost 41 settlers to an attack in the last 20 minutes. The script's defence is
+still the weak spot: it arms no soldiers at the barracks. The Mayans (player 2) gained the most,
+501-661 against 410-493.
 
 ### Important workers marry and live near their work
 
