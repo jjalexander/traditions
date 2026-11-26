@@ -492,6 +492,7 @@ economy_add_house :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 		for cell in ([2][2]int{{x, y}, door}) {
 			if walk_grid_inside(grid, cell[0], cell[1]) { grid.flags[cell[1] * grid.width + cell[0]] |= WALK_HOUSE }
 		}
+		construction_clear_footprint(economy)
 	}
 	if build.building {
 		// The type-4 order at the entry cell (0x42f793), up to max_sites.
@@ -505,6 +506,43 @@ economy_add_house :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 		construction_finish_setup(economy, houses, w)
 	}
 	return w
+}
+
+// construction_clear_footprint steps everyone outside a house who now stands
+// on a blocked cell (a footprint just stamped over him) to the nearest open
+// cell, and sends him on to his goal again; otherwise his path searches start
+// inside the house and he never moves (the user's observation; how the
+// original treats it is not traced [U]).
+construction_clear_footprint :: proc(economy: ^Economy) {
+	grid := &economy.grid
+	pool := &economy.pool
+	for &walker, i in pool.walkers {
+		if walker.dead || walker.hidden || walker.inside >= 0 { continue }
+		x, y := walker_nearest_cell(&walker)
+		if !walk_grid_inside(grid, x, y) || !walk_grid_blocked(grid, x, y) { continue }
+		nx, ny, found := construction_open_cell(grid, x, y, CONSTRUCTION_CLEAR_REACH)
+		if !found { continue }
+		was_going := walker.motion == .Walking || walker.motion == .Waiting_Path || (len(walker.path) > 0 && !walker.arrived)
+		goal := walker.goal
+		walker_place(pool, i, nx, ny)
+		if was_going { walker_send(pool, i, goal) }
+	}
+}
+
+// How far construction_clear_footprint looks for an open cell: wider than any
+// footprint.
+CONSTRUCTION_CLEAR_REACH :: 8
+
+// construction_open_cell is the nearest walkable cell to x, y within reach.
+@(private = "file")
+construction_open_cell :: proc(grid: ^Walk_Grid, x, y, reach: int) -> (int, int, bool) {
+	for r in 1 ..= reach {
+		for i in 0 ..< 6 * r {
+			cx, cy := hex_ring_cell(x, y, r, i)
+			if walk_grid_inside(grid, cx, cy) && !walk_grid_blocked(grid, cx, cy) { return cx, cy, true }
+		}
+	}
+	return 0, 0, false
 }
 
 // construction_place_site carries out a checked Command_Place_Site.

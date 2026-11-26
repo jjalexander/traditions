@@ -325,6 +325,31 @@ brain2_site_search_uses_the_preview_check :: proc(t: ^testing.T) {
 }
 
 @(test)
+construction_site_steps_people_off_its_footprint :: proc(t: ^testing.T) {
+	// One walks across the anchor, one stands on it: the site steps both to
+	// an open cell, and the walker goes on to his goal.
+	f: Construction_Fixture
+	defer construction_fixture_destroy(&f)
+	if !construction_fixture(t, &f) { return }
+	economy, session := &f.base.economy, &f.base.session
+	pool := &economy.pool
+	walking := add_walker(pool, 0, 30, 40, 0.5)
+	walker_send(pool, walking, Path_Goal{x = 10, y = 10})
+	standing := add_walker(pool, 1, 30, 40, 0.5)
+	construction_place_site(economy, session, &f.base.jobs.houses, 0, CONSTRUCTION_TENT, 30, 40)
+	grid := &economy.grid
+	testing.expect(t, walk_grid_blocked(grid, 30, 40))
+	for index in ([2]int{walking, standing}) {
+		w := &pool.walkers[index]
+		testing.expect(t, !walk_grid_blocked(grid, w.x, w.y))
+		testing.expect(t, cell_steps(w.x, w.y, 30, 40) <= CONSTRUCTION_CLEAR_REACH)
+	}
+	testing.expect_value(t, pool.walkers[walking].motion, Walker_Motion.Waiting_Path)
+	testing.expect_value(t, pool.walkers[walking].goal.x, 10)
+	testing.expect_value(t, pool.walkers[standing].motion, Walker_Motion.Standing)
+}
+
+@(test)
 construction_site_steps_follow_the_goods_in_set_order :: proc(t: ^testing.T) {
 	f: Construction_Fixture
 	defer construction_fixture_destroy(&f)
