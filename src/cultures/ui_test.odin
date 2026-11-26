@@ -642,7 +642,7 @@ destroy_named_screens :: proc(screens: []Definition_Section) {
 
 @(test)
 focused_menu_set_comes_from_the_declared_screen_names :: proc(t: ^testing.T) {
-	screens := make([]Definition_Section, 6)
+	screens := make([]Definition_Section, 7)
 	defer delete(screens)
 	screens[0] = make_named_screen("Options Screen")
 	screens[1] = make_named_screen("Main Screen")
@@ -650,6 +650,7 @@ focused_menu_set_comes_from_the_declared_screen_names :: proc(t: ^testing.T) {
 	screens[3] = make_named_screen("Single Tutorial Screen")
 	screens[4] = make_named_screen("Select Easy Map Screen")
 	screens[5] = make_named_screen("Select Map Screen")
+	screens[6] = make_named_screen("MP Lobby")
 	defer destroy_named_screens(screens)
 
 	rows, missing := gui_focused_screen_indices(screens, context.temp_allocator)
@@ -660,6 +661,7 @@ focused_menu_set_comes_from_the_declared_screen_names :: proc(t: ^testing.T) {
 	testing.expect_value(t, rows[2], 3)
 	testing.expect_value(t, rows[3], 4)
 	testing.expect_value(t, rows[4], 5)
+	testing.expect_value(t, rows[5], 6)
 
 	// A missing menu is reported, and the resolvable ones keep their order.
 	partial := make([]Definition_Section, 2)
@@ -667,7 +669,7 @@ focused_menu_set_comes_from_the_declared_screen_names :: proc(t: ^testing.T) {
 	partial[0] = make_named_screen("main screen")
 	partial[1] = make_named_screen("Singleplayer Screen")
 	defer destroy_named_screens(partial)
-	// Two of the five focused screens are absent from this fixture: the lowercase
+	// Four of the six focused screens are absent from this fixture: the lowercase
 	// "main screen" name does not match the declared "Main Screen", and the other
 	// select screens were never added.
 	rows, missing = gui_focused_screen_indices(partial, context.temp_allocator)

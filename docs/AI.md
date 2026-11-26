@@ -1,0 +1,1094 @@
+# Computer players
+
+## Goal
+
+The computer opponents play the game the human plays. They feed, train and equip their people under
+the same rules and with the same tools: the orders a human gives through the windows, and what his
+windows show about his own tribe. We measure progress by giving the computer every faction on a map
+and recording how the tribes do.
+
+Research into the original's computer player (its schedule, staffing, construction and soldier
+logic, and every place it cheats) is in [research/ai/computer_player.md](research/ai/computer_player.md).
+
+## The no-cheat rule
+
+- A computer player acts **only** by `Player_Command` values given through `player_command_apply`.
+  This is the same function and the same checks the human's windows use. It never writes settlers,
+  stocks, needs, combat or anything else directly.
+- A computer player reads **only** its `Player_View`. This holds copies of what the player's own
+  windows show, plus the other players' figures and houses as the map draws them. It never holds
+  `^Job_Session`, `^Economy` or the combat state. The one exception is `place_world`, which borrows
+  the economy, session and house set for the placement test. Only `player_view_check_place` reads
+  it, so a brain gets the preview's verdict and nothing else. The source test forbids
+  `place_world`, `Player_Place_World` and `construction_` in a brain.
+- Every faction's economy, needs, growth and combat run under the same simulation. The engine has
+  no per-player bonus, and the original's top-ups (free stock, soldiers, certificates, spawns) are
+  not built.
+- The brain cannot break this rule. A brain is a `Computer_Think` proc, `proc(memory, ^Player_View)
+  -> []Player_Command`. It is given its own memory and the view, and nothing else. The harness gives
+  the returned orders through `viewer_player_command` → `player_command_apply`. A unit test
+  (`brain0_source_reads_only_the_view`) fails if `computer_brain.odin` or `computer_brain1.odin`
+  names the session, the economy, the viewer, the combat state, the command world, the placement
+  borrow or the procs that change them. It scans `computer_brain2.odin` too.
+- Two view procs read `place_world`, and a brain gets only their answers:
+  - `player_view_check_place`: the build preview's verdict.
+  - `player_view_resource_near`: what the map draws round a cell. That is a shore facing water that
+    still holds fish (the fisherman's shore test), or game on land (the huntsman's search). Neither
+    draws a random number, so asking changes nothing.
+- `Player_View.menu` describes each build window row as the window and the building help show
+  it: kind, trades and places, the goods it takes and makes, a dwelling's families, and the
+  materials per site slot.
+
+### Fair start (no player is special in an all-computer game)
+
+The simulation was searched for every place that treats one player differently. The search covered
+`LOCAL_PLAYER`, `player == 0` and similar tests, and `local_player` parameters, in combat, needs,
+economy, the job session and the notices. Findings:
+
+- **Combat's starting attitudes** were the only sim asymmetry. `begin_combat_state` gave the local
+  player 30 toward everyone, and everyone 30 toward him, instead of the computer-to-computer 50.
+  - The viewer now passes `viewer_local_player(viewer)`, which is `NO_LOCAL_PLAYER` (-1) when
+    `Viewer.no_local_player` is set. The autoplay harness sets it.
+  - With no local player, every pair starts at `attitude_default`.
+  - On Bone Valley this changes nothing: the script's 20 `SetDiplomacy` lines replace every
+    starting attitude. The no-op run is byte-identical to phase 1's.
+- **Notices** (education, needs, starvation, elimination, idle workplace, house destroyed, hungry
+  soldier) went to player 0. They now go to `viewer_local_player`, so an all-computer game shows
+  none. They never changed the simulation.
+- **The windows and mouse orders** give their orders as `viewer_local_player(viewer)`: player 0
+  for a start without the lobby, the lobby's Human slot otherwise, and `NO_LOCAL_PLAYER` in a
+  spectator game, where the command layer refuses every one of them. Every order goes through the
+  same command layer.
+- **The smoke cases** pick player 0's houses and soldiers to test. They are not part of a game.
+- **Seeding** is the same for every player:
+  - needs start values are seeded by each settler's script source (`needs_seed_settlers`);
+  - characteristics are rolled per settler;
+  - stocks come from `AddHouseStock` alone.
+- **Certificates at load:** a settler gets one only when the script places him as a master
+  (`begin_job_session`). No path gives a computer-owned settler extra certificates, education, bonus
+  points or goods. The original's free-certificate cheat (C2) is not built.
+- **Script asymmetries are kept, not removed.** They are what the mission states (details in
+  [research/ai/bone_valley_start.md](research/ai/bone_valley_start.md)):
+  - player 0 has no `Tribe` line and gets the default tribe 0, the same as player 1's explicit
+    tribe 0;
+  - `SetDiplomacy 2 0 30`: the Mayans start hostile to player 0;
+  - the number of `AddHouseStock` lines per player (6, 6, 17, 11, 17);
+  - `AI_UnitLimit`, the original computer player's birth cap. The engine does not read it: it is
+    not in the Player_View, and brain v1 uses the original's default of 80 instead.
+
+Test: `fair_start_gives_no_player_the_local_attitudes`.
+
+## The player command layer (`src/cultures/player_commands.odin`)
+
+`player_command_apply(world: ^Player_World, player, command) -> (ok, Command_Refusal)` first checks
+the order the way the window that issues it does, then carries it out. A refused order changes
+nothing. `Player_World` borrows the session, the economy, the combat state, config and bodies, and a
+walk hook. It holds no viewer state, so the tests drive it with a bare session.
+`viewer_player_command` (`viewer_player.odin`) builds the world from the running mission and adds the
+viewer's side effects: it halts a walk order when an attack replaces it.
+
+**Walk orders are per creature.** `Command_Go_To` drives `viewer_order_move_draw`, which keeps one
+`Mission_Move` per creature draw in `Viewer.moves`. A new order replaces only that creature's own
+walk. So several settlers, of one player or of several, walk at once. The orders keep no window
+state, so the hidden-window harness can give them. No autoplay run has given a Go to yet: brain v0
+does not use it, and the per-creature walk is tested at the viewer level only.
+- Entries stay after a walk ends (`arrived`) and are reused by that creature's next order.
+- A map load clears them.
+- A walking draw is drawn between its last two steps through the draw's own `prev_x`/`interpolate`,
+  as economy walkers are. The single `Walk_Render` slot is gone.
+- The UI behaves as before: right-click or ring Go to, a second order replacing the first, an attack
+  halting the walk, and a load dropping it.
+- Test: `walk_orders_belong_to_each_creature`.
+
+The other single-slot UI state (selection, the open windows, the picking mode) is not behind any
+command. Every command names its settler and house explicitly, so computer players never touch it.
+
+The human UI goes through this layer for every order:
+
+- choosing a trade row;
+- the course list;
+- Assign / Detach workplace;
+- the merchant's posts;
+- the bonus keys and buttons;
+- Go to, both the right-click walk and the ring;
+- attacks on settlers and houses;
+- the storage window's buttons;
+- the school window's course rows;
+- the ring's Sleep!, Eat! (then a click on the ground), Assign a home (then a click on a dwelling),
+  Detach a home, Look for spouse and Get a boy / girl (phase 3);
+- the house window's barracks section rows (phase 3).
+
+The job session's order procs take the ordering player (default `LOCAL_PLAYER`) instead of assuming
+player 0.
+
+| Command | Human path | Checks (refusal) |
+|---|---|---|
+| `Command_Change_Trade{settler, job}` | B key / ring 103, then a row of Change Trade | own living settler (`Not_Yours`, `Dead`, `No_Settler`); trade takes trades (`Takes_No_Trade`: women, children, soldiers); job is on his list (`Not_Offered`); the current trade is a no-op |
+| `Command_Assign_Workplace{settler, workplace}` | E key / ring 101, then a click on a house | man who takes a workplace (`Takes_No_Workplace`); own standing house (`No_House`, `Not_Yours`); a school answers `Is_A_School` (the UI opens the course list) or `Full`; `Wrong_Trade`, `Full` from the session |
+| `Command_Detach_Workplace{settler}` | ring 105 | as above; has one (`No_Workplace`) |
+| `Command_Enroll{settler, school, trainee}` | course list after picking a school; school window course row | man who takes a workplace, or already a pupil of that school (the school window's path); own school (`Not_A_School`); seat (`Full`); tribe has the master (`Cannot_Study`) |
+| `Command_Spend_Bonus{settler, characteristic}` | keys 1-4 / window + buttons | own living settler; a point left (`No_Bonus_Point`) |
+| `Command_Go_To{settler, x, y}` | ring 110 / right-click on the ground | own living settler, not a child (`Child`); walk possible (`Cannot_Walk`) |
+| `Command_Assign_Post{settler, slot, workplace}` | ring 158/159, then a click on a store | merchant (`Not_A_Merchant`); slot 0/1 (`Bad_Slot`); slot empty (`Post_Set`: the ring then offers Clear); own store (`Not_Yours`, `Not_A_Store`, `Already_A_Post`) |
+| `Command_Clear_Post{settler, slot}` | ring 160/161 | merchant; slot set (`No_Post`) |
+| `Command_Attack{settler, target}` | right-click on a creature with a soldier selected | combat running (`No_Combat`); `combat_right_click` with the ordering player must answer Attack (`Attack_Refused`) |
+| `Command_Attack_House{settler, workplace}` | right-click on a house with a soldier selected | `combat_right_click_house` must answer Attack |
+| `Command_Store_Policy{workplace, good, command, step}` | storage window buttons (limit, required, minimum; Shift = 10) | own standing store (`Not_A_Store`; a foreign store's window has no buttons); step 1 or 10 (`Bad_Step`); `No_Change` at a limit |
+| `Command_Eat{settler, x, y}` | ring 108 (Eat!), then a click on the ground (picking hint 412) | own living settler of a directly controlled type, WalkOn 256: soldiers and scouts (`Not_Controlled`); a walker (`No_Economy`); the cell on the map and passable (`Cannot_Walk`) |
+| `Command_Sleep{settler}` | ring 115 (Sleep!) | controlled type (`Not_Controlled`); not asleep already (`Asleep`) |
+| `Command_Assign_Home{settler, home}` | ring 100, then a click on a dwelling (hint 397) | own adult (`Child`); own standing house (`Not_Yours`, `No_House`); a dwelling, State bit 1 (`Not_A_Dwelling`); room by 0x418820 (`No_Room`) |
+| `Command_Detach_Home{settler}` | ring 104 (shown only while he has a home) | own adult; a home (`No_Home`) |
+| `Command_Search_Spouse{settler}` | ring 112 | own adult (`Child`), single (`Married`), not a soldier (`Is_Soldier`); someone eligible within the radius (`Nobody_Found`: task 26 fails at once) |
+| `Command_Give_Birth{settler, boy}` | ring 107 (boy) / 109 (girl) | fertile by 0x412adf: alive adult woman, married, with a home, no child (`Not_Fertile`) |
+| `Command_Barracks{settler, workplace, option}` | barracks section of the house window (rows for the chosen recruit) | own settler and barracks (`Not_A_Barracks`); he stays inside it (`Not_Inside`); option 0..11 (`Bad_Option`); the window offers the row (`Not_Offered`); the row's new job exists in the book (`Bad_Option`); the goods are in the barracks' stock (`Missing_Goods`) |
+
+### Construction commands (docs/PRODUCTION.md, Construction)
+
+| Command | Human path | Checks (refusal) |
+|---|---|---|
+| `Command_Place_Site{house, x, y}` | C, then a row of the build window, then a left click where the preview is green | economy running (`No_Economy`); a valid house type (`No_House`); in his build menu (`Not_In_Menu`); then `construction_check_place`, in order: anchor on the map (`Off_Map`); on the terrain-point lattice (`Bad_Anchor`); the type has a footprint (`No_Footprint`); a well's water (`No_Water`); ExtendedArea on buildable free ground (`Ground_Blocked`); BaseArea free (`Area_Blocked`) and level within BuildGroundDeltaHeight (`Too_Steep`); an own creature within 40 cells (`Too_Far`). There is no fog rule because the engine has no fog. |
+| `Command_Demolish{workplace}` | house window, Burn (sprite 144) | own standing house or site (`Not_Yours`, `No_House`). It refunds as piles; the house falls the way combat's destruction does. |
+| `Command_Repair{settler, workplace}` | E / ring Assign workplace, then a click on a damaged own house, with a builder selected | own living builder, job 55 or 11 (`Not_A_Builder`); own standing finished house (`Under_Construction` for a site); below full condition (`Not_Damaged`). |
+
+`Command_Assign_Workplace` on a site is accepted for a builder, and answers `Full` when the site
+already holds 12 builders. Any other man is refused (`Under_Construction`), and so is every other
+order that names a site as a house, except Demolish.
+
+`player_view_check_place(view, house, x, y)` runs the same check against the view's world borrow
+(`place_world`). It is the answer the human's preview shows, so a brain can test anchors without
+giving orders.
+
+`Command_Assign_Workplace` on a barracks **recruits** (0x419c75 cases 2 and 3): a soldier, or a man
+who takes a workplace and is not a carrier, leaves his workplace and walks in to stay
+(Stay_in_barracks, task 51). Soldiers get Assign workplace on their ring, and the command refuses a
+soldier any house but a barracks (`Takes_No_Workplace`). The barracks options are the table at
+0x4ab0c8: 0..8 arm and promote (archer, swordsman, spearman I..III; rank I takes weapon and armour
+from any non-soldier, ranks II and III take 2 gold from the rank below), 9 beer (sets the beer bit
+and 200 units, offered while he has fewer than 100), 10 Release (returns the rank-I weapon and armour,
+makes him a civilian), 11 Leave barracks. The mechanics are in docs/NEEDS.md "Families and orders"
+and docs/COMBAT.md "Barracks kit-out".
+
+Selecting, closing windows, jumping the camera and following a settler are UI state, not orders.
+
+## The player view (`src/cultures/player_view.odin`)
+
+`player_view_build(view, player, session, economy, houses, combat, rules)` fills a `Player_View`
+with copies:
+
+- **His living settlers.** For each: trade, class, job level and master flag, cell, and whether he
+  is inside a house. Workplace and place, home and partner. Study course and progress, education
+  bar, bonus points and characteristics. The four needs bars in percent as the settler window draws
+  them (`need_percent`, shared with `settler_need_percent`), plus raw food and sleep. Gear (tools,
+  shoes, beer), life, and the merchant's posts.
+- **What his windows offer him:**
+  - whether the ring has Change Trade (`takes_trade`) and Assign workplace (`takes_workplace`);
+  - the rows of his Change Trade list (`trades`), with the mastered rows apart (`trades_mastered`);
+  - the courses a school's list would offer him (`courses`): trainee jobs whose master his tribe has
+    and he lacks;
+  - the family and rest rows of his ring (phase 3): Sleep! and Eat! (`controlled`, a WalkOn 256
+    type), Assign a home (`takes_home`), Look for spouse (`seeks_spouse`), Get a boy / girl
+    (`fertile`).
+- **What the map and his window show of what he does and who he is with** (phase 3): the house he
+  is in (`in_house`), his errand (eating, asleep, in the barracks, looking for a spouse, at home for
+  a birth; `errand`), adult and female, the mother/child links, a woman's birth order, and the beer
+  units he carries.
+
+  These are the lists the human sees. The trade tree is made once per build
+  (`trade_options_in_order`).
+- **His standing houses.** Kind (dwelling, workshop, storage, school or barracks, from the type's
+  state bits as the house window picks its panel; a `school_house` by its name, as the orders know
+  it). Workers and carriers. The trades that work there (`jobs`, its `Inhabitant` lines), its worker
+  places (`places`) and whether it takes a carrier, as the house window and building help show
+  them. The stock the window shows (limits and policy included), and a dwelling's comfort, its
+  families, how many it holds and its residents (the house window's family banners and people).
+- **Construction** (what the build window and house window show):
+  - `build_menu`: the house types his build window offers, in its order.
+  - `sites`: his building sites. Each gives the type, anchor, goods delivered and used per
+    material slot, steps done of BuildTime, the builders, and the condition. Sites are left out of
+    `houses`.
+  - Each house's `condition` and `max_condition`, as the house window's damage line shows them.
+- **His previous turn's orders and their results** (`last_orders`, `last_results`), which the
+  windows' notices tell the human.
+- **His goods totals** over all his houses, his tribe's mastered trades, the game time, and whether
+  he is eliminated.
+- **The other players' settlers and houses**: cell, owner, class, and whether they are hostile to
+  him. People inside houses are left out because the map does not draw them. The engine has no fog
+  of war, so a player sees the whole map, as the human does; the view still gives only what a figure
+  shows (no needs, stocks or trades).
+
+## Computer players (`src/cultures/computer_player.odin`)
+
+A `Computer_Player` runs once per game second (`COMPUTER_THINK_SECONDS`, matching the original's
+once-per-second schedule). It holds:
+- its brain's memory;
+- `think: Computer_Think`, which is `proc(memory: rawptr, view: ^Player_View) -> []Player_Command`;
+- `destroy`.
+
+`computer_player_turn` puts the previous turn's orders and results into the view, calls `think`,
+gives each returned order through the `apply` hook (`viewer_player_command` in the game), and keeps
+the results for the next turn.
+
+| Name (`--ai`) | Proc | What it does |
+|---|---|---|
+| `noop` | `computer_player_noop` | No orders: the baseline. |
+| `refuse` | `computer_player_refuse` | Each turn, orders that the checks refuse. One of every kind fails the ownership check (another player's settler or house, indices that name nothing). Orders on his own people fail later checks: a woman sent to work, a soldier given a trade, a bonus point he lacks, a detach with no workplace, a trade not on the list, a post for a non-merchant, an attack by a non-soldier, a store button with a bad step, Eat! for a woman, a birth for a woman who is not fertile, Detach a home without one, Look for spouse for a soldier, a home in a house with no family places, a barracks row in a workshop or dwelling. Construction orders that are refused: demolishing another player's house, placing a type that names nothing, placing a menu house off the lattice and off the map, a repair by another player's settler, and a repair of a house at full condition. Its run must equal the no-op run. |
+| `brain0` | `computer_player_brain0` (`computer_brain.odin`) | Brain v0, below. |
+| `brain1` | `computer_player_brain1` (`computer_brain1.odin`) | Brain v1, below: brain v0 plus homes, families, Eat!/Sleep! and beer. |
+| `brain2` | `computer_player_brain2` (`computer_brain2.odin`) | Brain v2, below: brain v1 plus building (food first), a births gate on food production, fuller dwellings, school and barracks rules, reserved builders. |
+| `brain3` | `computer_player_brain3` (`computer_brain3.odin`) | Brain v3, below: brain v2 plus filled workshop places, the unlock path of the technology chart, pioneers, a school for certificates, idle-men workshops and barracks kit. |
+
+## Watching the computer play: the lobby (`src/cultures/lobby.odin`, `viewer_lobby.odin`)
+
+The lobby (CULTURES_UI_FORMAT.md, "Lobby") runs the computer players in the live, drawn game:
+
+1. Start the game normally: `bin/traditions.exe --game "D:/GOG Games/Cultures"`.
+2. Singleplayer, then the beginner scenarios (or New scenario for the free games).
+3. Double-click a map, for example Bone Valley. The lobby opens with one row per player slot.
+4. Click the helmet icon of the first row: it becomes a computer, so every slot is Computer.
+   Clicking any computer icon makes that slot the human again (at most one human).
+5. Click the crossed swords (or press Enter).
+
+Every Computer slot gets `LOBBY_COMPUTER_BRAIN` (brain3) with seed 1 once the mission has loaded.
+`viewer_computers_step` runs after each simulation step and, every `COMPUTER_THINK_SECONDS` of game
+time (60 steps), builds each computer's `Player_View` and runs `computer_player_turn` with
+`viewer_player_command`, exactly as the harness does. The speed keys (+, -, Backspace) speed the
+game up. With no Human slot nobody is the local player: no notices, the camera is free, windows
+open read-only (the foreign player's buttons) and every mouse or window order is refused.
+
+With a Human slot the human plays that player (his windows, orders and notices) and the computer
+plays the rest. A mission started without the lobby (the tutorials, or code calling
+`viewer_start_selected_map`) keeps the old setup: player 0 is the human and no computer plays.
+
+The smoke test checks the spectator game: it opens the lobby on Bone Valley, makes every slot
+Computer, presses Start and runs 60 game seconds. Every one of the five players must have had
+orders applied (with this build's brain3: 12, 17, 11, 8 and 9, none refused, the same counts as
+the brain3 autoplay's minute 1 with the default seed). The threshold depends on brain3 giving an
+order within the first game minute. It then checks the spectator: a walk order and a right-click on
+one of player 0's settlers do nothing, the build menu is empty and player 0's storage opens as
+another player's. Last, it starts the lobby again with player 2 Human: he is the local player and
+has no computer player, his walk order is taken and one for player 0's settler is refused.
+
+## The autoplay harness (`src/cultures/autoplay.odin`, `autoplay_metrics.odin`)
+
+```
+bin/traditions.exe --game "D:/GOG Games/Cultures" --autoplay data_m/f_010.map --minutes 60 [--seed S]
+    [--ai noop|refuse|brain0|brain1|brain2] [--out file.csv] [--expect ref.csv] [--expect-hash H]
+```
+
+The harness works as follows:
+
+- It opens a hidden 640x480 window, because the mission's tables load together with its sprites, as
+  in the smoke tests.
+- It sets `Viewer.no_local_player`, so no player is the human.
+- It loads the map the way the game does (`viewer_start_map`, `viewer_finish_loading`; Bone Valley
+  takes about 14 s).
+- It gives every player that has people the `--ai` computer player (default `noop`).
+- It prints each faction (slot, tribe, settlers, houses) and its inventory from its Player_View:
+  - houses by kind (food producers apart) and by name;
+  - men, women, children and soldiers, the homeless, idle men, and the trades;
+  - the build window's rows (`build menu`: kind, trades, food, materials) and the goods totals.
+- It prints the starting attitude matrix and the script's player-specific lines.
+- It runs `viewer_sim_step` in a loop with no drawing.
+- It writes one CSV row per player per game minute, minute 0 included.
+- At the end it prints:
+  - a summary per player and a total `score=` line;
+  - each faction's houses (workers/places, carriers, food);
+  - for brain v0, v1 and v2, their order counters (`end brain2`: sites placed and finished, by
+    rule, births held, builders made and sent, men detached, homes filled);
+  - each faction's families (`end families`: dwellings with residents of all dwellings, families
+    of the dwellings' capacity, homed adults, married couples, the session's marriage and birth
+    counters, living children and babies, barracks-kind houses and the beer in them, all beer).
+    These are summary lines only: the CSV columns, and so `csv_hash`, are unchanged;
+  - `csv_hash=`.
+
+`--minutes` defaults to 30.
+
+**Regression checks.** `csv_hash` is FNV-1a 64 over the CSV with the two order-count columns at 0.
+A run whose orders are all refused therefore hashes the same as a no-op run.
+- `--expect-hash H` exits with code 3 when the hash differs.
+- `--expect ref.csv` exits with code 3 when a row differs from the reference's row at the same line.
+  The order counts are ignored, and a shorter run checks against a longer reference.
+- The frozen no-op reference for Bone Valley, 180 minutes, seed 1, is
+  **`csv_hash=08c4a93bb0418cdf`**:
+
+  ```
+  bin/traditions.exe --game "D:/GOG Games/Cultures" --autoplay data_m/f_010.map --minutes 180 --seed 1 --expect-hash 08c4a93bb0418cdf
+  bin/traditions.exe --game "D:/GOG Games/Cultures" --autoplay data_m/f_010.map --minutes 180 --seed 1 --ai refuse --expect-hash 08c4a93bb0418cdf
+  ```
+
+  Both pass. A 20-minute no-op run with `--expect` against the 180-minute CSV matches its 105 rows.
+- Settler names (JOB_SYSTEM.md, "Settler names") did not change any frozen hash: the name draw
+  continues each settler's own characteristic roll (a hash of his source number) and no other
+  random stream, so no later number shifts. Re-checked after adding names: no-op, brain v0 and
+  brain v1, seed 1, 180 minutes, all still match.
+- Unit tests: `refused_orders_change_nothing` (on the fixture, every refused order leaves the
+  settlers, houses, tribe and stock byte-identical and never walks anyone) and
+  `autoplay_csv_compare_ignores_order_counts_and_takes_a_prefix`.
+
+**Speed:** 1.5-1.6 game minutes per real second on Bone Valley (about 90-96x real time) and 3.4-3.7
+on m_003. This is the default build, Windows 11. Loading adds 13-14 s per run. The large m_009
+(500x500) is much slower: a 60-minute run had not finished after more than ten minutes and was
+stopped.
+
+**Determinism:** the simulation's random numbers come from fixed constants and the settlers' sources,
+so a map always plays the same. `--seed` only reaches the computer players (`Computer_Player.seed`).
+Two 10-minute Bone Valley runs with the same seed gave byte-identical CSVs.
+
+### Metrics (per player per game minute)
+
+| Column | Meaning |
+|---|---|
+| alive, adults, men, women, soldiers, children, babies | living settlers, by their trade's MasterType bits |
+| dead, starved, killed | settlers marked dead; starved = the needs' death counter; killed = the rest |
+| food_avg, sleep_avg | raw needs (0..10000) averaged over living tracked settlers |
+| starving | living settlers with food < 1000 |
+| masters, trained, level0..level9 | master trades; men (not soldiers) at job level >= 1; men by their trade's JobLevel (carriers and scouts carry 6 and 8, so a level is a row of jobdescription.cif, not a rank) |
+| soldiers_top_rank, soldier_trades | every soldier type shares one job level, so soldiers are counted per trade (`job:count;...`; a soldier's trade is his weapon and rank at once); top rank = his trade educates to nothing further [I] |
+| with_tool, with_shoes | a wooden or iron tool; shoes |
+| food_stored, goods_stored | GOOD_FOOD and all goods over his houses |
+| houses, houses_lost | standing houses; houses that fell |
+| idle | living men who take a workplace (`settler_takes_workplaces`) and have none |
+| commands_ok, commands_refused | the computer player's orders so far |
+| score | `alive*10 + trained*3 + masters*5 + tool*2 + shoes*2 + soldiers*3 + soldiers_top_rank*2 + food_stored - starving*5 - dead*20 - houses_lost*30 - idle*2` |
+
+The score's weights are a fixed convention of the harness, not a game rule. Use it to compare
+computer player versions on the same map, seed and length.
+
+## Baselines (no-op computer players, seed 1)
+
+### Bone Valley (`data_m/f_010.map`), the primary test map
+
+"Bone Valley (for beginners)" (`mvp/scenarios/01 - bone valley`) and the free-play "Bone Valley"
+(`mvp/freeplay/10 - bone-valley`) both start this map. It has five player slots and all four
+peoples:
+
+| Slot | Tribe | Settlers | Houses |
+|---|---|---|---|
+| 0 | Vikings (no `Tribe` line: the human's default) | 22 | 12 |
+| 1 | Vikings (tribe 0) | 22 | 11 |
+| 2 | Mayans (tribe 2) [I: tribe 2 by elimination; its colour group is Maya_Colors] | 31 | 16 |
+| 3 | Eskimos (tribe 3) | 24 | 9 |
+| 4 | Native Americans (tribe 4) | 22 | 12 |
+
+At minute 60 (37.5 s real):
+
+| Player | Alive (adults/children/babies) | Dead (starved/killed) | Food avg | Sleep avg | Starving | Masters | Trained | Tool | Shoes | Soldiers (top rank) | Food stored | Houses lost | Idle | Score |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 22 (22/0/0) | 0 (0/0) | 3933 | 4958 | 1 | 5 | 5 | 0 | 0 | 8 (0) | 0 | 0 | 5 | 269 |
+| 1 | 22 (22/0/0) | 0 (0/0) | 5217 | 6492 | 0 | 0 | 2 | 0 | 0 | 8 (0) | 47 | 0 | 10 | 277 |
+| 2 | 31 (31/0/0) | 0 (0/0) | 5116 | 6314 | 0 | 7 | 7 | 5 | 4 | 19 (3) | 8 | 0 | 7 | 441 |
+| 3 | 24 (24/0/0) | 0 (0/0) | 4134 | 6559 | 0 | 5 | 5 | 3 | 5 | 16 (16) | 8 | 0 | 5 | 374 |
+| 4 | 22 (22/0/0) | 0 (0/0) | 5005 | 6463 | 0 | 6 | 6 | 4 | 4 | 13 (13) | 7 | 0 | 6 | 344 |
+
+Total score 1705. At minute 0 the food averages were 6114-7287 and sleep about 8800, so with no
+orders the tribes slowly lose food and sleep. Nobody dies in the first hour.
+
+### Inventory per faction at minute 0
+
+As the harness prints it from each Player_View. Details (house names, trades, script lines) are in
+[research/ai/bone_valley_start.md](research/ai/bone_valley_start.md).
+
+| Player | Dwellings | Workshops (food) | Stores | Schools | Barracks | Men | Women | Children | Soldiers | Homeless | Idle men | Trades |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 Vikings | 4 | 7 (0) | 1 | 0 | 0 | 10 | 4 | 0 | 8 | 22 | 5 | 5 construction worker trainees; woodworker, stone collector, farmer, clayworker, iron miner trainees |
+| 1 Vikings | 2 | 7 (0) | 1 | 0 | 1 | 10 | 4 | 0 | 8 | 22 | 10 | carrier trainee, 4 construction worker trainees; the same five trainees |
+| 2 Mayans | 4 | 11 (3) | 1 | 0 | 0 | 7 | 5 | 0 | 19 | 31 | 7 | masters: carrier, woodworker, hunter, farmer, fisher, goldminer, goldsmith |
+| 3 Eskimos | 3 | 5 (3) | 1 | 0 | 0 | 5 | 3 | 0 | 16 | 24 | 5 | masters: 2 carriers, hunter, 2 fishers |
+| 4 Native Americans | 3 | 8 (3) | 1 | 0 | 0 | 6 | 3 | 0 | 13 | 22 | 6 | masters: 2 carriers, berry collector, woodworker, hunter, fisher |
+
+- Nobody has a home: the script has no `SetCreatureHome` line.
+- No faction has a school, so no course can be taken on this map.
+- No Viking house has food in its output. [I: the Viking farmer's tent makes grain, and no Viking
+  house turns grain into food.]
+- Towers, and the tribal barracks and war tent, count as workshops by their state bits.
+
+### Frozen baseline: no-op computer players, 180 minutes, seed 1
+
+`csv_hash=08c4a93bb0418cdf`. The run took 120.1 s real (1.50 game min/s) plus 13 s loading. It is
+identical to phase 1's 180-minute run: the fair-start change does not show on this map, because the
+script sets every attitude.
+
+| Player | Alive | Dead (starved/killed) | Soldiers lost | Food avg | Sleep avg | Starving | Masters | Trained | Tool | Shoes | Soldiers (top rank) | Food stored | Goods stored | Idle | Score |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 13 | 9 (6/3) | 4 of 8 | 2334 | 3997 | 3 | 3 | 3 | 0 | 0 | 4 (0) | 0 | 236 | 4 | -37 |
+| 1 | 19 | 3 (3/0) | 3 of 8 | 2596 | 4285 | 3 | 0 | 2 | 0 | 0 | 5 (0) | 31 | 111 | 10 | 147 |
+| 2 | 23 | 8 (7/1) | 7 of 19 | 2445 | 5492 | 3 | 6 | 6 | 4 | 0 | 12 (3) | 0 | 130 | 6 | 141 |
+| 3 | 17 | 7 (7/0) | 7 of 16 | 2548 | 5337 | 1 | 5 | 5 | 1 | 0 | 9 (9) | 0 | 80 | 5 | 102 |
+| 4 | 16 | 6 (6/0) | 6 of 13 | 2502 | 5676 | 3 | 6 | 6 | 4 | 0 | 7 (7) | 0 | 132 | 6 | 104 |
+
+Total score 457. Of 121 settlers, 29 starve and 4 are killed in three hours.
+- 27 of the 33 dead are soldiers. [I: the metrics do not say whether the 4 killed were soldiers.
+  Under brain v0 nobody is killed, and exactly 27 soldiers starve.]
+- The first deaths come at minutes 90 (player 0), 97 (3), 99 (2), 110 (4) and 163 (1).
+- The stores run out of food, and shoes wear out.
+
+Use **Bone Valley, 180 minutes, seed 1** as the reference run for comparing computer player
+versions (about 2 min 15 s with loading).
+
+## Brain v0 (`src/cultures/computer_brain.odin`)
+
+A rule-based computer player that uses only the existing orders. Each rule is commented in the
+file. The original's staffing rule (research §3.2) is kept without its certificate cheat: a man
+learns a trade only from his Change Trade list or at school.
+
+| Rule | What it does |
+|---|---|
+| R1 pending | A man given Change Trade (or sent to school) for a workplace is remembered. Once he holds a trade the house employs, he gets Assign workplace. A pending order is dropped when the man or the house is gone, or after 30 s (trade) or 300 s (school). The original waits without a timeout. |
+| R2 refusals | A man whose order was refused (seen in `last_results`) rests 30 s before he is chosen again, and any pending order for him is dropped. |
+| R3 staffing | Runs every 5 s, with a start offset by player (the original runs every 30 s). Wanted workers: 2 for a store, 1 for any other workplace that lists trades. Schools, dwellings and barracks are skipped. Towers list a soldier trade, which no Change Trade list offers, so they never find a man. Food houses (food in their output) come first, then the others by index. A house takes at most one new man per pass, and men sent in this turn count as there. |
+| R4 the man | The nearest own man who takes a workplace, has none (or only a scripted visitor's place, where he does no work), and is not studying, pending, resting or already ordered this turn. His trade: (a) his current trade works there: Assign at once; (b) a trade of the house is on his list: Change Trade, mastered rows first, then the lowest job number, with Assign following under R1; (c) a trade of the house is one of his school courses (it needs a certificate his tribe has a master of) and a school has a seat: Enroll at the nearest such school, with Assign following once he holds the master's trade; (d) otherwise the next nearest man. |
+| R5 bonus | One point per man per turn: strength (a work cycle costs less food) up to 10, then stamina (less sleep), then rhetoric, then piety. |
+| R6 merchant | A merchant with both posts empty gets the two stores nearest to him, when the player has two or more. Bone Valley has no merchant, and no unit test covers this rule yet. R4c (school) has not run on Bone Valley either, which has no school; its unit test covers it. |
+| R7 store limits | Left at their defaults (no cap): nothing measured says a cap helps yet. |
+
+Tests:
+- `brain0_staffs_a_workplace_through_the_trade_list`: the nearest constructors cannot learn the
+  joiner trade, so the master woodworker is given Change Trade, then Assign; afterwards no orders.
+- `brain0_sends_a_man_to_school_for_a_certificate`: Enroll, nothing while he studies, then Assign
+  as a master joiner.
+- `brain0_rests_a_refused_man_and_spends_bonus_points`.
+- `brain0_source_reads_only_the_view`.
+
+### Brain v0 against the baseline (Bone Valley, 180 minutes, seed 1)
+
+`--ai brain0`, `csv_hash=d8bf0fc0c70920ea`; three runs gave the same hash. The run took 123.8 s real
+(1.45 game min/s). Every order was carried out (0 refused).
+
+| Player | Run | Alive | Dead (starved/killed) | Soldiers lost | Food avg | Sleep avg | Starving | Masters | Trained | Tool | Food stored | Goods stored | Idle | Orders | Score |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 Vikings | no-op | 13 | 9 (6/3) | 4 | 2334 | 3997 | 3 | 3 | 3 | 0 | 0 | 236 | 4 | 0 | -37 |
+| | brain0 | 15 | 7 (7/0) | 4 | 1644 | 3452 | 6 | 4 | 4 | 0 | 0 | 254 | 1 | 23 | **22** |
+| 1 Vikings | no-op | 19 | 3 (3/0) | 3 | 2596 | 4285 | 3 | 0 | 2 | 0 | 31 | 111 | 10 | 0 | 147 |
+| | brain0 | 18 | 4 (4/0) | 3 | 2066 | 3277 | 4 | 6 | 6 | 0 | 0 | 308 | 2 | 31 | **139** |
+| 2 Mayans | no-op | 23 | 8 (7/1) | 7 | 2445 | 5492 | 3 | 6 | 6 | 4 | 0 | 130 | 6 | 0 | 141 |
+| | brain0 | 24 | 7 (7/0) | 7 | 2393 | 5347 | 3 | 7 | 7 | 5 | 19 | 327 | 0 | 29 | **212** |
+| 3 Eskimos | no-op | 17 | 7 (7/0) | 7 | 2548 | 5337 | 1 | 5 | 5 | 1 | 0 | 80 | 5 | 0 | 102 |
+| | brain0 | 17 | 7 (7/0) | 7 | 2476 | 5266 | 1 | 5 | 5 | 1 | 92 | 215 | 0 | 16 | **204** |
+| 4 Native Americans | no-op | 16 | 6 (6/0) | 6 | 2502 | 5676 | 3 | 6 | 6 | 4 | 0 | 132 | 6 | 0 | 104 |
+| | brain0 | 16 | 6 (6/0) | 6 | 2398 | 5697 | 3 | 6 | 6 | 4 | 57 | 322 | 0 | 17 | **173** |
+
+Total score: **457 → 750**.
+
+What the brain ordered (assigned / trade changes / bonus points spent; no enrolments, since there is
+no school, and no posts, since there is no merchant):
+
+| Player | Assigned | Trade changes | Bonus points |
+|---|---|---|---|
+| 0 | 4 | 4 | 15 |
+| 1 | 8 | 2 | 21 |
+| 2 | 7 | 0 | 22 |
+| 3 | 5 | 0 | 11 |
+| 4 | 6 | 0 | 11 |
+
+Effects:
+- Idle men fall from 31 to 3.
+- Goods stored more than double (689 → 1426).
+- The tribal stores fill with food (Eskimo stock 76 food at the end, Native American stock 13,
+  Mayan fisher 19).
+- Player 1's trainees earn 6 master certificates by work.
+- Every workplace the brain can staff is staffed. Left empty:
+  - towers and barracks (soldier trades);
+  - temples [I: no free man's list offers the priest trade];
+  - player 0's miner house: its last free man, a construction worker trainee, has no iron miner
+    row on his list (rows 0, 50, 54-58, 60, 73). The trade needs a certificate, and the Vikings
+    have no school to teach it;
+  - the Mayan stock's second place: no free man is left.
+
+  Player 1's two remaining idle construction workers have no staffable house left.
+
+The score rises mostly from stored food and fewer idle men. Deaths hardly change: 31 against 33.
+
+### Next bottleneck (from the data)
+
+1. **Soldiers have no food source.** 27 of the 31 dead under brain v0 are soldiers, the same
+   number and the same minutes (90-110) as with no orders. The brain cannot change it.
+   - A soldier never fetches food: he only drinks the beer he carries (NEEDS.md R5).
+   - Beer comes only from the barracks kit-out, which the engine does not have.
+   - The original's computer player hides this with its soldier top-up cheat (C4).
+   - So the next step is the barracks kit-out (beer, weapons) as a mechanic and a command,
+     followed by a brain rule to keep soldiers supplied.
+   - Garrisoning soldiers in towers is a second lead, if a garrison eats from the house's stock.
+     This is [U]: research it first.
+2. **Nobody has a home.** All 121 settlers are homeless, and the 16 dwellings stand empty.
+   - A homeless settler eats at a store for +2000 per food.
+   - At home, one food carried by a woman becomes 2 pantry units of +5000 each, so food goes about
+     five times as far.
+   - Home sleep gives +5000 against +1000 for a nap.
+   - The Viking civilians who starve (3 under brain v0) and the falling food and sleep averages of
+     working men point here.
+   - This needs the assign-dwelling command (the original's §3.4 rule: the nearest homeless woman
+     gets each empty dwelling, and her family follows), then marriage and births.
+3. **The Vikings make no food.** Their farmer's grain has no mill or bakery, and there is no
+   construction. Working men spend food faster, so player 0's food average drops from 2334 to 1644
+   and its first death comes at minute 76 instead of 90. Construction (building sites, builders)
+   is needed before a Viking tribe can feed itself.
+
+In that order: soldiers' supply covers most of the deaths; homes make the existing food last; and
+construction opens the food chains.
+
+Phase 3 addressed items 1 and 2 with commands (Eat!, Sleep!, the barracks kit-out, homes, marriage
+and births) and brain v1, below.
+
+### Other maps (optional)
+
+| Map | Factions | Notes, minute 60 |
+|---|---|---|
+| m_003 | 5 x Vikings (tribe 0), 14 settlers and 1 house each | 3.4-3.7 game min/s. All alive, no trades above level 0, 9 idle men each, food stored 43-50 each. Total score 848. |
+| m_013 (30 min) | 4 slots: 0 and 1 Vikings, 2 Mayans [I], 3 Eskimos; 11-13 settlers and 7 houses each | 4.68 game min/s. All alive at minute 30, food stored 99-110 each, 6-9 idle men each. Total score 972. |
+
+## Brain v1 (`src/cultures/computer_brain1.odin`)
+
+Brain v0's staffing plus the phase 3 orders, reading only its Player_View. Each rule is commented in
+the file. The family cadences and rolls are the original computer player's (research §3.4, §4.1);
+the birth gate on food is this project's (the brief), in place of none.
+
+| Rule | What it does |
+|---|---|
+| V0 staffing | Brain v0 runs first, unchanged (R1..R7); its orders lead the turn. |
+| F1 homes | Every 30 s (the original's pass): each own dwelling with **no residents** gets the nearest own adult woman without a home within 100 cells: Assign a home. Her husband and child follow (set_home). One family per empty dwelling; a dwelling with a family is not filled further (the original's rule, even where the Level allows more families). |
+| F2 marriage | Every 60 s: each own adult woman with a home and no husband, `rand % 100 <= 15` → Look for spouse. Homeless women are skipped (the original's rule). One already searching is skipped (the original does not check). A refused order (`Nobody_Found`) rests her 30 s. |
+| F3 births | In the same 60 s pass: each woman the ring offers Get a boy / girl (fertile), with no birth order yet, whose home pantry holds **at least 4** food units (the birth takes 4; the original asks for 3), while the tribe's food is healthy (food in its houses at least 1 per living settler **and** the average food bar at least 50 %) and the population is below 80 (the original's UnitLimit default; the mission's `AI_UnitLimit` is not in the view, so it is not read): `rand % 100` 0..5 a girl, 6..40 a boy, else nothing (the original's roll). |
+| S1 Eat! | Every turn: an own soldier or scout (controlled type) standing outside, on no errand, with a food bar under 30 % and an own house holding food within 50 cells, gets Eat! on his own cell (he eats the nearest food from there). Not again for 30 s. |
+| S2 Sleep! | Every turn: such a settler, not hungry by S1, with a sleep bar under 25 %: Sleep!. Not again for 30 s. |
+| S3 beer | Every turn: for each own barracks holding beer with no recruit on the way, the nearest own soldier outside, on no errand, fed and rested (both bars at least 50 %), carrying under 100 beer units, is recruited (Assign workplace). Once he is inside: Support with beer, then Leave barracks, in the same turn. A recruit not inside after 120 s is forgotten. |
+
+The thresholds of S1..S3 (30 %, 25 %, 50 cells, 30 s, 120 s, 50 %) and the food gate of F3 are the
+brain's own policy, not game values. The rolls use the brain's own xorshift generator seeded from
+`--seed` and the player.
+
+Tests (`family_test.odin`): `brain1_fills_empty_dwellings_with_the_nearest_homeless_woman`,
+`brain1_marriage_and_birth_rolls_follow_their_gates`, `brain1_soldiers_eat_sleep_and_take_beer`;
+`brain0_source_reads_only_the_view` now scans `computer_brain1.odin` too.
+
+### Brain v1 against no-op and brain v0 (Bone Valley, 180 minutes, seed 1)
+
+`--ai brain1`, `csv_hash=158c2cda61c90f24` (three runs, the same hash); 143.5 s real (1.25 game min/s)
+alone, slower with four runs in parallel. Every order was carried out (0 refused). With the final
+build, `--expect-hash` passes for no-op and refuse (`08c4a93bb0418cdf`), brain v0
+(`d8bf0fc0c70920ea`) and brain v1 (`158c2cda61c90f24`).
+
+Construction (sites, builders, refunds, repair and the new refused orders) left all four hashes
+unchanged. No brain places a site, an idle builder acts only while his player has a site order,
+and the refuse brain's construction orders are all refused.
+
+| Player | Run | Alive | Dead (starved/killed) | Soldiers lost | Food avg | Masters | Food stored | Dwellings filled | Marriages | Births | Score |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 Vikings | no-op | 13 | 9 (6/3) | 4 of 8 | 2334 | 3 | 0 | 0/4 | 0 | 0 | -37 |
+| | brain0 | 15 | 7 (7/0) | 4 | 1644 | 4 | 0 | 0/4 | 0 | 0 | 22 |
+| | brain1 | 14 | 12 (8/4) | 4 | 1598 | 5 | 0 | 4/4 | 5 | 4 | **-86** |
+| 1 Vikings | no-op | 19 | 3 (3/0) | 3 of 8 | 2596 | 0 | 31 | 0/2 | 0 | 0 | 147 |
+| | brain0 | 18 | 4 (4/0) | 3 | 2066 | 6 | 0 | 0/2 | 0 | 0 | 139 |
+| | brain1 | 25 | 1 (1/0) | 0 | 2941 | 6 | 4 | 2/2 | 2 | 4 | **276** |
+| 2 Mayans | no-op | 23 | 8 (7/1) | 7 of 19 | 2445 | 6 | 0 | 0/4 | 0 | 0 | 141 |
+| | brain0 | 24 | 7 (7/0) | 7 | 2393 | 7 | 19 | 0/4 | 0 | 0 | 212 |
+| | brain1 | 24 | 7 (6/1) | 4 | 2983 | 6 | 33 | 4/4 | 2 | 0 | **240** |
+| 3 Eskimos | no-op | 17 | 7 (7/0) | 7 of 16 | 2548 | 5 | 0 | 0/3 | 0 | 0 | 102 |
+| | brain0 | 17 | 7 (7/0) | 7 | 2476 | 5 | 92 | 0/3 | 0 | 0 | 204 |
+| | brain1 | 42 | 1 (1/0) | 0 | 5269 | 5 | 95 | 3/3 | 3 | 19 | **585** |
+| 4 Native Americans | no-op | 16 | 6 (6/0) | 6 of 13 | 2502 | 6 | 0 | 0/3 | 0 | 0 | 104 |
+| | brain0 | 16 | 6 (6/0) | 6 | 2398 | 6 | 57 | 0/3 | 0 | 0 | 173 |
+| | brain1 | 43 | 0 (0/0) | 0 | 5565 | 6 | 82 | 3/3 | 3 | 21 | **605** |
+
+Total score: no-op **457**, brain0 **750**, brain1 **1620**. Deaths: 33, 31, 21.
+
+What brain v1 ordered (homes / spouse searches / boys / girls / Eat! / Sleep!; no recruits, since no
+barracks on the map holds beer):
+
+| Player | Homes | Searches | Boys | Girls | Eat! | Sleep! |
+|---|---|---|---|---|---|---|
+| 0 | 4 | 7 | 5 | 0 | 10 | 5 |
+| 1 | 2 | 2 | 3 | 1 | 117 | 7 |
+| 2 | 5 | 9 | 0 | 0 | 48 | 17 |
+| 3 | 3 | 3 | 17 | 2 | 37 | 14 |
+| 4 | 3 | 5 | 16 | 5 | 27 | 13 |
+
+Effects:
+- **Eat! ends the soldiers' starvation** wherever a store holds food: players 1, 3 and 4 lose no
+  soldier (brain0: 3, 7 and 6), the Mayans 4 instead of 7. Player 0's store is empty, so S1 rarely
+  fires and its 4 soldiers still die.
+- **Homes and births grow the tribes that have food.** 49 birth orders gave 48 babies (player 0:
+  5 orders, 4 babies).
+  The Eskimos and Native Americans pass 40 settlers; their babies grow up within the run (the
+  existing growth rule: an adult after 43 needs ticks).
+- **Food averages rise** for the four tribes with food (home meals and pantries), from about 2400 to
+  2900-5600.
+- **Player 0 gets worse** (-86 against 22): the Vikings make no food, the store is empty, and the
+  4 births and 5 weddings use pantry food and working time a starving tribe does not have. Four are
+  killed (brain0: none, no-op: 3) [I: the Mayans start hostile to player 0; the run does not log who
+  killed whom]. The birth gate passed early, while the script's starting food still lasted (50 food at minute
+  0, 0 by minute 60; three of the four babies were born by minute 15).
+- The Mayans have no birth, and the run does not show why. F3's food gate passes in the first
+  hour (food stored 37-47 for 31 settlers, average food bar above 50 % until about minute 55) and
+  closes after it (about 30 % at the end). [I: the likely blockers are a pantry under 4 units
+  while the gate was open, or weddings that came after it closed; the run logs neither the
+  wedding minutes nor the pantries over time.]
+- The beer rule (S3) never fires: only player 1 has a house of barracks kind (the Mayan, Eskimo
+  and Native American barracks and war tent have workshop state bits), and it holds no beer. The
+  only beer on the map is 10 units in a Native American house that is no barracks. S3 has run on a
+  hand-built view only (its unit test), not in a mission.
+
+### Next bottleneck (from the data)
+
+1. **Construction.** Every dwelling on the map is filled (16 of 16), so new adults (grown children)
+   and unmarried women stay homeless, and a homeless woman neither marries nor gives birth. The
+   Vikings cannot feed themselves without new houses (no grain-to-food chain is placed), which is
+   now the largest loss on the map (player 0: 12 dead). Both need building sites, builders and
+   roads: the one player action from the list below that the engine still lacks for growth.
+2. A small lever inside the existing orders: **fill dwellings to their Level's capacity**. The
+   original's computer player stops at one family per dwelling, but the human's Assign a home
+   allows more. On Bone Valley that adds only 5 family places (the 16 dwellings hold 21 families:
+   player 1's two hold 4, player 3's three hold 6, every other dwelling 1), so it does not replace
+   construction.
+3. **A starving tribe should not marry or breed.** F3's food gate looks at the tribe's food at the
+   moment of the roll; player 0 shows it needs to look ahead (food production, not stock alone).
+
+## Brain v2 (`src/cultures/computer_brain2.odin`)
+
+Brain v1 plus building, reading only its Player_View: the build window's rows (`menu`), the
+preview's verdict (`player_view_check_place`) and the map's fish and game
+(`player_view_resource_near`). It acts only by Player_Commands. Each rule is commented in the file.
+Its values (15 per producer, margin 2, 15 s, 2 sites, 2 builders, the ranges, 120 s) are this
+brain's policy, not game values, as brain v1's thresholds are.
+
+**Only the Vikings can build on Bone Valley.** The build menu is the Viking list filtered by the
+tribe's AllowedHouses (docs/PRODUCTION.md, Construction), so the Mayan, Eskimo and Native American
+menus are empty. For those three tribes brain v2 differs from brain v1 only by B1 and H1. The
+Viking menu at minute 0 has:
+
+| Row | Kind | Trades | Makes | Materials (wood, stone, clay, pelt, grain) |
+|---|---|---|---|---|
+| residence_tent | Dwelling | — | — | 3, 0, 0, 1, 0 |
+| woodworker, farmer, clayworker tents | Workshop | their trades | wood, grain, clay | 3, 0, 0, 1, 0 |
+| hunter_tent | Workshop | 12, 56 | food | 3, 0, 0, 1, 0 |
+| fisher_tent | Workshop | 13, 54 | food | 3, 0, 0, 1, 0 |
+| stock_tent | Storage | carriers | — | 3, 0, 0, 1, 0 |
+| school_house | School | — | — | 3, 2, 0, 0, 1 |
+| barracks_house | Barracks | carriers | — | 3, 7, 0, 0, 0 |
+
+There is no berry collector, brewery, weapon or tool maker in it. The Vikings start with 20 wood,
+20 stone, 10 clay, 20 pelt, 10 grain and 50 food, and no beer or weapons.
+
+| Rule | What it does |
+|---|---|
+| V1 | Brain v1 runs first, unchanged, with brain v0 inside it. Two changes: brain v0's R4 never picks a man in `Brain0_Memory.reserved` (K1), and B1 removes the births it may not order. The reserved list is empty for brain v0 and v1, so their runs and hashes are unchanged. |
+| K1 builders | When the build menu offers anything, up to 2 own men holding a builder trade (55, 11) are reserved: builders at a site first, then idle ones. While a site stands and fewer than 2 builders exist, a free man whose Change Trade list has row 55 gets it. A reserved builder with no workplace is sent to the site with the fewest builders (Assign workplace). |
+| E1 food estimate | Each own staffed house that makes food (food in its output) feeds 15 settlers (policy). The value is calibrated on brain v1: three such houses fed 42-43 Eskimos and Native Americans with their stores still rising. |
+| B1 births look ahead | Brain v1's Get a boy / girl is kept only when E1's capacity is at least the living settlers, plus the births already ordered, plus one. Stock alone never opens it (brain v1's player 0 had births from the script's starting food). |
+| F1 feed first | In the build pass (every 15 s): when the planned capacity is below the population + 2 (policy), a food row of the menu is placed. Planned capacity counts the staffed, empty and building food houses. The row is the one with the fewest own houses and sites, at the first anchor whose resource the map shows: fish within 6 steps for a fisher, game within 15 for a hunter (policy). |
+| F2 an empty food house | When a food house stands empty and no free man has its trade on his list, one man is detached (Detach workplace). He comes from a workshop that makes neither food nor building material (wood, stone, clay, pelt) and has that trade on his list. Brain v0's food-first pass then sends him. |
+| H1 homes | Each dwelling holding fewer families than its Level allows gets the nearest homeless adult woman (Assign a home), one per turn; brain v1 fills only empty dwellings. In the build pass, a dwelling of the menu is placed near the store when homeless women are left with no room anywhere, E1's capacity covers the population, and no dwelling site stands. |
+| T1 train | When the menu has a school, he has none (house or site), and an empty workshop employs a trade that a free man can study (a school course) but not take from his list, a school is placed. Brain v0's R4c then enrols men in that trade. |
+| Q1 equip | Tool and shoe makers are workshops, and brain v0's R3 already staffs every workshop. A barracks is placed only when the menu has one, he has none, and his stock holds beer, or a weapon and an armour, to kit a soldier with. Brain v1's S3 then gives soldiers beer, and S1 and S2 keep Eat! and Sleep!. |
+| L1 build limits | At most 2 sites at once, and one placement per pass, in the order F1, H1, T1, Q1. A row is placed only when: its materials are in the stock beyond what the standing sites still need; for a workshop, a free or detachable man (not a reserved builder) has one of its trades on his list; and a site is found. A row that found no anchor is not searched again for 120 s. |
+| Site search | Square rings round his store (else his first house), 3 to 20 cells out. It tries terrain-point lattice cells only (one cell in four, `ground_cell_point`), and takes the nearest one in the first ring that the preview accepts and, for a food row, that has its resource near. |
+
+Tests:
+- `computer_brain2_test.odin`:
+  - `brain2_food_estimate_and_birth_look_ahead`;
+  - `brain2_build_limits_materials_staff_and_sites` (materials owed to standing sites, staffable,
+    reserved builders, the 2-site limit, the retry after a failed search, the builder row);
+  - `brain2_school_is_needed_only_for_a_course_nobody_can_take` (and the barracks kit test).
+- In `construction_test.odin`, on the construction world fixture,
+  `brain2_site_search_uses_the_preview_check`: the chosen anchors pass `construction_check_place`, a
+  placed site moves the next choice, and a hunter's site is not found on a map with no game. It also
+  checks `view.menu`'s materials.
+- `brain0_source_reads_only_the_view` scans `computer_brain2.odin`.
+
+### Brain v2 against no-op, brain v0 and brain v1 (Bone Valley, 180 minutes)
+
+`--ai brain2` gives seed 1 `csv_hash=40f4e434248bdd06` and seed 2 `csv_hash=8b161b374bb9375a`.
+Brain v1 was run with seed 2 too (`c367e4eda88747ae`) to compare like with like. No-op and brain v0
+draw no random number, so their seed 2 runs equal seed 1. With the final view and build, the three
+frozen hashes still pass: no-op `08c4a93bb0418cdf`, brain v0 `d8bf0fc0c70920ea`, brain v1
+`158c2cda61c90f24`.
+
+Column notes:
+- Homes are dwellings with residents of all dwellings.
+- Births are the session's counter.
+- Soldiers kitted counts brain v1's Support with beer orders.
+
+| Player | Run | Alive | Dead (starved/killed) | Food avg | Masters/trained | Sites placed/finished | Homes | Births | Soldiers kitted | Score |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 Vikings | no-op | 13 | 9 (6/3) | 2334 | 3/3 | 0/0 | 0/4 | 0 | 0 | -37 |
+| | brain0 | 15 | 7 (7/0) | 1644 | 4/4 | 0/0 | 0/4 | 0 | 0 | 22 |
+| | brain1 s1 | 14 | 12 (8/4) | 1598 | 5/5 | 0/0 | 4/4 | 4 | 0 | -86 |
+| | brain2 s1 | 74 | 0 (0/0) | 5927 | 11/11 | 12/11 | 10/10 | 52 | 0 | **857** |
+| | brain1 s2 | 12 | 13 (4/9) | 1418 | 5/5 | 0/0 | 2/3 | 3 | 0 | -149 |
+| | brain2 s2 | 80 | 0 (0/0) | 6333 | 12/12 | 12/12 | 10/10 | 58 | 0 | **949** |
+| 1 Vikings | no-op | 19 | 3 (3/0) | 2596 | 0/2 | 0/0 | 0/2 | 0 | 0 | 147 |
+| | brain0 | 18 | 4 (4/0) | 2066 | 6/6 | 0/0 | 0/2 | 0 | 0 | 139 |
+| | brain1 s1 | 25 | 1 (1/0) | 2941 | 6/6 | 0/0 | 2/2 | 4 | 0 | 276 |
+| | brain2 s1 | 25 | 2 (2/0) | 3828 | 8/8 | 3/3 | 3/3 | 5 | 0 | **344** |
+| | brain1 s2 | 19 | 4 (4/0) | 2155 | 7/7 | 0/0 | 2/2 | 1 | 0 | 153 |
+| | brain2 s2 | 62 | 1 (1/0) | 5735 | 10/10 | 10/10 | 8/8 | 41 | 0 | **771** |
+| 2 Mayans | no-op | 23 | 8 (7/1) | 2445 | 6/6 | — | 0/4 | 0 | 0 | 141 |
+| | brain0 | 24 | 7 (7/0) | 2393 | 7/7 | — | 0/4 | 0 | 0 | 212 |
+| | brain1 s1 | 24 | 7 (6/1) | 2983 | 6/6 | — | 4/4 | 0 | 0 | 240 |
+| | brain2 s1 | 28 | 3 (3/0) | 3449 | 7/7 | — | 4/4 | 0 | 0 | **358** |
+| | brain1 s2 | 31 | 5 (4/1) | 3667 | 7/7 | — | 4/4 | 5 | 0 | 330 |
+| | brain2 s2 | 32 | 3 (3/0) | 2937 | 8/8 | — | 4/4 | 4 | 0 | **365** |
+| 3 Eskimos | no-op | 17 | 7 (7/0) | 2548 | 5/5 | — | 0/3 | 0 | 0 | 102 |
+| | brain0 | 17 | 7 (7/0) | 2476 | 5/5 | — | 0/3 | 0 | 0 | 204 |
+| | brain1 s1 | 42 | 1 (1/0) | 5269 | 5/5 | — | 3/3 | 19 | 0 | 585 |
+| | brain2 s1 | 45 | 0 (0/0) | 4673 | 5/5 | — | 3/3 | 21 | 0 | **664** |
+| | brain1 s2 | 43 | 0 (0/0) | 5144 | 5/5 | — | 3/3 | 19 | 0 | 632 |
+| | brain2 s2 | 45 | 0 (0/0) | 5229 | 5/5 | — | 3/3 | 21 | 0 | **663** |
+| 4 Native Americans | no-op | 16 | 6 (6/0) | 2502 | 6/6 | — | 0/3 | 0 | 0 | 104 |
+| | brain0 | 16 | 6 (6/0) | 2398 | 6/6 | — | 0/3 | 0 | 0 | 173 |
+| | brain1 s1 | 43 | 0 (0/0) | 5565 | 6/6 | — | 3/3 | 21 | 0 | 605 |
+| | brain2 s1 | 23 | 2 (2/0) | 4190 | 6/6 | — | 3/3 | 3 | 0 | **377** |
+| | brain1 s2 | 21 | 1 (1/0) | 4556 | 6/6 | — | 2/3 | 0 | 0 | 358 |
+| | brain2 s2 | 37 | 1 (1/0) | 4984 | 6/6 | — | 3/3 | 16 | 0 | **504** |
+
+Total score: no-op **457**, brain0 **750**, brain1 **1620** (seed 1) / **1324** (seed 2), brain2
+**2600** (seed 1) / **3252** (seed 2). Deaths: 33, 31, 21 / 23, 7 / 5.
+
+What brain v2 built (sites placed: food / dwellings / schools / barracks), and the births B1 held:
+
+| Player | Seed 1 | Seed 2 |
+|---|---|---|
+| 0 Vikings | 12 (6 / 6 / 0 / 0), 11 finished; 1 held | 12 (6 / 6 / 0 / 0), 12 finished; 4 held |
+| 1 Vikings | 3 (2 / 1 / 0 / 0), 3 finished; 28 held | 10 (4 / 6 / 0 / 0), 10 finished; 208 held |
+| 3 Eskimos | none (empty menu); 96 held | none; 81 held |
+
+Effects:
+- **The Vikings feed themselves.** Player 0's first sites are two hunter tents and a fisher tent,
+  staffed by brain v0 from the constructors' lists (rows 54 and 56). Nobody dies, against 12 under
+  brain v1. The tribe grows from 22 to 74-80 on 6 food houses, and its food average ends near 6000.
+  Of player 0's orders under seed 1, 11 were refused. The run does not say which.
+- **B1 stops births a tribe cannot feed.** It closes for player 0 until its food houses are staffed.
+  It holds most of the Eskimos' rolls once they reach about 44 people (3 producers x 15), and they
+  end at 45 instead of 42-43.
+- **Homes:** player 0 fills its 10 dwellings (4 old, 6 built), and seed 2's player 1 its 8. H1's
+  extra families fill the Eskimos' and player 1's second family places (5 of 6 and 5 of 5).
+
+### Where brain v2 is worse, and what it does not do
+
+- **Native Americans, seed 1: 377 against brain v1's 605.** Brain v2 gives them the same orders as
+  brain v1, apart from B1, which held none of their births, and H1, which filled no home. Their
+  rolls and wedding timing differ because the other tribes play differently on the shared map.
+  The run shows 3 marriages but 1 couple at the end, and 4 birth rolls. Brain v1's own seed 2 run
+  gives them 21 alive and 0 births (358). So the brain v1 seed 1 result of 605 was the lucky one,
+  not a level brain v2 lost [I: the run does not log the partners' deaths]. Seed 2 gives 504.
+- **Player 1, seed 1, builds only 3 sites** (seed 2: 10), so it stalls at 25 people while B1 holds
+  28 birth rolls. Its two food houses give a capacity of 30. F1 builds only below the population
+  + 2, while B1 needs the population, the births already ordered and one more. With a few births
+  ordered, the two gates can wait for each other. [I: the run does not log the gates over time or
+  refused placements. A third food house may also have failed L1's staffing test (no free man
+  with the fisher or hunter row) or its wood test.] A margin that counts the births already ordered
+  would break the tie.
+- **Other cells below brain v1 on the same seed:**
+  - player 1, seed 1: 2 dead against 1;
+  - Native Americans, seed 1: 2 dead against 0;
+  - Eskimos, seed 1: food average 4673 against 5269 [I: B1 holds them near E1's ceiling of 45, so
+    there are more mouths per producer];
+  - Mayans, seed 2: food average 2937 against 3667 [I: brain v2 gives the Mayans brain v1's orders,
+    so this comes from the shared map, not from a rule].
+- **Idle men.** The grown boys of a growing Viking tribe have no workplace: 37 idle at the end of
+  seed 1 for player 0 (50 in seed 2). They cost 2 points each and eat without producing. Brain v2
+  builds only food houses, homes, a school and a barracks, not other workshops for them.
+- **No school, no barracks, no kit.** T1 never fired: no free man had a school course for an empty
+  workshop. Player 0's miner house needs iron miner, which no Viking has mastered. Q1 never fired:
+  the Vikings have no beer, weapons or armour, and their menu has no brewery or weapon maker.
+  Soldiers kitted: 0 in every run, and Bone Valley's soldiers live on Eat! (brain v1 S1).
+  So T1's and Q1's placement branches have run in no mission and no test. Only their conditions
+  (`brain2_school_needed`, `brain2_kit_in_stock`) are tested on hand-built views.
+- **B1's filter** inside the turn is tested only through `brain2_birth_allowed`. The evidence that
+  it works in a mission is the `births_held` counters.
+- **The food estimate is a constant** (15 per staffed producer), not a measured rate. It is
+  generous for a hunter that runs out of game, and it does not see food bought by the stock alone.
+
+### Next bottleneck (from the data)
+
+1. **Work for the grown boys:** build the workshops the menu offers (wood, clay, stone) and a
+   stock tent once idle men pile up, as long as materials allow.
+2. **Break F1/B1's tie:** let F1's margin include the births already ordered.
+3. **Measure food production** from the view over time (the stock's change per minute), in place of
+   the constant 15.
+
+## Brain v3 (`src/cultures/computer_brain3.odin`)
+
+Brain v2 plus training, work for idle men and equipment. It reads only its Player_View and acts only
+by Player_Commands; `brain0_source_reads_only_the_view` scans the file. Its values (5 s, 30 s, 3 idle
+men, the goal list) are this brain's policy, not game values.
+
+**The technology chart in the view.** `Player_View.unlocks` lists the tribe's `JobsAllowsHouse`
+rows (master job, house name): the unlock lines of the technology chart the human reads in the manual
+and the game's chart window (docs/tech_trees/vikings.svg). It is empty for the Mayans, Eskimos and
+Native Americans, who have every house from the start. Nothing else was added to the view.
+
+| Rule | What it does |
+|---|---|
+| V2 | Brain v2 runs first, unchanged apart from F1'. |
+| F1' | F1's threshold counts the births already ordered (`brain2_food_target(view, true)`), so F1 builds for the mouths B1 let in. It is a flag in `Brain2_Memory` (`margin_counts_births`) that only brain v3 sets, so brain v2's hash is unchanged. |
+| W1 fill places | Every 5 s, each own workshop with a free place (`places`) takes one more free man (not a reserved builder, not studying): his own trade works there → Assign workplace; a trade it employs is on his list → Change Trade (mastered rows first) and Assign once he holds it (own pending list, 30 s). Brain v0 wants one worker per workshop; a Viking tent has 3 places. More workers mean more goods and more experience, so trainees reach the certificate whose first master opens the chart's next houses. **Food guard** (from the ablation below): W1 runs only for a tribe with unlock lines (`view.unlocks`), and not while an own food house stands empty or a food site stands (`brain3_food_staffing_open`). A man with a trade of a food row of the menu on his list goes into a non-food workshop only while F1 wants no food and more than 2 such men stay free (`brain3_w1_may_take`, `BRAIN3_FOOD_RESERVE`). |
+| W1 release | When F1 wants food and no free man can staff a food row, one man with such a trade leaves a non-food workshop that keeps another worker (Detach workplace). It never fired in the measured runs (`released=0`). |
+| Ablation | `--ai brain3-w1-p1` (any of `f1`, `b3`, `w1`, `p1`, `t3`, `w2`, `q3`) runs brain v3 with those rules off (`Brain3_Memory.off`). The name the harness logs stays `brain3`. |
+| B3 births | Brain v1's F3 b (births only while the tribe's food is "healthy") keeps its stock test (food in the houses ≥ 1 per head) and lowers its food-bar test from an average food bar ≥ 50 % to ≥ 35 % (`BRAIN3_BIRTH_FOOD_BAR`, policy; a first version with no bar test at all starved player 0 at 360 minutes): `Brain1_Memory.births_ignore_bar`, set only by brain v3, so brain v1's and v2's hashes are unchanged. B1 (food capacity), the pantry test and brain v1's roll still apply. Why: see "Growth" below. |
+| P1 pioneer | A path house (U1 list) standing without workers, whose trades no free man has on his list, takes an employed man who has one on his list (a master of the prerequisite trade) from a house that keeps another worker, or that a free man can refill (`brain3_may_leave`): Change Trade, then Assign. The second case is new: the woodcutter master working alone in his tent could never open the joiner's tent. |
+| U1 unlock path | `BRAIN3_GOALS`, in order: joiner, shoemaker, leather workshop (`coatcutter_house`), spearmaker, iron mine, iron smelter, toolsmith, mill, bakery, brewery, armourer, swordmaker, bowmaker, potter, shepherd. The spearman's kit (spear + leather armour) needs no iron, so its two houses come before the iron chain. The first one he neither has nor builds: if the build window offers it, build it (for W2 only when it is affordable, supplied and staffable now, else the next goal: an unstaffable joiner's tent no longer holds back the shoemaker); else the chart gives the master job that opens it, and if his tribe lacks that master, build a menu workshop that employs that trade (its trainee earns the certificate there), unless he has one. |
+| T3 school for a certificate | When a path house stands empty, no man of his has its trade on his list, and his tribe has the master that opens it, one free man (one student at a time) is enrolled in the course that makes that master (the course a house or menu row employs beside the master job). He graduates a master and then has the path trade on his list. A school is placed when he has none. **T3'**: the same for a path house the build window offers but that nobody can staff (no free man has its trade, and no employed man who has it may leave his house, `brain3_anyone_for`), in goal order. This is the leather workshop's case: tanner is on the list of the master that opens it (huntsman → shoemaker → tanner on the chart), and that master works alone in the shoemaker's house, so U1 passed the house over for ever. |
+| W2 work for idle men | In the build pass (every 15 s): when at least 3 free men have no open place they could take, one workshop is placed: the U1 house when it is affordable, supplied and staffable (free man or pioneer), else the menu workshop with the fewest own copies that a free man can staff and whose input goods are in stock or made by an own house. The U1 house is placed even with fewer idle men. |
+| Q3 equip | When an own workshop makes beer, a weapon or an armour, or his stock holds a kit, a barracks is placed if he has none. When a barracks' own stock holds a kit (`brain3_kit_option`: sword + iron armour, spear + leather armour, bow + tunic), a free civilian is sent in (Assign workplace) and a civilian inside (not the barracks' own carrier) is armed (Command_Barracks). The barracks' carrier fetches the soldiers' goods [M 11.10.5.3.3] and brain v0 staffs only workshops, so once he makes or holds a kit and no food house waits for staff, a free man with the barracks' trade (carrier) is sent to an empty barracks (a first version without that gate took player 1's fisher into his starting barracks and stopped his births). The barracks is placed before F1's gate (brain v2's F1 has had the pass already), and a recruit is sent at most every 30 s (`next_recruit`). Brain v1's S3 gives soldiers beer. |
+| L3 build limits | Brain v3 places at most one site per pass, within brain v2's 2-site limit (counting this turn's placements), and only while F1 wants no food. Materials and the site search are brain v2's (L1). **L3'**: a row whose site search found nothing is not searched again for 120 s (brain v3's own retry list, like L1's); without it seed 1 ran at 0.17-0.34 game minutes per second. |
+| G1 live ground | Each build pass brain v3 looks at the map round each own hunter's and fisher's house (game within 15, fish within 6, brain v2's ranges) and remembers when it last saw it (`Brain3_Memory.ground`). A house whose resource has not been seen for 180 s (`BRAIN3_GROUND_MEMORY`; one look flickers as animals move) is dead: it no longer counts in the food capacity (`brain3_live_capacity`, which replaces brain v2's planned capacity in brain v3's own F1 and gate, W1's food guard and F3), W1 does not refill it, and its extra workers are detached one per pass (one stays, so the ground can recover). When the live capacity is below F1's target, brain v3 places a food row itself (`brain3_place_food`: fewest live copies, staffable) in brain v2's rings. Food tents in rings 21-40 were measured and taken out (player 0, 360 minutes: 17 / 77 dead seed 1, 13 / 65 seed 2; 28-30 of the dead were killed at or near the far tents, and the larger tribe then starved). Ablation `g1`. |
+| Q3' and Q4 | Q3' gives the barracks the same wider rings: on Bone Valley every lattice anchor within brain v2's 20 cells of player 0's store refused the Viking barracks (Ground_Blocked) after the first minutes, so he never placed one; rings 21-40 (`brain3_find_far`, which also keeps 25 cells off hostile houses and soldiers in the view's foreign lists, `brain3_near_hostile`) find one at once. Q4 sends a man with the stone trade to a quarry with a free place while a barracks is wanted and the stone (beyond what sites still need) is below its 7; traced, it never fires: player 0 held 39-48 stone the whole game, so stone was never the barracks' limit. |
+| D1 defence | Every 10 s (`BRAIN3_DEFEND_PERIOD`) each own soldier on the map who is not eating, asleep or given an order this turn (brain v1's Eat!/Sleep!, Q3's kit) attacks the nearest hostile soldier standing within 20 cells (`BRAIN3_DEFEND_RANGE`) of one of his houses or sites (`brain3_intruder`, Command_Attack: the human's right-click). Traced: the "killed" waves are single Mayan soldiers (the Mayans' script makes them hostile to player 0) walking into player 0's village; seed 2, one soldier killed 24 between minutes 176 and 186, most of them children at one dwelling, while player 0's 8 soldiers stood idle [O, autoplay trace]. Ablation `d1`. |
+| F4 bread chain | In the build pass: once he has 40 settlers (`BRAIN3_BREAD_POPULATION`), or a food house's ground is dead (G1), or G1 wants food and no tent fits where the map shows game or fish, the first of farmer's tent, mill, well (`fountain_tent`) and bakery he neither has nor builds is placed, one per pass; a house his build window does not offer yet holds the chain. The well's site must have ground water (the preview's No_Water: water >= 10 on rings 1-3). The bakery takes flour and water, which W2's supply test (`brain3_supplied`) then finds in the mill's and well's output. Mill and bakery moved ahead of the iron chain in `BRAIN3_GOALS`, so P1 and T3 open the bakery sooner. Letting hunters and fishers into the chain's houses through W1 was measured and stalled player 0 at 28 settlers (seed 1), so W1's food guard is unchanged. Ablation `f4`. |
+| F3 food stock guard | In the build pass, after F1: when the food stored is below 3 per settler (`BRAIN3_FOOD_STOCK_PER_HEAD`, policy) and no food house waits for staff (`brain3_food_stock_low`), one more food row is placed (fewest own copies, staffable, where the map shows its resource). E1's fixed 15 per producer does not see production fall. Measured: it fires (2 sites in 180 minutes) but did not stop the 360-minute starvation (below). |
+
+Tests (`computer_brain3_test.odin`): `brain3_unlock_path_follows_the_chart`,
+`brain3_idle_men_get_a_staffable_supplied_workshop`, `brain3_barracks_kit_trigger`,
+`brain3_fill_places_leaves_food_men_to_f1` (the food guard and the ablation names),
+`brain3_food_margin_counts_ordered_births`, `brain3_births_use_a_softer_food_bar` (B3, its
+ablation and that brain v2 keeps the 50 % test),
+`brain3_unstaffable_goal_is_passed_over_and_a_sole_master_may_leave` (U1's skip, P1's source),
+`brain3_barracks_gets_a_carrier_and_arms_only_recruits` (Q3),
+`brain3_unstaffable_unlocked_house_wants_a_certificate` (T3'), `brain3_failed_site_search_is_retried_later` (L3'),
+`brain3_food_stock_guard_trigger` (F3), `brain3_live_capacity_drops_dead_ground` (G1),
+`brain3_wide_search_keeps_off_hostile_ground` (Q3'),
+`brain3_defence_picks_the_nearest_hostile_soldier_near_home` (D1),
+`brain3_bread_chain_trigger_and_order` (F4); `brain2_site_search_uses_the_preview_check` in
+`construction_test.odin` also checks `brain3_find_far`;
+the source scan covers `computer_brain3.odin`.
+
+### Why the first brain v3 collapsed: ablation (seed 1, 180 minutes)
+
+Each run switches rules off with `--ai brain3-<rules>`. Player 0 (Vikings) and the total score:
+
+| Run | P0 alive / dead | P0 masters / tools | P1 alive | Eskimos alive | Brain v2 sites (p0) | Total |
+|---|---|---|---|---|---|---|
+| brain2 | 74 / 0 | 11 / 0 | 25 | 45 | 12 | 2600 |
+| brain3 (first) | 20 / 7 | 11 / 9 | 26 | 45 | 3 | 2055 |
+| brain3 without F1' | identical to brain3 (same hash): F1' changed nothing | | | | | 2055 |
+| brain3 without P1 | 13 / 9 | 6 / 0 | 20 | 45 | 3 | 1829 |
+| brain3 without W2/U1 sites | 14 / 8 | 5 / 0 | 18 | 35 | 3 | 1701 |
+| brain3 without W1 | 80 / 0 | 12 / 0 | 50 | 45 | 12 | 3082 |
+| brain3 without W1 and P1 | same as without W1 (P1 never fires without W1's trainees) | | | | | 3082 |
+
+Seed 2 without W1: total 3178 (brain2 3252), player 0 80 alive, 0 tools.
+
+**W1 is the cause.** Two mechanisms, read from the end-of-run house lists:
+1. W1 put free men with the hunter and fisher rows on their lists into the woodworker, farmer and
+   clay tents. Brain v2's L1 places a food house only while a free or detachable man has its trade,
+   and a man in a building-material tent is not detachable (F2's rule). So F1 found no staff and
+   placed 2 food sites instead of 6, and H1 (which waits for food capacity) no dwellings.
+2. With a first guard (no food men into non-food tents while F1 wants food, 2 kept free), player 0
+   still starved: W1 put a second hunter into the hunter's tent while the new fisher's tent stood
+   empty, and it stayed 0/3 to the end (the 2 men left free were reserved builders). No birth
+   happened in 180 minutes.
+
+The fix is the food guard in the W1 row above. Without W1 the tribes grow but nobody earns a
+certificate (no tools), so W1 stays, behind the guard.
+
+### Brain v3 with the food guard against brain v2 (180 minutes)
+
+`--ai brain3`: seed 1 `csv_hash=fd5d8f522cacc617`, seed 2 `a1e5b180520503e7`. The frozen hashes still
+pass (no-op, brain0, brain1, brain2 seeds 1 and 2). "guard, all tribes" is the intermediate version
+that still ran W1 for the tribes without unlock lines (`fcc3d9ab95f288a2` / `bd1f50299ec23086`).
+
+| Player | Run | Alive s1 / s2 | Dead s1 / s2 | Food avg s1 / s2 | Masters s1 / s2 | Tools s1 / s2 | Shoes s1 / s2 | Idle s1 / s2 | Score s1 / s2 |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 Vikings | brain2 | 74 / 80 | 0 / 0 | 5927 / 6333 | 11 / 12 | 0 / 0 | 0 / 0 | 37 / 50 | 857 / 949 |
+| | brain3 first | 20 / 31 | 7 / 0 | 2686 / 3653 | 11 / 17 | 9 / 14 | 0 / 0 | 1 / 2 | 177 / 554 |
+| | guard, all tribes | 33 / 60 | 0 / 1 | 4179 / 4581 | 16 / 32 | 15 / 31 | 17 / 30 | 3 / 11 | 583 / 1050 |
+| | brain3 guard | 30 / 32 | 0 / 0 | 4198 / 4151 | 15 / 15 | 0 / 0 | 0 / 0 | 2 / 4 | 554 / 574 |
+| 1 Vikings | brain2 | 25 / 62 | 2 / 1 | 3828 / 5735 | 8 / 10 | 0 / 0 | 0 / 0 | 6 / 33 | 344 / 771 |
+| | brain3 first | 26 / 22 | 1 / 2 | 3704 / 4463 | 13 / 9 | 10 / 0 | 0 / 0 | 2 / 2 | 412 / 339 |
+| | guard, all tribes | 27 / 45 | 1 / 0 | 3882 / 4714 | 13 / 20 | 0 / 18 | 0 / 26 | 2 / 9 | 474 / 798 |
+| | brain3 guard | 27 / 59 | 2 / 0 | 4074 / 5082 | 14 / 25 | 0 / 26 | 0 / 37 | 2 / 13 | 447 / 1071 |
+| 2 Mayans | brain2 | 28 / 32 | 3 / 3 | 3449 / 2937 | 7 / 8 | 5 / 4 | 0 / 0 | 0 / 2 | 358 / 365 |
+| | brain3 guard | 27 / 30 | 4 / 5 | 2615 / 3131 | 7 / 8 | 5 / 4 | 0 / 0 | 0 / 2 | 321 / 313 |
+| 3 Eskimos | brain2 | 45 / 45 | 0 / 0 | 4673 / 5229 | 5 / 5 | 1 / 1 | 0 / 0 | 19 / 19 | 664 / 663 |
+| | guard, all tribes | 27 / 31 | 2 / 0 | 4313 / 3892 | 8 / 7 | 0 / 0 | 0 / 0 | 0 / 0 | 491 / 586 |
+| | brain3 guard | 45 / 45 | 0 / 0 | 4657 / 5448 | 5 / 5 | 1 / 1 | 0 / 0 | 19 / 15 | 661 / 664 |
+| 4 Native Am. | brain2 | 23 / 37 | 2 / 1 | 4190 / 4984 | 6 / 6 | 4 / 4 | 0 / 0 | 2 / 14 | 377 / 504 |
+| | brain3 guard | 23 / 43 | 2 / 0 | 3838 / 4998 | 6 / 6 | 4 / 4 | 0 / 0 | 3 / 17 | 378 / 579 |
+
+Total score (seed 1 / seed 2): brain2 **2600 / 3252**, brain3 first **2055 / 2234**, guard for all
+tribes **2572 / 3326**, brain3 guard **2361 / 3201**. Deaths: brain2 7 / 5, brain3 guard 8 / 5.
+Unlocks gained (build window rows from the chart) by player 0: 12 in both seeds; player 1 seed 2: 17.
+
+What the guard fixed and what it did not:
+- **No Viking starves** any more (player 0: 0 dead in both seeds, against 7), and the Eskimos keep
+  their 45 (W1 is off for tribes without a chart). Their seed 2 fall to 23 was W1's.
+- **Viking growth is still well below brain v2** in 3 of 4 Viking cells: player 0 ends at 30-33
+  (brain v2: 74-80). The cause was brain v1's food-bar test, not dwellings: see "Growth" below (B3
+  fixes it). Player 1 seed 2 is the exception (59, 0 dead, against 62).
+- **The chain is chaotic.** Tools and shoes now appear (player 1 seed 2: 26 tools, 37 shoes; the
+  all-tribes variant gave player 0 15-31 tools and 17-30 shoes), but the same rules give 0 in other
+  cells: whether P1 finds a woodcutter / hunter master in a tent with a second worker at the moment
+  the joiner's or shoemaker's house stands empty depends on the other tribes' play on the shared map.
+- **Never happened in any guarded run:** an iron miner master (the miner house stays 0/3), so no
+  smelter, toolsmith or weapon maker; no bakery or brewery built; T3 enrolled nobody; Q3 placed no
+  barracks, recruited and kitted nobody (no beer, weapon or armour is made); W1's release never fired.
+
+### Growth: brain v1's food-bar test held every birth (B3)
+
+The guarded brain v3's Vikings stopped at 30 although food was not short (player 0, seed 1: 3 staffed
+food houses = E1 capacity 45, stock rising 64 → 114, B1 held no birth). Traced from the end lines and
+the CSV:
+- Dwellings were not the limit: 5 women, 5 dwellings, 5 families, all homed; H1 had nothing to do.
+- Brain v1 stopped *ordering* births: 8 births (7 boys, 1 girl), all before minute 36, `births_held=0`.
+- Its F3 b needs an average food bar ≥ 50 %. Player 0's `food_avg` crossed below 5000 at minute 34-35,
+  the last baby is at minute 35, and it never came back (4000-4800 to the end).
+- Why the bar sits low: settlers eat only below 25 % and gain 20 points at a store or producer
+  (50 with a pantry unit at home; docs/NEEDS.md, R4). W1 puts every man to work, so the working tribe
+  settles near 40-45 %. Brain v2's tribes kept 37-50 idle men and their bar near 59 %.
+- The table agrees: every Viking cell below 5000 food avg was stuck (brain v2's own player 1 seed 1 at
+  25 too), every one above grew.
+No girls are born, so no homeless women appear, so H1 builds no dwelling: dwellings were the symptom.
+
+The fix is B3 (rule table): brain v3 keeps F3's stock test and drops the bar test. Measured alone
+(seed 1 / 2): player 0 66 / 61 alive (was 30 / 32), 10 / 9 families, 45 / 40 births, 27-28 tools,
+31-34 shoes; total 2975 / 3627 against brain v2's 2600 / 3252. The frozen brain v1 and brain v2 hashes
+still match (the flag is off for them). That first B3 had no bar test at all; at 360 minutes (seed 2)
+player 0 then starved 17, so the bar test is now 35 % instead of none. That did not cure the 360-minute
+starvation (below): births had already stopped at minute 140 there, with the population flat at 44-46,
+and the stock fell from 200 to 6 between minutes 180 and 360. Food production fails, not births.
+
+### Brain v3 against brain v2 (final, Bone Valley, 180 minutes)
+
+`--ai brain3` with B3 (35 % bar), U1's skip, P1's refill source, T3', Q3's barracks carrier, F3 and
+L3', Q3's barracks before F1's gate and its 30 s recruit throttle, G1, Q3', Q4, D1 and F4 (round 5;
+round-4 numbers, before D1 and F4, in brackets in the text below): seed 1 `csv_hash=c62db77860cb9c79`,
+seed 2 `a37d7450bad01bbb`. Masters, tools and shoes are the CSV's end columns;
+unlocks gained are the chart houses the build window offers at the end (the start menu offers none);
+idle is the CSV's idle column. Brain v2 has no unlock counter (—).
+
+| Player | Run | Alive s1 / s2 | Dead s1 / s2 | Food avg s1 / s2 | Masters s1 / s2 | Unlocks s1 / s2 | Tools s1 / s2 | Shoes s1 / s2 | Soldiers kitted | Idle s1 / s2 | Score s1 / s2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 Vikings | brain2 | 74 / 80 | 0 / 0 | 5927 / 6333 | 11 / 12 | — | 0 / 0 | 0 / 0 | 0 / 0 | 37 / 50 | 857 / 949 |
+| | brain3 | 81 / 60 | 1 / 1 | 4890 / 5353 | 36 / 16 | 18 / 17 | 34 / 14 | 47 / 30 | **7** / 0 | 16 / 27 | 1450 / 860 |
+| 1 Vikings | brain2 | 25 / 62 | 2 / 1 | 3828 / 5735 | 8 / 10 | — | 0 / 0 | 0 / 0 | 0 / 0 | 6 / 33 | 344 / 771 |
+| | brain3 | 44 / 60 | 1 / 1 | 5056 / 4720 | 12 / 25 | 15 / 16 | 0 / 28 | 24 / 0 | 0 / 0 | 8 / 16 | 638 / 913 |
+| 2 Mayans | brain2 | 28 / 32 | 3 / 3 | 3449 / 2937 | 7 / 8 | — | 5 / 4 | 0 / 0 | 0 / 0 | 0 / 2 | 358 / 365 |
+| | brain3 | 35 / 32 | 3 / 4 | 4105 / 2719 | 7 / 8 | — | 5 / 5 | 0 / 0 | 0 / 0 | 5 / 2 | 430 / 337 |
+| 3 Eskimos | brain2 | 45 / 45 | 0 / 0 | 4673 / 5229 | 5 / 5 | — | 1 / 1 | 0 / 0 | 0 / 0 | 19 / 19 | 664 / 663 |
+| | brain3 | 46 / 38 | 0 / 1 | 4808 / 5290 | 5 / 5 | — | 1 / 1 | 0 / 0 | 0 / 0 | 20 / 14 | 663 / 543 |
+| 4 Native Am. | brain2 | 23 / 37 | 2 / 1 | 4190 / 4984 | 6 / 6 | — | 4 / 4 | 0 / 0 | 0 / 0 | 2 / 14 | 377 / 504 |
+| | brain3 | 45 / 41 | 0 / 0 | 5634 / 5518 | 6 / 6 | — | 4 / 4 | 0 / 0 | 0 / 0 | 17 / 17 | 618 / 559 |
+
+Total score (seed 1 / seed 2): brain2 **2600 / 3252**, brain3 **3799 / 3212** (round 4: 3666 / 3235).
+**Player 0 kits 7 spearmen in his own barracks** (seed 1; Q3' placed it in the wider rings, 15
+recruit orders). Player 1 seed 1 falls from 61 to 44 alive with no extra deaths [U: not traced]. Which
+Viking kits varies run to run: before G1 and Q3' it was player 1 seed 1 (8, in his starting barracks),
+in this run he builds no leather workshop. Intermediate versions on the way (seed 1 / 2): B3 alone
+without a bar test 2975 / 3627; plus U1, P1 and Q3 3261 / 3198; plus T3' and the 35 % bar
+3637 / 3085; plus Q3 before F1's gate and the throttle 3713 / 3170.
+
+**Soldiers kitted.** Player 1 kits 8 spearmen in 180 minutes (seed 1) and 13-17 in 360 minutes
+(seed 1, with and without F3): T3' put students through the shoemaker's course, a graduate opened the
+leather workshop, a second one the spearmaker's workshop that the wooden toolmaker master (alone in
+the joiner's tent) could not leave; the starting barracks got its carrier, which fetched spears and
+leather armour, and Q3 armed the civilians it sent in (soldiers 7 → 15). Player 1 seed 2 builds
+neither house (its U1 placed 1 path site). Since then Q3 places its barracks before F1's gate
+(brain v2's F1 has already had the pass), and sends the next recruit only 30 s after the last
+(`next_recruit`; it was every 5 s, 78 orders for 8 kitted). Player 0's missing barracks was traced
+(debug print, since removed): stone was never short (39-48 all game) [O]; every anchor in brain v2's
+rings 3-20 failed `player_view_check_place`. Q3' now searches rings 21-40 (`brain3_find_far`) when
+the near rings fail: player 0 seed 1 places it and kits 6 (13 recruits). Q4 (a man with the stone
+trade to the quarry) is in but never fired, since stone was never short.
+
+Feed, train, equip per tribe (final brain v3, 180 minutes):
+- **Vikings (players 0 and 1).** Feed: brain v2's F1 food houses, B3's births and F3; player 0
+  ends at 60 / 60 (brain v2 74 / 80), player 1 at 59 / 46 (brain v2 25 / 62); 0-3 dead. Train: W1
+  fills the tents, P1 and U1 open the chart, T3' sends students to the school (6-7 enrolled); 29-33
+  masters for player 0 (brain v2: 11-12) and 15-21 unlocked houses (joiner, shoemaker, leather
+  workshop, spearmaker, mill, potter, shepherd, smelter, cabinetmaker...). Equip: joiner's tent and
+  shoemaker's house built and staffed in all four Viking cells (P1 may take a sole master when a free
+  man refills his tent): 18-32 tools in all four, 28-38 shoes in three (player 1 seed 2: 0, its
+  shoemaker's house is not built). Spearmen: player 1 seed 1 (above).
+- **Mayans, Eskimos, Native Americans.** No build menu on Bone Valley and no chart lines, so brain v3
+  is brain v2 for them apart from B3 (W1 is off without unlock lines). Feed and train are brain
+  v0-v2's; equipment is only the start stock's tools.
+
+Still wrong or never happens:
+- **Player 0 starves at 360 minutes.** 360 minutes, alive / dead (seed 1; seed 2):
+
+  | Player | brain2 | brain3 before G1 | brain3 round 4 (G1, Q3') | brain3 final (+ D1, F4) |
+  |---|---|---|---|---|
+  | 0 Vikings | 85 / 1; 80 / 0 | 31 / 31; 42 / 21 | 26 / 44 (6 kitted); 39 / 37 | 62 / 24 (15 kitted); 60 / 4 |
+  | 1 Vikings | 23 / 4; 77 / 2 | 57 / 5 (13 kitted); 45 / 3 | 58 / 4; 63 / 2 | 45 / 3; 60 / 4 |
+  | 2 Mayans | 18 / 13; 18 / 17 | 5 / 27; 23 / 15 | 13 / 27; 11 / 26 | 7 / 33; 11 / 25 |
+  | 3 Eskimos | 45 / 0; 45 / 0 | 46 / 0; 46 / 1 | 46 / 0; 45 / 1 | 46 / 0; 44 / 2 |
+  | 4 Native Am. | 23 / 2; 37 / 1 | 45 / 0; 45 / 0 | 45 / 0; 40 / 1 | 45 / 0; 45 / 0 |
+  | Total score | 2313; 2781 | 1112; 1798 | 814; 1091 | 1386; 2021 |
+
+  Round-4 player 0 dead by cause: seed 1 38 starved, 6 killed; seed 2 12 starved, 25 killed. Final:
+  seed 1 21 starved, 3 killed (from minute 300; D1 gave 160 attack orders, and the Mayans lost 21
+  killed); seed 2 4 starved, 0 killed (no Mayan soldier came near, D1 never fired; the Mayans
+  starved instead, 25). Seed 2 built the bakery (`baker_house` 1/1 at the end); seed 1 placed the
+  well's site (F4 placed 1 site) but no well or bakery stands at the end [U: not traced]. Ablations
+  of D1 and F4 at 360 were not run, so how much of the change each gives is not measured.
+  **The goal (brain v3 ≥ brain v2 on deaths at 360 minutes) is still not met** (24 and 4 dead
+  against 1 and 0), though the gap shrank from 44 / 37.
+
+  What was tried and measured on seed 2:
+  - the 35 % bar: 40 / 11 (no bar test: 44 / 17);
+  - F3 (one more food house when stock < 3 per head; it placed 2): 42 / 21, no better;
+  - W1 leaving food tents at one worker (as under brain v2): worse already at 180 minutes (player 0
+    57 alive, 17 dead), so it was taken out again.
+  **Traced** (a temporary per-20-minute log of player 0's food houses: workers, food in stock, and
+  whether the view still shows game within 15 / fish within 6 of each; removed after the trace), seed 2:
+  - brain v3 builds 4 food tents (2 hunters, 2 fishers) and W1 fills them to 3/3 by minute 100. The
+    hunters' game is gone from minute 40-100 (both hunters hold 0 food from then on); both fishers'
+    fish is gone at minute 240; at 280 all four tents are 3/3 with nothing near and the stock falls
+    from 88 (minute 220) to 6 (340).
+  - From minute 100 on no site stands (sites=0): F1's planned capacity still counts the 4 dead tents
+    (60 for 60 people), and every man works, so nobody free has a hunter's or fisher's trade for a new
+    tent (brain v2's L1 staffing test).
+  - brain v2 has 6 tents at 1/3 (new ones at 246,188, 246,152, 220,176), its hunters keep game near
+    and every tent holds about 20 food at minute 260; stock 173 for 80 people.
+  - A fix was tried and measured, and taken out: **F4**, detach the extra workers of a tent whose
+    ground the view no longer shows, keep W1 out of it, and let F3 (moved before F1's gate) place a
+    new tent where game or fish remain. It made things much worse: 360 minutes, player 0 15 / 45 dead
+    (seed 1) and 21 / 42 (seed 2). The ground test flickers as animals move, W1 and brain v0 re-hire
+    the detached men elsewhere (detached 115-235 times, filled 135-241), and F3 still placed only 2
+    tents (no free man with a food trade when it looked) [I].
+  So the cause is known: W1's 3/3 food tents exhaust the game and fish, and no new tent can be staffed
+  because W1 has employed every man. The Mayans starve at 360 under brain v2 too (17 dead, seed 2).
+  - **G1 built** (rule table): live capacity over tents with ground seen in the last 180 s, its own
+    food placement, extra workers released from dead tents. W1's existing reserve (2 free men with a
+    food trade while F1 wants no food, none taken while it does) now runs on the live count. Measured
+    (360 minutes, player 0): 43 / 33 and 39 / 37 with G1 alone; the population at 180 minutes rose
+    (75 / 60), but from minute 120 every anchor in brain v2's rings failed the resource test (houses
+    stayed at 28 while idle men with the hunter trade waited), so G1 had nowhere to put a tent.
+  - Tents in the wider rings (21-40, where game remained) gave the growth (player 0 67-82 at 180,
+    no starvation then) but 12-30 men killed and a larger tribe that starved later: 17 / 77 and
+    13 / 65 at 360. Keeping 25 cells off hostile houses and soldiers changed nothing (same seed 1
+    hash), so the killers are not those [I]. Taken out. (Round 5 traced the killers: single Mayan
+    soldiers inside player 0's village, D1's row in the rule table.)
+  - **Round 5: F4, the bread chain** (rule table). The placement preview already refuses a well
+    without ground water (No_Water), so F4 uses the normal site search; W2's supply test finds the
+    bakery's flour and water once the mill and well stand.
+- No iron miner master works the miner house to make ore, so no toolsmith, swordmaker or armourer;
+  no brewery; W1's release never fired.
+- Player 0's barracks: placed in seed 1 (Q3'), not in seed 2 (no kit house reached there; not traced
+  [U]).
+- Seed 1 runs ran at 0.17-0.34 game min/s under load before L3'; with L3' they run at 0.6-0.75
+  (seed 2: 0.8-0.95).
+
+## Player actions the engine does not have yet
+
+These actions exist in the original but not in the engine, so neither the human nor a computer
+player can take them:
+
+- **Roads.** Building sites, demolition and repair are commands (above). Roads are not modelled,
+  and the original's build window tree order and art are not captured (docs/PRODUCTION.md,
+  Construction). Brain v2 places sites (below).
+- **Family, the rest.** Assign / Detach a home, Look for spouse and Get a boy / girl are commands
+  (phase 3). Left out: the newly-weds' Goto_Partner walk and the homeless woman's message 8 and its
+  answer (docs/NEEDS.md "Left out").
+- **Barracks, the rest.** Recruiting and the twelve rows are commands (phase 3). The original's
+  barracks window layout is not captured (the section's positions are [A]), and the barracks life
+  bar is not drawn.
+- **Soldier Stop.** `combat_stop` exists in the combat code, but no UI control issues it, so it is
+  not a command.
+- **Pathed Go to.** Go to is now one walk order per settler, but each is still a straight-line
+  presentation walk, not a path through the economy's walker.
+- **Own-house right-click.** Order 0x1e (send the selection into a home, workplace or shelter) is
+  not built.
+- **Trading and diplomacy.** There are no trade agreements, no foreign store offers, no diplomacy
+  changes, and no work-range orders.
+- **Scouts.** Scouts have no exploring orders.

@@ -280,10 +280,13 @@ announce_economy_events :: proc(viewer: ^Viewer) {
 	ve := &viewer.jobs.economy
 	if !ve.active { return }
 	for event in ve.economy.events {
-		if event.player != LOCAL_PLAYER { continue }
+		if event.player != viewer_local_player(viewer) { continue }
 		switch event.kind {
 		case .Idle_Workplace:
 			job_notice(&viewer.jobs, "%s has had no worker for 20 minutes", job_workplace_name(&viewer.jobs, event.workplace))
+		case .House_Finished:
+			// Message 0x15; its wording is ours.
+			job_notice(&viewer.jobs, "%s is finished", job_workplace_name(&viewer.jobs, event.workplace))
 		}
 	}
 }

@@ -137,11 +137,14 @@ merchant_posts_are_own_stores :: proc(t: ^testing.T) {
 	testing.expect_value(t, economy_merchant_posts(economy, merchant), [2]int{0, 1})
 	// The ring: Clear for a set post, Assign otherwise (row D).
 	commands, count := settler_ring_commands(session, merchant, economy_merchant_posts(economy, merchant))
-	testing.expect_value(t, count, 4)
+	// Then the home and spouse rows (H, K) of a single man.
+	testing.expect_value(t, count, 6)
 	testing.expect_value(t, commands[0], Ring_Command.Go_To)
 	testing.expect_value(t, commands[1], Ring_Command.Clear_First_Post)
 	testing.expect_value(t, commands[2], Ring_Command.Clear_Second_Post)
 	testing.expect_value(t, commands[3], Ring_Command.Change_Profession)
+	testing.expect_value(t, commands[4], Ring_Command.Assign_Home)
+	testing.expect_value(t, commands[5], Ring_Command.Search_Spouse)
 	testing.expect(t, economy_merchant_clear_post(economy, merchant, 1))
 	testing.expect(t, !economy_merchant_clear_post(economy, merchant, 1))
 	commands, count = settler_ring_commands(session, merchant, economy_merchant_posts(economy, merchant))
@@ -150,7 +153,7 @@ merchant_posts_are_own_stores :: proc(t: ^testing.T) {
 	session.settlers[merchant].jobs.job = 60
 	testing.expect_value(t, economy_merchant_assign_post(economy, session, merchant, 0, 2), Merchant_Post_Result.Not_A_Merchant)
 	_, count = settler_ring_commands(session, merchant, economy_merchant_posts(economy, merchant))
-	testing.expect_value(t, count, 3)
+	testing.expect_value(t, count, 5)
 	session.settlers[merchant].jobs.job = JOB_MERCHANT
 	// A fallen house leaves every merchant's posts.
 	economy_merchants_forget_post(economy, 0)

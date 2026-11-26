@@ -170,6 +170,8 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		speeds = speeds,
 		road_speeds = road_speeds,
 		timings = timings,
+		// Borrowed: the first build step flattens the terrain the map draws.
+		heights = view.heights,
 	})
 	needs_set_config(&ve.economy.needs, session, needs_config, true)
 	needs_set_animations(&ve.economy.needs, build_needs_animations(&view.creature_set, &view.animations, &ve.economy.needs.config))
@@ -246,6 +248,13 @@ prepare_economy_names :: proc(viewer: ^Viewer) {
 	}
 	for seed in ve.economy.grain_seeds {
 		if seed >= 0 && int(seed) < count && !needed[seed] { needed[seed] = true; append(&pending, seed) }
+	}
+	// The goods' piles a refund or a builder's surplus lays (construction).
+	for good in 0 ..< GOOD_TYPES {
+		for k in 0 ..< ve.economy.pile_counts[good] {
+			pile := ve.economy.pile_elements[good][k]
+			if pile >= 0 && int(pile) < count && !needed[pile] { needed[pile] = true; append(&pending, pile) }
+		}
 	}
 	for len(pending) > 0 {
 		element := pop(&pending)
@@ -379,7 +388,8 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 	for &look, i in ve.looks {
 		walker := &pool.walkers[i]
 		if look.draw < 0 { continue }
-		ordered := viewer.move.active && viewer.move.draw_index == look.draw
+		move := viewer_move_of(viewer, look.draw)
+		ordered := move != nil && move.active
 		if ordered && !look.was_ordered {
 			draw := &view.mission_creature_draws[look.draw]
 			draw.interpolate = false
@@ -387,8 +397,8 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 			// The order returns him to a stand pose, not the walk he was in.
 			if walk := walk_animations(viewer, draw.walk_type); walk.ok && walk.stand >= 0 {
 				stand := &view.animations.animations[walk.stand]
-				viewer.move.stand_animation = walk.stand
-				viewer.move.stand_frame = stand.bob_offset + stand.bobs[0]
+				move.stand_animation = walk.stand
+				move.stand_frame = stand.bob_offset + stand.bobs[0]
 			}
 		}
 		if !ordered && look.was_ordered {

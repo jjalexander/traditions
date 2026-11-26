@@ -108,10 +108,65 @@ make the decisions and the stock changes; the walker's walking and waiting run i
   Nothing to do, no source, a full pantry or a failed path: the failed handler (inside she steps
   out, outdoors the social check, a 1-in-4 talk or Waiting). `housework_retry_seconds` [A] is only
   the pause when the needs are off.
-- **Left out**: births (the birth branch of task 36, which needs >= 4 pantry units), berry
-  gathering for the pantry (the engine has no gathering of bush food into a carried good [I]), the
-  player-specific flag at [0x4bce17 + player*0x33] that forces food runs, and homeless women asking
-  for a home (message 8).
+- **Births**: with a birth order she runs task 36's birth branch first (`task_birth_decide`, below).
+- **Left out**: berry gathering for the pantry (the engine has no gathering of bush food into a
+  carried good [I]), the player-specific flag at [0x4bce17 + player*0x33] that forces food runs,
+  and homeless women asking for a home (message 8).
+
+## Families and orders (family.odin, economy_orders.odin)
+
+The player's family, rest and barracks orders (docs/AI.md, the command table). Sources:
+research/needs/fork_a.md ("Homes", "Who starts courtship", "Marriage itself", "Birth"),
+left_out_mechanics.md Q4, Q10, Q11, combat/data.md §7 and combat/ranged_verify.md C24.
+
+- **Dwellings** [V]: a house type with State bit 1 holds 1, 2, 3 or 5 families for its Level 0..3
+  (0x418a3f). A family is a resident woman with her resident husband and her linked child; any other
+  resident counts alone (0x418931). The room test (0x418820): he already lives there, his spouse
+  does, he is a child, or there are fewer families than places. `Command_Assign_Home` is set_home
+  (0x413214): he moves in and his spouse and linked child follow. Detach is leave_home (0x41233f):
+  the spouse and the child leave with him when they lived in the same home.
+- **Look for spouse** (task 26) [V]: the nearest eligible creature within `spouse_search_range`
+  (50, [A] unit: cell steps here): same player, adult, single, the other sex, not inside a building;
+  a woman takes no soldier; affection is not consulted. The target's stack is reset and he waits
+  `spouse_freeze_seconds` (task 50, 50 ticks). The searcher walks to his cell, re-pathing while he
+  moves, and they marry on the same cell. Nobody in reach: the task fails at once and the order
+  is refused (`Nobody_Found`). The engine also skips a walker another searcher froze, one moved by a
+  player's walk, and one fighting [I].
+- **Marry** (0x415163) [V]: both become spouses; when both have a home the couple moves into the
+  one nearer the man's workplace (the searcher's home when he has none), else into the one home
+  there is; each forgets the other as an acquaintance; the player's marriage counter rises
+  (`Job_Session.marriages`).
+- **Birth** (task 36 → 46, 0x457bd5) [V]: `Command_Give_Birth` sets her order (H+0x22: 4 boy,
+  5 girl). At her next housekeeping decision: with fewer than `birth_pantry` (4) pantry units she
+  brings food (task 37, forced); with no spouse the order is cleared; otherwise she walks home and
+  her husband gets the pending order 46, which he starts at his next decision. Once both are
+  inside, both wait `birth_wait_seconds` (50 ticks, [A]); she takes 4 pantry units and the baby is
+  born at the home's door, her order cleared. The baby (0x415506): job 4 or 5, linked to the mother,
+  living in her home, with the six random characteristic points and a baby's start values; he
+  grows by the existing growth rule (a child after 19 needs ticks, an adult after 43, who then
+  leaves the home and the mother link, 0x45a712).
+- **Babies as creatures**: a newborn is appended to `Job_Session.settlers` (source =
+  `next_source`, after the mission's creatures); the economy gives him a walker and the needs'
+  counters (`economy_make_births`, after the step's walker loop); the viewer appends a mission
+  creature and draw with the mother's colours, his walk data and look, and grows the combat arrays
+  (`viewer_sync_new_settlers`). Every per-settler array stays the length of the settler list.
+- **Eat!** (order 0x12, task 31, Q4) [V]: for a directly controlled type (WalkOn 256: soldiers,
+  scouts). He walks to the picked cell, runs the food search from there (task 21's finder, his
+  WalkRange), walks to the source and eats one food (+2000). Nothing found: the player's counter
+  rises (`Economy.food_not_found`), he waits `eat_order_fail_seconds` (10 ticks) and the task fails.
+- **Sleep!** (order 0x13) [V]: his stack is cleared, he leaves any building and naps at once,
+  whatever his sleep (the controlled types' nap: +10000, a scout +5000).
+- **Barracks** (task 51, options 0..11) [V]: Assign workplace on a barracks recruits a soldier or a
+  non-carrier man: his workplace is cleared, he walks in and stays until his food or sleep falls
+  below 2500 (food: the Barracks_Hungry event, message 0x12), or option 11. Options 0..8 take the
+  row's goods from the barracks' stock and give the new job; 9 sets the beer bit and
+  `beer_units` (slot 200, not added); 10 returns the rank-I weapon and armour and makes him a
+  civilian (0x412945); the window offers a row by its required job, beer below `beer_offer_below`
+  (100) units, Release to soldiers, Leave to anyone (0x4159c3..0x415a8c).
+- **The ring** (settler_window_ring.md rows A, H, I, K, L): Sleep! (115) and Eat! (108) for a
+  controlled type; Assign a home (100, green) for an adult, Detach a home (104) while he has one;
+  Look for spouse (112, green) for an unmarried adult who is no soldier; Get a boy / girl (107 /
+  109) for a fertile woman. Eat! and Assign a home pick a cell or a house (hints 412, 397).
 
 ## Corrections to earlier docs
 
@@ -146,6 +201,9 @@ Each is tagged where it is defined and has a row in `docs/TO_MEASURE.md` under "
 | Message 5 ("wants to marry") as a notice | shown once per chosen partner, though the original sends it at each decision | `announce_needs_events`, viewer_needs.odin |
 | Which creature value the two search radii hold (CT+0x166 for food and tools, CT+0x168 for talk partners, shoes and a woman's items) | 0x166 = WalkRange, 0x168 = JobWalkRange (left_out_mechanics.md "Guessed values") | `Needs_Animation.walk_range_steps` / `job_range_steps`, needs_world.odin |
 | When in its frame an animation event fires | at the frame's start: frame f fires f x ticks-per-frame ticks in | `build_needs_animations`, needs_world.odin |
+| Unit of Look for spouse's radius 50 | cell steps | `spouse_search_range`, needs.yaml `family` |
+| The birth's wait with both at home | 50 ticks (4.15 s) | `birth_wait_seconds`, needs.yaml `family` |
+| A newborn's colours and walk speed until the viewer knows his walk style | the mother's | `viewer_sync_new_settlers`, `economy_make_births` |
 
 Inference [I]: the tribe holds a tool when any house of his player stocks it (the statistic
 0x42bdad, not read further). The radii come from the creature's data (150 and 100 when it has
@@ -167,13 +225,15 @@ the job session before the needs config loads; [V] like the cap 10), the equipme
 - **Soldier rest** (Q4): a soldier without a workplace takes his food and rest decisions from
   combat's selector, once per idle cycle (docs/COMBAT.md, "The idle cycle"): beer or the hungry
   message, then Sleep below 2500, a nap where he stands (+10000). The player's "Sleep!" and
-  "Eat!" orders are left out: the ring has no such commands yet.
-- **Marriage, births, homes** (Q11): wanting to marry is modelled up to message 5; the wedding
-  (task 26 "Look for spouse"), births (task 46) and the homeless woman's message 8 and dwelling
-  assignment have no hooks in the engine (no player family commands, no child creation, no home
-  assignment), so they are left out.
-- **Beer kit-out** (Q10): there is no barracks window to kit soldiers out; beer is drunk only when
-  a script gives it.
+  "Eat!" are built ("Families and orders").
+- **Families, the rest** (Q11): homes, Look for spouse, marriage and births are built. Left out:
+  the newly-weds' Goto_Partner (task 25) after the wedding, whose walk the evidence does not
+  describe; the homeless woman's message 8 and its answer (0x43adcf, open in
+  research/ai/computer_player.md); the wedding celebration's animation.
+- **Barracks, the rest** (Q10): recruiting, kitting, beer, Release and Leave are built. The
+  original's barracks window layout is not captured (the house window's barracks section uses [A]
+  positions), the barracks life bar is not drawn, and the "required job" column is checked as the
+  window offers rows (the executor itself does not read it, C24).
 - **Tools at work** (Q9): men fetch tools and shoes, and shoes halve the walking cost, but the
   production tool bonus is not wired to the fetched tools: production rates already take tool
   flags and the economy passes none.

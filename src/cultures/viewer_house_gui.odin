@@ -15,8 +15,9 @@ import rl "vendor:raylib"
 // - State 32, school (mode 9); State 64, barracks (mode 10).
 // - State 1, dwelling (mode 5); State 2, workshop (mode 6); anything else, the
 //   well for one (mode 12, drawn as a workshop).
-// - A construction site (house byte & 4) has a window of its own (mode 11); the
-//   session's houses all stand finished, so it never opens here.
+// - A construction site (house byte & 4) has a window of its own (mode 11),
+//   not read; a site opens its type's window here with a progress line
+//   (house_construction_text) [A].
 //
 // Every kind has the close box, a live view of the house, the house's name and
 // a function bar; most add a box of figures, one per person holding a place in
@@ -44,9 +45,9 @@ import rl "vendor:raylib"
 // toggle), the defence-mode icon and line (0x44f16c, 0x44f124), the
 // trade window's offers (0x44faaf), the barracks' recruits (0x44ff38), and the
 // people box's residents and constructors (0x448a21, 0x448aa2). Of the
-// function bar only Jump to house is carried out (a click on the live view does
-// the same); the defence, trade offers, online help and burn buttons leave
-// their slots empty.
+// function bar Jump to house (a click on the live view does the same) and Burn
+// house (Command_Demolish) are carried out; the defence, trade offers and
+// online help buttons leave their slots empty.
 
 House_Window_Kind :: enum {
 	Dwelling,        // mode 5 (0x44f27e)
@@ -136,6 +137,8 @@ house_window_origin :: proc(kind: House_Window_Kind, screen_width, screen_height
 House_Button :: enum {
 	Close,
 	Jump_To_House,
+	// Burn house (144, command 46): demolish (Command_Demolish).
+	Burn,
 }
 
 House_Gui_Button :: struct {
@@ -163,6 +166,11 @@ house_window_buttons :: proc(kind: House_Window_Kind, local: bool, state: int) -
 	slot := local && state & HOUSE_STATE_DEFENDED != 0 ? 1 : 0
 	list.buttons[1] = House_Gui_Button{id = .Jump_To_House, sprite = 125, x = 15 + 20 * slot, y = panel.height - 30, w = 20, h = 20}
 	list.count = 2
+	if local {
+		// Online help (288) keeps the slot after the jump; Burn house follows.
+		list.buttons[2] = House_Gui_Button{id = .Burn, sprite = 144, x = 15 + 20 * (slot + 2), y = panel.height - 30, w = 20, h = 20}
+		list.count = 3
+	}
 	return
 }
 
@@ -307,17 +315,25 @@ storage_list_goods :: proc(goods: ^Good_Set, has_goods: bool, rows: ^[dynamic]in
 // buttons: a row selects its good, a button runs its command on the selected
 // good with step 1 (10 with Shift). Reports whether the click hit either.
 storage_window_click :: proc(window: ^House_Window, stock: ^House_Stock, rows: []int, origin: rl.Vector2, scale: i32, pointer: Game_Pointer) -> bool {
+	hit, command, pressed := storage_window_hit(window, rows, origin, scale, pointer)
+	if pressed && stock != nil { store_command(stock, command, window.good, store_step(pointer.shift)) }
+	return hit
+}
+
+// storage_window_hit is the click's effect on the window itself: a row selects
+// its good; `pressed` names the button hit, whose command the caller gives as
+// a player's order (Command_Store_Policy).
+storage_window_hit :: proc(window: ^House_Window, rows: []int, origin: rl.Vector2, scale: i32, pointer: Game_Pointer) -> (hit: bool, command: Store_Command, pressed: bool) {
 	list := STORAGE_LIST
 	window.offset = ingame_list_clamp_offset(list, window.offset, len(rows))
 	if row, on_row := ingame_list_row_at_offset(list, origin, scale, window.offset, len(rows), pointer.position); on_row {
 		window.good = rows[row]
-		return true
+		return true, .Limit_Up, false
 	}
-	if command, on_button := storage_button_at(origin, scale, pointer.position); on_button {
-		if stock != nil { store_command(stock, command, window.good, store_step(pointer.shift)) }
-		return true
+	if button, on_button := storage_button_at(origin, scale, pointer.position); on_button {
+		return true, button, true
 	}
-	return panel_hit(origin, scale, list.x, list.y, list.w, list.h, pointer.position)
+	return panel_hit(origin, scale, list.x, list.y, list.w, list.h, pointer.position), .Limit_Up, false
 }
 
 // house_store is the running economy's stock of a storage house, nil without
@@ -358,7 +374,8 @@ house_person_rank :: proc(slot: Workplace_Slot) -> int {
 	case .Worker: return 100
 	case .Carrier: return 200
 	case .Student: return 300
-	case .Visitor, .None: return 1000
+	// Builders (role 0x10) work outside a site; they rank with the visitors [A].
+	case .Visitor, .None, .Builder: return 1000
 	}
 	return 1000
 }
@@ -463,7 +480,19 @@ house_state :: proc(viewer: ^Viewer, index: int) -> int {
 }
 
 house_kind :: proc(viewer: ^Viewer, index: int) -> House_Window_Kind {
-	return house_window_kind(house_state(viewer, index), viewer.map_view.mission_houses[index].player == LOCAL_PLAYER)
+	return house_window_kind(house_state(viewer, index), viewer.map_view.mission_houses[index].player == viewer_local_player(viewer))
+}
+
+// house_construction_text is the site's steps and goods, or a damaged
+// house's condition; "" for a house at full condition.
+house_construction_text :: proc(viewer: ^Viewer, index: int) -> string {
+	w := house_workplace(viewer, index)
+	economy := &viewer.jobs.economy.economy
+	if w < 0 || !viewer.jobs.economy.active || w >= len(economy.builds) { return "" }
+	build := &economy.builds[w]
+	if build.building { return fmt.tprintf("Building: step %d/%d, goods %d/%d", build.steps, build.build_time, build.goods_used, build.n) }
+	if build.hp < build.max_hp { return fmt.tprintf("Condition %d/%d", build.hp, build.max_hp) }
+	return ""
 }
 
 // house_workplace is the session's entry for a mission house; both come from
@@ -471,7 +500,8 @@ house_kind :: proc(viewer: ^Viewer, index: int) -> House_Window_Kind {
 house_workplace :: proc(viewer: ^Viewer, index: int) -> int {
 	house := viewer.map_view.mission_houses[index]
 	for &place, i in viewer.jobs.session.workplaces {
-		if place.x == house.x && place.y == house.y { return i }
+		// A house built on a fallen one's anchor: the standing pair matches.
+		if place.x == house.x && place.y == house.y && place.destroyed == house.destroyed { return i }
 	}
 	return -1
 }
@@ -570,6 +600,9 @@ house_person_label :: proc(jobs: ^Job_View, settler: int) -> string {
 	case .Carrier: role = TEXT_HOUSE_CARRIER
 	case .Visitor, .None:
 		return fmt.tprintf("%s (%s)", name, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_VISITOR))
+	case .Builder:
+		// The original's text row for a site's builder is not read; ours [A].
+		return fmt.tprintf("%s (builder)", name)
 	}
 	return fmt.tprintf("%s ( %s)", name, ingame_text(&jobs.gui, .Misc, role))
 }
@@ -709,9 +742,17 @@ house_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 	if kind == .Storage {
 		storage_list_goods(&jobs.economy.goods, jobs.economy.has_goods, &rows)
 		if ingame_list_scroll_offset(STORAGE_LIST, &jobs.house.offset, len(rows), origin, scale, pointer) { return true }
-		if pointer.left_pressed && storage_window_click(&jobs.house, house_store(viewer, index), rows[:], origin, scale, pointer) { return true }
+		if pointer.left_pressed {
+			hit, command, pressed := storage_window_hit(&jobs.house, rows[:], origin, scale, pointer)
+			if pressed && house_store(viewer, index) != nil {
+				_, _ = viewer_player_command(viewer, viewer_local_player(viewer), Command_Store_Policy{workplace = house_workplace(viewer, index), good = jobs.house.good, command = command, step = store_step(pointer.shift)})
+			}
+			if hit { return true }
+		}
 	}
 	if !pointer.left_pressed { return true }
+	// The player's barracks: its recruits and their rows (viewer_barracks_gui.odin).
+	if kind == .Barracks && house.player == viewer_local_player(viewer) && barracks_gui_pointer(viewer, house_workplace(viewer, index), origin, scale, position) { return true }
 	figures, people := house_figures(viewer, index, origin, scale)
 	if kind == .School {
 		// A click on a course row outlines it (+0x70, 0x448e3a) and has the
@@ -724,14 +765,15 @@ house_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 			pupils, pupil_count := house_pupils(jobs.session.settlers[:], people[:])
 			if k := house_school_pupil_slot(pupils[:pupil_count], jobs.house.pupil, jobs.house.has_pupil); k >= 0 {
 				trainee, known := job_trainee(&jobs.session.book, rows[row])
-				result := known ? job_session_enroll(&jobs.session, pupils[k], house_workplace(viewer, index), trainee) : Assign_Result.Cannot_Study
-				if result == .Assigned { job_notice(jobs, "Studies %s at school", job_name(jobs, trainee)) } else { job_notice(jobs, "Cannot study: %v", result) }
+				ok, reason := false, Command_Refusal.Cannot_Study
+				if known { ok, reason = viewer_player_command(viewer, viewer_local_player(viewer), Command_Enroll{settler = pupils[k], school = house_workplace(viewer, index), trainee = trainee}) }
+				if ok { job_notice(jobs, "Studies %s at school", job_name(jobs, trainee)) } else { job_notice(jobs, "Cannot study: %v", reason) }
 			}
 			return true
 		}
 		if panel_hit(origin, scale, list.x, list.y, list.w, list.h, position) { return true }
 	}
-	list := house_window_buttons(kind, house.player == LOCAL_PLAYER, house_state(viewer, index))
+	list := house_window_buttons(kind, house.player == viewer_local_player(viewer), house_state(viewer, index))
 	for button in list.buttons[:list.count] {
 		if !panel_hit(origin, scale, button.x, button.y, button.w, button.h, position) { continue }
 		switch button.id {
@@ -739,6 +781,15 @@ house_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 		case .Jump_To_House:
 			centre := house_view_centre(viewer, index)
 			viewer_centre_on_world(viewer, centre.x, centre.y)
+		case .Burn:
+			name := house_display_name(viewer, index)
+			ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Demolish{workplace = house_workplace(viewer, index)})
+			if ok {
+				viewer_select_house(viewer, -1)
+				job_notice(jobs, "%s was demolished", name)
+			} else {
+				job_notice(jobs, "Cannot demolish: %v", reason)
+			}
 		}
 		return true
 	}
@@ -751,7 +802,7 @@ house_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 	// A click on one of the player's people in the box selects him (0x44b503).
 	box_count := panel.has_people ? len(people) : 0
 	if settler, on_figure := house_figure_at(viewer, panel, origin, figures.settlers[:box_count], figures.points[:box_count], scale, position); on_figure {
-		if jobs.session.settlers[settler].player == LOCAL_PLAYER { viewer_select_creature(viewer, settler_draw_index(viewer, settler)) }
+		if jobs.session.settlers[settler].player == viewer_local_player(viewer) { viewer_select_creature(viewer, settler_draw_index(viewer, settler)) }
 		return true
 	}
 	box := panel.people
@@ -832,10 +883,18 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 			lines.y += INGAME_ROW
 			draw_ingame_line(gui, origin, scale, &lines, storage_capacity_text(viewer, index))
 		}
+		// A building site's progress, or a house's condition (construction;
+		// the site window, mode 11, and the condition bar are not read, so
+		// these lines are ours [A]).
+		if text := house_construction_text(viewer, index); text != "" {
+			lines.y += INGAME_ROW
+			draw_ingame_line(gui, origin, scale, &lines, text)
+		}
 	} else {
 		_ = draw_ingame_text(gui, .Small, .White, origin, panel.name_x, panel.name_y, name, scale)
 	}
 	if kind == .Storage { draw_storage_stock(viewer, index, origin, scale) }
+	if kind == .Barracks && house.player == viewer_local_player(viewer) { draw_barracks_section(viewer, house_workplace(viewer, index), origin, scale) }
 
 	figures, people := house_figures(viewer, index, origin, scale)
 	session := &jobs.session
@@ -905,7 +964,7 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 	}
 	for i in box_count ..< len(figures.settlers) { draw_house_figure(viewer, figures.settlers[i], figures.points[i], scale, i - box_count == chosen) }
 
-	list := house_window_buttons(kind, house.player == LOCAL_PLAYER, house_state(viewer, index))
+	list := house_window_buttons(kind, house.player == viewer_local_player(viewer), house_state(viewer, index))
 	for button in list.buttons[:list.count] {
 		state := button_state(jobs, panel_hit(origin, scale, button.x, button.y, button.w, button.h, pointer))
 		draw_ingame_button(gui, assets, button.sprite, origin, button.x, button.y, button.w, button.h, scale, .Small, state)
@@ -1073,7 +1132,7 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 	}
 	body_taken := click(viewer, origin + rl.Vector2{f32(panel.name_x + 2), f32(panel.name_y)} * f32(scale), width, height)
 	body_kept := body_taken && viewer.selected_house == index
-	buttons := house_window_buttons(kind, house.player == LOCAL_PLAYER, house_state(viewer, index))
+	buttons := house_window_buttons(kind, house.player == viewer_local_player(viewer), house_state(viewer, index))
 	close := buttons.buttons[0]
 	close_taken := click(viewer, origin + rl.Vector2{f32(close.x + close.w / 2), f32(close.y + close.h / 2)} * f32(scale), width, height)
 	close_clears := close_taken && viewer.selected_house < 0 && viewer.selected_creature < 0
@@ -1161,7 +1220,7 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 smoke_busy_house :: proc(viewer: ^Viewer, kind: House_Window_Kind) -> int {
 	best, best_people := -1, -1
 	for house, index in viewer.map_view.mission_houses {
-		if house.player != LOCAL_PLAYER || house_kind(viewer, index) != kind { continue }
+		if house.player != viewer_local_player(viewer) || house_kind(viewer, index) != kind { continue }
 		people := 0
 		if place := house_workplace(viewer, index); place >= 0 {
 			people = viewer.jobs.session.workplaces[place].workers + viewer.jobs.session.workplaces[place].carriers

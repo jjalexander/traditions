@@ -70,10 +70,12 @@ Economy_Config :: struct {
 	// The animal trades, wells, growth and the idle notice
 	// (economy_trades_config.odin).
 	trades:         Trades_Config,
+	// Construction (economy_construction.odin).
+	construction:   Construction_Config,
 }
 
 economy_default_config :: proc() -> Economy_Config {
-	return Economy_Config{loaded = true, total_capacity_per_level = STORAGE_TOTAL_PER_LEVEL_DEFAULT, trades = trades_default_config()}
+	return Economy_Config{loaded = true, total_capacity_per_level = STORAGE_TOTAL_PER_LEVEL_DEFAULT, trades = trades_default_config(), construction = construction_default_config()}
 }
 
 storage_override_name :: proc(entry: ^Storage_Override) -> string {
@@ -266,8 +268,9 @@ load_economy_config :: proc(text: string, reader: ^Config_Reader) -> Economy_Con
 	}
 	doc := &root
 	defer destroy_yaml(doc)
-	config_keys(reader, doc, {"storage", "houses", "wells", "growth", "animals", "hunting", "fishing", "shepherd", "farming"})
+	config_keys(reader, doc, {"storage", "houses", "wells", "growth", "animals", "hunting", "fishing", "shepherd", "farming", "construction"})
 	load_trades_config(reader, doc, &config.trades)
+	load_construction_config(reader, doc, &config.construction)
 	storage, found := yaml_get(doc, "storage")
 	if !found { return config }
 	if storage.kind != .Map { config_warn(reader, storage.line, "`storage` must be a block of keys"); return config }

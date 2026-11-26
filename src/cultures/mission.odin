@@ -248,6 +248,16 @@ House_Definition :: struct {
 	// them.
 	overlays:           [MAX_HOUSE_OVERLAYS]House_Overlay,
 	overlay_count:      int,
+	// Construction (research/production/construction.md): `BuildTime` (type
+	// +0xb8), the number of build steps before rounding up to a multiple of the
+	// set's goods count (0x404040); 0 completes at placement (the
+	// headquarters). `BuildGroundDeltaHeight` (+0x6c): how far a BaseArea cell's
+	// height may differ from the anchor's (20 for every house [D]).
+	// `ExplorationRadius`: the fog reveal on completion (the engine has no fog).
+	build_time:         int,
+	ground_delta:       int,
+	has_ground_delta:   bool,
+	exploration_radius: int,
 }
 
 MAX_HOUSE_STOCK_ROWS :: 8
@@ -377,6 +387,15 @@ parse_houses :: proc(data: []u8, allocator := context.allocator) -> (House_Set, 
 			case "Ruin":
 				if len(field.args) != 1 { return House_Set{}, .Invalid_Field }
 				house.ruin = field.args[0]
+			case "BuildTime", "BuildGroundDeltaHeight", "ExplorationRadius":
+				// Other arities stay unmodelled rather than rejecting the file.
+				value, ok := definition_integer(len(field.args) >= 1 ? field.args[0] : "")
+				if !ok || value < 0 { set.unmodelled_fields += 1; continue }
+				switch field.key {
+				case "BuildTime": house.build_time = value
+				case "BuildGroundDeltaHeight": house.ground_delta, house.has_ground_delta = value, true
+				case "ExplorationRadius": house.exploration_radius = value
+				}
 			case "Overlay":
 				// Rows beyond the record's room are dropped, as the record holds 60.
 				if len(field.args) < 5 || house.overlay_count >= MAX_HOUSE_OVERLAYS { set.unmodelled_fields += 1; continue }

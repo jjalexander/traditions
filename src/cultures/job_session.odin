@@ -21,7 +21,10 @@ package cultures
 //   installed case]; otherwise the cell is ambiguous and left unassigned.
 //
 // The human plays player 0 [A: every ForbidJob and ForbidHouse in the
-// installed scripts names player 0]. Only player 0's settlers take orders.
+// installed scripts names player 0]. Every order names the player who gives
+// it (LOCAL_PLAYER, the human, by default): a player orders only his own
+// settlers to his own houses. Human and computer players give their orders
+// through player_command_apply (player_commands.odin).
 //
 // The session owns its job book, which borrows strings from the creature and
 // house sets, and its tribe state borrows house names from the mission CIF:
@@ -46,6 +49,10 @@ Job_Settler :: struct {
 	// text file.
 	name_text: int,
 	has_name:  bool,
+	// The name drawn when the person was created (human_names.odin); it stays
+	// until SetCreatureName replaces it, and through growing up. Zero length: none.
+	name_buffer: [HUMAN_NAME_MAX]u8,
+	name_length: int,
 	// Life 0..SETTLER_FULL_LIFE (CreatureData+0x12a, starts full at 0x45a0f3):
 	// the one life value combat (blows, regeneration) and the needs read and
 	// write. Combat sets it to the unit's max_life when it starts (config/
@@ -63,6 +70,19 @@ Job_Settler :: struct {
 	// SetCreaturePartner: his spouse (a settler index).
 	partner:     int,
 	has_partner: bool,
+	// The mother/child link (human record H+0xe, family.odin): a mother's
+	// baby or child, and the baby's or child's mother. One child per mother
+	// until it grows up or dies.
+	child:       int,
+	has_child:   bool,
+	mother:      int,
+	has_mother:  bool,
+	// The birth order (H+0x22): 4 a boy, 5 a girl, 0 none (the player's "Give
+	// birth to a boy/girl"); housekeeping (task 36) carries it out.
+	birth_order: int,
+	// The husband's pending order 46 (Have_Sex_At_Home, 0x45a383(0x2e)), given
+	// by his wife's task 36; he starts it at his next task boundary.
+	birth_call:  bool,
 }
 
 SETTLER_FULL_LIFE :: 200
@@ -84,6 +104,10 @@ Job_Workplace :: struct {
 	// The house fell (job_session_lose_house): it takes nobody, and every list
 	// of houses skips it; the entry keeps its index.
 	destroyed: bool,
+	// A building site (house flag 4, economy_construction.odin): only builders
+	// take a place in it (slot .Builder); it is no workplace, dwelling, store
+	// or school until it is finished.
+	building:  bool,
 }
 
 JOB_WORKPLACE_PLACES :: 12
@@ -129,6 +153,17 @@ Job_Session :: struct {
 	// Equipment mask (needs.odin).
 	type_walk_on:   [dynamic]int,
 	type_equipment: [dynamic]int,
+	// Per player: weddings (the marriage counter, player+0x1c, 0x41542a) and
+	// births (player+0x20, 0x415506) since the start (family.odin).
+	marriages: [MAX_JOB_PLAYERS]int,
+	births:    [MAX_JOB_PLAYERS]int,
+	// The source index the next newborn takes: the mission's creature count at
+	// the start, then one more per birth (the viewer gives each newborn the
+	// mission creature of that index, so a source always names a creature).
+	next_source: int,
+	// The name lists new humans draw from (borrowed; nil: every name is the
+	// "#<NO NAME>" placeholder).
+	names: ^Human_Names,
 }
 
 Assign_Result :: enum {
@@ -153,8 +188,9 @@ destroy_job_session :: proc(session: ^Job_Session) {
 }
 
 // begin_job_session builds the book and seeds the session from the mission.
-begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, creatures: ^Creature_Set, houses: ^House_Set, levels_data, tribes_data: []u8, allocator := context.allocator) -> Definition_Error {
+begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, creatures: ^Creature_Set, houses: ^House_Set, levels_data, tribes_data: []u8, allocator := context.allocator, names: ^Human_Names = nil) -> Definition_Error {
 	session^ = Job_Session{}
+	session.names = names
 	book, book_error := build_job_book(creatures, houses, levels_data, tribes_data, allocator)
 	if book_error != .None { return book_error }
 	session.book = book
@@ -181,6 +217,7 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 		// scripted settler as well as a newborn (0x416450, needs.odin).
 		roll := u32(source + 1) * 2246822519 + 0x27d4eb2f
 		settler.jobs.characteristics = needs_roll_characteristics(&roll)
+		job_session_name_new_human(session, &settler, &roll)
 		if job_is_master(&session.book, creature.creature_type) {
 			grant_certificate(&session.tribes[creature.player], &settler.jobs, creature.creature_type)
 			session.report.masters += 1
@@ -188,6 +225,7 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 		append(&session.settlers, settler)
 	}
 	session.report.settlers = len(session.settlers)
+	session.next_source = len(mission.creatures)
 	for house, source in mission.houses {
 		if house.player < 0 || house.player >= MAX_JOB_PLAYERS { continue }
 		index, found := find_house(houses, house.house_type)
@@ -197,6 +235,24 @@ begin_job_session :: proc(session: ^Job_Session, mission: ^Mission_Definition, c
 	read_scripted_work(session, mission)
 	read_family_commands(session, mission)
 	return .None
+}
+
+// job_session_name_new_human draws the name of a person just created, right
+// after his characteristic points (0x416851): from his owner's tribe and his
+// sex, with one draw from `seed` when a list exists.
+job_session_name_new_human :: proc(session: ^Job_Session, settler: ^Job_Settler, seed: ^u32) {
+	flags := 0
+	if job_type, known := job_type_for(&session.book, settler.jobs.job); known { flags = int(job_type.flags) }
+	tribe := 0
+	if settler.player >= 0 && settler.player < MAX_JOB_PLAYERS { tribe = session.tribes[settler.player].tribe }
+	name := human_name_roll(session.names, settler.player, tribe, flags, seed)
+	settler.name_length = copy(settler.name_buffer[:], human_name_text(name))
+}
+
+// job_session_generated_name is the name drawn at creation ("" for a record
+// built without one).
+job_session_generated_name :: proc(settler: ^Job_Settler) -> string {
+	return string(settler.name_buffer[:settler.name_length])
 }
 
 // read_family_commands reads `SetCreatureHome <x> <y> <hx> <hy>` (the person
@@ -376,6 +432,20 @@ read_scripted_work :: proc(session: ^Job_Session, mission: ^Mission_Definition) 
 	}, session)
 }
 
+// job_session_occupy_builder makes a building site a builder's workplace in
+// its first free place (role 0x10; economy_construction.odin checks the
+// site's room first).
+job_session_occupy_builder :: proc(session: ^Job_Session, settler, workplace: int) -> bool {
+	if settler < 0 || settler >= len(session.settlers) || workplace < 0 || workplace >= len(session.workplaces) { return false }
+	entry := &session.settlers[settler]
+	free := false
+	for taken in session.workplaces[workplace].taken { if !taken { free = true; break } }
+	if !free { return false }
+	release_workplace(session, entry)
+	occupy_workplace(session, entry, workplace, .Builder)
+	return true
+}
+
 @(private = "file")
 occupy_workplace :: proc(session: ^Job_Session, settler: ^Job_Settler, workplace: int, slot: Workplace_Slot) {
 	place := &session.workplaces[workplace]
@@ -475,18 +545,18 @@ job_session_tribe :: proc(session: ^Job_Session, settler: int) -> ^Tribe_Jobs {
 	return &session.tribes[session.settlers[settler].player]
 }
 
-job_session_trade_options :: proc(session: ^Job_Session, settler: int, options: ^[dynamic]Trade_Option) {
+job_session_trade_options :: proc(session: ^Job_Session, settler: int, options: ^[dynamic]Trade_Option, player := LOCAL_PLAYER) {
 	clear(options)
-	if settler < 0 || settler >= len(session.settlers) || session.settlers[settler].player != LOCAL_PLAYER { return }
+	if settler < 0 || settler >= len(session.settlers) || session.settlers[settler].player != player { return }
 	trade_options(&session.book, job_session_tribe(session, settler), &session.settlers[settler].jobs, options)
 }
 
-// job_session_change_trade gives a player 0 settler a new trade and takes away
-// his workplace, which no longer fits [M 14.4.7.6].
-job_session_change_trade :: proc(session: ^Job_Session, settler: int, job: int) -> bool {
+// job_session_change_trade gives one of the player's settlers a new trade and
+// takes away his workplace, which no longer fits [M 14.4.7.6].
+job_session_change_trade :: proc(session: ^Job_Session, settler: int, job: int, player := LOCAL_PLAYER) -> bool {
 	if settler < 0 || settler >= len(session.settlers) { return false }
 	entry := &session.settlers[settler]
-	if entry.player != LOCAL_PLAYER { return false }
+	if entry.player != player { return false }
 	if job == entry.jobs.job { return true }
 	if !change_trade(&session.book, job_session_tribe(session, settler), &entry.jobs, job) { return false }
 	release_workplace(session, entry)
@@ -497,8 +567,8 @@ job_session_change_trade :: proc(session: ^Job_Session, settler: int, job: int) 
 // him (wounds or starvation; 0x411203): his workplace place (and a school
 // seat) and his home are freed at once; his spouse becomes single and keeps
 // the home; everyone forgets him as an acquaintance and as the one they want
-// to marry; his gear is lost. He is marked dead rather than removed, so every
-// index stays. Child-mother links do not exist in the engine (no births).
+// to marry; his gear is lost; the child/mother link is cleared on both sides.
+// He is marked dead rather than removed, so every index stays.
 job_session_kill :: proc(session: ^Job_Session, settler: int) {
 	if settler < 0 || settler >= len(session.settlers) { return }
 	entry := &session.settlers[settler]
@@ -510,6 +580,10 @@ job_session_kill :: proc(session: ^Job_Session, settler: int) {
 		if spouse.has_partner && spouse.partner == settler { spouse.partner, spouse.has_partner = -1, false }
 	}
 	entry.partner, entry.has_partner = -1, false
+	// The child/mother link is cleared on the other side (0x411203 step 7);
+	// orphans keep their home.
+	family_unlink_child(session, settler)
+	entry.birth_order, entry.birth_call = 0, false
 	entry.needs.gear = {}
 	entry.needs.gear_slots = {}
 	for &other in session.settlers { needs_forget(&other.needs, settler) }
@@ -527,20 +601,22 @@ job_session_lose_house :: proc(session: ^Job_Session, workplace: int) {
 	}
 }
 
-job_session_release :: proc(session: ^Job_Session, settler: int) -> bool {
-	if settler < 0 || settler >= len(session.settlers) || session.settlers[settler].player != LOCAL_PLAYER { return false }
+job_session_release :: proc(session: ^Job_Session, settler: int, player := LOCAL_PLAYER) -> bool {
+	if settler < 0 || settler >= len(session.settlers) || session.settlers[settler].player != player { return false }
 	release_workplace(session, &session.settlers[settler])
 	return true
 }
 
-// job_session_assign sends a player 0 settler to one of player 0's houses that
-// employs his job, or takes him as its carrier, and has room [M 11.10.2,
+// job_session_assign sends one of the player's settlers to one of his houses
+// that employs his job, or takes him as its carrier, and has room [M 11.10.2,
 // 11.11.2].
-job_session_assign :: proc(session: ^Job_Session, settler: int, workplace: int) -> Assign_Result {
+job_session_assign :: proc(session: ^Job_Session, settler: int, workplace: int, player := LOCAL_PLAYER) -> Assign_Result {
 	if settler < 0 || settler >= len(session.settlers) || workplace < 0 || workplace >= len(session.workplaces) { return .Not_Yours }
 	entry := &session.settlers[settler]
 	place := &session.workplaces[workplace]
-	if entry.player != LOCAL_PLAYER || place.player != entry.player || place.destroyed { return .Not_Yours }
+	if entry.player != player || place.player != entry.player || place.destroyed { return .Not_Yours }
+	// A building site takes builders only (job_session_occupy_builder).
+	if place.building { return .Wrong_Trade }
 	slot := workplace_slot(&session.book, &entry.jobs, &session.book.houses[place.house])
 	if slot == .None { return .Wrong_Trade }
 	if entry.workplace == workplace && entry.slot == slot { return .Assigned }
@@ -550,13 +626,13 @@ job_session_assign :: proc(session: ^Job_Session, settler: int, workplace: int) 
 	return .Assigned
 }
 
-// job_session_enroll sends a player 0 settler to one of player 0's schools to
-// learn a trade the tribe has mastered [M 11.10.3.2, 11.11.4].
-job_session_enroll :: proc(session: ^Job_Session, settler: int, workplace: int, trainee: int) -> Assign_Result {
+// job_session_enroll sends one of the player's settlers to one of his schools
+// to learn a trade the tribe has mastered [M 11.10.3.2, 11.11.4].
+job_session_enroll :: proc(session: ^Job_Session, settler: int, workplace: int, trainee: int, player := LOCAL_PLAYER) -> Assign_Result {
 	if settler < 0 || settler >= len(session.settlers) || workplace < 0 || workplace >= len(session.workplaces) { return .Not_Yours }
 	entry := &session.settlers[settler]
 	place := &session.workplaces[workplace]
-	if entry.player != LOCAL_PLAYER || place.player != entry.player || place.destroyed { return .Not_Yours }
+	if entry.player != player || place.player != entry.player || place.destroyed { return .Not_Yours }
 	if !entry_name_equal(place.name, SCHOOL_HOUSE) { return .Not_A_School }
 	tribe := job_session_tribe(session, settler)
 	if !school_teaches(&session.book, tribe, &entry.jobs, trainee) { return .Cannot_Study }

@@ -76,8 +76,10 @@ find_house_sign_elements :: proc(set: ^Landscape_Set) -> (elements: [3]int) {
 
 // mission_house_at names the mission house placed on a cell, -1 for none.
 mission_house_at :: proc(view: ^Map_View, x, y: int) -> int {
+	// A fallen or demolished house's draw stays in the list; a house built
+	// later on the same anchor is the standing one.
 	for house, i in view.mission_houses {
-		if house.x == x && house.y == y { return i }
+		if house.x == x && house.y == y && !house.destroyed { return i }
 	}
 	return -1
 }

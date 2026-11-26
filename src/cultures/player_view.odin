@@ -1,0 +1,481 @@
+package cultures
+
+// The player view (docs/AI.md): what one player can know about his own tribe,
+// as copies, built from the running mission. A computer player reads only
+// this; it never holds the session, the economy or the combat state.
+//
+// - His living settlers: trade, class and level, where he stands, workplace
+//   and place, home and partner, study and education, bonus points and
+//   characteristics, the four needs bars as the settler window shows them
+//   (settler_need_percent), the status icons' gear, and his life.
+// - His standing houses: kind (from the house type's state bits, as the house
+//   window picks its panel), people at work, and the stock his windows show.
+// - His goods totals over all his houses.
+// - Other players' settlers and houses as the map draws them (no fog of war
+//   exists in the engine, so a player sees the whole map): position, owner,
+//   class, and whether his side and theirs are hostile. Never their needs,
+//   stocks or trades beyond what the figure shows.
+
+Player_Settler_View :: struct {
+	settler:         int,
+	job:             int,
+	class:           Settler_Class,
+	// The trade's job level (jobdescription.cif) and whether it is a master's.
+	level:           int,
+	master:          bool,
+	x, y:            int,
+	// Inside a house (not drawn on the map).
+	inside:          bool,
+	workplace:       int,
+	slot:            Workplace_Slot,
+	home:            int,
+	has_home:        bool,
+	partner:         int,
+	has_partner:     bool,
+	studying:        bool,
+	study_job:       int,
+	study_percent:   int,
+	education:       int,
+	bonus_points:    int,
+	characteristics: [Characteristic]int,
+	// The needs rows' bars in percent (full for an untracked settler).
+	needs:           [Need]int,
+	// Food and sleep as raw values (0..need_max, 10000 by default).
+	food, sleep:     int,
+	tracked:         bool,
+	gear:            bit_set[Gear; u8],
+	life:            int,
+	// Holds the merchant's posts (MERCHANT_NO_POST for none).
+	posts:           [2]int,
+	// What his windows offer him. takes_trade: the ring has Change Trade (a
+	// grown man, not a soldier); takes_workplace: it has Assign workplace (not a
+	// scout or merchant either).
+	takes_trade:     bool,
+	takes_workplace: bool,
+	// The rows of his Change Trade list (job_session_trade_options), and the
+	// rows shown as mastered (he holds the certificate: the master job).
+	trades:          Job_Set,
+	trades_mastered: Job_Set,
+	// The courses a school's list offers him (school_teaches): trainee jobs of
+	// trades his tribe has a master of and he lacks.
+	courses:         Job_Set,
+	// What the map and his window show of what he does: the house he is in
+	// (-1 outside) and his errand (eating, asleep, in the barracks, looking for
+	// a spouse, at home for a birth, ...; None for his work).
+	in_house:        int,
+	errand:          Need_Errand,
+	// Adult, female; the child link (a mother's child, a child's mother) and a
+	// woman's birth order (0, 4 boy, 5 girl).
+	adult:           bool,
+	female:          bool,
+	child:           int,
+	has_child:       bool,
+	mother:          int,
+	has_mother:      bool,
+	birth_order:     int,
+	// Beer units carried (the window shows units x 100 / 200).
+	beer:            int,
+	// More of what his ring offers: Sleep! and Eat! (a directly controlled
+	// type), Assign a home (an adult), Look for spouse (an unmarried adult, no
+	// soldier), Get a boy / girl (fertile, 0x412adf).
+	controlled:      bool,
+	takes_home:      bool,
+	seeks_spouse:    bool,
+	fertile:         bool,
+}
+
+Player_House_Kind :: enum u8 {
+	Other,
+	Dwelling,
+	Workshop,
+	Storage,
+	School,
+	Barracks,
+}
+
+Player_House_View :: struct {
+	workplace: int,
+	house:     int,
+	name:      string,
+	kind:      Player_House_Kind,
+	x, y:      int,
+	workers:   int,
+	carriers:  int,
+	// What the house window and the building help show: the trades that work
+	// there (its Inhabitant jobs), its worker places (NumberOfWorkers; a
+	// school's are its seats) and whether it takes a carrier besides.
+	jobs:          Job_Set,
+	places:        int,
+	takes_carrier: bool,
+	// The house's stock as its window shows it (all zero without an economy).
+	stock:     House_Stock,
+	// Food units in a dwelling's pantry, and its crockery, furniture and fire.
+	comfort:   House_Comfort,
+	// A dwelling's families, how many it holds, and its residents (the house
+	// window's family banners and people).
+	families:        int,
+	family_capacity: int,
+	residents:       int,
+	// Its condition as the house window's bar shows it (repair).
+	condition, max_condition: int,
+}
+
+// Player_Site_View is a building site of his as the house window shows it:
+// steps done of the build time, the materials (per slot wood, stone, clay,
+// pelt, grain: needed, lying there, built in), goods used of the set's n, the
+// condition and the builders working on it.
+Player_Site_View :: struct {
+	workplace:  int,
+	house:      int,
+	name:       string,
+	x, y:       int,
+	steps:      int,
+	build_time: int,
+	goods_used: int,
+	goods:      int,
+	needed:     [CONSTRUCTION_SLOTS]int,
+	delivered:  [CONSTRUCTION_SLOTS]int,
+	used:       [CONSTRUCTION_SLOTS]int,
+	condition, max_condition: int,
+	builders:   int,
+}
+
+Player_Foreign_Settler :: struct {
+	settler:  int,
+	player:   int,
+	x, y:     int,
+	class:    Settler_Class,
+	// His side is hostile to the viewing player's (combat attitudes).
+	hostile:  bool,
+}
+
+Player_Foreign_House :: struct {
+	workplace: int,
+	player:    int,
+	x, y:      int,
+	hostile:   bool,
+}
+
+Player_View :: struct {
+	player:         int,
+	settlers:       [dynamic]Player_Settler_View,
+	houses:         [dynamic]Player_House_View,
+	// Goods over all his houses, in whole goods.
+	goods:          [GOOD_TYPES]int,
+	others:         [dynamic]Player_Foreign_Settler,
+	foreign_houses: [dynamic]Player_Foreign_House,
+	// The tribe's mastered trades (what his school can teach).
+	mastered:       Job_Set,
+	// Game seconds since the mission started.
+	seconds:        f64,
+	eliminated:     bool,
+	// The orders he gave at his previous turn and what became of each (None
+	// when carried out), as the windows' notices tell the human. Set by
+	// computer_player_turn; borrowed from the Computer_Player.
+	last_orders:    []Player_Command,
+	last_results:   []Command_Refusal,
+	// Scratch for the build: the trade tree (job_trade_order, the book's alone)
+	// and one settler's list.
+	trade_tree:     [dynamic]Trade_Option,
+	trade_rows:     [dynamic]Trade_Option,
+	// Construction: his building sites (not in `houses`), the house types his
+	// build window offers (houses.cif indices, in the window's order), and the
+	// preview's placement test (player_view_check_place).
+	sites:          [dynamic]Player_Site_View,
+	build_menu:     [dynamic]int,
+	// The build window's rows described (one per build_menu entry, same order).
+	menu:           [dynamic]Player_Menu_House,
+	// The technology chart the human reads in the manual and the game's chart
+	// window: which master trade opens which house (his tribe's
+	// JobsAllowsHouse rows, master job and house name). Empty for tribes that
+	// have every house from the start.
+	unlocks:        [dynamic]Player_Unlock,
+	place_world:    Player_Place_World,
+}
+
+Player_Unlock :: struct {
+	job:   int,
+	house: string,
+}
+
+// Player_Menu_House is one build window row as the window and the building
+// help show it: its kind, the trades that work there and their places, the
+// goods it takes (incoming) and makes (outgoing), a dwelling's families and
+// the materials per site slot (wood, stone, clay, pelt, grain).
+Player_Menu_House :: struct {
+	house:           int,
+	name:            string,
+	kind:            Player_House_Kind,
+	jobs:            Job_Set,
+	places:          int,
+	incoming:        Good_Mask,
+	outgoing:        Good_Mask,
+	family_capacity: int,
+	needed:          [CONSTRUCTION_SLOTS]int,
+}
+
+destroy_player_view :: proc(view: ^Player_View) {
+	delete(view.sites)
+	delete(view.build_menu)
+	delete(view.menu)
+	delete(view.unlocks)
+	delete(view.settlers)
+	delete(view.houses)
+	delete(view.others)
+	delete(view.foreign_houses)
+	delete(view.trade_tree)
+	delete(view.trade_rows)
+	view^ = Player_View{}
+}
+
+// need_percent is a needs row's bar: food and sleep of need_max, conversation
+// and religion of social_max (0x44dda6); full for an untracked settler.
+need_percent :: proc(config: ^Needs_Config, n: ^Settler_Needs, need: Need) -> int {
+	if !n.tracked { return 100 }
+	switch need {
+	case .Food: return n.food * 100 / max(config.need_max, 1)
+	case .Sleep: return n.sleep * 100 / max(config.need_max, 1)
+	case .Conversation: return n.social[.Conversation] * 100 / max(config.social_max, 1)
+	case .Religion: return n.social[.Religion] * 100 / max(config.social_max, 1)
+	}
+	return 0
+}
+
+// player_house_kind is the house window's panel kind for a house type's state
+// bits (house_window_kind for an own house).
+player_house_kind :: proc(state: int) -> Player_House_Kind {
+	switch {
+	case state & HOUSE_STATE_STORAGE != 0: return .Storage
+	case state & HOUSE_STATE_SCHOOL != 0: return .School
+	case state & HOUSE_STATE_BARRACKS != 0: return .Barracks
+	case state & HOUSE_STATE_DWELLING != 0: return .Dwelling
+	case state & HOUSE_STATE_WORKPLACE != 0: return .Workshop
+	}
+	return .Other
+}
+
+// player_settler_cell is where a settler stands: his walker's cell, or his
+// placed cell without one.
+player_settler_cell :: proc(session: ^Job_Session, economy: ^Economy, settler: int) -> (x, y: int, inside: bool) {
+	entry := &session.settlers[settler]
+	x, y = entry.x, entry.y
+	if economy == nil || settler >= len(economy.walker_of_settler) { return }
+	index := economy.walker_of_settler[settler]
+	if index < 0 || index >= len(economy.pool.walkers) { return }
+	walker := &economy.pool.walkers[index]
+	return walker.x, walker.y, walker.hidden
+}
+
+// player_view_build fills `view` for `player` from the mission. economy,
+// houses and combat may be nil.
+player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session, economy: ^Economy, houses: ^House_Set, combat: ^Combat_State, rules: ^Combat_Rules) {
+	clear(&view.settlers)
+	clear(&view.houses)
+	clear(&view.sites)
+	clear(&view.build_menu)
+	clear(&view.menu)
+	clear(&view.others)
+	clear(&view.foreign_houses)
+	view.player = player
+	view.goods = {}
+	view.seconds = economy != nil ? economy.seconds : 0
+	view.eliminated = economy != nil && player >= 0 && player < MAX_JOB_PLAYERS && economy.needs.eliminated[player]
+	if session == nil { return }
+	book := &session.book
+	// The trade tree depends on the book alone; made once per build.
+	clear(&view.trade_tree)
+	if player >= 0 && player < MAX_JOB_PLAYERS { view.mastered = session.tribes[player].mastered }
+	config := needs_default_config()
+	needs_config := economy != nil ? &economy.needs.config : &config
+	hostile :: proc(combat: ^Combat_State, rules: ^Combat_Rules, a, b: int) -> bool {
+		if combat == nil || rules == nil { return a != b }
+		return combat_hostile(combat, rules, a, b)
+	}
+	for &entry, i in session.settlers {
+		if entry.dead { continue }
+		x, y, inside := player_settler_cell(session, economy, i)
+		class := settler_class(book, entry.jobs.job)
+		if entry.player != player {
+			// Someone inside a house is not drawn.
+			if inside { continue }
+			append(&view.others, Player_Foreign_Settler{settler = i, player = entry.player, x = x, y = y, class = class, hostile = hostile(combat, rules, player, entry.player)})
+			continue
+		}
+		s := Player_Settler_View{
+			settler = i, job = entry.jobs.job, class = class, x = x, y = y, inside = inside,
+			workplace = entry.workplace, slot = entry.slot, home = entry.home, has_home = entry.has_home,
+			partner = entry.partner, has_partner = entry.has_partner,
+			studying = entry.jobs.studying, study_job = entry.jobs.study_job, study_percent = study_percent(&entry.jobs),
+			education = education_percent(&entry.jobs), bonus_points = entry.jobs.bonus_points,
+			characteristics = entry.jobs.characteristics,
+			food = entry.needs.food, sleep = entry.needs.sleep, tracked = entry.needs.tracked,
+			gear = entry.needs.gear, life = entry.life,
+			posts = {MERCHANT_NO_POST, MERCHANT_NO_POST},
+		}
+		if job_type, known := job_type_for(book, entry.jobs.job); known { s.level = job_type.level }
+		s.master = job_is_master(book, entry.jobs.job)
+		for need in Need { s.needs[need] = need_percent(needs_config, &entry.needs, need) }
+		if economy != nil { s.posts = economy_merchant_posts(economy, i) }
+		s.takes_trade = job_takes_trades(book, entry.jobs.job)
+		s.takes_workplace = settler_takes_workplaces(book, entry.jobs.job)
+		s.in_house, s.errand = -1, .None
+		if economy != nil && economy.has_world && i < len(economy.walker_of_settler) {
+			if index := economy.walker_of_settler[i]; index >= 0 && index < len(economy.pool.walkers) {
+				walker := &economy.pool.walkers[index]
+				if walker.hidden { s.in_house = walker.inside }
+				s.errand = walker.task.need
+			}
+		}
+		s.adult = settler_is_adult(session, i)
+		s.female = settler_is_female(session, i)
+		s.child, s.has_child = entry.child, entry.has_child
+		s.mother, s.has_mother = entry.mother, entry.has_mother
+		s.birth_order = entry.birth_order
+		s.beer = .Beer in entry.needs.gear ? entry.needs.gear_slots[.Beer] : 0
+		s.controlled = needs_profile(session, i).controlled
+		s.takes_home = s.adult
+		s.seeks_spouse = s.adult && !entry.has_partner && class != .Soldier
+		s.fertile = family_fertile(session, i)
+		if s.takes_trade {
+			tribe := &session.tribes[player]
+			if len(view.trade_tree) == 0 { job_trade_order(book, &view.trade_tree) }
+			trade_options_in_order(book, tribe, &entry.jobs, view.trade_tree[:], &view.trade_rows)
+			for row in view.trade_rows {
+				job_set_insert(&s.trades, row.job)
+				if row.mastered { job_set_insert(&s.trades_mastered, row.job) }
+			}
+			// The school's course rows: the trainee job of each trade the tribe
+			// has a master of (school_teaches).
+			for word, w in tribe.mastered.bits {
+				if word == 0 { continue }
+				for bit in 0 ..< 64 {
+					if word & (u64(1) << uint(bit)) == 0 { continue }
+					trainee, has_trainee := job_trainee(book, w * 64 + bit)
+					if has_trainee && school_teaches(book, tribe, &entry.jobs, trainee) { job_set_insert(&s.courses, trainee) }
+				}
+			}
+		}
+		append(&view.settlers, s)
+	}
+	for &place, w in session.workplaces {
+		if place.destroyed { continue }
+		if place.player != player {
+			append(&view.foreign_houses, Player_Foreign_House{workplace = w, player = place.player, x = place.x, y = place.y, hostile = hostile(combat, rules, player, place.player)})
+			continue
+		}
+		if place.building {
+			// A building site: the house window's construction panel, kept apart
+			// so the staffing rules never see it as a house.
+			site := Player_Site_View{workplace = w, house = place.house, name = place.name, x = place.x, y = place.y}
+			if economy != nil && w < len(economy.builds) {
+				build := &economy.builds[w]
+				site.steps, site.build_time, site.goods_used, site.goods = build.steps, build.build_time, build.goods_used, build.n
+				site.needed, site.delivered, site.used = build.needed, build.delivered, build.used
+				site.condition, site.max_condition = build.hp, build.max_hp
+			}
+			for &entry in session.settlers { if entry.workplace == w && entry.slot == .Builder { site.builders += 1 } }
+			append(&view.sites, site)
+			continue
+		}
+		h := Player_House_View{workplace = w, house = place.house, name = place.name, x = place.x, y = place.y, workers = place.workers, carriers = place.carriers}
+		if economy != nil && w < len(economy.builds) { h.condition, h.max_condition = economy.builds[w].hp, economy.builds[w].max_hp }
+		if place.house >= 0 && place.house < len(book.houses) {
+			house_jobs := &book.houses[place.house]
+			for job in house_jobs.inhabitants { job_set_insert(&h.jobs, job) }
+			h.places = house_workers(house_jobs)
+			h.takes_carrier = house_takes_carrier(book, house_jobs)
+		}
+		if houses != nil && place.house >= 0 && place.house < len(houses.houses) { h.kind = player_house_kind(houses.houses[place.house].state) }
+		// The orders know a school by its name (player_command_check).
+		if entry_name_equal(place.name, SCHOOL_HOUSE) { h.kind = .School }
+		if economy != nil && w < len(economy.stocks) {
+			h.stock = economy.stocks[w]
+			for good in 0 ..< GOOD_TYPES { view.goods[good] += stock_units(&h.stock, good) }
+		}
+		if economy != nil && w < len(economy.needs.comfort) { h.comfort = economy.needs.comfort[w] }
+		if house_is_dwelling(session, w) {
+			h.families = home_families(session, w)
+			h.family_capacity = dwelling_capacity(session, w)
+			h.residents = home_residents(session, w)
+		}
+		append(&view.houses, h)
+	}
+	// What his build window offers (economy_construction.odin), and the
+	// placement test the window's preview runs, for the computer players.
+	construction_menu(economy, session, houses, player, &view.build_menu)
+	// Each row as the build window and the building help describe it: name,
+	// kind, the trades that work there and their places, its stores (what it
+	// takes and makes), a dwelling's families and the materials it costs.
+	clear(&view.menu)
+	for house in view.build_menu {
+		row := Player_Menu_House{house = house, name = houses.houses[house].name, kind = player_house_kind(houses.houses[house].state)}
+		if entry_name_equal(row.name, SCHOOL_HOUSE) { row.kind = .School }
+		if house < len(book.houses) {
+			house_jobs := &book.houses[house]
+			for job in house_jobs.inhabitants { job_set_insert(&row.jobs, job) }
+			row.places = house_workers(house_jobs)
+			if house_jobs.state & HOUSE_STATE_DWELLING != 0 {
+				table := DWELLING_FAMILIES
+				row.family_capacity = table[clamp(house_jobs.level, 0, len(table) - 1)]
+			}
+		}
+		stock := house_stock_for(houses, house, economy != nil ? &economy.config : nil)
+		row.incoming, row.outgoing = stock.incoming, stock.outgoing
+		if economy != nil { row.needed = construction_new_build(&economy.config.construction, houses, house, true).needed }
+		append(&view.menu, row)
+	}
+	// The technology chart's unlock lines (the manual's chart; tribes.cif).
+	clear(&view.unlocks)
+	if player >= 0 && player < MAX_JOB_PLAYERS {
+		if description, found := find_tribe(book, session.tribes[player].tribe); found {
+			for unlock in description.house_unlocks { append(&view.unlocks, Player_Unlock{job = unlock.job, house = unlock.house}) }
+		}
+	}
+	view.place_world = Player_Place_World{economy = economy, session = session, houses = houses}
+}
+
+// Player_Place_World is what the placement test reads; opaque to a brain,
+// which calls player_view_check_place.
+Player_Place_World :: struct {
+	economy: ^Economy,
+	session: ^Job_Session,
+	houses:  ^House_Set,
+}
+
+// Player_Map_Resource is a food source the map draws: fish in water seen from a
+// shore cell, or game (a huntable animal or a cadaver piece on land).
+Player_Map_Resource :: enum u8 {
+	Fish,
+	Game,
+}
+
+// player_view_resource_near answers what the human sees on the map round a
+// cell: a shore cell within `range` steps that faces water still holding fish
+// (the fisherman's shore test, fish_shore_water), or game within `range` (the
+// huntsman's search, hunt_find). Both read the map only and draw no random
+// number, so asking changes nothing.
+player_view_resource_near :: proc(view: ^Player_View, resource: Player_Map_Resource, x, y, range: int) -> bool {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return false }
+	switch resource {
+	case .Fish:
+		for r in 0 ..= range {
+			for i in 0 ..< max(6 * r, 1) {
+				cx, cy := hex_ring_cell(x, y, r, i)
+				if !walk_grid_inside(&economy.grid, cx, cy) { continue }
+				if _, _, _, ok := fish_shore_water(economy, cx, cy); ok { return true }
+			}
+		}
+	case .Game:
+		_, found := hunt_find(economy, x, y, range)
+		return found
+	}
+	return false
+}
+
+// player_view_check_place is the build window's preview for the view's
+// player: the refusal Command_Place_Site would meet (construction_check_place).
+player_view_check_place :: proc(view: ^Player_View, house, x, y: int) -> Command_Refusal {
+	w := &view.place_world
+	return construction_check_place(w.economy, w.session, w.houses, view.player, house, x, y)
+}

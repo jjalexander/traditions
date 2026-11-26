@@ -145,7 +145,7 @@ begin_viewer_combat :: proc(viewer: ^Viewer) {
 	for &body in combat.bodies { body = Combat_Body{unit = -1, heading = -1} }
 	viewer_combat_resolve(viewer)
 	viewer_combat_fill_bodies(viewer)
-	begin_combat_state(&combat.state, &combat.config, combat.bodies[:], LOCAL_PLAYER)
+	begin_combat_state(&combat.state, &combat.config, combat.bodies[:], viewer_local_player(viewer))
 	// Every placed house, finished and at full condition, with its door.
 	combat.house_draws = make([dynamic]int)
 	combat.ejected_houses = make([dynamic]int)
@@ -173,6 +173,30 @@ begin_viewer_combat :: proc(viewer: ^Viewer) {
 	combat.config_checked = rl.GetTime()
 	combat.active = true
 	_ = diplomacy
+}
+
+// viewer_combat_add_settlers gives settlers who joined the session (newborns)
+// a combat body and fighter; their unit and stats are read at the next
+// refresh. The bodies' wait pointers are set again, since the array may have
+// moved.
+viewer_combat_add_settlers :: proc(viewer: ^Viewer) {
+	combat := &viewer.jobs.combat
+	if !combat.active { return }
+	count := len(viewer.jobs.session.settlers)
+	if len(combat.bodies) >= count { return }
+	for len(combat.bodies) < count {
+		append(&combat.bodies, Combat_Body{unit = -1, heading = -1})
+		append(&combat.posed, false)
+		append(&combat.creature_types, -1)
+		append(&combat.shown_jobs, -1)
+		append(&combat.waits, Combat_Waits{})
+		append(&combat.hungry_at, -1)
+	}
+	for len(combat.state.fighters) < count {
+		append(&combat.state.fighters, Combat_Fighter{target = -1, house = -1, facing = -1, wait_set = -1, wait_entered = -1})
+	}
+	for &body, i in combat.bodies { body.waits = &combat.waits[i] }
+	viewer_combat_refresh_settlers(viewer)
 }
 
 end_viewer_combat :: proc(viewer: ^Viewer) {
@@ -247,13 +271,24 @@ viewer_combat_draw :: proc(viewer: ^Viewer, settler: int) -> int {
 // on a creature (0x434eb2): refused for a non-soldier or a target he may not
 // attack. A running walk order on him ends where he is.
 viewer_order_attack :: proc(viewer: ^Viewer, attacker, target: int) -> bool {
+	ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Attack{settler = attacker, target = target})
+	return ok
+}
+
+// viewer_combat_prepare_orders brings every settler's combat body up to date
+// before a player's order reads them; false without combat.
+viewer_combat_prepare_orders :: proc(viewer: ^Viewer) -> bool {
 	combat := &viewer.jobs.combat
 	if !combat.active { return false }
 	viewer_combat_refresh_settlers(viewer)
 	viewer_combat_fill_bodies(viewer)
-	if !combat_order_attack(&combat.state, &combat.config, combat.bodies[:], attacker, target) { return false }
-	if draw := viewer_combat_draw(viewer, attacker); draw >= 0 && viewer.move.active && viewer.move.draw_index == draw { viewer_halt_move(viewer) }
 	return true
+}
+
+// viewer_combat_ordered: an attack order ends a running walk order on him
+// where he is.
+viewer_combat_ordered :: proc(viewer: ^Viewer, attacker: int) {
+	if draw := viewer_combat_draw(viewer, attacker); draw >= 0 { viewer_halt_move(viewer, draw) }
 }
 
 // viewer_right_click_settler is what a right-click on one of the session's
@@ -264,10 +299,10 @@ viewer_right_click_settler :: proc(viewer: ^Viewer, target: int) -> Combat_Click
 	jobs := &viewer.jobs
 	combat := &jobs.combat
 	if target < 0 || target >= len(jobs.session.settlers) { return .Nothing }
-	if !combat.active { return jobs.session.settlers[target].player == LOCAL_PLAYER ? .Select : .Nothing }
+	if !combat.active { return jobs.session.settlers[target].player == viewer_local_player(viewer) ? .Select : .Nothing }
 	viewer_combat_refresh_settlers(viewer)
 	viewer_combat_fill_bodies(viewer)
-	click := combat_right_click(&combat.state, &combat.config, combat.bodies[:], LOCAL_PLAYER, viewer_selected_settler(viewer), target)
+	click := combat_right_click(&combat.state, &combat.config, combat.bodies[:], viewer_local_player(viewer), viewer_selected_settler(viewer), target)
 	if click == .Attack && !viewer_order_attack(viewer, viewer_selected_settler(viewer), target) { return .Nothing }
 	return click
 }
@@ -291,7 +326,7 @@ viewer_combat_fill_bodies :: proc(viewer: ^Viewer) {
 		}
 		draw := &view.mission_creature_draws[draw_index]
 		entry := &viewer.jobs.session.settlers[i]
-		body.ordered = viewer.move.active && viewer.move.draw_index == draw_index
+		body.ordered = viewer_walking(viewer, draw_index)
 		body.hidden = walker.hidden || draw.hidden || walker.dead || entry.dead
 		body.workplace = entry.workplace >= 0
 		body.errand = walker.task.need != .None
@@ -341,7 +376,7 @@ viewer_combat_feed :: proc(user: rawptr, settler: int) {
 	last := combat.hungry_at[settler]
 	if last >= 0 && combat.state.seconds - last < combat.config.rules.hungry_message_seconds { return }
 	combat.hungry_at[settler] = combat.state.seconds
-	if entry.player == LOCAL_PLAYER { job_notice(&viewer.jobs, "%s is hungry", job_name(&viewer.jobs, entry.jobs.job)) }
+	if entry.player == viewer_local_player(viewer) { job_notice(&viewer.jobs, "%s is hungry", job_name(&viewer.jobs, entry.jobs.job)) }
 }
 
 // viewer_combat_sleep is the selector's rest step: below the sleep line the
@@ -441,7 +476,9 @@ viewer_combat_houses :: proc(viewer: ^Viewer) {
 				append(&combat.ejected_houses, w)
 			}
 		}
-		closed := combat_house_closed(rules, &house)
+		// The forced exit is irrelevant to a building site: nobody goes in.
+		site := w < len(workplaces) && workplaces[w].building
+		closed := !site && combat_house_closed(rules, &house)
 		economy_set_house_closed(economy, w, closed)
 		if closed {
 			if out := economy_eject_house(economy, w); out > 0 {
@@ -451,7 +488,8 @@ viewer_combat_houses :: proc(viewer: ^Viewer) {
 		}
 		if w < len(combat.house_draws) && combat.house_draws[w] >= 0 && combat.house_draws[w] < len(viewer.map_view.mission_houses) {
 			draw := &viewer.map_view.mission_houses[combat.house_draws[w]]
-			draw.fire_stage = combat_house_fire_stage(rules, &house)
+			// A site's low condition is not damage: no fire (0x41a5d1 tests flag 8).
+			draw.fire_stage = site ? 0 : combat_house_fire_stage(rules, &house)
 			draw.destroyed = house.destroyed
 		}
 	}
@@ -480,20 +518,15 @@ viewer_destroy_house :: proc(viewer: ^Viewer, workplace: int) -> int {
 		}
 	}
 	// The owner's message (0x42f976); its wording is not researched.
-	if place.player == LOCAL_PLAYER { job_notice(jobs, "%s was destroyed", name) }
+	if place.player == viewer_local_player(viewer) { job_notice(jobs, "%s was destroyed", name) }
 	return ejected
 }
 
 // viewer_order_attack_house is the right-click attack order of the selected
 // soldier on a house (0x434f77, task 44).
 viewer_order_attack_house :: proc(viewer: ^Viewer, attacker, house: int) -> bool {
-	combat := &viewer.jobs.combat
-	if !combat.active { return false }
-	viewer_combat_refresh_settlers(viewer)
-	viewer_combat_fill_bodies(viewer)
-	if !combat_order_attack_house(&combat.state, &combat.config, combat.bodies[:], attacker, house) { return false }
-	if draw := viewer_combat_draw(viewer, attacker); draw >= 0 && viewer.move.active && viewer.move.draw_index == draw { viewer_halt_move(viewer) }
-	return true
+	ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Attack_House{settler = attacker, workplace = house})
+	return ok
 }
 
 // viewer_right_click_house is what a right-click on a placed house does with
@@ -504,7 +537,7 @@ viewer_right_click_house :: proc(viewer: ^Viewer, house: int) -> Combat_Click {
 	viewer_combat_refresh_settlers(viewer)
 	viewer_combat_fill_bodies(viewer)
 	selected := viewer_selected_settler(viewer)
-	click := combat_right_click_house(&combat.state, &combat.config, combat.bodies[:], LOCAL_PLAYER, selected, house)
+	click := combat_right_click_house(&combat.state, &combat.config, combat.bodies[:], viewer_local_player(viewer), selected, house)
 	if click == .Attack && !viewer_order_attack_house(viewer, selected, house) { return .Nothing }
 	return click
 }
@@ -515,7 +548,7 @@ viewer_workplace_of_house :: proc(viewer: ^Viewer, draw: int) -> int {
 	if draw < 0 || draw >= len(viewer.map_view.mission_houses) { return -1 }
 	house := viewer.map_view.mission_houses[draw]
 	for &place, i in viewer.jobs.session.workplaces {
-		if place.x == house.x && place.y == house.y { return i }
+		if place.x == house.x && place.y == house.y && place.destroyed == house.destroyed { return i }
 	}
 	return -1
 }
@@ -604,7 +637,7 @@ viewer_combat_kill :: proc(viewer: ^Viewer, settler: int) {
 	economy_release_dead_walker(economy, economy.walker_of_settler[settler])
 	draw := viewer_combat_draw(viewer, settler)
 	if draw < 0 { return }
-	if viewer.move.active && viewer.move.draw_index == draw { viewer_halt_move(viewer) }
+	viewer_halt_move(viewer, draw)
 	if viewer.selected_creature == draw {
 		viewer.selected_creature = -1
 		close_job_windows(jobs)

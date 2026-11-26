@@ -242,8 +242,29 @@ failure, else a retry after `TASK_RETRY_SECONDS`). The check runs every sim
 step after combat, so the result is the same at any frame rate. `0` gives the
 original's behaviour: only destruction ejects.
 
-As there is no repair yet, a house that drops below the threshold stays closed
-until it falls.
+A house that drops below the threshold stays closed until it falls, or until
+a builder's repair (`Command_Repair`, +20 HP a BuildHouse cycle;
+docs/PRODUCTION.md, Construction) lifts it back over the threshold.
+
+Building sites are combat houses too. A site starts at 0 HP, its condition
+grows with its steps, and it can be struck and destroyed. A site gets no
+forced exit, since nobody is inside, and draws no fire. A destroyed house or
+site drops its construction refund as ground piles: everything a site was
+given, or half a finished house's set plus its stock.
+
+## Barracks kit-out
+
+Built in phase 3 as player commands (docs/AI.md; mechanics in docs/NEEDS.md "Families and
+orders"). Assign workplace on a barracks recruits a soldier or a non-carrier man: his workplace is
+cleared and he stays inside (Stay_in_barracks, task 51) until food or sleep falls below 2500 or
+he is told to leave. `Command_Barracks` gives the window's rows (table 0x4ab0c8, combat/data.md §7,
+ranged_verify.md C24): 0..8 arm and promote (rank I: weapon and armour, any non-soldier; ranks II
+and III: 2 gold, from the rank below), 9 beer (the beer bit and 200 units, offered under 100),
+10 Release (returns the rank-I kit, makes him a civilian), 11 Leave. An order puts the fighter's
+idle cycle on `.Errand` (`combat_begin_errand`), so the combat wake does not cancel it. The house
+window draws a minimal barracks section (`viewer_barracks_gui.odin`): the recruits inside, the rows
+offered to the chosen one and the kit in stock, at [A] positions. Eat! and Sleep! for soldiers and
+scouts are commands too (the ring's 108 and 115).
 
 ## config/combat.yaml
 
@@ -402,13 +423,14 @@ nothing names it and it is no longer drawn.
   is not traced, buildings 3); the engine places landscape only from the map.
   The dust needs the projectile manager's animation; the engine plays no
   sounds yet.
-- A fallen workshop's stock is lost with it, like a storage house's (buildings
-  3 step 4 names only storage houses; what happens to a workshop's goods is
-  not researched).
+- A fallen house's stock comes back as ground piles with its construction
+  refund (construction.md §8, the one destruction path), whether it is a store
+  or a workshop.
 - While a house is closed by the forced exit, transfers at its door still
   happen: carriers deliver and fetch, and goods are handed over without
   anyone entering. Only going inside is refused.
-- No repair: a damaged house never regains condition.
+- Repair is the player's order only (`Command_Repair` with a builder); no
+  builder repairs on his own.
 - No skeleton: the original places `human_skeleton_NN`, a one-shot landscape
   animation; the engine's landscape drawer loops every element, so the creature
   is removed without one (`corpse_seconds` can keep him drawn).
@@ -457,7 +479,7 @@ nothing names it and it is no longer drawn.
 ## Left for later stages
 
 Archers' projectiles and drawing, towers and defensible buildings (garrison,
-the alarm bell, Civil_defense), milestones, ruins, repair, the computer
+the alarm bell, Civil_defense), milestones, ruins, the computer
 player's soldiers and its AI tasks,
 groups and group moves, the help call (rings 7..29), civilian flight, the stat
 block and life text in the settler window, and the skeleton's one-shot

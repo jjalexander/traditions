@@ -358,7 +358,10 @@ destroy_combat_state :: proc(state: ^Combat_State) {
 
 // begin_combat_state gives every settler full life and the starting attitudes
 // (0x41be60): self, between computer players, and between the local player and
-// the others. SetDiplomacy then overrides them (combat_set_attitude).
+// the others. SetDiplomacy then overrides them (combat_set_attitude). A
+// local_player outside 0..COMBAT_PLAYERS-1 (NO_LOCAL_PLAYER, an all-computer
+// game) makes every pair of players computer players: no player starts with
+// different attitudes from the rest.
 begin_combat_state :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: []Combat_Body, local_player: int, allocator := context.allocator) {
 	destroy_combat_state(state)
 	state.fighters = make([dynamic]Combat_Fighter, len(bodies), allocator)
@@ -691,6 +694,16 @@ combat_cancel :: proc(state: ^Combat_State, settler: int) {
 	fighter.walking = false
 	fighter.stop_sent = false
 	fighter.idle = .None
+}
+
+// combat_begin_errand hands a soldier to an errand the player ordered (Eat!,
+// Sleep!, Stay_in_barracks; player_commands.odin): his attack and idle walk
+// end and the idle cycle waits, as for the needs' Sleep, until the errand is
+// over; then the selector runs.
+combat_begin_errand :: proc(state: ^Combat_State, settler: int) {
+	if state == nil || settler < 0 || settler >= len(state.fighters) { return }
+	combat_cancel(state, settler)
+	state.fighters[settler].idle = .Errand
 }
 
 // combat_attacking: an attack task runs, on a creature or a house.

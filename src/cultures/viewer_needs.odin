@@ -11,14 +11,15 @@ announce_needs_events :: proc(viewer: ^Viewer) {
 	ve := &viewer.jobs.economy
 	if !ve.active { return }
 	jobs := &viewer.jobs
+	local_player := viewer_local_player(viewer)
 	for event in ve.economy.needs.events {
 		if event.kind == .Fire_Out || event.kind == .Ate { continue }
 		if event.kind == .Eliminated {
 			// Message 0x1b; the engine has no loss screen for the local player.
-			if event.index == LOCAL_PLAYER { job_notice(jobs, "You have lost: none of your people are left") } else { job_notice(jobs, "Player %d has been eliminated", event.index + 1) }
+			if event.index == local_player { job_notice(jobs, "You have lost: none of your people are left") } else { job_notice(jobs, "Player %d has been eliminated", event.index + 1) }
 			continue
 		}
-		if event.index < 0 || event.index >= len(jobs.session.settlers) || jobs.session.settlers[event.index].player != LOCAL_PLAYER { continue }
+		if event.index < 0 || event.index >= len(jobs.session.settlers) || jobs.session.settlers[event.index].player != local_player { continue }
 		entry := &jobs.session.settlers[event.index]
 		who, named := job_settler_name(jobs, event.index)
 		if !named { who = "A settler" }

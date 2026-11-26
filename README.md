@@ -14,10 +14,17 @@ odin test src/cultures
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --gui-all-screens # full GUI inspector
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --vsync           # tear-free presentation (VSync is off by default)
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --smoke-test menus     # Main -> Singleplayer -> Tutorial -> back
-./bin/traditions.exe --game "D:/GOG Games/Cultures" --smoke-test game      # mission: select a creature, order it to walk, drive the job system
+./bin/traditions.exe --game "D:/GOG Games/Cultures" --smoke-test game      # mission: select a creature, order it to walk, drive the job system; the lobby's all-computer game
 ```
 
-In a mission: double-click a scenario row to start it, **left-click a creature or
+Double-click a tutorial row to start it. A double-click on a beginner scenario or a
+free game opens the **lobby** (player selection): one row per player of the
+mission; click a row's icon to switch it between Human (helmet) and Computer, at
+most one Human. With every row Computer you watch the computer (brain3) play
+every tribe. The crossed swords start the game, the signpost or Escape goes back
+(CULTURES_UI_FORMAT.md, "Lobby"; docs/AI.md).
+
+In a mission: **left-click a creature or
 a building to select it** (empty ground clears the selection; a creature in
 front of a building wins), **right-click a cell to send the selected creature
 there** (another player's settler, or anything behind the chart, takes no

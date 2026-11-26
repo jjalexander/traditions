@@ -29,7 +29,10 @@ house_window_sits_in_the_bottom_right_corner :: proc(t: ^testing.T) {
 @(test)
 house_window_buttons_keep_the_original_slots :: proc(t: ^testing.T) {
 	list := house_window_buttons(.Dwelling, true, 1 | 4)
-	testing.expect_value(t, list.count, 2)
+	testing.expect_value(t, list.count, 3)
+	// Burn house two slots after the jump (online help between, left empty).
+	testing.expect_value(t, list.buttons[2].id, House_Button.Burn)
+	testing.expect_value(t, [2]int{list.buttons[2].x, list.buttons[2].sprite}, [2]int{55, 144})
 	testing.expect_value(t, list.buttons[0].id, House_Button.Close)
 	testing.expect_value(t, [4]int{list.buttons[0].x, list.buttons[0].y, list.buttons[0].w, list.buttons[0].h}, [4]int{183, 10, 19, 19})
 	// Jump to house leads the bar of an undefended house (0x44c910).
@@ -43,6 +46,7 @@ house_window_buttons_keep_the_original_slots :: proc(t: ^testing.T) {
 	// ...and another player's house has the jump alone.
 	others := house_window_buttons(.Foreign_Storage, false, 2 | 4 | 8 | 128)
 	testing.expect_value(t, [2]int{others.buttons[1].x, others.buttons[1].y}, [2]int{15, 370 - 30})
+	testing.expect_value(t, others.count, 2)
 }
 
 @(test)

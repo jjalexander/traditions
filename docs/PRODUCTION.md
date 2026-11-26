@@ -297,12 +297,101 @@ Research: wells_growth_planting.md §4.
   holds nothing but a replaceable element; ThrowOut plays and the seedling
   appears at its event [V]. Sowing earns experience.
 
+## Construction (economy_construction.odin, viewer_build_gui.odin, viewer_construction.odin)
+
+Research: construction.md. Values: `construction:` in config/economy.yaml.
+Everything is reached through player commands (docs/AI.md), so the human's
+windows and the computer players use the same checks.
+
+- **Build menu** (§2): the Viking list, which is tribe 0's AllowedHouses
+  without merchant_house and tailor_house [I]. It is filtered by:
+  - the player's tribe AllowedHouses, and not ForbidHouse;
+  - unlocked: StartHouses, AllowHouse, JobsAllowsHouse for every job one of
+    his settlers has held, and the HouseNeedsHouses closure;
+  - State bit 4 [I].
+
+  The list keeps houses.cif order; the original draws a tree whose order was
+  not read [A]. `Player_View.build_menu` holds it.
+- **Placement** (§3, `construction_check_place`; `Command_Place_Site`). The
+  checks run in this order, after the type check (`No_House`) and the menu
+  check (`Not_In_Menu`):
+  1. The anchor is on the map (`Off_Map`).
+  2. The anchor is on the terrain-point lattice (`Bad_Anchor`).
+  3. The type has a footprint element (`No_Footprint`).
+  4. A well needs water >= 10 on hex rings 1..3 (`No_Water`).
+  5. Every ExtendedArea cell is on the map, on buildable ground and in no
+     BaseArea (`Ground_Blocked`).
+  6. Every BaseArea cell is in no BaseArea or ExtendedArea (`Area_Blocked`),
+     and within BuildGroundDeltaHeight (default 20) of the anchor's height
+     (`Too_Steep`).
+  7. One of the player's own creatures is within 40 cells (`Too_Far`) [I].
+
+  **No fog rule:** the original also refuses unexplored ground, but the
+  engine has no fog of war, so that check is left out.
+  `player_view_check_place` gives the computer the same answer the preview
+  shows.
+- **Site** (§4, §5): a house with flag 4 that starts at 0 HP.
+  - Goods are used strictly in ConstructionSet order. Each one used adds
+    BuildTime / n steps to the budget, with BuildTime rounded up to a
+    multiple of n.
+  - Every 12 ticks a site with budget takes one step (HP += maxHP / BT),
+    whether builders are there or not [I].
+  - The first step flattens the ExtendedArea to the anchor's height and
+    clears the BaseArea's landscape.
+  - At steps == BT it completes: two more HP steps, the order is dropped,
+    the builders are released, a House_Finished event fires, and it becomes
+    a workplace like any other.
+  - A site is drawn faintly: alpha 60..255 by progress, tinted
+    {200,190,170} [A]. The original's BuildLayers are not drawn.
+- **Builders** (§6): jobs 55 and 11.
+  - An idle builder with no workplace takes the nearest site order (distance
+    plus steps done). A site holds up to 12 builders.
+  - He fetches one good per trip from a store. It is the next good in set
+    order that the site's other builders are not already carrying or
+    fetching.
+  - He deposits it at the site (TASK_UNLOAD_SECONDS [A]) and plays
+    BuildHouse (210 ticks), using the next good at the start.
+  - With nothing left to fetch he leaves the site.
+  - `Command_Assign_Workplace` sends a chosen builder to a site.
+  - Carriers never deliver to sites. Other trades are refused a site
+    (`Under_Construction` from the command; `Wrong_Trade` from the session).
+- **Surplus — a deliberate deviation** (§6.3, the research's
+  recommendation): a delivery the site no longer needs is dropped as a ground
+  pile at the builder's cell. The original destroys it.
+  `surplus_to_ground: 0` restores the original.
+- **Demolition and destruction** (§8; `Command_Demolish`, the house window's
+  Burn button). Both refund the same way, as ground piles near the anchor
+  (up to 5 a pile within 10 cells):
+  - a site returns everything delivered and built in;
+  - a finished house returns ceil(c / 2) of each good of its set, plus its
+    stock.
+
+  Combat's destruction refunds too. Two limits apply:
+  - a good with no ground pile element whose take chain gives it back (pelt
+    on maps without a pelt pile) refunds nothing;
+  - goods that find no free cell within 10 rings are lost.
+
+  `counts.refunded` counts what was dropped.
+- **Repair** (§10; `Command_Repair`, the settler window's Workplace pick on a
+  damaged own house). A builder walks to the house, loses his workplace, and
+  plays BuildHouse, adding 20 HP a cycle with no goods until the house is
+  full.
+- **Human UI.**
+  - C opens the build window [A]. It reuses the Change Trade list's frame,
+    listbox and close button, because the original build window's art and
+    positions were not read [A].
+  - A row starts placing. The preview paints the footprint's ExtendedArea and
+    BaseArea cells green or red under the pointer, with the verdict ("build
+    here" or the refusal) below it.
+  - A left click places the site. Escape or a right click gives up.
+- **Roads are not modelled** (§9). They are the next step: the road command,
+  road cells on the walk grid and their speed bonus.
+
 ## Not modelled
 
 Merchants' trading with other tribes and store trade offers; consumption
-(food, furniture); construction, including placing wells and their build
-preview (the water ring test is there) and the contractor digging water holes;
-repair of damaged houses; the scout burning trees (no scout task); PlantTree
+(food, furniture); roads (Construction, above); the contractor digging water
+holes; the scout burning trees (no scout task); PlantTree
 (no code that starts it was found); the fisherman's notification 0x17 (the
 research disagrees on when it is sent, animal_trades.md §1.2 against §8.8);
 signpost hops of the search; production quantity limits. The experience credit
@@ -315,8 +404,9 @@ for carriers is ours [A].
   it are given up (`job_session_lose_house`, the workplace marked
   `destroyed`: it takes no new assignment and leaves the workplace lists); a
   walker fetching from it or delivering to it drops the trip and goes home;
-  its stock and promises are dropped (a workshop's goods are lost, not
-  researched); its footprint leaves the walk grid. Indices never move, and
+  its promises are dropped; its stock and construction refund are dropped
+  as ground piles near it (Construction, above); its footprint leaves the
+  walk grid. Indices never move, and
   `economy_house_references` is 0 afterwards.
 - **Closed** by the user's forced exit (`buildings.forced_exit_below` in
   config/combat.yaml, below 10% condition; not the original): the occupants
@@ -341,7 +431,10 @@ for carriers is ours [A].
   regions, animal wander bounds and deletion, fish step-down, the fisher's
   shore test and empty water, the hunt and its pieces, the four retries,
   rabbit respawn, shearing, regrowth odds, wells, the idle notice, growth and
-  spreading, sowing, the trade config sections).
+  spreading, sowing, the trade config sections) and construction_test.odin
+  (menu and unlocks, each placement rule, site steps and order, builders
+  sharing and one-good trips, surplus pile, completion, refunds, repair,
+  refusals, config).
 - Game smoke: f_010's woodcutter trainee earns his certificate after exactly
   5 deliveries; later his wood reaches the main store. The main stock house's
   window reads "Capacity 130/400", a click selects a good, its limit steps by 1
@@ -352,3 +445,9 @@ for carriers is ours [A].
   tutorial i_003 the huntsman must kill and bring Pelt home and the well must
   draw Water, each within ten game minutes. A `SMOKE GAME trades f_010` line
   gives what sowing, growth, spreading and the idle counter did.
+- `SMOKE GAME construction` (f_010): C opens the build window, a click on the
+  cheapest house's row starts placing, and a map click places the site where
+  the preview accepts it. f_010's builders must then deliver every good and
+  finish it: it stops being a site, is drawn plain, and is counted built.
+  test-tmp/game-build-window.png and game-build-placing.png show the window
+  and the preview.

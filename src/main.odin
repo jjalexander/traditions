@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3] [--out FILE.csv] [--expect REF.csv] [--expect-hash H]]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -42,6 +42,7 @@ main :: proc() {
 	smoke :=cultures.Viewer_Smoke_Mode.None
 	focus := cultures.Map_Focus{}
 	gui_focus := cultures.Gui_Focus{forced_state = -1, campaign_segment = -1, scenario_row = -1}
+	autoplay := cultures.Autoplay_Options{minutes = 30}
 
 	args := os.args[1:]
 	index := 0
@@ -109,6 +110,61 @@ main :: proc() {
 			gui_focus.all_screens = true
 		case "--vsync":
 			cultures.render_vsync_enabled = true
+		case "--autoplay":
+			index += 1
+			if index >= len(args) || args[index] == "" {
+				fmt.eprintln("--autoplay expects a map path, as data_m/f_010.map")
+				os.exit(2)
+			}
+			autoplay.map_path = args[index]
+		case "--minutes":
+			index += 1
+			minutes, minutes_ok := 0, false
+			if index < len(args) { minutes, minutes_ok = strconv.parse_int(args[index]) }
+			if !minutes_ok || minutes < 1 || minutes > 100000 {
+				fmt.eprintln("--minutes expects a number of game minutes from 1")
+				os.exit(2)
+			}
+			autoplay.minutes = minutes
+		case "--seed":
+			index += 1
+			seed, seed_ok := u64(0), false
+			if index < len(args) { seed, seed_ok = strconv.parse_u64(args[index]) }
+			if !seed_ok {
+				fmt.eprintln("--seed expects a non-negative number")
+				os.exit(2)
+			}
+			autoplay.seed = u32(seed)
+		case "--out":
+			index += 1
+			if index >= len(args) || args[index] == "" {
+				fmt.eprintln("--out expects the CSV path")
+				os.exit(2)
+			}
+			autoplay.out = args[index]
+		case "--ai":
+			index += 1
+			if index >= len(args) || args[index] == "" {
+				fmt.eprintln("--ai expects a computer player: noop, refuse, brain0, brain1, brain2 or brain3")
+				os.exit(2)
+			}
+			autoplay.ai = args[index]
+		case "--expect":
+			index += 1
+			if index >= len(args) || args[index] == "" {
+				fmt.eprintln("--expect expects a reference CSV path")
+				os.exit(2)
+			}
+			autoplay.expect = args[index]
+		case "--expect-hash":
+			index += 1
+			hash, hash_ok := u64(0), false
+			if index < len(args) { hash, hash_ok = strconv.parse_u64_of_base(args[index], 16) }
+			if !hash_ok {
+				fmt.eprintln("--expect-hash expects the csv_hash a run printed (16 hex digits)")
+				os.exit(2)
+			}
+			autoplay.expect_hash, autoplay.has_hash = hash, true
 		case "--campaign-segment":
 			index += 1
 			if index >= len(args) {
@@ -174,6 +230,14 @@ main :: proc() {
 			os.exit(1)
 		}
 		fmt.printfln("Validated Cultures installation: %s", installation.root)
+		return
+	}
+
+	if autoplay.map_path != "" {
+		ok, mismatch := cultures.run_autoplay(&installation, autoplay)
+		if !ok { os.exit(1) }
+		// The metrics differ from --expect or --expect-hash.
+		if mismatch { os.exit(3) }
 		return
 	}
 

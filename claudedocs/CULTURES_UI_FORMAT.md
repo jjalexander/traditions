@@ -114,6 +114,20 @@ Font10, Font16, Font20, and Font24. All full parts reference the single
 leading `data/`; normalizing that prefix and slash/case differences is a path
 resolution rule, not a semantic asset merge.
 
+## Build window (engine stand-in)
+
+The original's build window (0x444b79) is a tree of 37 entries. Its art,
+positions and order were not read. The engine (`viewer_build_gui.odin`)
+reuses the Change Trade frame instead [A]:
+
+- the frame is sprite 173, 232x270, with the listbox at (18,30,196,218),
+  12-pixel rows, arrows 170/171 and close box 122;
+- the C key opens it [A];
+- a row starts placing, with a green or red footprint preview;
+- a left click sends `Command_Place_Site`.
+
+The root `CULTURES_UI_FORMAT.md` has the details under "In-game windows".
+
 ## Remaining unknowns
 
 - Runtime meaning of every control argument beyond the validated geometry,
