@@ -219,6 +219,18 @@ TRIBE_ROLE_SWITCHES :: [?][2]string{{"maya_barrack", "barracks_house"}}
 // is the "Ice barracks" so it is not taken for their tower [O: the user].
 TRIBE_VARIANT_NAMES :: [?][2]string{{"tribe3:barracks_house", "Ice barracks"}}
 
+// TRIBE_VARIANT_DONOR_NAMES: variants shown by the name of the tribal building
+// they are drawn as, not the Viking house's: the Mayans' barracks keeps the
+// warrior's house's name [O: the user].
+TRIBE_VARIANT_DONOR_NAMES :: [?][2]string{{"tribe2:barracks_house", "maya_barrack"}}
+
+// tribe_variant_donor_name: the tribal building whose name a variant shows,
+// "" for the Viking house's.
+tribe_variant_donor_name :: proc(name: string) -> string {
+	for entry in TRIBE_VARIANT_DONOR_NAMES { if entry_name_equal(entry[0], name) { return entry[1] } }
+	return ""
+}
+
 // tribe_variant_name: the engine's name for a house type, "" for none.
 tribe_variant_name :: proc(name: string) -> string {
 	for entry in TRIBE_VARIANT_NAMES { if entry_name_equal(entry[0], name) { return entry[1] } }

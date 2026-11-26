@@ -460,7 +460,13 @@ build_job_book :: proc(creatures: ^Creature_Set, houses: ^House_Set, levels_data
 		row := book.houses[source]
 		row.inhabitants = make([dynamic]int, allocator)
 		append(&row.inhabitants, ..book.houses[source].inhabitants[:])
-		row.engine_name = tribe_variant_name(houses.houses[len(book.houses)].name)
+		variant_name := houses.houses[len(book.houses)].name
+		row.engine_name = tribe_variant_name(variant_name)
+		if donor_name := tribe_variant_donor_name(variant_name); donor_name != "" {
+			if donor, found := find_house(houses, donor_name); found && donor < len(book.houses) {
+				row.name_text, row.has_name_text = book.houses[donor].name_text, book.houses[donor].has_name_text
+			}
+		}
 		append(&book.houses, row)
 	}
 	if len(book.houses) != len(houses.houses) { return Job_Book{}, .Invalid_Field }

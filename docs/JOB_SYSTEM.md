@@ -142,7 +142,8 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
   data lists archers: the Mayans have their defence tower besides, and the
   warrior's house is their equivalent of the Viking barracks [O: the user]
   (`TRIBE_ROLE_SWITCHES`). Like it, it holds no archers and cannot be defended
-  (no State 128), by the user's choice. The Inuit have nothing else to serve as a
+  (no State 128), by the user's choice, and keeps its name: the Mayans' barracks
+  variant shows "Warrior's house" (`TRIBE_VARIANT_DONOR_NAMES`). The Inuit have nothing else to serve as a
   tower, so the ice fortress (`eskimoes_barracks`) stays their tower with its own
   logic; their barracks is the variant drawn as an ice fortress and named "Ice
   barracks" (`TRIBE_VARIANT_NAMES`; the game's texts have no name for it) [O: the
