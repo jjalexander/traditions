@@ -91,6 +91,41 @@ house_signs_take_the_sign_table_palette_words_not_its_remap :: proc(t: ^testing.
 }
 
 @(test)
+houses_and_signs_take_palette_words_other_elements_the_remap :: proc(t: ^testing.T) {
+	// 0x40609d: Mode 2 (houses and their goods), 29 (signs) and 90 only.
+	testing.expect(t, element_takes_palette_words(2))
+	testing.expect(t, element_takes_palette_words(29))
+	testing.expect(t, element_takes_palette_words(90))
+	testing.expect(t, !element_takes_palette_words(0))
+	testing.expect(t, !element_takes_palette_words(91))
+
+	assets: Render_Assets
+	defer destroy_cdf_remaps(&assets.remaps)
+	table := Cdf_Remap_Table{name = "haus1"}
+	table.remap[5] = 7
+	table.palette[5] = 0x00102030
+	append(&assets.remaps.tables, table)
+	assets.identity_palette[7] = Rgb{200, 100, 50}
+	pixels := []u8{0, 5}
+	sprite := Sprite{width = 2, height = 1, pixels = pixels}
+
+	house := Landscape_Element{mode = 2, remap_name = "haus1"}
+	got, ok := landscape_sprite_rgba(&house, &sprite, &assets, false)
+	testing.expect(t, ok)
+	testing.expect_value(t, got[0].a, u8(0))
+	testing.expect_value(t, got[1], rl.Color{0x10, 0x20, 0x30, 255})
+
+	tree := Landscape_Element{mode = 0, remap_name = "haus1"}
+	got, ok = landscape_sprite_rgba(&tree, &sprite, &assets, false)
+	testing.expect(t, ok)
+	testing.expect_value(t, got[1], rl.Color{200, 100, 50, 255})
+
+	missing := Landscape_Element{mode = 2, remap_name = "nothing"}
+	_, ok = landscape_sprite_rgba(&missing, &sprite, &assets, false)
+	testing.expect(t, !ok)
+}
+
+@(test)
 house_signs_list_workers_and_carriers_in_their_player_colour :: proc(t: ^testing.T) {
 	view: Map_View
 	defer delete(view.mission_houses)

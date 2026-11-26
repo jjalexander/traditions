@@ -1784,6 +1784,26 @@ draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_C
 	}
 }
 
+// element_takes_palette_words reports whether the original's 16-bit drawer
+// colours an element of this Mode from its remap table's palette words rather
+// than the table's 8-bit remap (0x40609d: Mode 2, 29 and 90 go to 0x4060f1).
+// Mode 2 is every house and its goods overlays, 29 the house signs.
+element_takes_palette_words :: proc(mode: int) -> bool {
+	return mode == 2 || mode == 29 || mode == 90
+}
+
+// landscape_sprite_rgba decodes one frame of an element with the colours the
+// original's 16-bit draw gives it: the palette words of its RemapName for the
+// modes above, otherwise the remap into the system palette.
+landscape_sprite_rgba :: proc(element: ^Landscape_Element, sprite: ^Sprite, assets: ^Render_Assets, shadow: bool) -> ([]rl.Color, bool) {
+	if element.remap_name != "" && element_takes_palette_words(element.mode) {
+		colours, found := remap_table_rgb(&assets.remaps, element.remap_name)
+		if !found { return nil, false }
+		return sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, "", shadow, context.temp_allocator, &colours)
+	}
+	return sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+}
+
 landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index, frame: int, shadow: bool) -> (int, bool) {
 	key := Map_Texture_Key{element = element_index, frame = frame, shadow = shadow}
 	if cached, found := view.texture_index[key]; found {
@@ -1820,7 +1840,7 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 		view.texture_index[key] = len(view.textures) - 1
 		return len(view.textures) - 1, false
 	}
-	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+	pixels, pixels_ok := landscape_sprite_rgba(element, sprite, assets, shadow)
 	if !pixels_ok {
 		if view.report_absent_art {
 			fmt.eprintfln(
@@ -1837,7 +1857,7 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 	// Once the load pass has sealed the pages, a sprite that was not predicted there
 	// gets its own texture: extending a page would re-upload megabytes every frame.
 	if view.sprite_pages_sealed {
-		texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+		texture := upload_rgba(sprite.width, sprite.height, pixels)
 		entry := Map_Texture{
 			element = element_index, frame = frame, shadow = shadow, texture = texture,
 			hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},

@@ -1,22 +1,38 @@
-# Sign colours: palette words, not the 8-bit remap
+# Remap colours: palette words or the 8-bit remap
 
-Why the purple (violet) faction's house signs looked brown, and what the original draws instead.
+Why the purple (violet) faction's house signs looked brown, which draws in the original take a remap
+table's palette words and which take its 8-bit remap, and what the engine does for each.
 
 ## Summary
 
 - Each `RemapTable` record in `remaptables.cdf` holds two colour tables: a 256-byte remap into the
   system palette (`gg_system/palette.pcx`), and 256 palette words (B, G, R, 0), the colours of the
   table's own PCX **[D]**.
-- Landscape elements of Mode 2, 29 and 90 are drawn through the **palette words** when the view's
-  draw mode is 2 or 4. Every other case uses the 8-bit remap **[V]**. That draw modes 2 and 4 are
-  the 16-bit display is inferred **[I]**. The original's 16-bit screenshot 74 confirms that its
-  signs show the palette words **[O]**. The house signs `sign01`-`03` are Mode 29.
-- For colour 5 the two tables differ. The `Sign_Player05` palette words (from `sign06.pcx`) are a
-  violet ramp. Its remap points at brown and red system-palette entries, because `palette.pcx` has
-  no violets **[D]**.
-- The engine drew signs through the remap, so colour 5 came out dark red-brown. It now uses the
-  palette words (`remap_table_rgb`, `house_sign_texture`). Purple signs are violet, the same colour
-  as that faction's clothes **[O]**, in the engine capture described below.
+- Landscape elements of Mode 2, 29 and 90 that carry a remap are drawn through the **palette words**
+  when the view's draw mode is 2 or 4. Every other remapped draw uses the 8-bit remap **[V]**. That
+  draw modes 2 and 4 are the 16-bit display is inferred **[I]**. The original's 16-bit screenshot 74
+  confirms the palette words for signs and for house bodies **[O]**.
+  - Mode 29 is the house signs `sign01`-`03`.
+  - Mode 2 is every house body and the goods and overlays drawn on houses: 106 elements, every one
+    with a RemapName (`haus1`-`4`, `haus_Zelt`, `Waren_*` and others) **[D]**.
+  - Mode 90 is one element, `milestone`, which has no RemapName, so nothing changes for it.
+- For colour 5 the two sign tables differ. The `Sign_Player05` palette words (from `sign06.pcx`)
+  are a violet ramp. Its remap points at brown and red system-palette entries, because `palette.pcx`
+  has no violets **[D]**.
+- What the engine does:
+
+| Draw | Original | Engine |
+|---|---|---|
+| House signs (Mode 29) | palette words | palette words (`house_sign_texture`) |
+| Houses and their goods (Mode 2) | palette words | palette words (`landscape_sprite_rgba`) |
+| Selection heart over a creature | 8-bit remap | 8-bit remap, unchanged |
+| Settler window heart, list and minimised windows | 8-bit remap | 8-bit remap, unchanged |
+| Build-mode overlay icons (Mode 91) | 8-bit remap | 8-bit remap, unchanged |
+| Animals and other creatures with a RemapName | 8-bit remap | 8-bit remap, unchanged |
+| People | their own colour table (palette words) | unchanged (`person_colors.odin`) |
+
+- So a violet player's signs are violet, but his selection heart and window heart stay dark
+  red-brown, as in the original's data.
 
 ## Evidence
 
@@ -39,18 +55,57 @@ Why the purple (violet) faction's house signs looked brown, and what the origina
 
 - 0x406011 to 0x40602b handles Mode 0x1d and 0x5b with a player argument: `0x42a3a5(player)` reads
   the colour byte `[0x4bce13 + player*0x33]`. `0x42b74f` turns it into `sign_playerNN`, and
-  `0x4078ac` looks that name up in the list at `[obj+0x70]`, giving the table index.
+  `0x4078ac` looks that name up in the list at `[obj+0x70]`, giving the table index. Other elements
+  arrive with their own remap index, or 0xffff for none.
 - The 8-bit drawer path (0x4060bc, drawer 0x487b90) pushes `[[entry+0]+4]`, the remap bytes, and
   the shade table `[obj+0x50] + shade*256`.
 - At 0x40609d, Mode 2, 0x1d or 0x5a with view draw mode `[ebx+0x34]` 2 or 4 branches to 0x4060f1.
   `combat/animation.md` takes draw modes 2 and 4 to be the 16-bit pixel formats **[I]**. What
   writes view+0x34 was not traced. Drawer 0x487e70 also tests a 1-or-2 field of its surface
-  (0x487f57-0x487f62), so the gate may be something else. The screenshot comparison below settles
+  (0x487f57-0x487f62), so the gate may be something else. The screenshot comparisons below settle
   the result empirically.
 - 0x4060f1 pushes `[entry+4]`, the palette-words object, and the shade entry `[[obj+0x68] + shade*4]`
   into drawer 0x487e70. That drawer adds 4 to that argument (0x487f4b-0x487f58) before using it.
-- Mode 0x5b (91) also takes a player remap, but it is not in the 16-bit list, so it stays on the
-  remap path.
+- Mode 0x5b (91, the build-mode icons `build_*_player01` and `build_*_grey`) also takes a player
+  remap, but it is not in the list at 0x40609d, so it stays on the remap path.
+
+### Every other use of the sign tables [V]
+
+0x42a3a5 has 16 callers. Apart from the two element-draw calls above (0x406025, 0x406042), every
+one takes the remap bytes, `[[list + index*0x28] + 4]`:
+
+| Caller | Draw | Drawer |
+|---|---|---|
+| 0x413ac4 | selection heart over a creature (`spec_heart.md`) | 0x487b60 |
+| 0x44d632, 0x44e283 | settler window heart at (101,35), modes 1 and 2 | 0x487b60 |
+| 0x443014 | F7 list of characters, heart per row | 0x487b60 |
+| 0x444475 | minimised settler window heart at (0x3f,0x2d) | 0x487b60 |
+| 0x44ea7c, 0x44ec11 | settler window modes 3 and 4 hearts | 0x487b60 |
+| 0x405913 | not identified **[U]** | 0x484760 |
+| 0x41057a, 0x410b92, 0x4313d9, 0x4375cd, 0x437beb | not identified **[U]** | 0x487b60 |
+| 0x41028e | reads the table into a local, no draw at the call | none |
+
+- 0x487b60 stores its remap argument at `[surface+0x3c]` and calls 0x484760. In the 2-byte-pixel
+  case (0x484f12 and the following code) each source byte goes through that remap, then through a
+  table of 16-bit colours from 0x483b90: the sprite's own palette, else the library's, else the
+  global `[0x4cf008]`. The word is written to the surface (0x48500d-0x48501a). So these icons are
+  coloured by the 8-bit remap in 16-bit mode as well.
+- The heart (`vg_gui_icons` sprite 256) uses source indices 18-28 only. For colour 0 the remap and
+  the palette words are identical there, so screenshot 74 cannot tell them apart; the code is the
+  evidence. For colour 5 the remap gives about 79,15,0 at source 24 and the words 92,11,145.
+- `spec_signs.md` §5 says the settler window draws the person's sign shield at (0x32,0x2d)
+  (0x445b1c). That draw is in 0x445a0b, a control's draw method (vtable at 0x4a6054) whose text is
+  debug strings such as "Base: %s", "no creature" and "not in use". It is a developer panel, not
+  the settler window. The player's settler window shows the heart, not a shield **[V]**.
+
+### Creatures (0x413582) [V]
+
+- At 0x413890 a creature's own remap is looked up the same way and taken as the remap bytes
+  (`mov eax,[edx+eax*8]` then `mov esi,[eax+4]`).
+- At 0x4138fb-0x41392d: if the creature has a person colour table (`[+0x2f0]`) and the view draw
+  mode is 2 or 4, it is drawn with 0x487e70 from that table. Otherwise (0x4139b5) it is drawn with
+  the remap bytes and the shade table `[obj+0x50]`.
+- So animals and other creatures with a RemapName use the 8-bit remap, as the engine already does.
 
 ### The installed sign tables [D]
 
@@ -73,42 +128,66 @@ reading the installed CDF and `palette.pcx`, not kept):
 - Colour 1 (red) and colour 7 (orange) differ in the light end. The words for colour 1 are a pure
   red ramp, while the remap turns orange from source 26 on. These now follow the words too.
 
+### The house tables [D]
+
+- Over each house's first frame, the mean per-channel difference between its remap and its palette
+  words is mostly 6 to 11 (`haus_Zelt` tents 8.6-10.8, `haus1` and `haus2` houses 6.0-10.3). Goods
+  overlays range from 1.0 to 14.2. A probe listed this for every Mode 2 element (not kept).
+- The visible difference is the stonework: the remap turns it neutral grey, the words keep a blue
+  grey.
+
 ### Check against the original's screenshot 74 [O]
 
 - Screenshot 74 is a 1920x1080 capture of the original in 16-bit colour, showing player colour 0's
-  signs (`spec_signs.md`).
-- A scratch script (not kept) found the signs by template matching on shield sources 16-28 only,
-  which are identical in both tables. At each match it compared the other pixels with both
-  colourings, after RGB565 quantisation, using the mean absolute error per channel.
-- Ten good matches: two round shields (bob 1) and eight hearts (bob 2). Shield fit error is 4.1 to
-  4.8 at every one. Mean error:
+  base (`spec_signs.md`).
+- **Signs.** A scratch script (not kept) found the signs by template matching on shield sources
+  16-28 only, which are identical in both tables. At each match it compared the other pixels with
+  both colourings, after RGB565 quantisation, using the mean absolute error per channel. Ten good
+  matches: two round shields (bob 1) and eight hearts (bob 2). Shield fit error is 4.1 to 4.8 at
+  every one.
 
 | Pixels | Through the remap | Palette words |
 |---|---|---|
 | post and plank, sources 85-92 (71-73 px per sign) | 10.2 to 14.0 | 3.0 to 6.8 |
 | light shield, sources 29-31 (12 px per heart) | 15.3 to 20.3 | 2.7 to 8.3 |
 
-- At every one of the ten signs the palette words fit better, by a factor of about 2 to 5. So the
-  original, in the display mode of that capture, draws signs from the palette words.
+- **Houses.** A second scratch script searched for each house's first frame twice, once per
+  colouring, with a fitted brightness gain. It compared both colourings at the best position, over
+  all pixels and over the pixels where the two differ by 30 or more (summed over channels). Three
+  houses were found, all at gain 1.00-1.01:
+
+| House (remap) | Position | All pixels: remap / words | Differing pixels: remap / words |
+|---|---|---|---|
+| potter_house (`haus2`) | (919,150) | 11.5 / 7.2 | 17.7 / 8.8 |
+| brewery (`haus1`) | (568,511) | 11.6 / 5.8 | 14.4 / 5.0 |
+| weaponsmithery_armors (`haus1`) | (651,378) | 11.1 / 5.1 | 14.5 / 4.9 |
+
+  - Seven others (stock_house, stock_tent, shoemaker_house, the bows and swords smithies,
+    gold_miner_house, goldsmithery_house, headquarter_house) gave no real match: gain clipped at
+    0.3 or 0.84, error 16-20. They are off screen, covered by the interface, or in another frame.
+- At every match the palette words fit better, by a factor of about 2 to 3 on the differing pixels.
+  So the original, in the display mode of that capture, draws signs and house bodies from the
+  palette words.
 
 ## Engine check [O]
 
-- A scratch program (not kept) loaded Ice Age (`f_009`, human `PlayerColor 0 5`) through the viewer
-  and wrote the mission layer around house 5 at (66,204) at zoom 2.
-- Before the change the shield was brown. After it, it is violet, the same hue as the settlers'
-  clothes. Captures: `test-tmp/purple-signs-before.png` and `test-tmp/purple-signs-after.png`
-  (local only, not tracked).
+- **Signs.** A scratch program (not kept) loaded Ice Age (`f_009`, human `PlayerColor 0 5`)
+  through the viewer and wrote the mission layer around house 5 at (66,204) at zoom 2. Before the
+  change the shield was brown. After it, it is violet, the same hue as the settlers' clothes.
+  Captures: `test-tmp/purple-signs-before.png`, `test-tmp/purple-signs-after.png`.
+- **Houses.** The same program wrote the brewery of Ragnarok - The Last Stand (`f_001`, at
+  (65,118)). `test-tmp/house-colours-compare.png` shows the brewery cropped from screenshot 74 at 2x,
+  the engine before and the engine after. The original's stonework is blue-grey; before the change
+  the engine drew it neutral grey, after it blue-grey like the original.
+- The captures are local only and not tracked.
 - No capture of the original shows a violet player. For colour 5 the evidence is the code path
-  plus the colour-0 screenshot check above, which uses the same tables and the same drawer.
+  plus the colour-0 screenshot checks above, which use the same tables and the same drawer.
 
 ## Open
 
-- **[U]** The selection heart and the settler window's shield (`vg_gui_icons` sprite 256 with
-  `sign_playerNN`, `spec_heart.md`, `viewer_settler_gui.odin`) use other drawers. Whether those
-  drawers also take the palette words is not checked. The engine still uses the remap for both, so a
-  violet player's heart and window shield are still brown.
-  - The heart's template match in `spec_heart_verify.md` (error 2.93) covers shield colours only,
-    where the two tables agree for colour 0, so it does not decide this.
 - Resident banners (`signresident01`-`03`) are not modelled at all.
-- **[U]** Other remapped landscape elements of Mode 2 and 90 would also need the palette words.
-  Only Mode 29 (signs) was changed.
+- **[U]** What writes the view draw mode `[view+0x34]`, and so whether an 8-bit display would draw
+  houses and signs through the remap instead. The engine models the 16-bit result the screenshots
+  show.
+- The sprite inspector (`viewer_sprites.odin`) still shows every library through a chosen remap's
+  8-bit table. It is a developer view and was left as it is.

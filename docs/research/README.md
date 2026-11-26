@@ -79,7 +79,7 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 | rendering/spec_heart_verify.md | Check of spec_heart.md (half-scale view, body brightness pulse, player colour remap) |
 | rendering/spec_signs.md | House employee signs: art, per-player remap, shield per job, placement, resident banners |
 | rendering/spec_signs_verify.md | Check of spec_signs.md (player colour remap, texture-key sentinel) |
-| rendering/sign_colours.md | Signs use their remap table's palette words in 16-bit mode, not the 8-bit remap; why violet signs looked brown |
+| rendering/sign_colours.md | Which draws take a remap table's palette words (signs, houses and their goods) and which its 8-bit remap (hearts, build icons, animals); why violet signs looked brown |
 
 ## survey/
 
