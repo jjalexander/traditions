@@ -59,6 +59,19 @@ computer_player_make :: proc(name: string, player: int, seed: u32) -> (Computer_
 	case "brain1": return computer_player_brain1(player, seed), true
 	case "brain2": return computer_player_brain2(player, seed), true
 	case "brain3": return computer_player_brain3(player, seed), true
+	case "brain4": return computer_player_brain4(player, seed), true
+	}
+	// brain4-s4 is brain v4 without S4 (docs/AI.md).
+	if strings.has_prefix(name, "brain4-") {
+		off: bit_set[Brain4_Rule]
+		for part in strings.split(name[len("brain4-"):], "-", context.temp_allocator) {
+			found := false
+			for rule in Brain4_Rule {
+				if strings.equal_fold(part, fmt.tprint(rule)) { off += {rule}; found = true }
+			}
+			if !found { return {}, false }
+		}
+		return computer_player_brain4(player, seed, off), true
 	}
 	// Ablation runs: brain3-w1-p1 is brain v3 without W1 and P1 (docs/AI.md).
 	if strings.has_prefix(name, "brain3-") {
@@ -84,7 +97,7 @@ autoplay_apply :: proc(user: rawptr, player: int, command: Player_Command) -> (b
 // the metrics differ from the expected ones.
 run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> (ok: bool, mismatch: bool) {
 	if _, known := computer_player_make(options.ai, 0, 0); !known {
-		fmt.eprintfln("AUTOPLAY unknown computer player %q (noop, refuse, brain0, brain1, brain2, brain3)", options.ai)
+		fmt.eprintfln("AUTOPLAY unknown computer player %q (noop, refuse, brain0, brain1, brain2, brain3, brain4)", options.ai)
 		return false, false
 	}
 	rl.SetTraceLogLevel(.WARNING)
@@ -397,8 +410,15 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 	if ai.name == "brain1" { brain1_memory = (^Brain1_Memory)(ai.memory) }
 	brain2_memory: ^Brain2_Memory
 	if ai.name == "brain2" { brain2_memory = (^Brain2_Memory)(ai.memory) }
-	if ai.name == "brain3" && ai.memory != nil {
-		m3 := (^Brain3_Memory)(ai.memory)
+	brain3_memory: ^Brain3_Memory
+	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }
+	if ai.name == "brain4" && ai.memory != nil {
+		m4 := (^Brain4_Memory)(ai.memory)
+		brain3_memory = (^Brain3_Memory)(m4.inner.memory)
+		fmt.printfln("AUTOPLAY end brain4 %d: fed_free=%d fed_moved=%d fed_assigned=%d food_workers=%d", view.player, m4.fed_free, m4.fed_moved, m4.fed_assigned, brain4_food_workers(brain3_memory, view))
+	}
+	if brain3_memory != nil {
+		m3 := brain3_memory
 		brain2_memory = (^Brain2_Memory)(m3.inner.memory)
 		students, soldiers := 0, 0
 		for &s in view.settlers {

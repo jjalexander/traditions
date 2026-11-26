@@ -268,6 +268,7 @@ brain0_source_reads_only_the_view :: proc(t: ^testing.T) {
 		{"computer_brain1.odin", #load("computer_brain1.odin", string)},
 		{"computer_brain2.odin", #load("computer_brain2.odin", string)},
 		{"computer_brain3.odin", #load("computer_brain3.odin", string)},
+		{"computer_brain4.odin", #load("computer_brain4.odin", string)},
 	}
 	for source in sources {
 		for forbidden in ([]string{"Job_Session", "Economy", "Viewer", "Combat_State", "Player_World", "player_command_apply", "viewer_", "session.", "economy.", "job_session_", "House_Set", "Needs_World", "Needs_Config", "family_set", "family_marry", "settler_is_", "order_", "place_world", "Player_Place_World", "construction_"}) {
@@ -282,6 +283,8 @@ brain0_source_reads_only_the_view :: proc(t: ^testing.T) {
 	think = brain2_think
 	testing.expect(t, think != nil)
 	think = brain3_think
+	testing.expect(t, think != nil)
+	think = brain4_think
 	testing.expect(t, think != nil)
 }
 

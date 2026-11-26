@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3] [--out FILE.csv] [--expect REF.csv] [--expect-hash H]]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H]]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -145,7 +145,7 @@ main :: proc() {
 		case "--ai":
 			index += 1
 			if index >= len(args) || args[index] == "" {
-				fmt.eprintln("--ai expects a computer player: noop, refuse, brain0, brain1, brain2 or brain3")
+				fmt.eprintln("--ai expects a computer player: noop, refuse, brain0, brain1, brain2, brain3 or brain4")
 				os.exit(2)
 			}
 			autoplay.ai = args[index]

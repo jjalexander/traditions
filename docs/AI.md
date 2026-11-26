@@ -272,7 +272,7 @@ has no computer player, his walk order is taken and one for player 0's settler i
 
 ```
 bin/traditions.exe --game "D:/GOG Games/Cultures" --autoplay data_m/f_010.map --minutes 60 [--seed S]
-    [--ai noop|refuse|brain0|brain1|brain2] [--out file.csv] [--expect ref.csv] [--expect-hash H]
+    [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out file.csv] [--expect ref.csv] [--expect-hash H]
 ```
 
 The harness works as follows:
@@ -1068,6 +1068,90 @@ Still wrong or never happens:
   [U]).
 - Seed 1 runs ran at 0.17-0.34 game min/s under load before L3'; with L3' they run at 0.6-0.75
   (seed 2: 0.8-0.95).
+
+## Brain v4 (`src/cultures/computer_brain4.odin`)
+
+Brain v3 plus food-first staffing. It reads only its Player_View and acts only by Player_Commands
+(the source scan covers `computer_brain4.odin`). Its values (30 s, 10 fed per food worker, 15 goods
+of surplus) are policy, not game values.
+
+**Re-measured brain v3 first.** On the current main (tribe trees, births, x16) brain v3 scores
+3728 / 3925 (seed 1 / 2, `csv_hash` 9aaeb2e84fd4a6ad / dc4a7306ce2627e4), against 3799 / 3212 in
+the table above. Since the tribe trees, the Mayans, Eskimos and Native Americans have menus and chart
+lines on Bone Valley, so W1 now runs for them too (`filled` 46-88 for players 3 and 4); the "no
+build menu" note in brain v3's section described the older engine.
+
+**The bottleneck (player 1, seed 1, traced from the end print and the CSV).** Growth stops at 26
+people from minute 40; the food stock is 0 from minute 80 and 3 starve by minute 180 (score 208).
+11 men: 2 idle ones are brain v2's reserved builders (job 55, K1), 9 work: one hunter, one fisher,
+one miller (no bakery, so no food from him), and one man each in the woodworker's, quarry, miner's,
+joiner's tents and two in the HQ store, while the store holds 384 goods. The farmer's tent stands
+0/3: P1 took its farmer to the mill (a goal house; `brain3_may_leave` let him go because the tent
+had a second worker then). No man is ever free, so W1 (`filled=0`), F1 and brain v0 never add a
+food worker, and births stop (4 in 180 minutes). Brain v3 without P1 (`--ai brain3-p1`) lifts
+player 1 to 984 (total 4057), which confirmed the trace.
+
+| Rule | What it does |
+|---|---|
+| V3 | Brain v3 runs first, unchanged apart from K4. |
+| S4 food first | Every 30 s (`BRAIN4_FEED_PERIOD`) while food is short (stock under 3 a head, `BRAIN3_FOOD_STOCK_PER_HEAD`, and the workers of food houses with live ground, G1, at 10 settlers each, `BRAIN4_FED_PER_WORKER`, feed fewer than the settlers: `brain4_food_short`), the food house with live ground and a free place with the fewest workers gets one man: the nearest free man (not a reserved builder) with one of its trades on his list, else the nearest worker of a non-food workshop whose every output the store holds 15 of (`BRAIN4_SURPLUS`, `brain4_surplus_house`). Change Trade and Assign Workplace go out in the same turn. Ablation `s4`. |
+| K4 | P1 never takes a man out of a food house (`Brain3_Memory.keep_food_men`, set only by brain v4, so brain v3's hash is unchanged). Ablation `k4`. |
+| Ablation | `--ai brain4-s4` (any of `s4`, `k4`) runs brain v4 with those rules off. |
+
+**First S4 churned.** The first version sent Change Trade and kept the Assign for a later turn (as
+brain v3's W1 and P1 do). Change Trade takes effect at once and frees the man, so brain v0 (which
+wants one worker in every workshop) sent him back to the workshop he had just left: 47-119 moves
+and 1-59 arrivals per player, and the total fell to 3020 / 3373 (player 0 seed 1: 17 dead). With the
+Assign in the same turn moves and arrivals match.
+
+**K4 alone** (`brain4-s4`): 3551 / 3512, player 1 seed 1 still 253. P1 was one cause; the missing
+food worker is the other.
+
+### Brain v4 against brain v3 (Bone Valley, 180 minutes)
+
+The brain's random generator takes `--seed` ORed with 1 (`computer_player_seed(seed, player) | 1`
+in brain v1), so seeds 2 and 3, and 4 and 5, give the same game (same `csv_hash`). The distinct seeds
+used are 1, 2, 4 and 6. Score / alive / dead at minute 180:
+
+| Player | v3 s1 | v4 s1 | v3 s2 | v4 s2 | v3 s4 | v4 s4 | v3 s6 | v4 s6 |
+|---|---|---|---|---|---|---|---|---|
+| 0 Vikings | 1124 / 68 / 1 | 950 / 78 / 3 | 717 / 46 / 1 | 1163 / 75 / 2 | 1104 / 72 / 0 | 1018 / 56 / 3 | 962 / 59 / 1 | 1312 / 76 / 1 |
+| 1 Vikings | 208 / 23 / 3 | 796 / 46 / 2 | 1034 / 78 / 2 | 800 / 47 / 1 | 726 / 45 / 2 | 679 / 42 / 2 | 680 / 45 / 2 | 672 / 39 / 2 |
+| 2 Mayans | 373 / 29 / 5 | 430 / 31 / 2 | 439 / 30 / 2 | 367 / 28 / 5 | 390 / 28 / 3 | 457 / 30 / 2 | 415 / 30 / 3 | 414 / 30 / 3 |
+| 3 Eskimos | 693 / 45 / 0 | 690 / 45 / 0 | 716 / 46 / 0 | 722 / 45 / 0 | 706 / 45 / 0 | 717 / 45 / 0 | 701 / 45 / 1 | 715 / 45 / 0 |
+| 4 Native Am. | 1330 / 83 / 0 | 1333 / 81 / 0 | 1019 / 55 / 2 | 1081 / 59 / 1 | 687 / 33 / 2 | 632 / 32 / 2 | 1139 / 75 / 1 | 1263 / 70 / 0 |
+| **Total** | **3728** | **4199** | **3925** | **4133** | **3613** | **3503** | **3897** | **4376** |
+
+Mean total: brain v3 3791, brain v4 4053 (+7 %); brain v4 wins on seeds 1, 2 and 6 and loses on
+seed 4 (−3 %). Brain v4 `csv_hash`: seed 1 da439b76d47b382f, seed 2 24182dc4544eec54, seed 4
+7b1240f486f52141, seed 6 48245504d630612d. Single-player changes swing by hundreds between seeds
+(player 1: +588 on seed 1, −234 on seed 2), so per-player differences under about 200 are noise.
+
+**360 minutes** (seed 1 / seed 2), score / alive / dead:
+
+| Player | brain v3 | brain v4 |
+|---|---|---|
+| 0 Vikings | −82 / 42 / 31; −258 / 20 / 27 | −461 / 36 / 45; 124 / 49 / 28 |
+| 1 Vikings | 18 / 17 / 13; 901 / 77 / 3 | 664 / 45 / 5; 668 / 45 / 3 |
+| 2 Mayans | −149 / 19 / 21; 136 / 30 / 15 | 72 / 26 / 13; −118 / 21 / 20 |
+| 3 Eskimos | 569 / 45 / 0; 630 / 46 / 0 | 580 / 45 / 0; 648 / 45 / 0 |
+| 4 Native Am. | 1151 / 83 / 0; 1065 / 78 / 6 | 825 / 74 / 7; 859 / 70 / 5 |
+| **Total** | **1507; 2474** | **1680; 2181** |
+
+At 360 minutes neither brain wins: player 0 starves under both (27-45 dead), because S4 can only
+move men into food houses that still have game or fish, and G1 sees the ground run out. Brain v3's
+360-minute totals on the older main were 1386 / 2021.
+
+### Next bottleneck (from the data)
+
+1. **Late starvation (player 0, 360 minutes).** The ground round brain v2's rings runs out; the bread
+   chain (F4) is the food that does not need game or fish, but it starts late. Starting the farmer,
+   mill, well and bakery while food is still plentiful, and staffing them through S4, is the next
+   rule to try.
+2. **Mayans: 19 soldiers, 7 men, 5 women.** Soldiers neither work nor marry, so the Mayans cannot
+   grow or feed themselves; S4 moved 21-66 men there with only 3 food workers at the end (G1 releases
+   them from dead tents again).
+3. **Reserved builders while no site stands** (player 1: 2 of 11 men idle all game).
 
 ## Player actions the engine does not have yet
 

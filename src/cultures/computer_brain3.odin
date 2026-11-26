@@ -137,6 +137,8 @@ Brain3_Memory :: struct {
 	next_quarry: f64,
 	next_defend: f64,
 	dead_released, quarry_moves, far_sites, defend_orders, bread_sites: int,
+	// Brain v4's K4 (computer_brain4.odin): P1 takes nobody out of a food house.
+	keep_food_men: bool,
 	// Counters for the docs and tests.
 	filled, released, pioneers, enrolled, workshop_sites, path_sites, school_sites, barracks_sites, barracks_carriers, recruits, kitted, food_sites: int,
 }
@@ -599,6 +601,7 @@ brain3_pioneer :: proc(m: ^Brain3_Memory, view: ^Player_View) {
 			if brain3_reserved(m, s.settler) || brain3_named(m, s.settler) { continue }
 			from := brain0_house(view, s.workplace)
 			if from == nil || !brain3_may_leave(m, view, from, s.settler) { continue }
+			if m.keep_food_men && brain2_makes_food(from) { continue }
 			if job, now := brain3_trade_for(&s, h.jobs); job < 0 || now { continue }
 			if brain3_send(m, view, &s, h.workplace, h.jobs) { m.pioneers += 1; return }
 		}
