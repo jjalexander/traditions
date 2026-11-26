@@ -16,7 +16,10 @@ package cultures
 //   building; a woman skips soldiers; affection is not consulted). The
 //   target's stack is reset and he waits 50 ticks (task 50); the searcher
 //   walks onto his cell, re-pathing while he moves, and they marry there
-//   (family_marry). None found, or the target taken: the task fails.
+//   (family_marry). The searcher, man or woman, follows the target wherever
+//   it goes: into a house, the searcher waits at its door (the user's
+//   observation). None found, the target taken, dead or (for a woman) a
+//   soldier, or no way: the task fails.
 // - The birth (task 36 with an order, task 46): with fewer than 4 pantry
 //   units she brings food (task 37); with no spouse the order is cleared;
 //   otherwise she walks home and her husband gets the pending order 46,
@@ -247,13 +250,29 @@ task_search_partner_update :: proc(economy: ^Economy, session: ^Job_Session, ind
 		return
 	}
 	target := &economy.pool.walkers[target_index]
-	if target.dead || target.hidden || !family_can_marry(session, walker.settler, target.settler) {
+	if target.dead || !family_can_marry(session, walker.settler, target.settler) {
 		task_need_fail(economy, session, index, .Search_Partner)
 		return
 	}
+	// A woman takes no soldier: one who joined the army meanwhile is lost.
+	if settler_is_female(session, walker.settler) && settler_is_soldier(session, target.settler) {
+		task_need_fail(economy, session, index, .Search_Partner)
+		return
+	}
+	// The searcher, man or woman, follows the target wherever it goes until
+	// reaching it [O: the user]: when the target goes into a house the searcher
+	// walks to its door and waits there (docs/research/needs/spouse_follow.md).
 	mx, my := walker_nearest_cell(walker)
 	tx, ty := walker_nearest_cell(target)
-	if mx == tx && my == ty && walker.motion != .Walking {
+	if target.hidden {
+		if target.inside < 0 || target.inside >= len(economy.doors) {
+			task_need_fail(economy, session, index, .Search_Partner)
+			return
+		}
+		door := economy.doors[target.inside]
+		tx, ty = door[0], door[1]
+	}
+	if !target.hidden && mx == tx && my == ty && walker.motion != .Walking {
 		spouse := target.settler
 		family_marry(session, walker.settler, spouse)
 		needs_note(&economy.needs, .Married, walker.settler, spouse)
@@ -272,6 +291,8 @@ task_search_partner_update :: proc(economy: ^Economy, session: ^Job_Session, ind
 			task_need_fail(economy, session, index, .Search_Partner)
 			return
 		}
+		// At the door of the house he is in: wait for him.
+		if target.hidden { return }
 		// Arrived while he stepped off: follow.
 		walker_send(&economy.pool, index, Path_Goal{x = tx, y = ty})
 	}

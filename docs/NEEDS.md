@@ -131,7 +131,11 @@ left_out_mechanics.md Q4, Q10, Q11, combat/data.md §7 and combat/ranged_verify.
   `spouse_freeze_seconds` (task 50, 50 ticks). The searcher walks to his cell, re-pathing while he
   moves, and they marry on the same cell. Nobody in reach: the task fails at once and the order
   is refused (`Nobody_Found`). The engine also skips a walker another searcher froze, one moved by a
-  player's walk, and one fighting [I].
+  player's walk, and one fighting [I]. The searcher, man or woman, follows the target wherever the
+  target goes until the searcher reaches them. When the target goes into a house, the searcher
+  walks to its door and waits there [O: the user; research/needs/spouse_follow.md]. The search fails
+  when the target dies or marries someone else, when a woman's target becomes a soldier, or when
+  there is no way to the target.
 - **Marry** (0x415163) [V]: both become spouses; when both have a home the couple moves into the
   one nearer the man's workplace (the searcher's home when he has none), else into the one home
   there is; each forgets the other as an acquaintance; the player's marriage counter rises

@@ -165,6 +165,39 @@ family_birth_couple_sends_the_closer_one_for_the_last_unit :: proc(t: ^testing.T
 	testing.expect(t, birth_should_fetch(economy, session, woman))
 }
 
+// Look for spouse follows the target, both ways: while the target is inside
+// a house the searcher heads for its door and keeps looking; once the target
+// is out again they marry (research/needs/spouse_follow.md).
+@(test)
+family_spouse_search_follows_into_a_house_both_ways :: proc(t: ^testing.T) {
+	for searcher in 0 ..< 2 {
+		fixture: Economy_World_Fixture
+		defer destroy_economy_world_fixture(&fixture)
+		lines := family_world_lines()
+		testing.expect(t, build_economy_world(&fixture, lines[:], {}))
+		session := &fixture.base.session
+		economy := &fixture.base.economy
+		economy.needs.active = true
+		world := Player_World{session = session, economy = economy}
+		hut := family_place(session, 20, 20)
+		for &entry in session.settlers { family_full_needs(&entry) }
+		target := 1 - searcher
+		ok, _ := player_command_apply(&world, 0, Command_Search_Spouse{settler = searcher})
+		testing.expect(t, ok)
+		me := &economy.pool.walkers[economy.walker_of_settler[searcher]]
+		other := &economy.pool.walkers[economy.walker_of_settler[target]]
+		walker_go_inside(other, hut)
+		for _ in 0 ..< 120 { economy_step(economy, session, &fixture.base.jobs.houses, &fixture.landscape) }
+		testing.expectf(t, me.task.need == .Search_Partner, "searcher %d gave up while the target was inside", searcher)
+		door := economy.doors[hut]
+		testing.expectf(t, me.task.need_cell == door, "searcher %d heads for %v, not the door %v", searcher, me.task.need_cell, door)
+		testing.expect(t, !session.settlers[searcher].has_partner)
+		walker_go_outside(other)
+		testing.expectf(t, family_run_until(&fixture, 120, family_married), "searcher %d did not marry", searcher)
+		testing.expect_value(t, session.settlers[searcher].partner, target)
+	}
+}
+
 @(test)
 family_marriage_home_move_and_birth :: proc(t: ^testing.T) {
 	fixture: Economy_World_Fixture
