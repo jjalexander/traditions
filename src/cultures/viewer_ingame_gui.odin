@@ -89,8 +89,9 @@ Ingame_Sprite_Key :: struct {
 	sprite: int,
 	remap:  int, // index into the CDF remap tables; -1 for the plain palette
 	shadow: bool,
-	// Colour from the remap table's palette words rather than its 8-bit remap.
-	words:  bool,
+	// A faction colour's sign table (faction_sign_colours), stored as colour + 2
+	// so that 0 means none and 1 the white of no faction.
+	faction: int,
 }
 
 Ingame_Texture :: struct {
@@ -247,26 +248,36 @@ concatenate_temp :: proc(a, b: string) -> string {
 
 // ingame_sprite returns the texture of a library sprite with the given remap,
 // uploading it on first use. A remap name the installation does not declare
-// falls back to the plain palette. With `words` the sprite takes the table's
-// palette words instead of its 8-bit remap.
-ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, remap_name := "", shadow := false, words := false) -> (^Ingame_Texture, bool) {
-	library := shadow ? &gui.shadows : &gui.icons
-	if sprite < 0 || sprite >= len(library.sprites) { return nil, false }
+// falls back to the plain palette.
+ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, remap_name := "", shadow := false) -> (^Ingame_Texture, bool) {
 	remap := -1
 	if remap_name != "" {
 		if index, found := find_base_remap(&assets.remaps, remap_name); found { remap = index }
 	}
-	use_words := words && remap >= 0
-	key := Ingame_Sprite_Key{sprite = sprite, remap = remap, shadow = shadow, words = use_words}
+	return ingame_sprite_keyed(gui, assets, Ingame_Sprite_Key{sprite = sprite, remap = remap, shadow = shadow})
+}
+
+// ingame_faction_sprite is a sprite in a faction colour's sign table, or the
+// white of no faction for NO_FACTION_COLOUR (faction_colours.odin): the
+// player-coloured hearts.
+ingame_faction_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite, colour: int) -> (^Ingame_Texture, bool) {
+	faction := colour == NO_FACTION_COLOUR ? 1 : faction_colour_index(colour) + 2
+	return ingame_sprite_keyed(gui, assets, Ingame_Sprite_Key{sprite = sprite, remap = -1, faction = faction})
+}
+
+@(private = "file")
+ingame_sprite_keyed :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, key: Ingame_Sprite_Key) -> (^Ingame_Texture, bool) {
+	library := key.shadow ? &gui.shadows : &gui.icons
+	if key.sprite < 0 || key.sprite >= len(library.sprites) { return nil, false }
 	if entry, cached := &gui.textures[key]; cached { return entry, entry.texture.id != 0 }
-	source := &library.sprites[sprite]
-	name := remap >= 0 ? assets.remaps.tables[remap].name : ""
+	source := &library.sprites[key.sprite]
 	texture: rl.Texture
-	if use_words {
-		colours, _ := remap_table_rgb(&assets.remaps, name)
-		texture = upload_sprite(source, &assets.remaps, &assets.identity_palette, "", shadow, context.temp_allocator, &colours)
+	if key.faction > 0 {
+		colours, found := faction_sign_colours(&assets.remaps, key.faction == 1 ? NO_FACTION_COLOUR : key.faction - 2)
+		if found { texture = upload_sprite(source, &assets.remaps, &assets.identity_palette, "", key.shadow, context.temp_allocator, &colours) }
 	} else {
-		texture = upload_sprite(source, &assets.remaps, &assets.identity_palette, name, shadow)
+		name := key.remap >= 0 ? assets.remaps.tables[key.remap].name : ""
+		texture = upload_sprite(source, &assets.remaps, &assets.identity_palette, name, key.shadow)
 	}
 	if texture.id != 0 { rl.SetTextureFilter(texture, .POINT) }
 	gui.textures[key] = Ingame_Texture{
@@ -279,9 +290,22 @@ ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, rem
 
 // draw_ingame_sprite draws a sprite at panel point x, y: like every BMD sprite it
 // lands at the point plus its signed hotspot (0x48d180).
-draw_ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, origin: rl.Vector2, x, y: int, scale: i32, remap_name := "", shadow := false, words := false) {
-	entry, ok := ingame_sprite(gui, assets, sprite, remap_name, shadow, words)
+draw_ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, origin: rl.Vector2, x, y: int, scale: i32, remap_name := "", shadow := false) {
+	entry, ok := ingame_sprite(gui, assets, sprite, remap_name, shadow)
 	if !ok { return }
+	draw_ingame_entry(entry, origin, x, y, scale)
+}
+
+// draw_ingame_faction_sprite draws a sprite in a faction colour, like
+// draw_ingame_sprite.
+draw_ingame_faction_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, origin: rl.Vector2, x, y: int, scale: i32, colour: int) {
+	entry, ok := ingame_faction_sprite(gui, assets, sprite, colour)
+	if !ok { return }
+	draw_ingame_entry(entry, origin, x, y, scale)
+}
+
+@(private = "file")
+draw_ingame_entry :: proc(entry: ^Ingame_Texture, origin: rl.Vector2, x, y: int, scale: i32) {
 	s := f32(scale)
 	position := rl.Vector2{origin.x + f32(x + entry.hotspot_x) * s, origin.y + f32(y + entry.hotspot_y) * s}
 	rl.DrawTextureEx(entry.texture, position, 0, s, rl.WHITE)

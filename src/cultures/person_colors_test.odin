@@ -210,6 +210,20 @@ a_worker_wears_his_base_type_and_player_colours :: proc(t: ^testing.T) {
 	testing.expect_value(t, error, Person_Colors_Error.None)
 	expect_row(t, &violet, 7, proc(e: int) -> Rgb { return Rgb{0, 0, u8(96 + e)} })
 
+	// With faction colours the player rows wear the faction's first ramp (the
+	// group picks "player a", its first option); colours past the original ten
+	// still find a group.
+	faction: [256]Rgb
+	error = build_person_colors(&faction, &fixture.remaps, &fixture.creatures, &fixture.groups, 2 | 4, 12, "", 7, factions = true)
+	testing.expect_value(t, error, Person_Colors_Error.None)
+	ramp := faction_ramp(12)
+	for i in 0 ..< 16 {
+		testing.expect_value(t, faction[7 * 16 + i], ramp[i])
+		testing.expect_value(t, faction[12 * 16 + i], ramp[i])
+	}
+	// Rows outside the player group are as without factions.
+	testing.expect_value(t, faction[1 * 16 + 3], colors[1 * 16 + 3])
+
 	// A missing player group is reported, not guessed.
 	error = build_person_colors(&colors, &fixture.remaps, &fixture.creatures, &fixture.groups, 2 | 4, 3, "", 7)
 	testing.expect_value(t, error, Person_Colors_Error.No_Player_Group)
@@ -285,23 +299,65 @@ players_take_their_tribe_colours_from_the_script :: proc(t: ^testing.T) {
 }
 
 @(test)
-critters_take_a_colour_no_faction_plays_in :: proc(t: ^testing.T) {
-	// Default slots play 0-5: critters are white.
+critters_are_white_and_factions_never_are :: proc(t: ^testing.T) {
 	defaults := [MAX_JOB_PLAYERS]int{0, 1, 2, 3, 4, 5, 6, 7}
-	testing.expect_value(t, critter_colour(defaults), 6)
-	testing.expect_value(t, heart_colour(defaults, 255), 6)
-	testing.expect_value(t, heart_colour(defaults, -1), 6)
+	testing.expect_value(t, heart_colour(defaults, 255), NO_FACTION_COLOUR)
+	testing.expect_value(t, heart_colour(defaults, -1), NO_FACTION_COLOUR)
+	// Slots 6 and 7 are not factions.
+	testing.expect_value(t, heart_colour(defaults, 6), NO_FACTION_COLOUR)
 	testing.expect_value(t, heart_colour(defaults, 3), 3)
-	// A faction in white makes them black; slots 6 and 7 are not factions.
-	white := [MAX_JOB_PLAYERS]int{0, 6, 2, 3, 4, 5, 6, 7}
-	testing.expect_value(t, critter_colour(white), 9)
-	// White and black both taken: the first free colour.
-	both := [MAX_JOB_PLAYERS]int{9, 6, 0, 1, 2, 3, 6, 7}
-	testing.expect_value(t, critter_colour(both), 4)
-	for colours in ([3][MAX_JOB_PLAYERS]int{defaults, white, both}) {
-		c := critter_colour(colours)
-		for player in 0 ..< PLAYER_COLOR_SLOTS { testing.expect(t, c != player_colour(colours, player)) }
+	// Every faction colour is coloured: no channel spread under 40 at the base.
+	for base in FACTION_COLOURS {
+		hi := max(base.r, base.g, base.b)
+		lo := min(base.r, base.g, base.b)
+		testing.expect(t, int(hi) - int(lo) >= 40)
 	}
+}
+
+@(test)
+faction_ramps_run_dark_to_light_through_the_base :: proc(t: ^testing.T) {
+	for colour in 0 ..< FACTION_COLOUR_COUNT {
+		ramp := faction_ramp(colour)
+		testing.expect_value(t, ramp[11], FACTION_COLOURS[colour])
+		for i in 1 ..< 16 {
+			a, b := ramp[i - 1], ramp[i]
+			testing.expect(t, int(a.r) + int(a.g) + int(a.b) <= int(b.r) + int(b.g) + int(b.b))
+		}
+		soft := faction_ramp_soft(colour)
+		testing.expect_value(t, soft[0], ramp[2])
+		testing.expect_value(t, soft[15], ramp[10])
+	}
+	// Out of range reads as colour 0.
+	testing.expect_value(t, faction_ramp(16), faction_ramp(0))
+	testing.expect_value(t, faction_ramp(-1), faction_ramp(0))
+}
+
+@(test)
+faction_sign_tables_replace_only_the_player_rows :: proc(t: ^testing.T) {
+	remaps: Cdf_Remaps
+	defer destroy_cdf_remaps(&remaps)
+	blue := Cdf_Remap_Table{name = "Sign_Player00"}
+	white := Cdf_Remap_Table{name = "Sign_Player06"}
+	for i in 0 ..< 256 {
+		blue.palette[i] = 0x00010203
+		white.palette[i] = 0x00fafafa
+	}
+	append(&remaps.tables, blue, white)
+	colours, ok := faction_sign_colours(&remaps, 5)
+	testing.expect(t, ok)
+	ramp, soft := faction_ramp(5), faction_ramp_soft(5)
+	testing.expect_value(t, colours[15], Rgb{1, 2, 3})
+	testing.expect_value(t, colours[16], ramp[0])
+	testing.expect_value(t, colours[31], ramp[15])
+	testing.expect_value(t, colours[32], Rgb{1, 2, 3})
+	testing.expect_value(t, colours[223], Rgb{1, 2, 3})
+	testing.expect_value(t, colours[224], ramp[0])
+	testing.expect_value(t, colours[240], soft[0])
+	testing.expect_value(t, colours[255], soft[15])
+	// No faction keeps the original white table as it is.
+	none, none_ok := faction_sign_colours(&remaps, NO_FACTION_COLOUR)
+	testing.expect(t, none_ok)
+	testing.expect_value(t, none[20], Rgb{250, 250, 250})
 }
 
 @(test)
@@ -330,13 +386,15 @@ players_take_their_colours_from_the_script :: proc(t: ^testing.T) {
 	)
 	colors := mission_player_colors(&mission)
 	// A later command overwrites (player 1), a third token is never read
-	// (player 2), a colour outside 0-9 leaves the earlier one (player 3), and
-	// commands outside StartUp or naming a player past the six slots change
-	// nothing.
-	testing.expect(t, colors == [MAX_JOB_PLAYERS]int{5, 9, 8, 2, 4, 5, 6, 7})
+	// (player 2), a colour of the sixteen is taken and one outside them
+	// leaves the earlier one (player 3), and commands outside StartUp or naming
+	// a player past the six slots change nothing.
+	testing.expect(t, colors == [MAX_JOB_PLAYERS]int{5, 9, 8, 10, 4, 5, 6, 7})
 
-	// Lookups clamp as the original's readers do.
+	// Lookups clamp to the sixteen faction colours; the original's ten player
+	// groups clamp to colour 0.
 	testing.expect_value(t, player_colour(colors, 0), 5)
+	testing.expect_value(t, player_colour(colors, 3), 10)
 	testing.expect_value(t, player_colour(colors, 255), 0)
 	testing.expect_value(t, player_colour(colors, -1), 0)
 	testing.expect_value(t, person_colour_index(12), 0)

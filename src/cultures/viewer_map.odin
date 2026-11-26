@@ -999,7 +999,7 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 			tribe := creature.player >= 0 && creature.player < MAX_JOB_PLAYERS ? tribe_colors[creature.player] : ""
 			colors: [256]Rgb
 			colour := player_colour(view.player_colors, creature.player)
-			error := build_person_colors(&colors, &assets.remaps, &view.creature_set, &view.remap_groups, creature_type.master_type, colour, tribe, person_colors_seed(source))
+			error := build_person_colors(&colors, &assets.remaps, &view.creature_set, &view.remap_groups, creature_type.master_type, colour, tribe, person_colors_seed(source), factions = true)
 			switch error {
 			case .None, .Missing_Remap16:
 				// Rows naming an absent Remap16 keep their earlier colours.

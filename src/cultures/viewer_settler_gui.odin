@@ -928,9 +928,9 @@ draw_settler_window :: proc(viewer: ^Viewer, settler: int, screen_width, screen_
 
 	// Heart (his life, viewer_combat.odin), name and trade or type.
 	colour := player_colour(viewer.map_view.player_colors, entry.player)
-	// Palette words, like the selection heart: the player's colour, not the
-	// original's 8-bit remap (0x44d632).
-	draw_ingame_sprite(gui, assets, selection_heart_sprite(viewer_settler_heart_life(viewer, settler)), origin, 101, 35, scale, house_sign_remap(colour), words = true)
+	// The faction colour, like the selection heart, not the original's 8-bit
+	// remap (0x44d632).
+	draw_ingame_faction_sprite(gui, assets, selection_heart_sprite(viewer_settler_heart_life(viewer, settler)), origin, 101, 35, scale, colour)
 	name, named := job_settler_name(jobs, settler)
 	if !named {
 		switch class {

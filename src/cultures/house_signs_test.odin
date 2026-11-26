@@ -74,7 +74,6 @@ house_definitions_read_the_sign_offset :: proc(t: ^testing.T) {
 
 @(test)
 house_signs_take_the_sign_table_palette_words_not_its_remap :: proc(t: ^testing.T) {
-	testing.expect_value(t, house_sign_remap(5), "sign_player05")
 	// The installed Sign_Player05 maps source 20 to a brown system entry while
 	// its palette word is violet (55,5,83); the sign shows the word.
 	remaps: Cdf_Remaps
@@ -83,10 +82,10 @@ house_signs_take_the_sign_table_palette_words_not_its_remap :: proc(t: ^testing.
 	table.remap[20] = 31
 	table.palette[20] = 0x00370553
 	append(&remaps.tables, table)
-	colours, ok := remap_table_rgb(&remaps, house_sign_remap(5))
+	colours, ok := remap_table_rgb(&remaps, "sign_player05")
 	testing.expect(t, ok)
 	testing.expect_value(t, colours[20], Rgb{55, 5, 83})
-	_, missing := remap_table_rgb(&remaps, house_sign_remap(4))
+	_, missing := remap_table_rgb(&remaps, "sign_player04")
 	testing.expect(t, !missing)
 }
 

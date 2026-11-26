@@ -110,18 +110,14 @@ rebuild_house_signs :: proc(view: ^Map_View, session: ^Job_Session) {
 	})
 }
 
-// house_sign_remap names a player colour's sign table (0x42b74f).
-house_sign_remap :: proc(colour: int) -> string {
-	return fmt.tprintf("sign_player%02d", colour)
-}
-
 // house_sign_texture is a sign's sprite in one player colour.
 house_sign_texture :: proc(view: ^Map_View, assets: ^Render_Assets, frame, colour: int) -> (int, bool) {
 	if frame < 1 || frame > len(view.sign_elements) { return 0, false }
 	element_index := view.sign_elements[frame - 1]
 	if element_index < 0 || element_index >= len(view.landscape.elements) { return 0, false }
 	element := &view.landscape.elements[element_index]
-	cache_key := Map_Texture_Key{element = HOUSE_SIGN_TEXTURE_BASE + colour, frame = element.first_bob}
+	// colour + 1, so the white of no faction (-1) has a key of its own.
+	cache_key := Map_Texture_Key{element = HOUSE_SIGN_TEXTURE_BASE + colour + 1, frame = element.first_bob}
 	if cached, found := view.texture_index[cache_key]; found {
 		return cached, view.textures[cached].texture.id != 0
 	}
@@ -139,8 +135,9 @@ house_sign_texture :: proc(view: ^Map_View, assets: ^Render_Assets, frame, colou
 	// remap table's palette words, not its 8-bit remap (0x4060ac -> 0x487e70
 	// with [entry+4]). The two differ for colour 5: the words are violet, the
 	// remap's nearest system-palette entries brown. Screenshot 74's colour-0
-	// posts and planks match the words, not the remap.
-	colours, colours_ok := remap_table_rgb(&assets.remaps, house_sign_remap(colour))
+	// posts and planks match the words, not the remap. The shield itself takes
+	// the faction colour (faction_colours.odin), not the original's ten.
+	colours, colours_ok := faction_sign_colours(&assets.remaps, colour)
 	if !colours_ok { return absent(view, cache_key) }
 	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, "", false, context.temp_allocator, &colours)
 	if !pixels_ok { return absent(view, cache_key) }

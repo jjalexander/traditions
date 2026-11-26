@@ -218,8 +218,10 @@ remap16_row :: proc(remaps: ^Cdf_Remaps, name: string) -> (row: [16]Rgb, ok: boo
 
 // apply_remap_random runs lines in order against a person's table. Each line
 // draws once, even when it has a single option. It reports the Remap16 names
-// it could not find in `missing`.
-apply_remap_random :: proc(colors: ^[256]Rgb, remaps: ^Cdf_Remaps, store: ^Remap_Random_Store, list: Remap_Random_List, rng: ^Person_Rng) -> (missing: int) {
+// it could not find in `missing`. With `player_rows`, a line's first Remap16
+// option paints player_rows[0] and any later one player_rows[1] instead of the
+// named rows: the faction colours replace the original's player<n>a and b.
+apply_remap_random :: proc(colors: ^[256]Rgb, remaps: ^Cdf_Remaps, store: ^Remap_Random_Store, list: Remap_Random_List, rng: ^Person_Rng, player_rows: ^[2][16]Rgb = nil) -> (missing: int) {
 	for line in store.lines[list.first_line:][:list.line_count] {
 		options := store.options[line.first_option:][:line.option_count]
 		total := 0
@@ -237,6 +239,15 @@ apply_remap_random :: proc(colors: ^[256]Rgb, remaps: ^Cdf_Remaps, store: ^Remap
 		if chosen.remap == "" {
 			source := (chosen.copy_row & 15) * 16
 			copy(colors[target:target + 16], colors[source:source + 16])
+			continue
+		}
+		if player_rows != nil {
+			which := 0
+			for &option in options {
+				if &option == chosen { break }
+				if option.remap != "" { which = 1 }
+			}
+			copy(colors[target:target + 16], player_rows[which][:])
 			continue
 		}
 		row, found := remap16_row(remaps, chosen.remap)
@@ -271,7 +282,9 @@ Person_Colors_Error :: enum {
 // colour (mission_player_colors), `tribe_colors` the tribe's
 // ColorReplacement name, empty for a tribe without one. The same seed always
 // gives the same person: steps run in a fixed order, so adding the tribe
-// group later leaves every earlier row as it was.
+// group later leaves every earlier row as it was. With `factions` the player
+// rows take the faction colour's ramps (faction_colours.odin) rather than the
+// original's player<n>a and b; the group's choice between them is kept.
 build_person_colors :: proc(
 	colors: ^[256]Rgb,
 	remaps: ^Cdf_Remaps,
@@ -280,6 +293,7 @@ build_person_colors :: proc(
 	flags, colour: int,
 	tribe_colors: string,
 	seed: u64,
+	factions := false,
 ) -> Person_Colors_Error {
 	base: ^Creature_Type
 	base_name := person_base_type_name(flags)
@@ -301,7 +315,8 @@ build_person_colors :: proc(
 	player_name := fmt.tprintf("Player_%d_Color_%s", person_colour_index(colour), male ? "Man" : "Woman")
 	player_lines, player_found := find_remap_random_group(groups, player_name)
 	if !player_found { return .No_Player_Group }
-	missing += apply_remap_random(colors, remaps, &groups.store, player_lines, &rng)
+	rows := faction_rows(colour)
+	missing += apply_remap_random(colors, remaps, &groups.store, player_lines, &rng, factions ? &rows : nil)
 
 	if tribe_colors != "" && flags & MASTER_TYPE_BABY == 0 {
 		tribe_name := fmt.tprintf("%s_%s", tribe_colors, male ? "Male" : "Female")
@@ -351,38 +366,26 @@ person_colour_index :: proc(colour: int) -> int {
 	return colour >= 0 && colour < PERSON_PLAYER_COLOURS ? colour : 0
 }
 
-// player_colour looks up a player's colour; players outside the table, such
-// as the neutral owner, read as colour 0.
+// player_colour looks up a player's faction colour (faction_colours.odin);
+// players outside the table, such as the neutral owner, read as colour 0.
 player_colour :: proc(colors: [MAX_JOB_PLAYERS]int, player: int) -> int {
-	return player >= 0 && player < MAX_JOB_PLAYERS ? person_colour_index(colors[player]) : 0
+	return player >= 0 && player < MAX_JOB_PLAYERS ? faction_colour_index(colors[player]) : 0
 }
 
-// Critters belong to no player (SetCreature 255). The original reads their
-// colour from its player table at 255 * 0x33 (0x413abb, 0x42a3a5), past the
-// table's slots; the engine does not copy that read. Instead a critter's
-// heart takes a sign colour none of the six player slots plays in, so it
-// never matches a faction: white, then black, then the first free colour
-// (six slots leave at least four of the ten free).
-CRITTER_COLOUR_PREFERENCE :: [2]int{6, 9} // sign07 white, sign10 black
-
-critter_colour :: proc(colors: [MAX_JOB_PLAYERS]int) -> int {
-	taken: [PERSON_PLAYER_COLOURS]bool
-	for player in 0 ..< PLAYER_COLOR_SLOTS { taken[player_colour(colors, player)] = true }
-	for colour in CRITTER_COLOUR_PREFERENCE { if !taken[colour] { return colour } }
-	for colour in 0 ..< PERSON_PLAYER_COLOURS { if !taken[colour] { return colour } }
-	return CRITTER_COLOUR_PREFERENCE[0]
-}
-
-// heart_colour is the sign colour of a creature's selection heart: its
-// owner's colour, or the critter colour for a creature with no player.
+// heart_colour is the colour of a creature's selection heart: its owner's
+// faction colour, or white (NO_FACTION_COLOUR) for a creature of no faction,
+// such as a critter (SetCreature 255). The original reads a critter's colour
+// past its player table (0x413abb, 0x42a3a5); the engine does not copy that.
+// No faction colour is white, so a critter never matches a faction.
 heart_colour :: proc(colors: [MAX_JOB_PLAYERS]int, player: int) -> int {
-	return player >= 0 && player < PLAYER_COLOR_SLOTS ? player_colour(colors, player) : critter_colour(colors)
+	return player >= 0 && player < PLAYER_COLOR_SLOTS ? player_colour(colors, player) : NO_FACTION_COLOUR
 }
 
 // mission_player_colors reads each player's colour from the script's StartUp
 // `PlayerColor <player> <colour>` commands. A player without one keeps his own
-// index as colour. As in the original (0x428243), the colour must be 0-9 and
-// the player one of the six slots, any further token is never read, and a
+// index as colour. The colour must be one of the sixteen faction colours (the
+// original, 0x428243, takes 0-9 of its ten). As in the original the player
+// must be one of the six slots, any further token is never read, and a
 // later command overwrites an earlier one; the original reads these before
 // the rest of StartUp, so their place in the section does not matter. Lobby
 // games ignore PlayerColor in the original (byte 0x4bcdb1); the engine has
@@ -401,7 +404,7 @@ mission_player_colors :: proc(mission: ^Mission_Definition) -> (colors: [MAX_JOB
 		player, player_ok := mission_int(tokens[1])
 		colour, colour_ok := mission_int(tokens[2])
 		if !player_ok || !colour_ok || player < 0 || player >= PLAYER_COLOR_SLOTS { continue }
-		if colour < 0 || colour >= PERSON_PLAYER_COLOURS { continue }
+		if colour < 0 || colour >= FACTION_COLOUR_COUNT { continue }
 		colors[player] = colour
 	}
 	return

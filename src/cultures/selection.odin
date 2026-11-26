@@ -146,9 +146,9 @@ prepare_selection_heart :: proc(viewer: ^Viewer, time: f64) {
 	colour := heart_colour(view.player_colors, view.mission.creatures[source].player)
 	// His life (viewer_combat.odin), as in the settler window. Deliberately
 	// unlike the original, which draws the heart through the 8-bit remap
-	// (0x413ac4): the palette words keep it in the player's colour, so a violet
-	// player's heart is violet, not brown (docs/research/rendering/sign_colours.md).
-	entry, ok := ingame_sprite(&viewer.jobs.gui, &viewer.assets, selection_heart_sprite(viewer_creature_heart_life(viewer, index)), house_sign_remap(colour), words = true)
+	// (0x413ac4): the heart takes the faction colour, like his house sign
+	// (faction_colours.odin, docs/research/rendering/sign_colours.md).
+	entry, ok := ingame_faction_sprite(&viewer.jobs.gui, &viewer.assets, selection_heart_sprite(viewer_creature_heart_life(viewer, index)), colour)
 	if !ok { return }
 	heart.active = true
 	heart.creature = index

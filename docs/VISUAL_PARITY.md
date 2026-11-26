@@ -176,11 +176,13 @@ table's palette words, as the original's 16-bit drawer does for Mode 29
 therefore shows violet, like that faction's clothes. Through the remap it would
 be dark red-brown (`docs/research/rendering/sign_colours.md`). Houses and their
 goods overlays (Mode 2) take their RemapName's palette words the same way, which
-keeps their stonework blue-grey as in screenshot 74. The selection and window
-hearts take the palette words too, deliberately unlike the original (which draws
-them through the 8-bit remap, so its violet player's hearts are dark red-brown):
-every player-coloured draw in the engine shows the player's colour. Animals stay on
-the 8-bit remap, as in the original. The animated family banners a dwelling without workers shows
+keeps their stonework blue-grey as in screenshot 74. The
+player colours themselves are the engine's own, deliberately unlike the original:
+sixteen faction colours, none white (`faction_colours.odin`), picked by the
+mission's `PlayerColor` (0-15). Signs, hearts and people's clothes all show the
+faction's colour; the original draws hearts through the 8-bit remap, so its violet
+player's hearts are dark red-brown. Creatures of no faction get the original white.
+Animals stay on the 8-bit remap, as in the original. The animated family banners a dwelling without workers shows
 (`signresident01`-`03`) are not modelled.
 
 ### Fence rails

@@ -25,19 +25,28 @@ table's palette words and which take its 8-bit remap, and what the engine does f
 
 | Draw | Original | Engine |
 |---|---|---|
-| House signs (Mode 29) | palette words | palette words (`house_sign_texture`) |
+| House signs (Mode 29) | palette words | faction colour (`house_sign_texture`) |
 | Houses and their goods (Mode 2) | palette words | palette words (`landscape_sprite_rgba`) |
-| Selection heart over a creature | 8-bit remap | palette words, deliberately (`prepare_selection_heart`) |
-| Settler window heart | 8-bit remap | palette words, deliberately (`draw_settler_window`) |
+| Selection heart over a creature | 8-bit remap | faction colour, or white for no faction, deliberately (`prepare_selection_heart`) |
+| Settler window heart | 8-bit remap | faction colour, deliberately (`draw_settler_window`) |
 | List and minimised windows' hearts | 8-bit remap | not drawn by the engine |
 | Build-mode overlay icons (Mode 91) | 8-bit remap | 8-bit remap, unchanged |
 | Animals and other creatures with a RemapName | 8-bit remap | 8-bit remap, unchanged |
-| People | their own colour table (palette words) | unchanged (`person_colors.odin`) |
+| People | their own colour table (palette words) | same build, player rows from the faction colour (`build_person_colors`, `factions = true`) |
 
 - In the original a violet player's signs are violet but his hearts are dark red-brown. The engine
-  departs from the original here by choice: every player-coloured draw it has (signs, hearts) takes
-  the palette words, so each player's things share one colour. Build icons (Mode 91) are not drawn
-  by the engine; animals belong to no player.
+  departs from the original here by choice, in two ways:
+  - Every player-coloured draw it has (signs, hearts, people's clothes) shows the same colour.
+  - It does not use the original's ten player colours at all. It defines sixteen faction colours of
+    its own, none of them white (`src/cultures/faction_colours.odin`). Each is a base RGB expanded
+    into the three 16-entry rows of a colour table that carry the player colour: the shield ramp
+    (sign entries 16-31, also the heart) and the people's two clothing ramps (`player<n>a` and `b`,
+    sign entries 224-239 and 240-255). The rest of a faction's sign table is `sign_player00`'s.
+    These row positions were read from the installed tables: every sign table differs from
+    `sign_player00` only in entries 16-32 and 224-255, and orange also in 64-79 **[D]**.
+  - A mission's `PlayerColor` picks one of the sixteen (0-15). Creatures of no faction (critters)
+    get white, the original `sign_player06` table unchanged.
+  - Build icons (Mode 91) are not drawn by the engine; animals belong to no player.
 
 ## Evidence
 
@@ -210,6 +219,10 @@ reading the installed CDF and `palette.pcx`, not kept):
 - **Heart.** A selected settler of Ice Age's violet player, at zoom 2: before, the heart was dark
   red-brown; after, violet like his house sign (`test-tmp/purple-heart-compare.png`). The settler
   window heart goes through the same `ingame_sprite` path with `words = true`; it was not captured.
+- **Faction colours.** `test-tmp/faction-colours.png` shows sign bobs 1-3, the heart and both
+  clothing ramps for no faction and each of the sixteen colours, drawn through
+  `faction_sign_colours` and `faction_rows`. `test-tmp/faction-ingame-violet.png` shows Ice Age's
+  violet player in game: clothes, signs and the selection heart in the same violet.
 - The captures are local only and not tracked.
 - No capture of the original shows a violet player. For colour 5 the evidence is the code path
   plus the colour-0 screenshot checks above, which use the same tables and the same drawer.
