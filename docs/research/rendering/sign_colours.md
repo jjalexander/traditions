@@ -245,6 +245,18 @@ reading the installed CDF and `palette.pcx`, not kept):
   16 faction tables beside the original's ten (scratch probe, not tracked) shows every faction
   nameable from its banner, orange and brown closest. The engine keeps the faction ramp as it is
   for banners; no lift.
+- **What the banners mean [M]** (manual p.26): one flag per occupied home in the house. Plain is a
+  single person, two linked rings a married couple, the rings doubled a couple with a child.
+- **[D] Ring colour.** The rings (and the knob atop every sign post) are sign entries 64-79. Every
+  original table has the same gold ramp there except `sign_player07`, whose orange shields get a
+  green ramp instead, so the original already swaps the rings away from a clashing cloth.
+- **Ring colour in the engine (engine design).** Each faction takes whichever of four ring ramps
+  (the original's gold, the original's green, silver, blue) has the largest smallest redmean
+  distance to its cloth over entries 1-6 of each row, where the banner art puts most ring and
+  cloth pixels (`faction_ring_colour`). All four are lifted the same way (entry i is the source
+  ramp at 4 + 11i/15) so the dark ring entries read on the equally dark cloth. With the current 16
+  colours every faction gets silver (scores 207-296; gold scores 51 on orange and 84 on yellow)
+  and the white no-faction banner gets gold (140). A test holds every faction at 120 or more.
 - **Unused shields (engine design).** The original looks up `sign04` and `sign05` at startup but
   reads only sign01-03 (0x4147b9). The engine gives a student `sign04` (the long shield) and a
   visitor `sign05` (the striped banner), stacked with the workers' signs in place order. Because

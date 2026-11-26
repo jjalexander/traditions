@@ -186,8 +186,10 @@ player's hearts are dark red-brown. Creatures of no faction get the original whi
 Animals stay on the 8-bit remap, as in the original. A dwelling that shows no
 sign shows one animated family banner per family living there
 (`signresident01`-`03`, 0x419166-0x419276), stacked 30 px apart in the house
-owner's faction colour: two rings for a couple, three for a couple with
-children, plain otherwise. Families come from the script's `SetCreatureHome` and
+owner's faction colour: plain for a single person, two linked rings for a
+couple, the rings doubled for a couple with a child (manual p.26). The rings are
+silver on every faction's cloth and gold on the white no-faction banner, chosen
+for contrast; the original's are gold, or green on its orange table. Families come from the script's `SetCreatureHome` and
 `SetCreaturePartner`, so only missions that set homes show banners at the start
 (Kampagne 1 missions 1 and 3; `test-tmp/banners-c1_03_violet.png`).
 

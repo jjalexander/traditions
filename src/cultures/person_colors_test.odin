@@ -354,10 +354,48 @@ faction_sign_tables_replace_only_the_player_rows :: proc(t: ^testing.T) {
 	testing.expect_value(t, colours[224], ramp[0])
 	testing.expect_value(t, colours[240], soft[0])
 	testing.expect_value(t, colours[255], soft[15])
-	// No faction keeps the original white table as it is.
+	// The rings, 64-79, take the faction's ring ramp.
+	rings, rings_ok := faction_ring_ramp(&remaps, faction_ring_colour(&remaps, 5))
+	testing.expect(t, rings_ok)
+	testing.expect_value(t, colours[63], Rgb{1, 2, 3})
+	testing.expect_value(t, colours[64], rings[0])
+	testing.expect_value(t, colours[79], rings[15])
+	testing.expect_value(t, colours[80], Rgb{1, 2, 3})
+	// No faction keeps the original white table, all but its rings.
 	none, none_ok := faction_sign_colours(&remaps, NO_FACTION_COLOUR)
 	testing.expect(t, none_ok)
 	testing.expect_value(t, none[20], Rgb{250, 250, 250})
+	testing.expect_value(t, none[80], Rgb{250, 250, 250})
+}
+
+@(test)
+banner_rings_stand_out_from_every_faction_cloth :: proc(t: ^testing.T) {
+	remaps: Cdf_Remaps
+	defer destroy_cdf_remaps(&remaps)
+	// A gold ring ramp like the original's, and its green one.
+	gold := Cdf_Remap_Table{name = "Sign_Player00"}
+	green := Cdf_Remap_Table{name = "Sign_Player07"}
+	white := Cdf_Remap_Table{name = "Sign_Player06"}
+	for i in 0 ..< 256 {
+		k := u32(i & 15)
+		gold.palette[i] = (0x37 + k * 12) << 16 | (0x07 + k * 16) << 8
+		green.palette[i] = (0x27 + k * 10) << 8 | (0x0f + k)
+		white.palette[i] = 0x00010101 * (0x0a + k * 15)
+	}
+	append(&remaps.tables, gold, green, white)
+	for colour in NO_FACTION_COLOUR ..< FACTION_COLOUR_COUNT {
+		cloth := faction_ramp(colour)
+		if colour == NO_FACTION_COLOUR {
+			words, _ := remap_table_rgb(&remaps, NO_FACTION_SIGN_TABLE)
+			copy(cloth[:], words[16:32])
+		}
+		rings, ok := faction_ring_ramp(&remaps, faction_ring_colour(&remaps, colour))
+		testing.expect(t, ok)
+		score := ring_contrast(rings, cloth)
+		testing.expectf(t, score >= 120, "colour %d: ring contrast %.0f", colour, score)
+	}
+	// Orange cloth never gets the original's gold rings.
+	testing.expect(t, faction_ring_colour(&remaps, 7) != .Gold)
 }
 
 @(test)

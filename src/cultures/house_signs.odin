@@ -23,8 +23,10 @@ import rl "vendor:raylib"
 //   origin (0x4352d1), with several shields stacked 25 px apart (0x418dc6).
 // - Family banners (0x419166-0x419276): a dwelling (State 1) that shows no
 //   sign shows one banner per family living there, stacked 30 px apart, in the
-//   house owner's colour. Two rings for a couple, three for a couple with
-//   children, plain otherwise.
+//   house owner's colour. Plain for a single person, two linked rings for a
+//   couple, the rings doubled for a couple with a child (manual p.26). The
+//   rings take a colour chosen to stand out from the cloth
+//   (faction_ring_colour).
 
 // Sign element names, by sign frame - 1.
 HOUSE_SIGN_ELEMENT_NAMES :: [5]string{"sign01", "sign02", "sign03", "sign04", "sign05"}
@@ -65,7 +67,7 @@ House_Sign_Draw :: struct {
 
 House_Banner_Draw :: struct {
 	house:  int,
-	// 0 plain (signresident01), 1 two rings (02), 2 three rings (03).
+	// 0 plain (signresident01), 1 two rings (02), 2 the rings doubled (03).
 	banner: int,
 	// The house owner's faction colour.
 	colour: int,
@@ -89,7 +91,8 @@ house_sign_frame :: proc(master_job, master_type: int) -> int {
 }
 
 // house_banner_for picks a family's banner from the OR of its members' kinds:
-// a couple shows two rings, a couple with a child three, anything else plain;
+// a couple shows two rings, a couple with a child the rings doubled, anything
+// else plain;
 // an empty family none (-1).
 house_banner_for :: proc(flags: int) -> int {
 	switch flags {
