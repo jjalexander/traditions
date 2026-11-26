@@ -9,9 +9,11 @@ table's palette words and which take its 8-bit remap, and what the engine does f
   system palette (`gg_system/palette.pcx`), and 256 palette words (B, G, R, 0), the colours of the
   table's own PCX **[D]**.
 - Landscape elements of Mode 2, 29 and 90 that carry a remap are drawn through the **palette words**
-  when the view's draw mode is 2 or 4. Every other remapped draw uses the 8-bit remap **[V]**. That
-  draw modes 2 and 4 are the 16-bit display is inferred **[I]**. The original's 16-bit screenshot 74
-  confirms the palette words for signs and for house bodies **[O]**.
+  when the view's draw mode is 2 or 4 **[V]**. The other remapped draws that were read (every caller
+  of the sign-table lookup 0x42a3a5, and the creature draw) use the 8-bit remap **[V]**. That draw
+  modes 2 and 4 are the 16-bit display is inferred **[I]**. The original's 16-bit screenshot 74
+  confirms the palette words for signs and for house bodies **[O]**. For the goods overlays on
+  houses (also Mode 2) the evidence is the code path only.
   - Mode 29 is the house signs `sign01`-`03`.
   - Mode 2 is every house body and the goods and overlays drawn on houses: 106 elements, every one
     with a RemapName (`haus1`-`4`, `haus_Zelt`, `Waren_*` and others) **[D]**.
@@ -87,9 +89,11 @@ one takes the remap bytes, `[[list + index*0x28] + 4]`:
 
 - 0x487b60 stores its remap argument at `[surface+0x3c]` and calls 0x484760. In the 2-byte-pixel
   case (0x484f12 and the following code) each source byte goes through that remap, then through a
-  table of 16-bit colours from 0x483b90: the sprite's own palette, else the library's, else the
-  global `[0x4cf008]`. The word is written to the surface (0x48500d-0x48501a). So these icons are
-  coloured by the 8-bit remap in 16-bit mode as well.
+  table of 16-bit colours from 0x483b90, and the word is written to the surface (0x48500d-0x48501a).
+  So these icons are coloured by the 8-bit remap in 16-bit mode as well **[V]**.
+  - 0x483b90 is called with the sprite's own palette pointer, else the library's (`[+0x38]`), else
+    the global `[0x4cf008]`. That it returns `palette.pcx` as 16-bit colours for `vg_gui_icons` is
+    inferred from the heart's template match (`spec_heart.md`), not traced **[I]**.
 - The heart (`vg_gui_icons` sprite 256) uses source indices 18-28 only. For colour 0 the remap and
   the palette words are identical there, so screenshot 74 cannot tell them apart; the code is the
   evidence. For colour 5 the remap gives about 79,15,0 at source 24 and the words 92,11,145.
@@ -127,6 +131,27 @@ reading the installed CDF and `palette.pcx`, not kept):
   the remap is neutral grey, the words a yellowish grey (source 87: 95,95,95 against 103,99,75).
 - Colour 1 (red) and colour 7 (orange) differ in the light end. The words for colour 1 are a pure
   red ramp, while the remap turns orange from source 26 on. These now follow the words too.
+
+### The unlit branch (0x40604b) [V]
+
+- Before the Mode test, if the element's word `+0x30` is non-zero and the element is not selected
+  (`[ebp-0xc]`, the selection pulse level from 0x435c73, is 0), the draw goes to 0x487b60 with the
+  remap bytes and no shade, whatever the Mode.
+- Which landscapedefs field fills `+0x30` was not traced. The candidates are `HighColorShadingMode`
+  and `RemapDisable` **[I]**. Neither is set on any Mode 2, 29 or 90 element: `RemapDisable` is 0
+  on all of them (1 only on nine Mode 0 elements) and `HighColorShadingMode` appears only on two
+  Mode 0 elements **[D]**. The three houses that match the palette words in screenshot 74 also show
+  that houses do not take this branch **[O]**.
+
+### Checks over every affected element [D]
+
+- All 114 elements of Mode 2, 29 or 90 with a RemapName name a base RemapTable, so none turns
+  absent for want of a table.
+- Over all their frames (1,629,858 visible pixels) no pixel takes a magenta authoring word
+  (red and blue 200 or more, green 80 or less), and none takes a word 120 or more away (summed over
+  channels) from its remap colour. (Scratch probe, not kept.)
+- The game smoke test (`--smoke-test game`, maps `f_005` and `c1_04`) reports 0 unresolved and
+  0 unsupported frames both before and after the change.
 
 ### The house tables [D]
 

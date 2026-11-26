@@ -197,9 +197,9 @@ resolve_sprite_rgb :: proc(remaps: ^Cdf_Remaps, identity_palette: ^[256]Rgb, rem
 	}
 	_, index, found := remap_color_index(remaps, remap_name, source)
 	if !found || identity_palette == nil { return Rgb{}, false }
-	// CDF palettes describe the source artwork. Remapping produces an index in
-	// the shared original system palette, not an index in that source palette.
-	// In particular, authoring magenta entries must not become visible RGB.
+	// The remap path: the table's 8-bit remap gives an index in the shared
+	// system palette, not in the table's own palette words. Houses and signs
+	// take the palette words instead (landscape_sprite_rgba, house_sign_texture).
 	return identity_palette[index], true
 }
 
