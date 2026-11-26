@@ -120,7 +120,7 @@ frame-rate HUD shows the real render cost. Game time is separate from the render
 (`sim_clock.odin`): the mission advances in fixed steps of exactly 1/60 s. Each frame
 adds its real duration, capped at 0.25 s so a hitch cannot snowball, to an f64
 accumulator and runs one `viewer_sim_step` per whole step in it. The game speed
-(`+`/`-`, x0.25 to x8, Backspace for x1) scales the time added, not the step: a faster
+(`+`/`-`, x0.25 to x16, Backspace for x1) scales the time added, not the step: a faster
 game runs more 1/60 s steps per real second and plays out exactly as at x1. A step is the only
 place game time passes: the walk order and its walk frames, then the job session
 (study and work timers, with the education notices of that step). Everything else runs

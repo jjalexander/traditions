@@ -15,7 +15,7 @@ SIM_STEP_SLACK :: 1e-6
 
 // Game speeds the player can pick; the step stays 1/60 s of game time, so a faster
 // game runs more steps per real second and plays out exactly as at 1x.
-SIM_SPEEDS :: [?]f64{0.25, 0.5, 1, 2, 4, 8}
+SIM_SPEEDS :: [?]f64{0.25, 0.5, 1, 2, 4, 8, 16}
 SIM_NORMAL_SPEED :: 2 // index of 1x in SIM_SPEEDS
 
 Sim_Clock :: struct {

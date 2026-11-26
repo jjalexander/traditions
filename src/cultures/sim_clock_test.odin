@@ -43,7 +43,7 @@ sim_clock_speed_scales_game_time :: proc(t: ^testing.T) {
 	sim_clock_change_speed(&clock, -3)
 	testing.expect_value(t, sim_clock_speed(&clock), 0.25)
 	sim_clock_change_speed(&clock, 20)
-	testing.expect_value(t, sim_clock_speed(&clock), 8)
+	testing.expect_value(t, sim_clock_speed(&clock), 16)
 	// The hitch clamp limits real time: a 10 s frame at 8x owes 2 s of game time.
 	hitch: Sim_Clock
 	sim_clock_change_speed(&hitch, 3)
