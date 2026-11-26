@@ -217,6 +217,36 @@ script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(orders), 0)
 }
 
+// A wall of water splits the map: a site whose door lies beyond it is
+// unreachable from the store, one on the store's side is fine.
+@(test)
+script_sites_only_where_the_store_reaches :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (false) => (feed))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	economy: Economy
+	economy.has_world = true
+	economy.grid = make_walk_grid(12, 12)
+	defer destroy_walk_grid(&economy.grid)
+	defer delete(economy.doors)
+	append(&economy.doors, [2]int{2, 2})
+	for y in 0 ..< 12 { economy.grid.flags[y * 12 + 6] = WALK_BLOCKED }
+	houses: House_Set
+	defer delete(houses.houses)
+	append(&houses.houses, House_Definition{})
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.place_world = Player_Place_World{economy = &economy, houses = &houses}
+	append(&view.houses, Player_House_View{workplace = 0, kind = .Storage, x = 2, y = 2})
+	mask := ai_reach_mask(a, &view)
+	testing.expect(t, mask != nil)
+	testing.expect_value(t, a.reach_width, 12)
+	testing.expect(t, ai_site_reachable(&view, mask, a.reach_width, 0, 4, 4))
+	testing.expect(t, !ai_site_reachable(&view, mask, a.reach_width, 0, 9, 4))
+	testing.expect(t, !ai_site_reachable(&view, mask, a.reach_width, 0, 6, 4))
+}
+
 @(test)
 script_named_settler_has_one_owner_per_turn :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (feed))")

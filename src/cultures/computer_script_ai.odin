@@ -60,6 +60,14 @@ SCRIPT_FAR_REACH :: 40
 SCRIPT_HOSTILE_KEEP :: 25
 SCRIPT_FISH_RANGE :: 6
 SCRIPT_GAME_RANGE :: 15
+// A gatherer's site (woodcutter, stone, clay, miner, gold miner, berries):
+// SCRIPT_LAND_ENOUGH placements of its good within SCRIPT_LAND_RANGE steps.
+// Policy.
+SCRIPT_LAND_RANGE :: 10
+SCRIPT_LAND_ENOUGH :: 3
+// A site's door must be reachable on foot from his store's door; the
+// walkable ground is flooded again every SCRIPT_REACH_PERIOD seconds.
+SCRIPT_REACH_PERIOD :: 15.0
 SCRIPT_BUILDER_ROW :: 55
 
 Script_Pending_Kind :: enum u8 { Trade, School }
@@ -117,6 +125,12 @@ Script_Ai :: struct {
 	fired:    int,
 	staffed, births, searches, homes, recruits, kitted: int,
 	courted, rehoused: int,
+	// The ground his store's door reaches on foot (ai_reach_mask), by cell,
+	// and when it is flooded again.
+	reach:       [dynamic]bool,
+	reach_queue: [dynamic][2]int,
+	reach_at:    f64,
+	reach_width: int,
 }
 
 // computer_player_script loads config/ai/default.per (or `path`) and makes the
@@ -155,6 +169,8 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.kits)
 	delete(a.reserved)
 	delete(a.disabled)
+	delete(a.reach)
+	delete(a.reach_queue)
 	free(a)
 }
 
@@ -1004,7 +1020,40 @@ ai_near_hostile :: proc(view: ^Player_View, x, y: int) -> bool {
 // `reach`, on the terrain-point lattice, that the preview accepts (the
 // human's check) and, with `needs`, near that resource; `far` also keeps off
 // hostile ground.
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), far := false) -> (x, y: int, found: bool) {
+// ai_reach_mask is the walkable ground his first store's door reaches, by
+// cell (player_view_walk_flood), flooded again every SCRIPT_REACH_PERIOD;
+// nil without a store.
+ai_reach_mask :: proc(a: ^Script_Ai, view: ^Player_View) -> []bool {
+	if a.reach_width > 0 && view.seconds < a.reach_at { return a.reach[:] }
+	a.reach_at = view.seconds + SCRIPT_REACH_PERIOD
+	a.reach_width = 0
+	for &h in view.houses {
+		if h.kind != .Storage { continue }
+		if x, y, ok := player_view_door(view, h.workplace); ok {
+			a.reach_width = player_view_walk_flood(view, x, y, &a.reach, &a.reach_queue)
+		}
+		break
+	}
+	return a.reach_width > 0 ? a.reach[:] : nil
+}
+
+// ai_site_reachable: the door a house of this type would have at (x, y)
+// lies on ground his store reaches (true without a mask).
+ai_site_reachable :: proc(view: ^Player_View, mask: []bool, width, house, x, y: int) -> bool {
+	if mask == nil || width <= 0 { return true }
+	dx, dy := player_view_site_door(view, house, x, y)
+	i := dy * width + dx
+	return dx >= 0 && dy >= 0 && dx < width && i < len(mask) && mask[i]
+}
+
+ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), far := false, land := -1, walkable: []bool = nil, walk_width := 0) -> (x, y: int, found: bool) {
+	// A gatherer's site needs SCRIPT_LAND_ENOUGH of its good within
+	// SCRIPT_LAND_RANGE: those within the search's reach are listed once.
+	spots := make([dynamic][2]int, context.temp_allocator)
+	if land >= 0 {
+		player_view_land_spots(view, land, cx, cy, reach + SCRIPT_LAND_RANGE, &spots)
+		if len(spots) < SCRIPT_LAND_ENOUGH { return 0, 0, false }
+	}
 	for r in near ..= reach {
 		best_x, best_y, best_d := 0, 0, max(int)
 		for dy in -r ..= r {
@@ -1018,9 +1067,17 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				if d >= best_d { continue }
 				if far && ai_near_hostile(view, ax, ay) { continue }
 				if player_view_check_place(view, house, ax, ay) != .None { continue }
+				if !ai_site_reachable(view, walkable, walk_width, house, ax, ay) { continue }
 				if resource, has := needs.?; has {
 					range := resource == .Fish ? SCRIPT_FISH_RANGE : SCRIPT_GAME_RANGE
 					if !player_view_resource_near(view, resource, ax, ay, range) { continue }
+				}
+				if land >= 0 {
+					n := 0
+					for p in spots {
+						if cell_steps(ax, ay, p[0], p[1]) <= SCRIPT_LAND_RANGE { n += 1; if n >= SCRIPT_LAND_ENOUGH { break } }
+					}
+					if n < SCRIPT_LAND_ENOUGH { continue }
 				}
 				best_x, best_y, best_d = ax, ay, d
 			}
@@ -1046,8 +1103,16 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if !ok { return false }
 	if p, has := at.?; has { cx, cy = p[0], p[1] }
 	needs := ai_food_resource(row)
-	x, y, found := ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs)
-	if !found && far { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, true) }
+	// A house that gathers from the land goes where its good lies (trees for
+	// the woodcutter, ore for the miner, gold for the gold miner), in the
+	// wider rings too; a farm may stand anywhere, as the farmer sows.
+	land := -1
+	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
+	// Never where nobody can walk to (across water, inside a forest).
+	walkable, width := ai_reach_mask(a, view), a.reach_width
+	x, y, found := ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, false, land, walkable, width)
+	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, true, land, walkable, width) }
+	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, false, -1, walkable, width) }
 	if !found {
 		append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
 		return false
@@ -1055,6 +1120,11 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
 	a.sites_this_turn += 1
 	return true
+}
+
+// ai_sows: the row employs a farmer, who sows where no grain stands.
+ai_sows :: proc(row: ^Player_Menu_House) -> bool {
+	return row != nil && (job_set_has(row.jobs, 58) || job_set_has(row.jobs, 15))
 }
 
 // ai_next_path_row is build-path's row for a goal: the goal itself when the

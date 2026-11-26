@@ -484,6 +484,77 @@ player_view_resource_near :: proc(view: ^Player_View, resource: Player_Map_Resou
 	return false
 }
 
+// player_view_land_good is what a build window row gathers from the land: a
+// house that takes no goods and whose first product lies on the map (trees,
+// stone, clay, ore, gold, berries, grain); false otherwise.
+player_view_land_good :: proc(view: ^Player_View, row: ^Player_Menu_House) -> (good: int, ok: bool) {
+	economy := view.place_world.economy
+	if economy == nil || row == nil || row.incoming != {} { return -1, false }
+	for g in 0 ..< GOOD_TYPES {
+		if g not_in row.outgoing { continue }
+		return g, economy.gatherable[g]
+	}
+	return -1, false
+}
+
+// player_view_land_spots appends the cells of the map's placements giving
+// the good within `range` steps of (x, y): the trees, rocks, clay or ore the
+// human sees lying there. Reads the map only.
+player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: ^[dynamic][2]int) {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return }
+	field := &economy.resources
+	for i in economy.resource_list {
+		element := field.element[i]
+		if element < 0 || (int(field.lies_as[element]) != good && int(field.yields[element]) != good) { continue }
+		px, py := int(field.x[i]), int(field.y[i])
+		if cell_steps(x, y, px, py) <= range { append(out, [2]int{px, py}) }
+	}
+}
+
+// player_view_door is the door cell of one of his houses; false without one.
+player_view_door :: proc(view: ^Player_View, workplace: int) -> (x, y: int, ok: bool) {
+	economy := view.place_world.economy
+	if economy == nil || workplace < 0 || workplace >= len(economy.doors) { return 0, 0, false }
+	return economy.doors[workplace][0], economy.doors[workplace][1], true
+}
+
+// player_view_site_door is where the door of a house of this type placed at
+// (x, y) would be (the build window's outline shows it).
+player_view_site_door :: proc(view: ^Player_View, house, x, y: int) -> (dx, dy: int) {
+	houses := view.place_world.houses
+	if houses == nil || house < 0 || house >= len(houses.houses) { return x, y }
+	if d := &houses.houses[house]; d.has_entry { return footprint_cell(x, y, d.entry_x, d.entry_y) }
+	return x, y
+}
+
+// player_view_walk_flood marks the ground one can walk to from (x, y), by
+// cell index (y * width + x), over the cells the walkers' search may enter:
+// the map shows water, houses and forest. Returns the map width, 0 without a
+// map.
+player_view_walk_flood :: proc(view: ^Player_View, x, y: int, mask: ^[dynamic]bool, queue: ^[dynamic][2]int) -> int {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return 0 }
+	grid := &economy.grid
+	if !walk_grid_inside(grid, x, y) { return 0 }
+	resize(mask, grid.width * grid.height)
+	for &m in mask { m = false }
+	clear(queue)
+	mask[y * grid.width + x] = true
+	append(queue, [2]int{x, y})
+	for head := 0; head < len(queue); head += 1 {
+		c := queue[head]
+		for nb in cell_neighbours(c[0], c[1]) {
+			if walk_grid_blocked(grid, nb[0], nb[1]) { continue }
+			i := nb[1] * grid.width + nb[0]
+			if mask[i] { continue }
+			mask[i] = true
+			append(queue, nb)
+		}
+	}
+	return grid.width
+}
+
 // player_view_check_place is the build window's preview for the view's
 // player: the refusal Command_Place_Site would meet (construction_check_place).
 player_view_check_place :: proc(view: ^Player_View, house, x, y: int) -> Command_Refusal {
