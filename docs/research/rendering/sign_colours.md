@@ -27,14 +27,17 @@ table's palette words and which take its 8-bit remap, and what the engine does f
 |---|---|---|
 | House signs (Mode 29) | palette words | palette words (`house_sign_texture`) |
 | Houses and their goods (Mode 2) | palette words | palette words (`landscape_sprite_rgba`) |
-| Selection heart over a creature | 8-bit remap | 8-bit remap, unchanged |
-| Settler window heart, list and minimised windows | 8-bit remap | 8-bit remap, unchanged |
+| Selection heart over a creature | 8-bit remap | palette words, deliberately (`prepare_selection_heart`) |
+| Settler window heart | 8-bit remap | palette words, deliberately (`draw_settler_window`) |
+| List and minimised windows' hearts | 8-bit remap | not drawn by the engine |
 | Build-mode overlay icons (Mode 91) | 8-bit remap | 8-bit remap, unchanged |
 | Animals and other creatures with a RemapName | 8-bit remap | 8-bit remap, unchanged |
 | People | their own colour table (palette words) | unchanged (`person_colors.odin`) |
 
-- So a violet player's signs are violet, but his selection heart and window heart stay dark
-  red-brown, as in the original's data.
+- In the original a violet player's signs are violet but his hearts are dark red-brown. The engine
+  departs from the original here by choice: every player-coloured draw it has (signs, hearts) takes
+  the palette words, so each player's things share one colour. Build icons (Mode 91) are not drawn
+  by the engine; animals belong to no player.
 
 ## Evidence
 
@@ -204,6 +207,9 @@ reading the installed CDF and `palette.pcx`, not kept):
   (65,118)). `test-tmp/house-colours-compare.png` shows the brewery cropped from screenshot 74 at 2x,
   the engine before and the engine after. The original's stonework is blue-grey; before the change
   the engine drew it neutral grey, after it blue-grey like the original.
+- **Heart.** A selected settler of Ice Age's violet player, at zoom 2: before, the heart was dark
+  red-brown; after, violet like his house sign (`test-tmp/purple-heart-compare.png`). The settler
+  window heart goes through the same `ingame_sprite` path with `words = true`; it was not captured.
 - The captures are local only and not tracked.
 - No capture of the original shows a violet player. For colour 5 the evidence is the code path
   plus the colour-0 screenshot checks above, which use the same tables and the same drawer.

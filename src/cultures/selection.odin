@@ -144,8 +144,11 @@ prepare_selection_heart :: proc(viewer: ^Viewer, time: f64) {
 	// The remap is the owner's colour slot, not his number (0x42a3a5, 0x42b74f);
 	// a critter's heart takes a colour no faction plays in.
 	colour := heart_colour(view.player_colors, view.mission.creatures[source].player)
-	// His life (viewer_combat.odin), as in the settler window.
-	entry, ok := ingame_sprite(&viewer.jobs.gui, &viewer.assets, selection_heart_sprite(viewer_creature_heart_life(viewer, index)), fmt.tprintf("sign_player%02d", colour))
+	// His life (viewer_combat.odin), as in the settler window. Deliberately
+	// unlike the original, which draws the heart through the 8-bit remap
+	// (0x413ac4): the palette words keep it in the player's colour, so a violet
+	// player's heart is violet, not brown (docs/research/rendering/sign_colours.md).
+	entry, ok := ingame_sprite(&viewer.jobs.gui, &viewer.assets, selection_heart_sprite(viewer_creature_heart_life(viewer, index)), house_sign_remap(colour), words = true)
 	if !ok { return }
 	heart.active = true
 	heart.creature = index

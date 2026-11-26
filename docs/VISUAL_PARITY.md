@@ -177,8 +177,10 @@ therefore shows violet, like that faction's clothes. Through the remap it would
 be dark red-brown (`docs/research/rendering/sign_colours.md`). Houses and their
 goods overlays (Mode 2) take their RemapName's palette words the same way, which
 keeps their stonework blue-grey as in screenshot 74. The selection and window
-hearts, build icons and animals stay on the 8-bit remap, as in the original, so a
-violet player's heart is still dark red-brown. The animated family banners a dwelling without workers shows
+hearts take the palette words too, deliberately unlike the original (which draws
+them through the 8-bit remap, so its violet player's hearts are dark red-brown):
+every player-coloured draw in the engine shows the player's colour. Animals stay on
+the 8-bit remap, as in the original. The animated family banners a dwelling without workers shows
 (`signresident01`-`03`) are not modelled.
 
 ### Fence rails

@@ -89,6 +89,8 @@ Ingame_Sprite_Key :: struct {
 	sprite: int,
 	remap:  int, // index into the CDF remap tables; -1 for the plain palette
 	shadow: bool,
+	// Colour from the remap table's palette words rather than its 8-bit remap.
+	words:  bool,
 }
 
 Ingame_Texture :: struct {
@@ -245,19 +247,27 @@ concatenate_temp :: proc(a, b: string) -> string {
 
 // ingame_sprite returns the texture of a library sprite with the given remap,
 // uploading it on first use. A remap name the installation does not declare
-// falls back to the plain palette.
-ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, remap_name := "", shadow := false) -> (^Ingame_Texture, bool) {
+// falls back to the plain palette. With `words` the sprite takes the table's
+// palette words instead of its 8-bit remap.
+ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, remap_name := "", shadow := false, words := false) -> (^Ingame_Texture, bool) {
 	library := shadow ? &gui.shadows : &gui.icons
 	if sprite < 0 || sprite >= len(library.sprites) { return nil, false }
 	remap := -1
 	if remap_name != "" {
 		if index, found := find_base_remap(&assets.remaps, remap_name); found { remap = index }
 	}
-	key := Ingame_Sprite_Key{sprite = sprite, remap = remap, shadow = shadow}
+	use_words := words && remap >= 0
+	key := Ingame_Sprite_Key{sprite = sprite, remap = remap, shadow = shadow, words = use_words}
 	if entry, cached := &gui.textures[key]; cached { return entry, entry.texture.id != 0 }
 	source := &library.sprites[sprite]
 	name := remap >= 0 ? assets.remaps.tables[remap].name : ""
-	texture := upload_sprite(source, &assets.remaps, &assets.identity_palette, name, shadow)
+	texture: rl.Texture
+	if use_words {
+		colours, _ := remap_table_rgb(&assets.remaps, name)
+		texture = upload_sprite(source, &assets.remaps, &assets.identity_palette, "", shadow, context.temp_allocator, &colours)
+	} else {
+		texture = upload_sprite(source, &assets.remaps, &assets.identity_palette, name, shadow)
+	}
 	if texture.id != 0 { rl.SetTextureFilter(texture, .POINT) }
 	gui.textures[key] = Ingame_Texture{
 		texture = texture, hotspot_x = int(source.hotspot_x), hotspot_y = int(source.hotspot_y),
@@ -269,8 +279,8 @@ ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, rem
 
 // draw_ingame_sprite draws a sprite at panel point x, y: like every BMD sprite it
 // lands at the point plus its signed hotspot (0x48d180).
-draw_ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, origin: rl.Vector2, x, y: int, scale: i32, remap_name := "", shadow := false) {
-	entry, ok := ingame_sprite(gui, assets, sprite, remap_name, shadow)
+draw_ingame_sprite :: proc(gui: ^Ingame_Gui, assets: ^Render_Assets, sprite: int, origin: rl.Vector2, x, y: int, scale: i32, remap_name := "", shadow := false, words := false) {
+	entry, ok := ingame_sprite(gui, assets, sprite, remap_name, shadow, words)
 	if !ok { return }
 	s := f32(scale)
 	position := rl.Vector2{origin.x + f32(x + entry.hotspot_x) * s, origin.y + f32(y + entry.hotspot_y) * s}
