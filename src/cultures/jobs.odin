@@ -81,6 +81,9 @@ Tribe :: struct {
 	allowed_jobs:        [dynamic]Job_Range,
 	house_unlocks:       [dynamic]Job_House_Unlock,
 	house_prerequisites: [dynamic]House_Prerequisite,
+	// The prerequisites' need lists were allocated for this tribe (a tree mapped
+	// from the Vikings', tribe_houses.odin) rather than borrowed from tribes.cif.
+	owns_needs:          bool,
 	// The x_random_remaps.cif group stem its people's colours end with; empty
 	// for the Vikings, who keep the base colours.
 	color_replacement:   string,
@@ -130,7 +133,13 @@ destroy_job_level_set :: proc(set: ^Job_Level_Set) {
 	set^ = Job_Level_Set{}
 }
 
+free_tribe_needs :: proc(tribe: ^Tribe) {
+	if !tribe.owns_needs { return }
+	for prerequisite in tribe.house_prerequisites { delete(prerequisite.needs) }
+}
+
 destroy_tribe :: proc(tribe: ^Tribe) {
+	free_tribe_needs(tribe)
 	delete(tribe.allowed_houses)
 	delete(tribe.start_houses)
 	delete(tribe.allowed_jobs)
@@ -427,6 +436,14 @@ build_job_book :: proc(creatures: ^Creature_Set, houses: ^House_Set, levels_data
 		book.type_by_job[job_type.job] = i
 	}
 	if error := read_house_jobs(houses, &book.houses, &book.redeclared_house_fields, allocator); error != .None { return Job_Book{}, error }
+	// A tribe house variant takes the job fields of the house whose logic it runs.
+	for source in houses.variant_sources {
+		if source < 0 || source >= len(book.houses) { return Job_Book{}, .Invalid_Field }
+		row := book.houses[source]
+		row.inhabitants = make([dynamic]int, allocator)
+		append(&row.inhabitants, ..book.houses[source].inhabitants[:])
+		append(&book.houses, row)
+	}
 	if len(book.houses) != len(houses.houses) { return Job_Book{}, .Invalid_Field }
 	levels_error: Definition_Error
 	book.levels, levels_error = parse_job_levels(levels_data, allocator)
@@ -434,6 +451,7 @@ build_job_book :: proc(creatures: ^Creature_Set, houses: ^House_Set, levels_data
 	tribes_error: Definition_Error
 	book.tribes, tribes_error = parse_tribes(tribes_data, allocator)
 	if tribes_error != .None { return Job_Book{}, tribes_error }
+	map_tribe_trees(&book.tribes, houses, allocator)
 	success = true
 	return book, .None
 }

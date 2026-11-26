@@ -776,6 +776,8 @@ load_map_mission :: proc(view: ^Map_View, assets: ^Render_Assets, allocator := c
 		view.unresolved_houses += len(mission.houses)
 		return
 	}
+	// The other tribes' variants of the Viking houses (engine design, tribe_houses.odin).
+	add_tribe_house_variants(&house_set, allocator)
 	view.house_set = house_set
 	view.has_house_set = true
 	for house in mission.houses {

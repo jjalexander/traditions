@@ -86,7 +86,7 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 | File | Summary |
 |---|---|
 | survey/job-data.md | Survey of the installed game data for the job system: MasterJob ids, creature, job, tribe, house and goods tables, mission commands |
-| survey/tribe_tech_trees.md | Which tribes have a building tree in tribes.cif (only the Vikings), the other tribes' houses and trades, and proposed trees for them |
+| survey/tribe_tech_trees.md | Which tribes have a building tree in tribes.cif (only the Vikings), the other tribes' houses and trades, and proposed trees for them (superseded by the shared Viking tree, `docs/JOB_SYSTEM.md`) |
 | survey/tribe_survival.md | Whether the Maya, Inuit and Native Americans can feed themselves indefinitely |
 | survey/later_games_tribes.md | Civilizations in the later Cultures games, from the recreation projects (five playable, each with a tree; no Maya or Native Americans) |
 | survey/manual-rules.md | Game rules from the manual, in the report's own words with section and page references |

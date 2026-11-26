@@ -38,7 +38,15 @@ Read from `data_v/vg_logic/tribes/tribes.cif` with the engine's `parse_tribes`
   In the installed missions the other tribes are only ever computer players (survey of `Tribe`
   commands: no script gives player 0 another tribe; `docs/JOB_SYSTEM.md`).
 
-## Proposed trees (engine design, not implemented)
+## Proposed trees (engine design, superseded, not implemented)
+
+Superseded 2026-11-26 by the shared Viking tree drawn on each tribe's buildings
+(`docs/JOB_SYSTEM.md`, "The other tribes take the Viking tree";
+`src/cultures/tribe_houses.odin`). A scratch fixpoint on the installed data with
+the variants added: tribes 2, 3 and 4 each open 37 of 39 houses, as the Vikings
+do (tailor and merchant have no unlock line); the gold miner and berry collector
+gaps below disappear, since each tribe now has the stone collector and farm
+variants. The hand-made trees are kept for the record.
 
 Written in the three line kinds `tribes.cif` already uses for the Vikings: start houses,
 `JobsAllowsHouse <master> "<house>"` and `HouseNeedsHouses "<house>" "<needed>"...`. A house is

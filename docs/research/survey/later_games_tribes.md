@@ -69,4 +69,5 @@ tribes. That model is simple: one shared tree, keyed by building and trade type,
 civilization limited to the buildings it has. Applied to Cultures 1, the Maya, Inuit and Native
 Americans would take the Viking `JobsAllowsHouse` and `HouseNeedsHouses` lines mapped onto their
 own equivalent houses (hunter to hunter, stock to stock), an alternative to the hand-made trees in
-`tribe_tech_trees.md`.
+`tribe_tech_trees.md`. Implemented that way, with one tribal building drawing several Viking
+houses where the tribe has no equivalent (`docs/JOB_SYSTEM.md`).

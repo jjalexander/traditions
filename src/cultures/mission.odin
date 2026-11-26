@@ -279,11 +279,22 @@ House_Set :: struct {
 	definition:        Definition,
 	houses:            [dynamic]House_Definition,
 	unmodelled_fields: int,
+	// Tribe house variants appended after the houses.cif types (tribe_houses.odin):
+	// variant_sources[k] is the type whose logic house len(houses) -
+	// len(variant_sources) + k runs, variant_names owns their names, and
+	// tribe_houses maps each tribe's Viking house names onto houses.
+	variant_sources:   [dynamic]int,
+	variant_names:     [dynamic]string,
+	tribe_houses:      [dynamic]Tribe_House_Map,
 }
 
 destroy_house_set :: proc(set: ^House_Set) {
 	if set == nil { return }
 	delete(set.houses)
+	delete(set.variant_sources)
+	for name in set.variant_names { delete(name) }
+	delete(set.variant_names)
+	delete(set.tribe_houses)
 	destroy_definition(&set.definition)
 	set^ = House_Set{}
 }

@@ -415,7 +415,7 @@ animals_respawn_rabbits :: proc(economy: ^Economy, session: ^Job_Session, houses
 	per_player: [MAX_JOB_PLAYERS]int
 	for &place, i in session.workplaces {
 		if place.destroyed || place.house < 0 || place.house >= len(houses.houses) { continue }
-		if !entry_name_equal(houses.houses[place.house].name, RABBIT_TENT_HOUSE) { continue }
+		if !entry_name_equal(house_logic_name(houses, place.house), RABBIT_TENT_HOUSE) { continue }
 		// Only a tent with its hunter [I: inhabitant flag bit 3 read as the
 		// employed worker].
 		if place.workers <= 0 { continue }

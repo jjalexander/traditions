@@ -108,6 +108,38 @@ workshop) and the wooden toolmaker (who opens the furniture workshop)
 modelled; it lives in one predicate (`house_available`). Mission scripts may
 forbid a house (this wins over every unlock) or allow one outright.
 
+**The other tribes take the Viking tree (engine design, not the original).** In
+`tribes.cif` only the Vikings have a tree; the Maya, Inuit and Native Americans
+start with every house they have [D, `docs/research/survey/tribe_tech_trees.md`].
+The later games give every civilization one shared tree, keyed by building type
+and drawn with its own art [D, `docs/research/survey/later_games_tribes.md`].
+In play this engine does the same (`src/cultures/tribe_houses.odin`):
+
+- every Viking house gets, for tribes 2, 3 and 4, a variant house type named
+  `tribe<id>:<viking house>`, appended after the houses.cif types so their
+  indices stay put. It runs the Viking house's logic (inhabitants, workers,
+  state, stores with pile flags cleared, production, level, construction goods,
+  name text) and is drawn with one of the tribe's own buildings (landscape
+  element, door, sign offset, fire overlays, ruin);
+- the donor is chosen by role (hunting, fishing, fields, wood, mining, crafts,
+  metal, stores, homes by size, school, temple, barracks, tower). The tribes have
+  6 to 14 buildings, so one donor draws several variants (the Inuit igloo stands
+  for ten);
+- the Viking tower holds archers (jobs 79-81), which the Inuit and Native
+  American `AllowedJobs` leave out, so for them the tower is their own defended
+  building (`eskimoes_barracks`, `indians_tower` with its job 40) instead;
+- the tribe's description takes the Viking `AllowedHouses`, `StartHouses`,
+  `JobsAllowsHouse` and `HouseNeedsHouses` lines with each name mapped. Its jobs,
+  colours and overlays stay its own. Their original houses stay defined, so
+  scripts that place them still work, but leave the build lists;
+- rules keyed on a house name (the school, the rabbit tent) compare a variant's
+  Viking source (`house_logic_name`).
+
+On the installed data each of tribes 2, 3 and 4 opens 37 of its 39 houses once
+every certificate is held, the same as the Vikings (tailor and merchant have no
+unlock line). Probes and the semantic checks read the data as installed and see
+no variants.
+
 **Workplaces** take `NumberOfWorkers` people, or one when the field is absent
 [D; M 16.3: every workshop without a count takes one worker]. Where the manual
 and the data differ, the data is used: the weaving mill takes 3 [D] where the
