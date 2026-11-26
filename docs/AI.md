@@ -253,7 +253,8 @@ The lobby (CULTURES_UI_FORMAT.md, "Lobby") runs the computer players in the live
    Clicking any computer icon makes that slot the human again (at most one human).
 5. Click the crossed swords (or press Enter).
 
-Every Computer slot gets `LOBBY_COMPUTER_BRAIN` (brain3) with seed 1 once the mission has loaded.
+Every Computer slot gets `LOBBY_COMPUTER_BRAIN` (`script`: `config/ai/default.per`) with seed 1 once
+the mission has loaded.
 `viewer_computers_step` runs after each simulation step and, every `COMPUTER_THINK_SECONDS` of game
 time (60 steps), builds each computer's `Player_View` and runs `computer_player_turn` with
 `viewer_player_command`, exactly as the harness does. The speed keys (+, -, Backspace) speed the
@@ -266,9 +267,9 @@ plays the rest. A mission started without the lobby (the tutorials, or code call
 
 The smoke test checks the spectator game: it opens the lobby on Bone Valley, makes every slot
 Computer, presses Start and runs 60 game seconds. Every one of the five players must have had
-orders applied (with this build's brain3: 12, 17, 11, 8 and 9, none refused, the same counts as
-the brain3 autoplay's minute 1 with the default seed). The threshold depends on brain3 giving an
-order within the first game minute. It then checks the spectator: a walk order and a right-click on
+orders applied (the script's autoplay at minute 1, seed 1: 12, 16, 17, 12 and 15 applied, 1
+refused for player 0; the lobby run itself is not yet measured with the script). The threshold
+depends on the computer player giving an order within the first game minute. It then checks the spectator: a walk order and a right-click on
 one of player 0's settlers do nothing, the build menu is empty, and player 0's storage opens with
 its stock (as the player's own storage) while its policy order is refused. Last, it starts the lobby again with player 2 Human: he is the local player and
 has no computer player, his walk order is taken and one for player 0's settler is refused.

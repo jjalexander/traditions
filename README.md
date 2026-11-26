@@ -20,7 +20,8 @@ odin test src/cultures
 Double-click a tutorial row to start it. A double-click on a beginner scenario or a
 free game opens the **lobby** (player selection): one row per player of the
 mission; click a row's icon to switch it between Human (helmet) and Computer, at
-most one Human. With every row Computer you watch the computer (brain3) play
+most one Human. With every row Computer you watch the computer (the rule script
+`config/ai/default.per`) play
 every tribe. The crossed swords start the game, the signpost or Escape goes back
 (CULTURES_UI_FORMAT.md, "Lobby"; docs/AI.md).
 

@@ -15,8 +15,8 @@ import rl "vendor:raylib"
 // look was checked by eye (CULTURES_UI_FORMAT.md, Lobby).
 //
 // Start sets the local player (the human's slot, or none) and which players a
-// computer plays; when the mission has loaded, each of those gets the latest
-// brain (LOBBY_COMPUTER_BRAIN), which thinks once per game second as in the
+// computer plays; when the mission has loaded, each of those gets the scripted
+// computer player (LOBBY_COMPUTER_BRAIN), which thinks once per game second as in the
 // autoplay harness and orders only through player_command_apply.
 
 LOBBY_CHAT_LISTBOX :: "Chat Listbox"
@@ -53,7 +53,7 @@ LOBBY_CHAT_RECT :: rl.Rectangle{195, 361, 445, 80}
 LOBBY_STATUS_RECT :: rl.Rectangle{180, 455, 500, 30}
 
 // The computer player a lobby Computer slot gets, and its seed.
-LOBBY_COMPUTER_BRAIN :: "brain3"
+LOBBY_COMPUTER_BRAIN :: "script" // config/ai/default.per (docs/AI.md, "Scripted computer players")
 LOBBY_COMPUTER_SEED :: u32(1)
 
 lobby_row_rect :: proc(index: int) -> rl.Rectangle {
@@ -321,7 +321,7 @@ smoke_lobby_all_computer :: proc(viewer: ^Viewer) -> bool {
 	return clicked && lobby_humans(lobby) == 0
 }
 
-// SMOKE_LOBBY_SECONDS is how long the spectator game runs: in the brain3
+// SMOKE_LOBBY_SECONDS is how long the spectator game runs: in the script
 // autoplay of Bone Valley every faction has accepted orders by minute 1.
 SMOKE_LOBBY_SECONDS :: 60
 

@@ -2202,7 +2202,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				// then draws the spectator lobby.
 				if !smoke_lobby_all_computer(&viewer) { rl.CloseWindow(); os.exit(2) }
 			case 12:
-				// The lobby as drawn, then Start: brain3 plays every tribe live for a
+				// The lobby as drawn, then Start: the script plays every tribe live for a
 				// game minute and the spectator's orders are all refused.
 				if !smoke_lobby_start(&viewer) { rl.CloseWindow(); os.exit(2) }
 			}
