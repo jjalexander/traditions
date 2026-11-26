@@ -141,7 +141,8 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
   role the Maya warrior's house (`maya_barrack`) and the Inuit ice fortress
   (`eskimoes_barracks`) join as the barracks too, though the one's data lists
   archers and the other's no trade: they are those tribes' equivalent of the
-  Viking barracks [O: the user] (`TRIBE_ROLE_SWITCHES`). The Inuit build menu's
+  Viking barracks [O: the user] (`TRIBE_ROLE_SWITCHES`). Like it they hold no
+  archers and cannot be defended (no State 128), by the user's choice. The Inuit build menu's
   tower is still the ice fortress with its own logic. The Maya temple and little
   home C, the Inuit temple, and the Native American workhouse, war tent, tower
   and temple keep their own logic;
