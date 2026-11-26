@@ -57,6 +57,19 @@ When a value is settled: put the measured number in its place, change its tag to
 | The farmer walks to an adjacent cell of the one he sows, not onto it | adjacent accepted (path goal) | `task_sow_begin`, economy_hunting.odin | Probe: a farmer's cell while ThrowOut plays |
 | Wording of the idle workplace notice 0x16 | "%s has had no worker for 20 minutes" | `announce_economy_events`, viewer_animals.odin | Read message 0x16's text from the installation's message tables |
 
+## Construction (docs/PRODUCTION.md, Construction; research/production/construction.md)
+
+| Value | Guess | Where | Settle by |
+|---|---|---|---|
+| Build menu order | houses.cif order of the Viking list (the original draws a tree) | `construction_menu`, economy_construction.odin | Read the tree built by the build window (0x444b79) or capture the original's build window |
+| How long a builder takes to put a good down at the site | `TASK_UNLOAD_SECONDS` | `task_builder_update`, economy_construction.odin | Probe: a builder's arrival at a site to the start of BuildHouse |
+| Whether the vicinity rule (own creature within 40) counts people inside houses | they count | `construction_own_creature_near`, economy_construction.odin | Disassemble 0x436abd's creature walk (hidden flag test) |
+| A site's look | the house's body, alpha 60..255 by progress, tint {200,190,170}; no BuildLayers | `draw_map_house_item`, viewer_map.odin | Read the BuildLayers drawing and capture a site in the original |
+| Row label of a builder in a site's window | "(builder)" | `house_person_label`, viewer_house_gui.odin | Capture a site's window (mode 11) in the original |
+| A site's window | its type's window with a progress line; a damaged house's condition line | `house_construction_text`, viewer_house_gui.odin | Capture a site's window (mode 11) and a damaged house's window |
+| Build window key and art | C; the Change Trade list's frame (sprite 173), listbox and close button | viewer_build_gui.odin | Capture the original's build window and read its key binding |
+| Placement verdict text | "<house>: build here" or the refusal's name, under the pointer | `draw_build_gui`, viewer_build_gui.odin | Capture the original's placement cursor over good and bad ground |
+
 ## Jobs and school (docs/JOB_SYSTEM.md)
 
 | Value | Guess | Where | Settle by |
@@ -96,6 +109,17 @@ Probe recipes P0-P16 are in `research/needs/spec_needs.md` section 6 (more in `r
 | Which creature value the needs' two search radii hold (CT+0x166: food, tools; CT+0x168: talk partners, shoes, a woman's items) | 0x166 = WalkRange, 0x168 = JobWalkRange | `Needs_Animation`, needs_world.odin; NEEDS.md | Disassemble the creature-type loader's writes to +0x166 / +0x168, or probe: a talk partner just inside 100 against just inside 150 cells |
 | When in its frame an animation event (talk event 130) fires | at the frame's start, f x 2 ticks into social_speak | `build_needs_animations`, needs_world.odin; NEEDS.md | Probe: the tick of each +20 conversation step against the talk's first tick |
 | Message 5 ("wants to marry") shown as a notice once per chosen partner, though the original re-sends it at each of his decisions | once | `announce_needs_events`, viewer_needs.odin; NEEDS.md | Watch the original's message list while an unmarried man wants to marry: does it repeat or merge? |
+| Unit of Look for spouse's search radius 0x32 (0x4558d3) | 50 cell steps | `spouse_search_range`, needs.odin; needs.yaml `family.spouse_search_range`; NEEDS.md "Families and orders" | Disassemble 0x4558d3's distance test, or probe: order Look for spouse with the only single man 40 against 60 cells away |
+| Task 46's wait(50) with both spouses at home (world ticks or executor ticks) | 50 world ticks = 4.15 s | `birth_wait_seconds`, needs.odin; needs.yaml `family.birth_wait_seconds`; NEEDS.md | Probe: ticks from the husband turning hidden in the home to the baby appearing |
+| A newborn's colours and walk speed before the viewer reads his own walk data | the mother's | `viewer_sync_new_settlers`, viewer_family.odin; `economy_make_births`; NEEDS.md | Probe: the baby creature's colour and speed fields right after a birth |
+
+## Families and barracks interface (docs/AI.md, docs/COMBAT.md "Barracks kit-out")
+
+| Value | Guess | Where | Settle by |
+|---|---|---|---|
+| Barracks section positions in the house window: recruit list, offered rows, kit stock line | recruits (172, 48, 112x72); rows (172, 132, 112x144); stock line y 290 | `BARRACKS_RECRUIT_LIST`, `BARRACKS_OPTION_LIST`, `BARRACKS_STOCK_Y`, viewer_barracks_gui.odin | Disassembly of the barracks window (mode 10, 0x44ff38), or a capture of the original's barracks window |
+| Barracks rows drawn as text labels, not the original's icons | labels | `BARRACKS_OPTION_LABELS`, viewer_barracks_gui.odin | The barracks window's art (mode 10 drawing) |
+| Remap kind of the Sleep!, Eat!, Get a boy and Get a girl coins (115, 108, 107, 109), and of Detach a home (104, taken as green with the home coin) | yellow; Detach green | `RING_COMMAND_ART`, viewer_settler_gui.odin | Button table 0x4b2f30 entries for 11015, 11016, 11004 and the birth buttons, or a capture of a soldier's and a married woman's ring |
 
 ## Interface
 
@@ -105,6 +129,13 @@ Probe recipes P0-P16 are in `research/needs/spec_needs.md` section 6 (more in `r
 | A short press is a click, a drag pans | threshold in viewer.odin | viewer.odin | Watch the original |
 | Settler-window trade list scrolls by whole rows | `TRADE_SCROLL_ROWS` | viewer_settler_gui.odin | Disassembly of the trade list's scroll (as was done for the school list, 0x4493bd) |
 | Storage window positions: items required, goods list, the selected good's rows and the - / + buttons (ids 50004-50007) | list (22, 152, 256x144); rows at y 300 / 316; buttons at x 106/122 and 236/252 | `STORAGE_LIST`, `STORAGE_BUTTONS`, viewer_house_gui.odin; CULTURES_UI_FORMAT.md | Disassembly of the mode 7 drawing (0x44f6f2) and the button table 0x44b7df, or a capture of the original's warehouse window |
-| Storage window goods named by goods.cif name, not drawn as icons | names | viewer_house_gui.odin | The goods icon mapping (icons 35-66, gui_art_inventory.md) |
+| Storage window goods named by goods.cif name, not drawn as icons | names | viewer_house_gui.odin | Where the mode 7 list draws the icons; the mapping itself is GUI sprite 40 + Type (0x435be9, production/house_stock_display.md 3) |
+| Workshop window goods names: goods.cif name instead of the original's goods text picked by count (0x4032f7, 0x40354d) | goods.cif `Name` | `draw_house_stock_rows`, viewer_house_gui.odin | Read 0x4032f7 and the goods text library it indexes |
 | Remap kind of the trading post coins (158-161) | yellow | `RING_COMMAND_ART`, viewer_settler_gui.odin | Button table 0x4b2f30 entries for 11021-11024 |
 | Family banner animation clock `tick[0x4bcfb8]` (0x405ea0) | the landscape animation clock | `house_banner_frame` via `frame_clock`, house_signs.odin; research/rendering/sign_colours.md | Probe: frames per second of a dwelling's banner in c1_03 against a tree's sway |
+| Lobby player rows: positions and columns (gui.cif declares none) | rows 38 px apart from (222, 84), 426 wide; icon 40 px, names x 264 (328 wide, tribe name over chief and tribe kind), colour x 594, team x 620 | `LOBBY_ROW_*`, viewer_lobby.odin; CULTURES_UI_FORMAT.md, Lobby | The MP Lobby drawing code in Cultures.exe, or a capture of the original's lobby |
+| Lobby human's name | the mission's NameChief (the original uses the name typed on MP Player Name) | `lobby_from_mission`, lobby.odin | The MP Player Name screen and the lobby row code |
+| Lobby slot icons: helmet (67) for the human, computer (64) for a computer player | by eye | `LOBBY_SPRITE_*`, viewer_lobby.odin; docs/research/interface/lobby_screen.md | The lobby row drawing code in Cultures.exe |
+| Lobby name of a player the mission gives no NameChief | "Player N" | `lobby_default_name`, lobby.odin | The original's lobby row code |
+| Lobby chat back (sprite 54) drawn from (190,325) as its top-left corner | top-left, not centred by its hotspot | `LOBBY_CHAT_BACK`, viewer_gui.odin | A capture of the original's lobby |
+| Lobby colour dot palette order = engine colour index | declaration order of the ten `Player Color` sets | `LOBBY_COLOUR_PALETTES`, lobby.odin | The lobby's colour button code in Cultures.exe |

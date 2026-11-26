@@ -1,0 +1,201 @@
+package cultures
+
+import "core:fmt"
+import rl "vendor:raylib"
+
+// The build window and the placement preview (construction.md §1, §2, §3.1).
+//
+// - The window lists the house types the player's build window offers
+//   (construction_menu: the Viking list filtered by tribe, ForbidHouse,
+//   unlocks and State 4), by their houses.cif names in the game's language.
+//   The original's build window (0x444b79) draws a tree of 37 entries; its art
+//   and positions were not read, so it reuses the Change Trade list's frame
+//   (sprite 173), listbox and buttons, and opens with the C key [A].
+// - A row picks the house to place (UI mode 4). Over the map the preview
+//   paints the footprint at the pointer's terrain point (the anchor lattice:
+//   every cell shows its lattice point's marker, 0x433a64): the BaseArea and
+//   ExtendedArea cells green when construction_check_place accepts it, red
+//   with the reason otherwise. A left click sends Command_Place_Site for that
+//   anchor; Escape or a right click gives up.
+
+Build_Gui :: struct {
+	open:    bool,
+	origin:  rl.Vector2,
+	first:   int,
+	// Placing (mode 4) and the house type being placed.
+	placing: bool,
+	house:   int,
+	menu:    [dynamic]int,
+}
+
+// build_gui_refresh fills the window's rows from the local player's menu.
+build_gui_refresh :: proc(viewer: ^Viewer) {
+	jobs := &viewer.jobs
+	economy: ^Economy = jobs.economy.active ? &jobs.economy.economy : nil
+	houses: ^House_Set = viewer.map_view.has_house_set ? &viewer.map_view.house_set : nil
+	// A spectator (no local player) has nothing to build.
+	local := viewer_local_player(viewer)
+	if local < 0 || local >= MAX_JOB_PLAYERS { clear(&jobs.build.menu); return }
+	construction_menu(economy, &jobs.session, houses, local, &jobs.build.menu)
+}
+
+// build_gui_toggle opens the window at the pointer, or closes it.
+build_gui_toggle :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
+	build := &viewer.jobs.build
+	if build.open { build.open = false; return }
+	build_gui_refresh(viewer)
+	if len(build.menu) == 0 { job_notice(&viewer.jobs, "Nothing can be built now"); return }
+	build.open = true
+	build.first = 0
+	build.origin = trade_window_place(viewer.jobs.last_pointer, screen_width, screen_height, ingame_gui_scale(screen_height))
+}
+
+// build_house_name is a house type's name in the game's language.
+build_house_name :: proc(viewer: ^Viewer, house: int) -> string {
+	jobs := &viewer.jobs
+	book := &jobs.session.book
+	if house < 0 || house >= len(book.houses) { return "?" }
+	if jobs.has_house_names && book.houses[house].has_name_text {
+		if name, found := language_table_entry(&jobs.house_names, book.houses[house].name_text); found { return name }
+	}
+	if viewer.map_view.has_house_set && house < len(viewer.map_view.house_set.houses) { return viewer.map_view.house_set.houses[house].name }
+	return "?"
+}
+
+// build_gui_pointer lets the mouse use the window; it reports whether the
+// pointer is over it.
+build_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, screen_height: i32) -> bool {
+	jobs := &viewer.jobs
+	build := &jobs.build
+	if !build.open { return false }
+	scale := ingame_gui_scale(screen_height)
+	origin := build.origin
+	position := pointer.position
+	if !panel_hit(origin, scale, 0, 0, TRADE_WINDOW_WIDTH, TRADE_WINDOW_HEIGHT, position) { return false }
+	count := len(build.menu)
+	if pointer.wheel != 0 {
+		build.first = trade_list_clamp_first(build.first - int(pointer.wheel) * TRADE_SCROLL_ROWS, count)
+		return true
+	}
+	if !pointer.left_pressed { return true }
+	c := TRADE_CLOSE_BUTTON
+	if panel_hit(origin, scale, c[0], c[1], c[2], c[3], position) { build.open = false; return true }
+	if count > TRADE_VISIBLE_ROWS {
+		up, down := TRADE_ARROW_UP, TRADE_ARROW_DOWN
+		if panel_hit(origin, scale, up[0] - 8, up[1] - 8, 16, 16, position) { build.first = trade_list_clamp_first(build.first - TRADE_SCROLL_ROWS, count); return true }
+		if panel_hit(origin, scale, down[0] - 8, down[1] - 8, 16, 16, position) { build.first = trade_list_clamp_first(build.first + TRADE_SCROLL_ROWS, count); return true }
+	}
+	if row, ok := trade_list_row_at(origin, scale, build.first, count, position); ok {
+		build.house = build.menu[row]
+		build.placing = true
+		build.open = false
+		jobs.picking = .None
+		job_notice(jobs, "Place %s", build_house_name(viewer, build.house))
+	}
+	return true
+}
+
+// build_cell_at is the anchor the pointer names: its cell's terrain point.
+build_cell_at :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_height: i32) -> (x, y: int) {
+	view_width, view_height := game_view_size(viewer)
+	layer := game_pointer_to_layer(pointer, int(window_width), int(window_height), view_width, view_height)
+	cx, cy := map_view_cell_at_layer(&viewer.map_view, layer, &viewer.camera)
+	hx, hy, _, _ := ground_cell_point(cx, cy)
+	return ground_point_cell(hx, hy)
+}
+
+// build_check is the preview's verdict for the local player.
+build_check :: proc(viewer: ^Viewer, house, x, y: int) -> Command_Refusal {
+	world := viewer_player_world(viewer)
+	return player_command_check(&world, viewer_local_player(viewer), Command_Place_Site{house = house, x = x, y = y})
+}
+
+// build_place_click is the left click while placing: the site goes down where
+// the preview shows it, or the reason is told and placing goes on.
+build_place_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_height: i32) {
+	jobs := &viewer.jobs
+	house := jobs.build.house
+	x, y := build_cell_at(viewer, pointer, window_width, window_height)
+	ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Place_Site{house = house, x = x, y = y})
+	if ok {
+		jobs.build.placing = false
+		job_notice(jobs, "Building site: %s", build_house_name(viewer, house))
+	} else {
+		job_notice(jobs, "Cannot build here: %v", reason)
+	}
+}
+
+BUILD_OK_FILL :: rl.Color{60, 200, 80, 110}
+BUILD_OK_EDGE :: rl.Color{120, 255, 140, 220}
+BUILD_BAD_FILL :: rl.Color{220, 50, 40, 110}
+BUILD_BAD_EDGE :: rl.Color{255, 110, 90, 220}
+
+// draw_build_preview paints the placing house's footprint at the pointer's
+// anchor in the mission layer.
+draw_build_preview :: proc(viewer: ^Viewer) {
+	jobs := &viewer.jobs
+	house := jobs.build.house
+	view := &viewer.map_view
+	if !jobs.build.placing || house < 0 || !view.has_house_set || house >= len(view.house_set.houses) || !jobs.economy.active { return }
+	element, found := construction_footprint(&jobs.economy.economy, &view.house_set, house)
+	if !found { return }
+	x, y := build_cell_at(viewer, jobs.last_pointer, rl.GetScreenWidth(), rl.GetScreenHeight())
+	ok := build_check(viewer, house, x, y) == .None
+	fill, edge := ok ? BUILD_OK_FILL : BUILD_BAD_FILL, ok ? BUILD_OK_EDGE : BUILD_BAD_EDGE
+	entry := &view.landscape.elements[element]
+	for area in ([2]Area_Range{entry.extended_area, entry.base_area}) {
+		for run in landscape_area(&view.landscape, area) {
+			for offset_x in run.x ..< run.x + run.count {
+				cx, cy := footprint_cell(x, y, offset_x, run.row)
+				draw_ground_tile(view, &viewer.camera, cx, cy, fill, edge)
+			}
+		}
+	}
+}
+
+// draw_build_gui draws the window and, while placing, the verdict under the
+// pointer, in window space.
+draw_build_gui :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
+	jobs := &viewer.jobs
+	build := &jobs.build
+	gui := &jobs.gui
+	assets := &viewer.assets
+	scale := ingame_gui_scale(screen_height)
+	pointer := jobs.last_pointer
+	if build.open {
+		origin := build.origin
+		draw_ingame_sprite(gui, assets, TRADE_WINDOW_SPRITE, origin, 0, 0, scale)
+		c := TRADE_CLOSE_BUTTON
+		draw_ingame_button(gui, assets, 122, origin, c[0], c[1], c[2], c[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, c[0], c[1], c[2], c[3], pointer)))
+		count := len(build.menu)
+		build.first = trade_list_clamp_first(build.first, count)
+		width := trade_list_row_width(count)
+		hovered, on_row := trade_list_row_at(origin, scale, build.first, count, pointer)
+		for row in build.first ..< min(count, build.first + TRADE_VISIBLE_ROWS) {
+			y := TRADE_LIST_Y + (row - build.first) * INGAME_ROW
+			_ = draw_ingame_text(gui, .Small, .White, origin, TRADE_LIST_X + 3, y + 1, build_house_name(viewer, build.menu[row]), scale)
+			if on_row && row == hovered { draw_ingame_outline(origin, TRADE_LIST_X, y, width, INGAME_ROW, scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX]) }
+		}
+		if count > TRADE_VISIBLE_ROWS {
+			for arrow, i in ([2][2]int{TRADE_ARROW_UP, TRADE_ARROW_DOWN}) {
+				sprite := i == 0 ? 170 : 171
+				state := button_state(jobs, panel_hit(origin, scale, arrow[0] - 8, arrow[1] - 8, 16, 16, pointer))
+				draw_ingame_sprite(gui, assets, sprite, origin, arrow[0], arrow[1], scale, "", true)
+				draw_ingame_sprite(gui, assets, sprite, origin, arrow[0], arrow[1], scale, ingame_button_remap(.Yellow, state))
+			}
+		}
+	}
+	if build.placing {
+		x, y := build_cell_at(viewer, pointer, screen_width, screen_height)
+		reason := build_check(viewer, build.house, x, y)
+		name := build_house_name(viewer, build.house)
+		text := reason == .None ? fmt.tprintf("%s: build here", name) : fmt.tprintf("%s: %v", name, reason)
+		width := ingame_text_width(gui, .Medium, text)
+		s := f32(scale)
+		origin := rl.Vector2{pointer.x - f32(3 + width / 2) * s, pointer.y + 25 * s}
+		origin.x = clamp(origin.x, 0, max(f32(screen_width) - f32(width + 6) * s, 0))
+		origin.y = clamp(origin.y, -18 * s, max(f32(screen_height) - 34 * s, -18 * s))
+		draw_ingame_rect(origin, 0, 18, width + 6, 16, scale, rl.Color{0, 0, 0, 160})
+		_ = draw_ingame_text(gui, .Medium, reason == .None ? .White : .Gold, origin, 3, 20, text, scale)
+	}
+}

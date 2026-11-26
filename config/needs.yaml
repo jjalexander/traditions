@@ -188,3 +188,19 @@ housekeeping:
   # [A] Pause before she tries again while the needs are off; with them on, a failed task 36 runs
   # the failed-errand handler (step out, talk or Waiting, 0x45a52e). s.
   retry_seconds: 2.000
+
+family:
+  # [A] Look for spouse (task 26) takes the nearest eligible single within this radius
+  # (0x4558d3 passes 0x32; the unit is not read). Cell steps. Settle by TO_MEASURE "Needs".
+  spouse_search_range: 50
+  # The target freezes with task 50 Wait_for_time(50) (0x459a86) while the searcher walks to him,
+  # read as 50 world ticks. s.
+  spouse_freeze_seconds: 4.150
+  # [A] Have_Sex_At_Home (task 46): once the spouse is inside, both wait 50 (0x452dbb(0x32)),
+  # read as 50 world ticks like task 35's wait(10). s.
+  birth_wait_seconds: 4.150
+  # Eat! that finds no food from the picked cell waits 10 ticks, then fails (task 31, Q4) [V]. s.
+  eat_order_fail_seconds: 0.830
+  # The barracks offers "Support with beer" (option 9) without the beer bit or below this many
+  # units (0x4159c3, Q10) [V].
+  beer_offer_below: 100

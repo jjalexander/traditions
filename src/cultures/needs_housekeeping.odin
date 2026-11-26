@@ -99,8 +99,11 @@ housework_choose :: proc(world: ^Needs_World, session: ^Job_Session, settler: in
 // good promised (housework_find_source) and she walks to
 // economy.doors[work.source]. False: task 36 failed (nothing missing, a full
 // pantry, no source in reach).
-housework_begin :: proc(economy: ^Economy, session: ^Job_Session, settler: int, roll: u32, from_x, from_y: int, at_home: bool) -> (work: Housework, ok: bool) {
+// With force_food (a birth order with too few pantry units, 0x457bd5) she
+// brings food whatever the roll.
+housework_begin :: proc(economy: ^Economy, session: ^Job_Session, settler: int, roll: u32, from_x, from_y: int, at_home: bool, force_food := false) -> (work: Housework, ok: bool) {
 	kind, good := housework_choose(&economy.needs, session, settler, roll)
+	if force_food && housework_keeper(session, settler) { kind, good = .Bring_Food, GOOD_FOOD }
 	if kind == .None { return {}, false }
 	work = Housework{kind = kind, phase = .Home_First, good = good, source = -1, home = session.settlers[settler].home}
 	if kind == .Bring_Food && !at_home { return work, true }

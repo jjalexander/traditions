@@ -144,9 +144,12 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
   config's per-type store totals) compare a variant's Viking source
   (`house_logic_name`).
 
-Limits: the engine does not yet build houses in play, and the F8 chart is
-player 0's, who is always tribe 0, so today no variant is placed or shown; the
-mapping is data for when construction and other-tribe seats exist. For the Inuit
+The build menu (`construction_menu`) and the computer players' view
+(`player_view_build`) list a tribe's houses by the Viking house each stands for,
+so the menu keeps the Viking order and the brains' Viking-named plans apply to
+every tribe; the house built is the tribe's own. In 20-minute brain3 autoplays of
+c1_11, c1_03 and f_009 the Maya, Native American and Inuit players build from
+the tree (for example the Native Americans a joiner and a farm). For the Inuit
 and Native Americans the weapon workshops and barracks are reachable but feed
 soldier jobs (79-87) their `AllowedJobs` exclude; kept so the tree matches the
 Vikings', a known gap.
@@ -196,12 +199,44 @@ certificate puts the manual's master hat on him. Head and hair stay as rolled
 | `Tribe <player> <id>` / `TRIBE` | The player's tribe. No script assigns player 0 a tribe; unassigned players use tribe 0, the Vikings [A]. |
 | `ForbidJob`, `ForbidHouse`, `AllowHouse` `<player> ...` | Narrow or widen the player's trades and houses. House names are matched without case. |
 | `SetCreatureWork <cx> <cy> <hx> <hy>` | Sends the settler on one cell to the house on another. When two people share the cell, the one whose job the house employs is meant; in every installed case exactly one does. Otherwise the cell is ambiguous and left unassigned. |
-| `SetCreatureName <x> <y> <id>` | Names the settler by a row of the mission's text file (`sn <id>` sets a row, each `s` takes the next). |
+| `SetCreatureName <x> <y> <id>` | Names the settler by a row of the mission's text file (`sn <id>` sets a row, each `s` takes the next). It replaces the name drawn at creation (below). |
+
+### Settler names
+
+Evidence: [research/interface/settler_names.md](research/interface/settler_names.md). Code:
+`src/cultures/human_names.odin`.
+
+- Every human has a name from the moment his record exists, scripted settlers
+  and births alike (`job_session_name_new_human`, called from `begin_job_session`
+  and `job_session_add_baby`). One number is drawn right after the six
+  characteristic points and picks `list[n % count]` from the lists of the
+  owner's tribe (the mission's `Tribe` lines, read before any settler is placed)
+  and sex (MasterType male or female bit) in `humannames.cif` (read from
+  `data_v` at the first mission; ten `[NameGroup]` sections of `Mode <tribe>
+  <sex>` and `Name "..."` lines, repeats counted, no duplicate check). The name is
+  stored in the settler, cut to 35 bytes.
+- Placeholders: `#<NO NAME>` for an owner outside players 0..5, a missing
+  list or no name file; `(?)` for a human type with neither sex bit. Neither
+  draws a number when there is nothing to pick.
+- **The draw uses the settler's own roll, not the sim's stream** [I]. The
+  characteristic roll of this engine is a hash of the settler's source number
+  (`needs_roll_characteristics`), not a draw from the shared RNG, so the name
+  draw continues that same stream and nothing else's random numbers shift. The
+  frozen autoplay hashes in [AI.md](AI.md) are unchanged. The original names are
+  therefore not reproduced one for one (its RNG state at creation is unknown).
+- `SetCreatureName` replaces the drawn name (`job_settler_name`: the mission text
+  first, cut to 35 bytes, then the drawn one); growing up keeps it. Every place
+  that shows a name already goes through `job_settler_name` (settler window,
+  house window lists and signs, notices).
+- Not done: the Rename button's edit box and saving names.
 
 Player 0 is the human player [A: every `ForbidJob` and `ForbidHouse` in the
-installed scripts names player 0]; only player 0's settlers take orders, the
-job keys and right-click walk orders alike. A selected creature that is not a
-settler of the session can still be walked.
+installed scripts names player 0]; the windows give player 0's orders only to
+player 0's settlers, the job keys and right-click walk orders alike. Every
+order goes through the player command layer (`player_commands.odin`,
+[AI.md](AI.md)), which takes the ordering player as a parameter, so computer
+players order their own settlers by the same checks. A selected creature that
+is not a settler of the session can still be walked.
 
 ## Controls in the game session
 

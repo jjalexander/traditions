@@ -339,6 +339,24 @@ Cultures.exe Build 227.
     and the barracks' recruits (0x44ff38). The engine leaves these out, because
     nothing it models fills them yet; the same holds for the people box's
     residents and constructors, whom the session does not keep.
+  - Burn (144) sends the demolish order (`Command_Demolish`). A building site
+    (kind 11, not read) opens its type's panel with a progress line instead of
+    its own window [A]. Its builders are labelled "(builder)" [A], because
+    text 390 (Constructor) is not wired.
+- **Build window** (0x444b79, UI mode 4 for placing). In the original it is a
+  tree of 37 entries whose art, positions and order were not read. The engine
+  uses this stand-in (`viewer_build_gui.odin`) [A]:
+  - The C key opens the Change Trade frame (sprite 173, 232x270, placed at the
+    mouse like Change Trade) with its listbox (18,30,196,218), 12-pixel rows,
+    arrows 170/171 and close box 122 at (w − 29, 6).
+  - The rows are the player's build menu by `ongame_houses` name.
+  - A row click closes the window and starts placing. Each frame, the
+    pointer's cell is snapped to its terrain point. The house's ExtendedArea
+    and BaseArea cells are painted as ground tiles, green (60,200,80) when
+    the placement check passes and red (220,50,40) when it fails. The verdict
+    sits under the pointer in the picking hint's style.
+  - A left click sends `Command_Place_Site`. A refusal keeps placing and
+    shows the reason as a notice. Escape or a right-press gives up.
 
 Compared with the user's 1920x1080 captures, the engine's windows are
 pixel-exact wherever the content is the same. The originals ran in 16-bit
@@ -347,6 +365,52 @@ house window this covers the frame's opaque wood, the close box, the Jump to
 house button and the start of the name ("Main" in a storage's name). The school
 was checked against an 800x600 screenshot that is not palette-exact; there its
 name and course list line up to the pixel, but the colours differ slightly.
+
+## Lobby (player selection)
+
+A double-click (or Enter) on a row of the beginner list (`Select Easy Map Screen`) or the free-game
+list (`Select Map Screen`) opens the player selection screen instead of starting the mission. The
+tutorials still start at once. The screen is the original's declared `MP Lobby` (evidence:
+`docs/research/interface/lobby_screen.md`), added to the focused menu set and the menu flow
+(`menu_flow.odin`): its plaque reads "Lobby" (text 60), the parchment box shows the row's map
+picture and name, the Viking with the shield stands on the left, the crossed swords (`Start Game`,
+action id 146) start the mission, and the signpost (id 106) or Escape returns to the list. Enter on
+the lobby is Start. `Chat Back` (sprite 54) has an empty rect and is drawn from its point as the
+top-left corner, which frames the chat input and list [I].
+
+gui.cif declares no player rows, so the engine draws them (`viewer_lobby.odin`) at its own
+positions [A] (docs/TO_MEASURE.md, Interface): one row per player slot the mission defines (players
+0-5 with people or houses in the script; Bone Valley has five), 38 pixels apart from (222, 84),
+each with
+
+- the type icon (`gui_rahmen_packed.bmd` sprite 67, a Viking helmet, for the Human; sprite 64, a
+  computer, for a Computer), which a left click cycles;
+- the names, read-only, in two lines: the player's tribe name (StartUp `NameTribe <p> <text>`,
+  "The Sorensens"; the Human's in the orange ramp) and, small below it, the chief (`NameChief`,
+  "Ejorn Sorens") and the tribe kind from `Tribe` ("Vikings"; no tribe icon was found). The text
+  ids resolve through the map's text file (`data_m\f_010txt.cif`), where `sn <id>` sets an id and
+  each following `s` takes the next one [D]. The original names a lobby computer player by his
+  NameChief [V 0x46acc8] and the human by the name typed on `MP Player Name`, which this build has
+  not; the engine shows the NameChief for both. A player without NameTribe shows his tribe kind,
+  one without NameChief "Player N" [A];
+- the colour dot (sprite 72 through the `Player Color <name>` palette of the mission's colour);
+- the team, "-": the engine has no teams.
+
+At most one slot is Human: a Computer clicked becomes the Human and the previous Human a Computer;
+the Human clicked becomes a Computer, so every slot can be Computer (a spectator game). The default
+is slot 0 Human, the rest Computer. The plug icons (65/66, open and closed slot) are not used: the
+missions' slots are fixed.
+
+The chat list shows a placeholder line: the chat belongs to the network game, which this build has
+not. The status line (the screen's `Error Text` field) says whom the human plays, or that the game
+is a spectator game.
+
+Start gives the mission its setup (`lobby_setup`): the local player is the Human's slot (the
+windows, orders and notices follow it), or none with no Human. Each Computer slot gets the latest
+computer player (brain3, `LOBBY_COMPUTER_BRAIN`) when the mission has loaded; it thinks once per
+game second, as in the autoplay harness, and orders through `player_command_apply` (docs/AI.md).
+With no local player the camera is free, the windows open with the foreign player's view, and every
+order the mouse or a window gives is refused; the build window has nothing to build.
 
 ## Remaining unknowns
 
@@ -360,6 +424,7 @@ name and course list line up to the pixel, but the colours differ slightly.
 - Text-manager indices, localized string loading, and font glyph/color mapping
   for the front-end menus (the in-game styles are described above).
 - Exact screen appearance and interaction compared with the original renderer.
+- The original lobby's player rows: positions, which icon marks which slot state, the name field.
 
 These declarations provide a validated import foundation, not a claim that the
 current Odin viewer already reproduces every original UI state.

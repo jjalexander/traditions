@@ -44,6 +44,8 @@ This folder holds the research into the original Cultures (2000): how its mechan
 | production/wells_growth_planting.md | Ground water and nutrition (the `oibm` layer, recomputed from terrain patterns and dug water holes), well placement and production, growth sweep and reproduction rules, sowing, the PlantTree handler (trigger not found), scout tree burning, the 30 s idle counter, with corrections to spec_production.md |
 | production/trades_data_check.md | Engine-side checks of the animal trades and wells research: the recomputed ground layer against f_010's stored `oibm` (25600/25600), and the installation facts the implementation relies on (trade jobs and houses, animal data, event frames, grain seedlings, test missions) |
 | production/merchants_and_stores.md | Merchants' trip loop, mixed-cart loading and foreign trade; warehouse required/minimum/demand, window controls, who honours them, and every per-good capacity read point |
+| production/construction.md | Construction as player commands: build menu and house unlocks, placement rules (lattice, Base/ExtendedArea flags, slope, well water, fog, 40-cell vicinity) and who checks them, site material counters, BuildTime steps and the 1 s step clock, the builder work loop and auto-assignment, completion, demolition refund, road/fence/water orders and their caps, repair, with corrections |
+| production/house_stock_display.md | How a workshop shows its stock: the `StockGFX` piles drawn on the house (frame by units, stores excepted) and the house window's goods rows (icon, name, units/capacity, in/out mark) |
 
 ## timing/
 
@@ -66,6 +68,8 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 | interface/settler_window_ring.md | The right-click action ring |
 | interface/settler_window_status.md | Settler window (mode 1): what each element shows and when |
 | interface/settler_window_text.md | FNT text rendering in the in-game GUI: verified recipe |
+| interface/lobby_screen.md | The `MP Lobby` screen in gui.cif: its controls (no player rows), the Chat Back anchor, the lobby icons and colour dots in gui_rahmen_packed.bmd, the `Player Color` palette order |
+| interface/settler_names.md | Settler names: person+0x2c8 (35 chars), random pick per tribe and sex from HumanNames.ini at person creation (births included, sim RNG, no duplicate check), fallbacks, Tribe pre-pass, SetCreatureName and the Rename button |
 
 ## rendering/
 
@@ -92,3 +96,10 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 | survey/manual-rules.md | Game rules from the manual, in the report's own words with section and page references |
 | survey/reader-patterns.md | How the repo reads CIF files, writes tests and runs `--check` |
 | survey/viewer-integration.md | Mission load path, input, selection and smoke test in the viewer, with suggested hooks for a job system |
+
+## ai/
+
+| File | Summary |
+|---|---|
+| ai/computer_player.md | The original computer player: per-player schedule, script conditions and tasks, staffing, builders, homes, births, rebuild-only construction, soldier allocation and fight loop, decision rules usable without cheating, every cheat (stock and soldier top-ups, free certificates, spawning, no fog), corrections to earlier notes |
+| ai/bone_valley_start.md | Bone Valley's five factions at the start: script lines that treat players differently (diplomacy, AI_UnitLimit, AddHouseStock), certificates at load, inventory per faction (houses, people, trades), and why the tribes die without orders (soldiers have no food source) |

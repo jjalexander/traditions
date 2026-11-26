@@ -418,6 +418,12 @@ needs_shipped_config_equals_the_defaults :: proc(t: ^testing.T) {
 	loaded.housework_take_seconds = defaults.housework_take_seconds
 	loaded.housework_put_seconds = defaults.housework_put_seconds
 	loaded.housework_install_seconds = defaults.housework_install_seconds
+	testing.expect(t, math.abs(loaded.spouse_freeze_seconds - defaults.spouse_freeze_seconds) < 1e-6)
+	testing.expect(t, math.abs(loaded.birth_wait_seconds - defaults.birth_wait_seconds) < 1e-6)
+	testing.expect(t, math.abs(loaded.eat_order_fail_seconds - defaults.eat_order_fail_seconds) < 1e-6)
+	loaded.spouse_freeze_seconds = defaults.spouse_freeze_seconds
+	loaded.birth_wait_seconds = defaults.birth_wait_seconds
+	loaded.eat_order_fail_seconds = defaults.eat_order_fail_seconds
 	testing.expect_value(t, loaded, defaults)
 }
 

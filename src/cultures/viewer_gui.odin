@@ -130,6 +130,11 @@ Gui_View :: struct {
 	last_click_time: f64,
 	// Diagnostic: when the last start request was made, to report load time.
 	pending_start_timer: f64,
+	// The open lobby (Viewer.lobby) drawn over the MP Lobby screen, and the row
+	// filter of the list that opened it, so its map picture and name show the
+	// row that was double-clicked.
+	lobby:        ^Lobby,
+	lobby_filter: Gui_Row_Filter,
 	graphics: [dynamic]Gui_Graphic,
 	error: Render_Error,
 	unresolved: int,
@@ -275,12 +280,14 @@ scenario_row_from_definition :: proc(definition: ^Definition) -> (name, descript
 // list order is the original entry order, which keeps the viewer stable.
 // The focused menu mode presents exactly these declared screens. The names come
 // from the GUI declaration (`NAME "..."`), not from a compiled screen order.
-GUI_FOCUSED_SCREEN_NAMES :: [5]string{
+GUI_FOCUSED_SCREEN_NAMES :: [6]string{
 	"Main Screen",
 	"Singleplayer Screen",
 	"Single Tutorial Screen",
 	"Select Easy Map Screen",
 	"Select Map Screen",
+	// The player selection screen (lobby.odin) the two map lists open.
+	"MP Lobby",
 }
 
 // gui_focused_screen_indices resolves the focused menu set from the declared
@@ -1258,7 +1265,13 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 					// reference board sits at 167, not the 2 px-centre 169.5); smaller
 					// custom fields centre their artwork in the rect.
 					graphic := &view.graphics[index]
-					if graphic.width >= 400 && graphic.height >= 300 {
+					if entry_name_equal(field.args[0], LOBBY_CHAT_BACK) && w == 0 && h == 0 {
+						// The lobby's chat frame declares an empty rect at (190,325): its
+						// 464x124 sprite drawn from that corner frames the chat input and
+						// list below it (195..645, 323..441), while centred on it, as its
+						// hotspot says, it would cut across the Viking [I].
+						rl.DrawTextureEx(graphic.texture, rl.Vector2{rectangle.x, rectangle.y}, 0, scale, rl.WHITE)
+					} else if graphic.width >= 400 && graphic.height >= 300 {
 						draw_gui_graphic(graphic, rectangle.x, rectangle.y, scale)
 					} else {
 						draw_gui_graphic_fitted(graphic, rectangle, scale)
@@ -1279,6 +1292,9 @@ draw_gui_control :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^Defini
 			}
 		}
 	} else if field.key == "GUI_LISTBOX" {
+		// The lobby's chat list is filled by the network chat, which this build has
+		// not; the lobby draws its placeholder there (draw_lobby_rows).
+		if len(field.args) > 0 && entry_name_equal(field.args[0], LOBBY_CHAT_LISTBOX) { return }
 		draw_gui_listbox_rows(view, assets, field, rectangle, scale, filter)
 	} else if field.key == "GUI_BITMAPBUTTON" || field.key == "GUI_BITMAPBUTTON_O" {
 		if len(field.args) >= 11 {
@@ -1482,6 +1498,8 @@ gui_menu_input :: proc(view: ^Gui_View, press, release, escape: bool) -> (Menu_S
 	switch action {
 	case .Quit:
 		return .Quit, screen
+	case .Start_Game:
+		return .Start_Game, screen
 	case .Ignored:
 		view.menu_notice = fmt.aprintf("%s is not part of this build", control_name)
 		view.menu_notice_until = rl.GetTime() + 2.5
@@ -1592,6 +1610,8 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 		}
 	}
 	filter := gui_screen_row_filter(name)
+	lobby_screen := menu_screen_is(name, MENU_LOBBY_SCREEN)
+	if lobby_screen { filter = view.lobby_filter }
 	view.filter = filter
 	view.screen_width = width
 	view.screen_height = height
@@ -1606,6 +1626,7 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 		if is_gui_control(field.key) { draw_gui_control(view, assets, &field, rl.Vector2{}, 1, -1, "", filter) }
 	}
 	view.campaign_button_count = palette_ordinal
+	if lobby_screen && view.lobby != nil && view.lobby.active { draw_lobby_rows(view, assets, view.lobby) }
 	// raylib batches its geometry; without this flush the composed screen would still be
 	// queued when the layer is unbound and its blit would draw an empty texture.
 	rlgl.DrawRenderBatchActive()

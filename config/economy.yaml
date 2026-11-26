@@ -83,3 +83,40 @@ shepherd:
 farming:
   # The sowing search's radius JobWalkRange / sow_search_divisor.
   sow_search_divisor: 1
+
+construction:
+  # Building sites, builders, refunds and repair (docs/PRODUCTION.md, Construction;
+  # docs/research/production/construction.md). Goods are numbered as in goods.cif: 0 stone,
+  # 1 wood, 3 clay, 4 pelt, 6 grain.
+  # The ConstructionSet goods, used strictly in this order; a house's set is its ConstructionSet.
+  sets:
+    set_0: [1, 1, 1, 4]
+    set_1: [1, 1, 1, 6, 3]
+    set_2: [1, 1, 1, 0, 0, 6]
+    set_3: [1, 1, 1, 0, 0, 0, 0]
+    set_4: [1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+    set_5: [0, 0, 0, 0]
+  # A site with step budget takes one step every step_ticks; each good used adds BuildTime / n.
+  step_ticks: 12
+  # Full condition is condition_per_good x the set's goods (as combat's).
+  condition_per_good: 100
+  # One BuildHouse at the site (21 frames x 10 replays).
+  build_house_ticks: 210
+  # Condition a repair adds per BuildHouse cycle, with no goods.
+  repair_hp: 20
+  # Builders one site holds.
+  builder_places: 12
+  # Placing needs one of the player's own creatures within this many cells.
+  vicinity_cells: 40
+  # Site orders per player; a site past the cap is still placed, but idle builders do not find it.
+  max_sites: 50
+  # Refunds are dropped as piles of up to refund_pile_max goods on free cells within refund_reach.
+  refund_reach: 10
+  refund_pile_max: 5
+  # Completion adds the condition step this many more times.
+  completion_extra_steps: 2
+  # BuildGroundDeltaHeight for a house type without the line.
+  ground_delta_default: 20
+  # DEVIATION from the original (1 = on): a good the site no longer needs is dropped as a pile at
+  # the builder instead of vanishing.
+  surplus_to_ground: 1

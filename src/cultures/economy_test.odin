@@ -44,6 +44,11 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"carrier_master\""}, {kind = 2, text = "MasterJob 17"}, {kind = 2, text = "JobLevel 6"}, {kind = 2, text = "MasterType 2 4 64"},
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"merchant_trainee\""}, {kind = 2, text = "MasterJob 72"}, {kind = 2, text = "JobLevel 7"}, {kind = 2, text = "MasterType 2 4"},
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"woman_01\""}, {kind = 2, text = "MasterJob 1"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 8"},
+		// The family and barracks tests (family_test.odin): babies, spearmen.
+		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"baby_male\""}, {kind = 2, text = "MasterJob 4"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4 32"},
+		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"baby_female\""}, {kind = 2, text = "MasterJob 5"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 8 32"},
+		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"spearman_1\""}, {kind = 2, text = "MasterJob 85"}, {kind = 2, text = "JobLevel 9"}, {kind = 2, text = "MasterType 2 4 128"}, {kind = 2, text = "WalkOn 256"},
+		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"spearman_2\""}, {kind = 2, text = "MasterJob 86"}, {kind = 2, text = "JobLevel 9"}, {kind = 2, text = "MasterType 2 4 128"}, {kind = 2, text = "WalkOn 256"},
 	}
 	houses := []Cif_Line{
 		{kind = 1, text = "House"}, {kind = 2, text = "Name \"residence_tent\""}, {kind = 2, text = "Stock 0 2 5 0 0 0"},
@@ -54,6 +59,12 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 		{kind = 1, text = "House"}, {kind = 2, text = "Name \"stock_tent\""}, {kind = 2, text = "State 2 4 8"}, {kind = 2, text = "Level 1"}, {kind = 2, text = "Inhabitant 60"}, {kind = 2, text = "Inhabitant 17"}, {kind = 2, text = "NumberOfWorkers 3"},
 		{kind = 1, text = "House"}, {kind = 2, text = "Name \"headquarter_house\""}, {kind = 2, text = "State 2 4 8 128"}, {kind = 2, text = "Level 2"}, {kind = 2, text = "Inhabitant 60"}, {kind = 2, text = "Inhabitant 17"}, {kind = 2, text = "NumberOfWorkers 5"},
 		{kind = 1, text = "House"}, {kind = 2, text = "Name \"barracks_house\""}, {kind = 2, text = "State 2 4 64"}, {kind = 2, text = "Inhabitant 60"}, {kind = 2, text = "Stock 0 20 100 0 0 0"},
+		// Dwellings of Level 0 and 3 (1 and 5 families) with a pantry, and a
+		// barracks holding the spearman's kit, gold and beer (family_test.odin).
+		{kind = 1, text = "House"}, {kind = 2, text = "Name \"hut_house\""}, {kind = 2, text = "State 1"}, {kind = 2, text = "Level 0"}, {kind = 2, text = "Stock 0 2 10 0 0 0"},
+		{kind = 1, text = "House"}, {kind = 2, text = "Name \"home_house\""}, {kind = 2, text = "State 1"}, {kind = 2, text = "Level 3"}, {kind = 2, text = "Stock 0 2 10 0 0 0"},
+		{kind = 1, text = "House"}, {kind = 2, text = "Name \"kit_barracks\""}, {kind = 2, text = "State 2 64"},
+		{kind = 2, text = "Stock 0 20 10 0 0 0"}, {kind = 2, text = "Stock 0 14 10 0 0 0"}, {kind = 2, text = "Stock 0 11 10 0 0 0"}, {kind = 2, text = "Stock 0 26 10 0 0 0"},
 	}
 	levels := []Cif_Line{
 		{kind = 1, text = "JobDescription"}, {kind = 2, text = "Job 0"}, {kind = 2, text = "Motivate 0 0"}, {kind = 2, text = "Energy 20"}, {kind = 2, text = "Condition 20"}, {kind = 2, text = "JobEducationValue 20"},

@@ -14,15 +14,16 @@ package cultures
 //   Bakeries and breweries take it through their raw-material rows.
 // - **Stores**: every good's demand falls by one (economy_storage.odin).
 //
-// The engine has no building placement or construction, so the well's
-// placement test (the same ring test, 0x436880) and the build preview are not
-// modelled, and every house is built.
+// The well's placement test (the same ring test, 0x436880) is part of
+// construction_check_place (economy_construction.odin).
 
 HOUSE_STATE_FOUNTAIN :: 16
 
 Economy_Event_Kind :: enum u8 {
 	// Notification 0x16: a workplace has had no worker for 40 gates.
 	Idle_Workplace,
+	// Message 0x15: a building site is finished (construction).
+	House_Finished,
 }
 
 Economy_Event :: struct {
@@ -55,7 +56,8 @@ economy_house_gate :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 	config := &economy.config.trades
 	if len(economy.idle_gates) < len(session.workplaces) { resize(&economy.idle_gates, len(session.workplaces)) }
 	for &place, i in session.workplaces {
-		if place.destroyed || i >= len(economy.stocks) { continue }
+		// A building site has no house functions until finished (no gates).
+		if place.destroyed || place.building || i >= len(economy.stocks) { continue }
 		// The idle counter: only workplaces with nobody at work count.
 		if place.workers > 0 || house_idle_exempt(houses, place.house) {
 			economy.idle_gates[i] = 0

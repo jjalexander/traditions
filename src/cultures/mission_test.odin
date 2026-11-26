@@ -88,6 +88,8 @@ house_definitions_map_types_to_their_landscape_artwork :: proc(t: ^testing.T) {
 		{kind = 2, text = "State 2 4 8 128"},
 		{kind = 2, text = "TempLandscape \"stock_house\""},
 		{kind = 2, text = "BuildTime 30"},
+		{kind = 2, text = "Stock 1 4 20 1 0 0"},
+		{kind = 2, text = "StockGFX 4 \"Hunter_Tent pelt\""},
 		{kind = 1, text = "House"},
 		{kind = 2, text = "Name \"headquarter_ship_house\""},
 		{kind = 2, text = "TempLandscape \"headquarter_ship_house\""},
@@ -110,12 +112,32 @@ house_definitions_map_types_to_their_landscape_artwork :: proc(t: ^testing.T) {
 	stock, _ := find_house(&set, "stock_house")
 	testing.expect_value(t, set.houses[stock].state, 2 | 4 | 8 | 128)
 	testing.expect_value(t, set.houses[index].state, 0)
-	// BuildTime is a gameplay field the engine does not model; Overlay rows are
-	// read (the fire of damaged houses, combat).
-	testing.expect_value(t, set.unmodelled_fields, 1)
+	// StockGFX names the pile drawn for a good's Stock row.
+	testing.expect_value(t, set.houses[stock].stock_gfx_count, 1)
+	gfx := set.houses[stock].stock_gfx[0]
+	testing.expect(t, gfx.good == 4 && gfx.element == "Hunter_Tent pelt" && gfx.landscape == -1)
+	testing.expect_value(t, set.houses[index].stock_gfx_count, 0)
+	// BuildTime is read now (construction); Overlay rows too (the fire of
+	// damaged houses, combat).
+	testing.expect_value(t, set.unmodelled_fields, 0)
+	testing.expect_value(t, set.houses[stock].build_time, 30)
 	testing.expect_value(t, set.houses[index].overlay_count, 1)
 	row := set.houses[index].overlays[0]
 	testing.expect(t, row.flags == 1 && row.mode == 1 && row.element == "fire_blue" && row.x == -72 && row.y == 20 && row.landscape == -1)
+}
+
+@(test)
+house_pile_shows_one_frame_per_good_up_to_its_last :: proc(t: ^testing.T) {
+	// hunter_tent pelt: FirstBob 7, Elements 5 (0x405ec2).
+	_, shown := house_pile_frame(7, 5, 0)
+	testing.expect(t, !shown)
+	units := [5]int{1, 2, 5, 6, 20}
+	frames := [5]int{7, 8, 11, 11, 11}
+	for i in 0 ..< 5 {
+		got, ok := house_pile_frame(7, 5, units[i])
+		testing.expect(t, ok)
+		testing.expect_value(t, got, frames[i])
+	}
 }
 
 @(test)

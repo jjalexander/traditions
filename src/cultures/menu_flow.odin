@@ -10,6 +10,9 @@ MENU_SINGLEPLAYER_SCREEN :: "Singleplayer Screen"
 MENU_TUTORIAL_SCREEN :: "Single Tutorial Screen"
 MENU_BEGINNER_SCREEN :: "Select Easy Map Screen"
 MENU_NEW_SCENARIO_SCREEN :: "Select Map Screen"
+// The player selection screen a double-click on a beginner scenario or a free
+// game opens (lobby.odin, viewer_lobby.odin): the original's multiplayer lobby.
+MENU_LOBBY_SCREEN :: "MP Lobby"
 
 // Declared action ids, as seen in gui.cif for the three screens.
 MENU_ID_MAIN_SINGLE :: 101
@@ -25,6 +28,8 @@ MENU_ID_SINGLE_NEW_CAMPAIGN :: 110
 MENU_ID_SINGLE_EASY_MAPS :: 111
 MENU_ID_SINGLE_CONTINUE :: 112
 MENU_ID_SINGLE_LOAD :: 113
+// The MP Lobby's "Start Game" bitmap button (the crossed swords).
+MENU_ID_LOBBY_START :: 146
 
 MENU_HISTORY_DEPTH :: 4
 
@@ -38,6 +43,7 @@ Menu_Action :: enum {
 	Back,
 	Quit,
 	Ignored,
+	Start_Game,
 }
 
 Menu_Step :: enum {
@@ -45,6 +51,8 @@ Menu_Step :: enum {
 	Moved,
 	Ignored,
 	Quit,
+	// The lobby's Start: the viewer starts the mission with the lobby's setup.
+	Start_Game,
 }
 
 // Menu_Flow is the navigation state of the focused menu mode: the current screen
@@ -124,8 +132,25 @@ menu_action_for :: proc(screen: string, control_id: int) -> Menu_Action {
 		case MENU_ID_MAIN_SINGLE, MENU_ID_MAIN_MULTI, MENU_ID_MAIN_OPTIONS, MENU_ID_MAIN_REPLAY, MENU_ID_MAIN_CREDITS:
 			return .Ignored
 		}
+	case menu_screen_is(screen, MENU_LOBBY_SCREEN):
+		switch control_id {
+		case MENU_ID_LOBBY_START:
+			return .Start_Game
+		case MENU_ID_BACK:
+			return .Back
+		case MENU_ID_MAIN_SINGLE, MENU_ID_MAIN_MULTI, MENU_ID_MAIN_OPTIONS, MENU_ID_MAIN_REPLAY, MENU_ID_MAIN_CREDITS:
+			return .Ignored
+		}
 	}
 	return .None
+}
+
+// menu_flow_open_lobby moves from a map list to the lobby; Back returns to the
+// list.
+menu_flow_open_lobby :: proc(flow: ^Menu_Flow) {
+	if menu_screen_is(flow.current, MENU_LOBBY_SCREEN) { return }
+	menu_flow_push(flow, flow.current)
+	flow.current = MENU_LOBBY_SCREEN
 }
 
 // menu_flow_apply performs one action and returns the resulting screen. Moved
@@ -161,6 +186,8 @@ menu_flow_apply :: proc(flow: ^Menu_Flow, action: Menu_Action) -> (Menu_Step, st
 		return .None, flow.current
 	case .Quit:
 		return .Quit, flow.current
+	case .Start_Game:
+		return .Start_Game, flow.current
 	case .Ignored:
 		return .Ignored, flow.current
 	case .None:

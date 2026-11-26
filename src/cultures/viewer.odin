@@ -69,7 +69,26 @@ Viewer :: struct {
 	selected_house:    int,
 	// The started mission's job session and its panels (viewer_jobs.odin).
 	jobs: Job_View,
-	move: Mission_Move,
+	// Every running walk order, one per creature draw (viewer_order_move_draw).
+	// An entry stays after its walk ends (active false, arrived set) and is
+	// reused by the creature's next order.
+	moves: [dynamic]Mission_Move,
+	// No player is the human: the autoplay harness gives every faction to a
+	// computer player, so no player gets the local player's starting attitudes
+	// or notices (viewer_local_player).
+	no_local_player: bool,
+	// The player the human plays when there is one (viewer_local_player): the
+	// lobby's Human slot, LOCAL_PLAYER (0) otherwise.
+	local_player: int,
+	// The player selection screen (viewer_lobby.odin) and what its Start gave
+	// the running mission: the players a computer plays, their computer
+	// players, live once the mission has loaded, and the steps since it began.
+	lobby:          Lobby,
+	computer_slots: [MAX_JOB_PLAYERS]bool,
+	computers:      [MAX_JOB_PLAYERS]Computer_Player,
+	computers_live: bool,
+	computer_steps: int,
+	computer_view:  Player_View,
 	// The fixed-step clock of the running mission (sim_clock.odin); sim_running is
 	// set while it runs, so entering a mission starts it empty.
 	sim:         Sim_Clock,
@@ -372,6 +391,9 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 			viewer.loading = false
 			viewer.mode = .Game
 			begin_viewer_jobs(viewer)
+			// The lobby's Computer slots get their computer players now that the
+			// session exists (none for a start without the lobby).
+			viewer_begin_computers(viewer)
 			return
 		}
 		index := viewer.loading_index
@@ -457,34 +479,24 @@ viewer_start_map :: proc(viewer: ^Viewer, map_name: string) -> bool {
 	return true
 }
 
-// viewer_start_selected_map starts the mission of the scenario row the menu shows.
+// viewer_start_selected_map starts the mission of the scenario row the menu
+// shows at once, without the lobby: the human plays player 0 and no computer
+// plays (viewer_reset_players).
 viewer_start_selected_map :: proc(viewer: ^Viewer) -> bool {
-	row, has_row := gui_selected_scenario(&viewer.gui)
-	if !has_row {
-		delete(viewer.game_notice)
-		viewer.game_notice = strings.clone("No scenario row is selected")
-		viewer.game_notice_until = rl.GetTime() + 3
-		return false
-	}
-	if row.map_path != "" {
-		return viewer_start_map(viewer, preview_archive_path(row.map_path))
-	}
-	stem, has_stem := gui_preview_stem(row.source)
-	if !has_stem {
-		delete(viewer.game_notice)
-		viewer.game_notice = fmt.aprintf("%s has no map", row.name)
-		viewer.game_notice_until = rl.GetTime() + 3
-		return false
-	}
-	return viewer_start_map(viewer, fmt.aprintf("data_m/%s.map", stem))
+	map_path, ok := viewer_selected_map_path(viewer)
+	if !ok { return false }
+	viewer_reset_players(viewer)
+	return viewer_start_map(viewer, map_path)
 }
 
 viewer_reload_map :: proc(viewer: ^Viewer) {
+	// The computer players' memory names the old mission's settlers and houses.
+	viewer_end_computers(viewer)
 	// The job session borrows the view's creature and house tables.
 	end_viewer_jobs(viewer)
 	// A walk order and a half-made right-click name draws of the old mission; left
 	// alive, they would move a creature of the next one.
-	viewer.move = {}
+	clear(&viewer.moves)
 	viewer.order_pending = false
 	// House indices belong to the old mission's house list.
 	viewer.selected_house = -1
@@ -703,6 +715,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 				viewer.order_press = pointer
 				viewer.order_pending = !over_jobs
 				viewer.jobs.picking = .None
+				viewer.jobs.build.placing = false
 			}
 			travel := pointer - viewer.order_press
 			if travel.x * travel.x + travel.y * travel.y > ORDER_CLICK_SLOP * ORDER_CLICK_SLOP {
@@ -740,20 +753,25 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			viewer.gui.pointer_down = viewer.gui.pointer_enabled && rl.IsMouseButtonDown(.LEFT)
 		}
 		if viewer.gui.focused && !left_game {
+			// A click on a lobby slot's type icon cycles it (viewer_lobby.odin).
+			if viewer_on_lobby(viewer) { _ = gui_lobby_click(&viewer.gui, rl.IsMouseButtonReleased(.LEFT)) }
 			step, next := gui_menu_update(&viewer.gui)
-			switch step {
-			case .Moved: _ = gui_select_screen_name(&viewer.gui, next)
-			case .Quit: viewer.quit_requested = true
-			case .Ignored, .None:
-			}
+			viewer_menu_step(viewer, step, next)
 		}
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && viewer.gui.focused &&
 	   (rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.KP_ENTER) || viewer.gui.menu_start_requested) {
 		viewer.gui.menu_start_requested = false
-		// Any listbox row starts the mission its text file points at; the notice is
-		// set by the starter when the row has no map.
-		_ = viewer_start_selected_map(viewer)
+		// On the lobby, Enter is Start. On a beginner or free-game list a start
+		// opens the lobby; any other listbox row (the tutorials) starts the mission
+		// its text file points at at once. The notice is set by the starter when
+		// the row has no map.
+		screen, _ := gui_current_screen_name(&viewer.gui)
+		switch {
+		case viewer_on_lobby(viewer): _ = viewer_lobby_start(viewer)
+		case viewer_list_opens_lobby(screen): _ = viewer_open_lobby(viewer)
+		case: _ = viewer_start_selected_map(viewer)
+		}
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.V) {
 		select_gui_viking_sequence(&viewer.gui, gui_next_viking_sequence(viewer.gui.viking_kind))
@@ -771,10 +789,11 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			viewer.gui.campaign_segment = (viewer.gui.campaign_segment + 1) % viewer.gui.campaign_button_count
 		}
 	}
-	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.DOWN) {
+	// The lobby keeps the row it was opened for: Up and Down do not change it.
+	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.DOWN) && !viewer_on_lobby(viewer) {
 		if len(viewer.gui.scenarios) > 0 { gui_select_scenario_row(&viewer.gui, min(viewer.gui.scenario_selected + 1, len(viewer.gui.scenarios) - 1)) }
 	}
-	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.UP) {
+	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.UP) && !viewer_on_lobby(viewer) {
 		if viewer.gui.scenario_selected > 0 { gui_select_scenario_row(&viewer.gui, viewer.gui.scenario_selected - 1) }
 	}
 	if viewer.mode == .GUI && viewer.gui_loaded && rl.IsKeyPressed(.S) {
@@ -898,7 +917,9 @@ render_vsync_enabled: bool
 viewer_game_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, window_width, window_height: i32) -> (over_jobs: bool) {
 	over_jobs = viewer_jobs_pointer(viewer, pointer, window_width, window_height)
 	if viewer.mode != .Game || !pointer.left_pressed || over_jobs { return }
-	if viewer.jobs.picking != .None {
+	if viewer.jobs.build.placing {
+		build_place_click(viewer, pointer.position, window_width, window_height)
+	} else if viewer.jobs.picking != .None {
 		viewer_pick(viewer, pointer.position, window_width, window_height)
 	} else {
 		_, _ = viewer_mission_click(viewer, pointer.position, int(window_width), int(window_height))
@@ -938,8 +959,35 @@ viewer_select_house :: proc(viewer: ^Viewer, index: int) {
 
 // viewer_order_move sends the selected creature to a cell in a straight line, using the
 // declared walk speed and the declared animation for the travel direction.
+// A settler of the session takes it as a player's Go to (Command_Go_To,
+// viewer_order_walk); other creatures walk at once.
 viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
-	index := viewer.selected_creature
+	if settler := viewer_selected_settler(viewer); settler >= 0 {
+		ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Go_To{settler = settler, x = cell_x, y = cell_y})
+		return ok
+	}
+	// A spectator gives no orders, not even to the animals.
+	if viewer_local_player(viewer) < 0 { return false }
+	return viewer_order_move_draw(viewer, viewer.selected_creature, cell_x, cell_y)
+}
+
+// viewer_move_of is creature draw `index`'s walk order entry, nil when he has
+// never had one; it may have ended (active false).
+viewer_move_of :: proc(viewer: ^Viewer, index: int) -> ^Mission_Move {
+	for &move in viewer.moves { if move.draw_index == index { return &move } }
+	return nil
+}
+
+// viewer_walking: a walk order moves creature draw `index` now.
+viewer_walking :: proc(viewer: ^Viewer, index: int) -> bool {
+	move := viewer_move_of(viewer, index)
+	return move != nil && move.active
+}
+
+// viewer_order_move_draw sends creature draw `index` to a cell. Every creature
+// has his own walk order (viewer.moves): a new one halts only his own last
+// one, so several settlers, of one player or of several, walk at once.
+viewer_order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int) -> bool {
 	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return false }
 	draw := &viewer.map_view.mission_creature_draws[index]
 	// The target stays on the map, where the world order has a row for it.
@@ -953,14 +1001,13 @@ viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
 	walk, has_walk := find_walk_type(&viewer.map_view.walks, draw.walk_type)
 	speed := walk_speed_pixels_per_second(has_walk ? walk : nil)
 	if speed <= 0 { return false }
-	// The session runs one order at a time, so a new order replaces the running one. The
-	// walker it interrupts stops where he is and takes back his stand pose; for the same
-	// creature this also keeps the stand pose below from being a walk frame. His anchor
-	// moves to the cell he is sorted at, keeping his position, so a creature that is not
-	// walking always stands on the cell the world order has him at.
-	viewer_halt_move(viewer)
+	// A new order replaces his running one. He stops where he is and takes back
+	// his stand pose, which keeps the stand pose below from being a walk frame. His
+	// anchor moves to the cell he is sorted at, keeping his position, so a creature
+	// that is not walking always stands on the cell the world order has him at.
+	viewer_halt_move(viewer, index)
 	// A walk order replaces his attack (0x455208 clears the task stack).
-	if settler := viewer_selected_settler(viewer); settler >= 0 { viewer_combat_cancel(viewer, settler) }
+	if settler := viewer_draw_settler(viewer, index); settler >= 0 { viewer_combat_cancel(viewer, settler) }
 	animation_index, animation_ok := creature_walk_animation(&viewer.map_view.animations, &viewer.map_view.walks, draw.walk_type, to_x - from_x, to_y - from_y)
 	move := Mission_Move{
 		active = true,
@@ -984,32 +1031,38 @@ viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
 		draw.animation = animation_index
 		draw.frame = animation.bob_offset + animation.bobs[0]
 	}
-	viewer.move = move
+	// The order starts from where he stands: no step to draw from yet.
+	draw.interpolate = false
+	if slot := viewer_move_of(viewer, index); slot != nil { slot^ = move } else { append(&viewer.moves, move) }
 	return true
 }
 
 // viewer_halt_move ends the running walk order where it is: the creature takes
 // back his stand pose, and his anchor moves to the cell he is sorted at.
-viewer_halt_move :: proc(viewer: ^Viewer) {
-	if !viewer.move.active { return }
-	previous := viewer.move.draw_index
-	if previous >= 0 && previous < len(viewer.map_view.mission_creature_draws) {
-		halted := &viewer.map_view.mission_creature_draws[previous]
-		halted.animation = viewer.move.stand_animation
-		halted.frame = viewer.move.stand_frame
+viewer_halt_move :: proc(viewer: ^Viewer, index: int) {
+	move := viewer_move_of(viewer, index)
+	if move == nil || !move.active { return }
+	if index >= 0 && index < len(viewer.map_view.mission_creature_draws) {
+		halted := &viewer.map_view.mission_creature_draws[index]
+		halted.animation = move.stand_animation
+		halted.frame = move.stand_frame
 		world_x, world_y := creature_world_position(&viewer.map_view, halted^)
-		halted.x, halted.y = viewer.move.world_cell_x, viewer.move.world_cell_y
+		halted.x, halted.y = move.world_cell_x, move.world_cell_y
 		anchor := map_cell_world(&viewer.map_view, halted.x, halted.y)
 		halted.offset_x = world_x - f32(anchor.x)
 		halted.offset_y = world_y - f32(anchor.y)
 	}
-	viewer.move.active = false
+	move.active = false
+}
+
+// viewer_update_moves advances every running walk order by `delta`.
+viewer_update_moves :: proc(viewer: ^Viewer, delta: f32) {
+	for &move in viewer.moves { viewer_update_move(viewer, &move, delta) }
 }
 
 // viewer_update_move advances the straight-line order and lands the creature in its target
 // cell, restoring the stand animation on arrival.
-viewer_update_move :: proc(viewer: ^Viewer, delta: f32) {
-	move := &viewer.move
+viewer_update_move :: proc(viewer: ^Viewer, move: ^Mission_Move, delta: f32) {
 	if !move.active { return }
 	index := move.draw_index
 	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) {
@@ -1057,45 +1110,50 @@ viewer_sim_frame :: proc(viewer: ^Viewer, frame_seconds: f64) {
 	}
 	if !viewer.sim_running {
 		sim_clock_reset(&viewer.sim)
-		viewer.move.interpolate = false
+		for &move in viewer.moves {
+			if move.interpolate && move.draw_index >= 0 && move.draw_index < len(viewer.map_view.mission_creature_draws) {
+				viewer.map_view.mission_creature_draws[move.draw_index].interpolate = false
+			}
+			move.interpolate = false
+		}
 		viewer.sim_running = true
 		return
 	}
 	// The count is taken once: a range bound is evaluated on every iteration.
 	steps := sim_clock_advance(&viewer.sim, frame_seconds)
-	for _ in 0 ..< steps { viewer_sim_step(viewer) }
+	for _ in 0 ..< steps {
+		viewer_sim_step(viewer)
+		// The lobby's computer players think between steps, as in the harness.
+		viewer_computers_step(viewer)
+	}
 }
 
-// viewer_sim_step advances the mission by one SIM_STEP: the walk order, then the job
+// viewer_sim_step advances the mission by one SIM_STEP: the walk orders, then the job
 // session. Game time passes only here; input applies its commands at once, between
 // steps.
 viewer_sim_step :: proc(viewer: ^Viewer) {
-	move := &viewer.move
-	move.interpolate = false
-	if move.active && move.draw_index >= 0 && move.draw_index < len(viewer.map_view.mission_creature_draws) {
-		move.prev_x, move.prev_y = creature_world_position(&viewer.map_view, viewer.map_view.mission_creature_draws[move.draw_index])
-		move.interpolate = true
+	draws := viewer.map_view.mission_creature_draws[:]
+	for &move in viewer.moves {
+		if move.draw_index < 0 || move.draw_index >= len(draws) { continue }
+		draw := &draws[move.draw_index]
+		// A walker is drawn between his last two steps (creature_draw_position),
+		// the step he arrives in included; the step after it draws him still.
+		if move.active {
+			draw.prev_x, draw.prev_y = creature_world_position(&viewer.map_view, draw^)
+			draw.interpolate = true
+		} else if move.interpolate {
+			draw.interpolate = false
+		}
+		move.interpolate = move.active
 	}
-	viewer_update_move(viewer, f32(SIM_STEP))
+	viewer_update_moves(viewer, f32(SIM_STEP))
 	viewer_jobs_sim_step(viewer)
 }
 
-// viewer_walk_render places the walker for the live frame between his last two
-// steps, `alpha` of the way to the latest. It covers the step he arrived in as well.
+// viewer_walk_render sets how far the live frame is between the last two
+// steps; walk orders and economy walkers are drawn that fraction between them.
 viewer_walk_render :: proc(viewer: ^Viewer, alpha: f32) {
-	view := &viewer.map_view
-	view.walk_render = {}
-	// Economy walkers are drawn the same fraction between their steps.
-	view.walker_alpha = alpha
-	move := &viewer.move
-	if !move.interpolate || move.draw_index < 0 || move.draw_index >= len(view.mission_creature_draws) { return }
-	x, y := creature_world_position(view, view.mission_creature_draws[move.draw_index])
-	view.walk_render = Walk_Render{
-		active   = true,
-		creature = move.draw_index,
-		x        = sim_lerp(move.prev_x, x, alpha),
-		y        = sim_lerp(move.prev_y, y, alpha),
-	}
+	viewer.map_view.walker_alpha = alpha
 }
 
 // smoke_require_supported_content fails the run when a mission carries content this build
@@ -1368,11 +1426,14 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 
 	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus, selected_creature = -1, selected_house = -1}
 	defer delete(viewer.maps)
+	defer delete(viewer.moves)
 	defer if viewer.sprites_loaded { destroy_sprite_view(&viewer.sprites) }
 	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
 	defer if viewer.map_loaded { destroy_map_view(&viewer.map_view) }
 	// Deferred after the map view, so it runs first: the session borrows the view.
 	defer destroy_viewer_jobs(&viewer)
+	defer viewer_end_computers(&viewer)
+	defer destroy_lobby(&viewer.lobby)
 	defer if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
 	defer if viewer.frame_layer.id != 0 { rl.UnloadRenderTexture(viewer.frame_layer) }
 	defer {
@@ -1590,6 +1651,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				smoke_capture_jobs(&viewer, "test-tmp/game-jobs-chart.png", rl.GetScreenWidth(), rl.GetScreenHeight(), false, true)
 				// The busiest workshop's window, with its workers.
 				if !smoke_house_window(&viewer, smoke_busy_house(&viewer, .Workshop), "test-tmp/game-house-workshop", 1) { rl.CloseWindow(); os.exit(2) }
+				// A house built through the build window, the preview and the builders
+				// (viewer_construction.odin).
+				if !smoke_construction(&viewer, "test-tmp/game-build") { rl.CloseWindow(); os.exit(2) }
 				// One of player 0's inhabited houses closed by the forced exit and then
 				// brought down, with the needs running (viewer_combat.odin).
 				if !smoke_combat_house_occupied(&viewer) {
@@ -1722,31 +1786,34 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 							// Walk away from the settlement so the order is visible against open ground.
 							target_x, target_y := ordered.x - 4, ordered.y - 3
 							if viewer_order_move(&viewer, target_x, target_y) {
+								// His own order; a second order on him reuses the same entry.
+								move := viewer_move_of(&viewer, viewer.selected_creature)
 								fmt.printfln(
 									"SMOKE GAME order creature=%d from=%d,%d target=%d,%d speed=%.1f ticks=%d frames=%d animation=%s",
 									viewer.selected_creature, ordered.x, ordered.y, target_x, target_y,
-									viewer.move.speed, viewer.move.ticks, viewer.move.walk_frames,
-									viewer.map_view.animations.animations[viewer.move.walk_animation].name,
+									move.speed, move.ticks, move.walk_frames,
+									viewer.map_view.animations.animations[move.walk_animation].name,
 								)
 								step := f32(ANIMATION_FRAME_SECONDS)
 								walk_captured := false
 								reordered := false
 								steps := 0
-								for viewer.move.active && steps < 4000 {
-									viewer_update_move(&viewer, step)
+								for move.active && steps < 4000 {
+									viewer_update_moves(&viewer, step)
 									steps += 1
 									// A second order mid-walk replaces the first; he must still
 									// stand as he did before the first one when he arrives.
-									if !reordered && steps == 10 && viewer.move.active {
+									if !reordered && steps == 10 && move.active {
 										reordered = viewer_order_move(&viewer, target_x, target_y)
+										move = viewer_move_of(&viewer, viewer.selected_creature)
 									}
-									if !walk_captured && f32(steps) * step >= viewer.move.duration * 0.5 {
+									if !walk_captured && f32(steps) * step >= move.duration * 0.5 {
 										walking := viewer.map_view.mission_creature_draws[viewer.selected_creature]
 										_, texture_ok := creature_texture(&viewer.map_view, &viewer.assets, viewer.selected_creature, walking.frame, false)
 										world_x, world_y := creature_world_position(&viewer.map_view, walking)
 										fmt.printfln(
 											"SMOKE GAME walk frame=%d bob_offset=%d frames=%d texture_ok=%v unresolved_frames=%d at=%.0f,%.0f screen=%.0f,%.0f",
-											walking.frame, viewer.move.walk_bob_offset, viewer.move.walk_frames, texture_ok,
+											walking.frame, move.walk_bob_offset, move.walk_frames, texture_ok,
 											viewer.map_view.unresolved_frames, world_x, world_y,
 											world_x * viewer.camera.zoom + viewer.camera.x,
 											world_y * viewer.camera.zoom + viewer.camera.y + MAP_VIEW_OFFSET_Y,
@@ -1770,11 +1837,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 								depth_follows := sorted_ok && sorted_x == target_x && sorted_y == target_y
 								fmt.printfln(
 									"SMOKE GAME order arrived=%v steps=%d at=%d,%d offset=%.1f,%.1f reordered=%v stand_restored=%v depth_cell=%d,%d",
-									viewer.move.arrived, steps, arrived.x, arrived.y, arrived.offset_x, arrived.offset_y,
+									move.arrived, steps, arrived.x, arrived.y, arrived.offset_x, arrived.offset_y,
 									reordered, stand_restored, sorted_x, sorted_y,
 								)
 								capture_mission_layer(&viewer, "test-tmp/game-order-after.png")
-								if !viewer.move.arrived || arrived.x != target_x || arrived.y != target_y || !reordered || !stand_restored || !depth_follows {
+								if !move.arrived || arrived.x != target_x || arrived.y != target_y || !reordered || !stand_restored || !depth_follows {
 									fmt.eprintfln("SMOKE GAME order did not land in the target cell in its stand pose")
 									rl.CloseWindow()
 									os.exit(2)
@@ -1803,13 +1870,17 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 										}
 									}
 									aimed := false
+									ordered_x, ordered_y := -1, -1
 									if best_x >= 0 {
 										layer := map_screen_point(map_cell_world(&viewer.map_view, best_x, best_y), &viewer.camera)
 										pointer := rl.Vector2{fit.x + layer.x * scale, fit.y + layer.y * scale}
 										viewer_right_click(&viewer, pointer, i32(window_width), i32(window_height))
-										aimed = viewer.move.active && viewer.move.to_cell_x == best_x && viewer.move.to_cell_y == best_y
+										if aim := viewer_move_of(&viewer, viewer.selected_creature); aim != nil {
+											ordered_x, ordered_y = aim.to_cell_x, aim.to_cell_y
+											aimed = aim.active && aim.to_cell_x == best_x && aim.to_cell_y == best_y
+										}
 									}
-									fmt.printfln("SMOKE GAME right-click aim cell=%d,%d height=%d ordered=%d,%d aimed=%v", best_x, best_y, best_height, viewer.move.to_cell_x, viewer.move.to_cell_y, aimed)
+									fmt.printfln("SMOKE GAME right-click aim cell=%d,%d height=%d ordered=%d,%d aimed=%v", best_x, best_y, best_height, ordered_x, ordered_y, aimed)
 									if !aimed {
 										fmt.eprintln("SMOKE GAME a right-click did not send the walker to the clicked cell")
 										rl.CloseWindow()
@@ -1873,8 +1944,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				if viewer_start_map(&viewer, "data_m/c1_01.map") {
 					viewer_finish_loading(&viewer)
 					smoke_require_supported_content(&viewer.map_view, "campaign c1_01")
-					fmt.printfln("SMOKE GAME campaign c1_01 fully supported map=%s walk order dropped=%v", viewer.game_map, !viewer.move.active)
-					if viewer.move.active {
+					fmt.printfln("SMOKE GAME campaign c1_01 fully supported map=%s walk order dropped=%v", viewer.game_map, len(viewer.moves) == 0)
+					if len(viewer.moves) > 0 {
 						fmt.eprintln("SMOKE GAME a walk order from the previous mission survived the load")
 						rl.CloseWindow()
 						os.exit(2)
@@ -1944,6 +2015,12 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					smoke_animals_report(&viewer, "i_003")
 					if !smoke_hunter_and_well(&viewer) {
 						fmt.eprintln("SMOKE GAME hunter and well: no kill brought home or no water drawn on i_003 in 600 s")
+						rl.CloseWindow()
+						os.exit(2)
+					}
+					// The tent now holds Pelt and Food: its window rows and its piles.
+					if !smoke_hunter_tent_stock(&viewer) {
+						fmt.eprintln("SMOKE GAME hunter tent stock: no goods rows or piles to show")
 						rl.CloseWindow()
 						os.exit(2)
 					}
@@ -2020,6 +2097,18 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					os.exit(2)
 				}
 				fmt.printfln("SMOKE GAME menu ok screen=%s", name)
+			case 10:
+				// The lobby (viewer_lobby.odin): a start on Bone Valley in the beginner
+				// list opens it, through the same request a double-click makes.
+				if !smoke_lobby_request(&viewer) { rl.CloseWindow(); os.exit(2) }
+			case 11:
+				// Every slot made Computer by clicking the human's type icon; the frame
+				// then draws the spectator lobby.
+				if !smoke_lobby_all_computer(&viewer) { rl.CloseWindow(); os.exit(2) }
+			case 12:
+				// The lobby as drawn, then Start: brain3 plays every tribe live for a
+				// game minute and the spectator's orders are all refused.
+				if !smoke_lobby_start(&viewer) { rl.CloseWindow(); os.exit(2) }
 			}
 
 		} else if smoke == .Menus {
@@ -2101,6 +2190,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, game_time)
 				map_cull_rect = {}
 				if viewer.show_ground { draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height) }
+				draw_build_preview(&viewer)
 				// Flush raylib's queued sprite geometry into the mission layer before it is
 				// unbound; otherwise those draws land on the window at the wrong scale.
 				rlgl.DrawRenderBatchActive()
@@ -2113,7 +2203,6 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				source := rl.Rectangle{0, 0, f32(view_width), -f32(view_height)}
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
 				draw_viewer_jobs(&viewer, rl.GetScreenWidth(), rl.GetScreenHeight())
-				viewer.map_view.walk_render = {}
 				viewer.map_view.walker_alpha = 1
 			} else {
 				rl.DrawText("No mission map is loaded.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)
@@ -2211,7 +2300,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 		if (smoke == .Map || smoke == .Sprites) && frame >= 5 { return }
 		if smoke == .GUI && gui_screen_focused && frame >= 6 { return }
 		if smoke == .Menus && frame >= len(MENU_FLOW_SCRIPT) * 2 + 3 { return }
-		if smoke == .Game && frame >= 11 { return }
+		if smoke == .Game && frame >= 13 { return }
 		if smoke == .GUI && frame >= len(viewer.gui.screens) * 2 + 3 { return }
 	}
 }

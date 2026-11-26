@@ -144,7 +144,6 @@ contains_job :: proc(list: []int, job: int) -> bool {
 	return false
 }
 
-@(private = "file")
 contains_name :: proc(list: []string, name: string) -> bool {
 	for entry in list { if entry_name_equal(entry, name) { return true } }
 	return false
@@ -294,10 +293,18 @@ append_trade_branch :: proc(book: ^Job_Book, order: ^[dynamic]Trade_Option, visi
 trade_options :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Jobs, options: ^[dynamic]Trade_Option) {
 	clear(options)
 	if !job_takes_trades(book, settler.job) { return }
-	append(options, Trade_Option{job = CIVILIAN_JOB, current = settler.job == CIVILIAN_JOB})
 	tree := make([dynamic]Trade_Option)
 	defer delete(tree)
 	job_trade_order(book, &tree)
+	trade_options_in_order(book, tribe, settler, tree[:], options)
+}
+
+// trade_options_in_order is trade_options over a job_trade_order list made
+// beforehand (it depends on the book alone), for callers that fill many lists.
+trade_options_in_order :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, settler: ^Settler_Jobs, tree: []Trade_Option, options: ^[dynamic]Trade_Option) {
+	clear(options)
+	if !job_takes_trades(book, settler.job) { return }
+	append(options, Trade_Option{job = CIVILIAN_JOB, current = settler.job == CIVILIAN_JOB})
 	has_current := settler.job == CIVILIAN_JOB
 	for node in tree {
 		option := node
@@ -362,6 +369,8 @@ Workplace_Slot :: enum {
 	Carrier,
 	Student,
 	Visitor,
+	// A builder on a building site (occupant role 0x10, 0x4186fe).
+	Builder,
 }
 
 // workplace_slot is the place a settler of his current job takes in a house:
@@ -551,6 +560,8 @@ house_available_at_depth :: proc(book: ^Job_Book, tribe: ^Tribe_Jobs, name: stri
 		if !entry_name_equal(prerequisite.house, name) { continue }
 		met := true
 		for needed in prerequisite.needs {
+			// `HouseNeedsHouses H n h1..hn`: the count is no house.
+			if _, is_count := definition_integer(needed); is_count { continue }
 			if !house_available_at_depth(book, tribe, needed, depth + 1) { met = false; break }
 		}
 		if met { return true }

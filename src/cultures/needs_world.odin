@@ -22,6 +22,15 @@ Needs_Event_Kind :: enum u8 {
 	Wants_Marry,
 	// A player with nobody left was eliminated (0x41b92d); index is the player.
 	Eliminated,
+	// A wedding (marry, 0x415163): index the searcher, value the spouse.
+	Married,
+	// A baby was born (0x415506): index the baby, value the mother. The viewer
+	// gives him a draw and a combat body.
+	Born,
+	// A recruit left the barracks hungry (message 0x12, task 51's stay loop).
+	Barracks_Hungry,
+	// Eat! found no food from the picked cell (the player counter, Q4).
+	No_Food_Found,
 }
 
 Needs_Event :: struct {
@@ -266,7 +275,12 @@ needs_step :: proc(world: ^Needs_World, session: ^Job_Session, stocks: []House_S
 			// Growth is applied at the tick that crosses the age; the original
 			// applies it at his next idle decision (0x45a662), within a tick [A].
 			if growth := needs_growth(config, n, p); growth != .None {
-				if job_session_grow(session, i, growth_job(growth, p)) { needs_note(world, .Grew, i, int(growth)) }
+				if job_session_grow(session, i, growth_job(growth, p)) {
+					// A grown child leaves the home and the mother link (0x45a712:
+					// 0x416777, 0x45a779 / 0x45a787).
+					if growth == .To_Adult { family_grown_up(session, i) }
+					needs_note(world, .Grew, i, int(growth))
+				}
 			}
 		}
 	}

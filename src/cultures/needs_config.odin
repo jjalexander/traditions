@@ -47,7 +47,7 @@ load_needs_config :: proc(text: string, reader: ^Config_Reader) -> Needs_Config 
 	}
 	doc := &root
 	defer destroy_yaml(doc)
-	config_keys(reader, doc, {"range", "clock", "passive", "start", "thresholds", "eating", "sleeping", "social", "durations", "work", "walking", "wear", "pantry", "growth", "housekeeping"})
+	config_keys(reader, doc, {"range", "clock", "passive", "start", "thresholds", "eating", "sleeping", "social", "durations", "work", "walking", "wear", "pantry", "growth", "housekeeping", "family"})
 	c := &config
 	BIG :: 1 << 30
 	needs_read_ints(reader, doc, "range", {{"need_max", &c.need_max, 1, BIG}, {"social_max", &c.social_max, 1, BIG}})
@@ -128,6 +128,14 @@ load_needs_config :: proc(text: string, reader: ^Config_Reader) -> Needs_Config 
 		config_float(reader, node, "install_seconds", &c.housework_install_seconds, 0, 3600)
 		// Above 0, so a woman with nothing to do never retries every step.
 		config_float(reader, node, "retry_seconds", &c.housework_retry_seconds, 0.001, 3600)
+	}
+	if node, found := yaml_get(doc, "family"); found {
+		config_keys(reader, node, {"spouse_search_range", "spouse_freeze_seconds", "birth_wait_seconds", "eat_order_fail_seconds", "beer_offer_below"})
+		config_float(reader, node, "spouse_freeze_seconds", &c.spouse_freeze_seconds, 0, 3600)
+		config_float(reader, node, "birth_wait_seconds", &c.birth_wait_seconds, 0, 3600)
+		config_float(reader, node, "eat_order_fail_seconds", &c.eat_order_fail_seconds, 0, 3600)
+		config_int(reader, node, "spouse_search_range", &c.spouse_search_range, 0, 10000)
+		config_int(reader, node, "beer_offer_below", &c.beer_offer_below, 0, BIG)
 	}
 	return config
 }

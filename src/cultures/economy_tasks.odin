@@ -68,6 +68,10 @@ Walker_Role :: enum u8 {
 	Hunter,
 	Fisher,
 	Shepherd,
+	// A builder on his site (task 3, builder branch; economy_construction.odin),
+	// and one sent to repair a house (task 8; task.workplace is that house).
+	Builder,
+	Repairer,
 }
 
 Task_Phase :: enum u8 {
@@ -103,6 +107,14 @@ Task_Phase :: enum u8 {
 	Shear_Act,
 	Sow_Walk,
 	Sow_Act,
+	// A builder walking to fetch a good (task.good from task.source), walking
+	// to his site (with a good or to work), and his BuildHouse (timer).
+	Build_Fetch,
+	Build_Carry,
+	Build_Act,
+	// Repair: the walk to the house's entry, then BuildHouse cycles (timer).
+	Repair_Walk,
+	Repair_Act,
 }
 
 Walker_Task :: struct {
@@ -141,6 +153,9 @@ Walker_Task :: struct {
 	need_event:     int,
 	need_gear:      Gear,
 	need_resource:  int,
+	// Eat! is still on its way to the picked cell (need_cell), where the food
+	// search runs (economy_orders.odin).
+	need_ordered:   bool,
 	// A housekeeper's errand (needs_housekeeping.odin), and her rolls.
 	housework:    Housework,
 	rolls:        u32,
@@ -169,6 +184,14 @@ Economy_Counts :: struct {
 	sown:         int,
 	well_water:   int,
 	idle_notices: int,
+	// Construction: goods builders put into sites, deliveries a site refused
+	// (dropped as piles), sites finished, repair cycles, goods laid as refund
+	// or surplus piles.
+	site_deliveries: [GOOD_TYPES]int,
+	surplus:         int,
+	houses_built:    int,
+	repairs:         int,
+	refunded:        [GOOD_TYPES]int,
 }
 
 // house_gathers_from_land: a house whose product a gatherer finds lying in the
@@ -209,9 +232,13 @@ walker_role :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		if settler < len(economy.merchants) && merchant_has_posts(&economy.merchants[settler]) { return .Merchant, -1 }
 		return .None, -1
 	}
+	// A builder sent to repair a house (task 8) has no workplace.
+	if repair := economy_repair_target(economy, settler); repair >= 0 && entry.workplace < 0 { return .Repairer, repair }
 	if entry.workplace < 0 || entry.workplace >= len(economy.stocks) { return .None, -1 }
 	stock := &economy.stocks[entry.workplace]
 	#partial switch entry.slot {
+	case .Builder:
+		return .Builder, entry.workplace
 	case .Carrier:
 		return .Workshop_Carrier, entry.workplace
 	case .Worker:
@@ -268,7 +295,8 @@ task_send_to_house :: proc(economy: ^Economy, index, workplace: int, phase: Task
 // nobody in, so he does not go: task_house_refused.
 task_send_home :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	workplace := economy.pool.walkers[index].task.workplace
-	if workplace < 0 {
+	role := economy.pool.walkers[index].task.role
+	if workplace < 0 || role == .Builder || role == .Repairer {
 		// No house to go to (a merchant): he decides afresh where he is.
 		walker := &economy.pool.walkers[index]
 		walker_go_outside(walker)
@@ -346,7 +374,7 @@ task_release :: proc(economy: ^Economy, index: int) {
 	if task.good >= 0 {
 		// A fetch not yet picked up holds the good at the source; one on its way
 		// holds room at the delivery house.
-		if task.phase == .To_Source && task.source >= 0 {
+		if (task.phase == .To_Source || task.phase == .Build_Fetch) && task.source >= 0 {
 			economy.stocks[task.source].promised_out[task.good] = max(economy.stocks[task.source].promised_out[task.good] - 1, 0)
 		}
 		if task.delivery >= 0 && (task.phase == .To_Source || task.phase == .To_Delivery) {
@@ -473,17 +501,30 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		carry := task.carry
 		task^ = Walker_Task{role = role, workplace = workplace, carry = carry, good = -1, source = -1, delivery = -1, resource = -1, need_house = -1, need_partner = -1, need_resource = -1, rolls = u32(index) + 1, hunt = {animal = -1}}
 		for &u in task.unreachable { u = -1 }
-		if role == .None || role == .Merchant { task.phase = .Idle; return }
+		// A builder works outside his site, and a repairer has no house to go
+		// home to: both start at their boundary where they stand.
+		if role == .None || role == .Merchant || role == .Builder || role == .Repairer { task.phase = .Idle; return }
 		task_send_home(economy, session, index)
 		return
 	}
 	if role == .None {
-		// Without a role he still eats, sleeps and talks (economy_needs.odin).
+		// An idle builder without a workplace takes an order when his player
+		// has one (economy_construction.odin); otherwise, as everyone without
+		// a role, he eats, sleeps and talks (economy_needs.odin).
+		if construction_idle_builder(economy, session, index) { return }
 		task_need_idle(economy, session, index, seconds)
 		return
 	}
 	if task.phase == .Need_Walk || task.phase == .Need_Act {
 		task_need_update(economy, session, index, seconds)
+		return
+	}
+	if role == .Builder {
+		task_builder_update(economy, session, index, seconds)
+		return
+	}
+	if role == .Repairer {
+		task_repair_update(economy, session, index, seconds)
 		return
 	}
 	if role == .Merchant {
@@ -669,6 +710,8 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		// Handled above.
 	case .Hunt_Walk, .Hunt_Act, .Fish_Walk, .Fish_Act, .Shear_Walk, .Shear_Act, .Sow_Walk, .Sow_Act:
 		// task_trade_update, above.
+	case .Build_Fetch, .Build_Carry, .Build_Act, .Repair_Walk, .Repair_Act:
+		// task_builder_update / task_repair_update, above.
 	}
 }
 
@@ -748,7 +791,7 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 	switch task.role {
 	case .Housekeeper:
 		task_housekeeper_decide(economy, session, index)
-	case .None, .Merchant:
+	case .None, .Merchant, .Builder, .Repairer:
 	case .Hunter, .Fisher, .Shepherd:
 		good := house_product(stock)
 		if good >= 0 && stock_full(stock, good) {

@@ -256,14 +256,28 @@ house_variant_source :: proc(set: ^House_Set, house: int) -> int {
 }
 
 // house_logic_name: the name rules keyed on a house type compare against (the
-// school, the rabbit tent), which for a variant is its Viking source's.
+// school, the rabbit tent, the build menu, the computer players' plans), which
+// for a variant is its Viking source's and for a tribe's own house standing in
+// the tree (the Inuit and Native American towers) the Viking house it stands for.
 house_logic_name :: proc(set: ^House_Set, house: int) -> string {
 	if set == nil || house < 0 || house >= len(set.houses) { return "" }
-	return set.houses[house_variant_source(set, house)].name
+	source := house_variant_source(set, house)
+	if source == house {
+		for entry in set.tribe_houses { if entry.house == house { return entry.viking } }
+	}
+	return set.houses[source].name
+}
+
+// tribe_house_name: the house the tribe builds for a Viking house, or the
+// Viking name itself when the set maps nothing for the tribe.
+tribe_house_name :: proc(houses: ^House_Set, tribe: int, viking: string) -> string {
+	if name, ok := tribe_house_for(houses, tribe, viking); ok { return name }
+	return viking
 }
 
 @(private = "file")
 tribe_house_for :: proc(houses: ^House_Set, tribe: int, viking: string) -> (string, bool) {
+	if houses == nil { return "", false }
 	for entry in houses.tribe_houses {
 		if entry.tribe == tribe && entry_name_equal(entry.viking, viking) { return houses.houses[entry.house].name, true }
 	}

@@ -253,7 +253,6 @@ Map_View :: struct {
 	// light levels from gouraud.dat they are measured in.
 	selection_heart: Selection_Heart,
 	gouraud:         Gouraud_Header,
-	walk_render:     Walk_Render,
 	// How far the clock is into the next step, for the economy's walkers; 1 (their
 	// latest position) unless the live frame sets it.
 	walker_alpha:    f32,
@@ -614,6 +613,13 @@ Mission_House_Draw :: struct {
 	fire_stage: int,
 	// It fell: neither drawn nor picked.
 	destroyed:  bool,
+	// A building site (viewer_construction.odin): drawn by its progress
+	// (steps / build time) instead of whole.
+	site:       bool,
+	progress:   f32,
+	// Whole goods held per Stock row of its type (the economy's, kept current
+	// by viewer_economy_sync_stock): what its piles show.
+	stock:      [MAX_HOUSE_STOCK_ROWS]int,
 }
 
 Mission_Creature_Draw :: struct {
@@ -640,14 +646,15 @@ Mission_Creature_Draw :: struct {
 	source:    int,
 	// Inside a house (viewer_economy.odin): not drawn and not clickable.
 	hidden:      bool,
-	// An economy walker's world position before the latest simulation step; the
-	// live frame draws him between it and his position (creature_draw_position).
+	// A walker's (economy or walk order) world position before the latest
+	// simulation step; the live frame draws him between it and his position
+	// (creature_draw_position).
 	prev_x, prev_y: f32,
 	interpolate:    bool,
 }
 
-// Mission_Move is the single straight-line order the session supports. It keeps the stand
-// animation so the creature returns to it on arrival.
+// Mission_Move is one creature's straight-line walk order (Viewer.moves). It keeps the
+// stand animation so the creature returns to it on arrival.
 Mission_Move :: struct {
 	active:          bool,
 	draw_index:      int,
@@ -671,20 +678,10 @@ Mission_Move :: struct {
 	world_cell_y:     int,
 	ticks:            int,
 	arrived:          bool,
-	// The walker's world position before the latest simulation step, which the
-	// drawn frame interpolates from. interpolate is set by a step that moved him
-	// and stays clear after a new order or a load, so a jump is not drawn as a walk.
-	prev_x, prev_y:   f32,
+	// The latest simulation step moved him, so his draw interpolates
+	// (Mission_Creature_Draw.prev_x/interpolate, set by viewer_sim_step); clear
+	// after a new order or a load, so a jump is not drawn as a walk.
 	interpolate:      bool,
-}
-
-// Walk_Render is where the live frame draws the walker, between the last two
-// simulation steps. It is set only around the live world pass: captures and
-// picking use the simulation position.
-Walk_Render :: struct {
-	active:   bool,
-	creature: int,
-	x, y:     f32,
 }
 
 // mission_move_cell is the cell nearest the walker's progress, interpolated in cell space
@@ -710,10 +707,10 @@ creature_world_position :: proc(view: ^Map_View, draw: Mission_Creature_Draw) ->
 // creature_draw_position is where a creature is drawn this frame: the interpolated
 // walker position for the walker, the simulation position for everyone else.
 creature_draw_position :: proc(view: ^Map_View, index: int) -> (x, y: f32) {
-	if view.walk_render.active && view.walk_render.creature == index { return view.walk_render.x, view.walk_render.y }
 	draw := view.mission_creature_draws[index]
 	x, y = creature_world_position(view, draw)
-	// An economy walker (viewer_economy.odin) is drawn between his last two steps.
+	// An economy walker (viewer_economy.odin) and a walk order (viewer_sim_step)
+	// are drawn between their last two steps.
 	if draw.interpolate {
 		x = sim_lerp(draw.prev_x, x, view.walker_alpha)
 		y = sim_lerp(draw.prev_y, y, view.walker_alpha)
@@ -847,7 +844,6 @@ map_ground_tile :: proc(view: ^Map_View, camera: ^Map_Camera, x, y: int) -> (cen
 	return
 }
 
-@(private = "file")
 draw_ground_tile :: proc(view: ^Map_View, camera: ^Map_Camera, x, y: int, fill, edge: rl.Color) {
 	centre, corners := map_ground_tile(view, camera, x, y)
 	points: [8]rl.Vector2
@@ -2226,6 +2222,16 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	   position.y < cull_top - 500 * camera.zoom || position.y > cull_bottom + 500 * camera.zoom {
 		return
 	}
+	if house.site {
+		// A building site: the original reveals the type's BuildLayer entries
+		// by steps (0x418af2, construction.md §5.3); those are not read yet, so
+		// the body is drawn faint and grows solid with the steps [A].
+		site_index, site_ok := landscape_texture(view, assets, house.element, element.first_bob, false)
+		if !site_ok { return }
+		alpha := u8(60 + 195 * clamp(house.progress, 0, 1))
+		draw_sprite_entry(view, &view.textures[site_index], position, camera.zoom, rl.Color{200, 190, 170, alpha})
+		return
+	}
 	// The shadow is the element's own first shadow frame. Several houses share one masked
 	// library (the stone, ship and tent headquarters use frames 0, 1 and 2 of
 	// house_Headquarter_masked), so frame 0 would give them the stone house's shadow.
@@ -2243,9 +2249,52 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	selected := view.selection_heart.house_active && view.selection_heart.house == index
 	brightness := selected ? selection_house_brightness(view) : 1
 	draw_lit_sprite(view, &view.textures[packed_index], position, camera.zoom, brightness)
+	// The goods piles follow the body, before the Overlay rows (0x418e4b).
+	draw_house_stock(view, assets, camera, house, position, brightness)
 	draw_house_fire(view, assets, camera, house, position, frame_clock)
 	// The signs and banners follow the body inside the house's draw (0x418d1d).
 	draw_house_signs(view, assets, camera, index, position, frame_clock)
+}
+
+// house_pile_frame is the bob a pile element shows for `units` goods: FirstBob
+// plus units - 1, held at the element's last frame (0x405ec2); none at 0.
+house_pile_frame :: proc(first_bob, elements, units: int) -> (frame: int, ok: bool) {
+	if units <= 0 || elements <= 0 { return 0, false }
+	return first_bob + min(units - 1, elements - 1), true
+}
+
+// draw_house_stock draws a house's goods piles (0x418e4b-0x418faa,
+// house_stock_display.md 2): a storage house none; otherwise every Stock row
+// whose flag is set and that holds goods, as its good's StockGFX element at the
+// body's draw position, frame by house_pile_frame, with the body's selection
+// pulse (the same flag argument, 0x418ec7). A flag-1 row without a StockGFX
+// entry takes the original's generic goods pile; the installed houses have
+// none, and it is not drawn here.
+draw_house_stock :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, house: Mission_House_Draw, position: rl.Vector2, brightness: f32) {
+	if !view.has_house_set || house.house < 0 || house.house >= len(view.house_set.houses) { return }
+	definition := &view.house_set.houses[house.house]
+	if definition.state & HOUSE_STATE_STORAGE != 0 { return }
+	for row, r in definition.stocks[:definition.stock_count] {
+		if row.flag == 0 || house.stock[r] <= 0 { continue }
+		gfx: ^House_Stock_Gfx
+		for &entry in definition.stock_gfx[:definition.stock_gfx_count] {
+			if entry.good == row.good { gfx = &entry; break }
+		}
+		if gfx == nil { continue }
+		if gfx.landscape == -1 {
+			// Resolved once, on first use.
+			index, found := find_landscape(&view.landscape, gfx.element)
+			gfx.landscape = found ? index : -2
+		}
+		if gfx.landscape < 0 || gfx.landscape >= len(view.landscape.elements) { continue }
+		element := &view.landscape.elements[gfx.landscape]
+		if !element.has_graphics { continue }
+		frame, shown := house_pile_frame(element.first_bob, element.elements, house.stock[r])
+		if !shown { continue }
+		cached, ok := landscape_texture(view, assets, gfx.landscape, frame, false)
+		if !ok { continue }
+		draw_lit_sprite(view, &view.textures[cached], position, camera.zoom, brightness)
+	}
 }
 
 // draw_house_fire draws a damaged house's fire (0x419070, buildings.md 4):

@@ -109,6 +109,11 @@ House_Jobs :: struct {
 	// number as 0 = in, 1 = out matches every workshop's inputs and outputs in the
 	// building help.
 	has_inputs:    bool,
+	// `State <flag>...` ORed (type+0x48: 1 dwelling, 64 barracks; mission.odin's
+	// House_Definition) and `Level` (type+0x4a: a dwelling's family capacity,
+	// family.odin), so the orders can check a house without the House_Set.
+	state:         int,
+	level:         int,
 }
 
 Job_Book :: struct {
@@ -282,6 +287,16 @@ read_house_jobs :: proc(houses: ^House_Set, list: ^[dynamic]House_Jobs, redeclar
 				}
 				if ok && (field.args[0] != "0" && field.args[0] != "1") { ok = false }
 				if ok && field.args[0] == "0" { house.has_inputs = true }
+			case "State":
+				// Read as the house type's flags; a malformed word is skipped, as
+				// mission.odin's loader does.
+				for text in field.args {
+					if value, number := definition_integer(text); number { house.state |= value }
+				}
+			case "Level":
+				if len(field.args) > 0 {
+					if value, number := definition_integer(field.args[0]); number { house.level = value }
+				}
 			}
 			if !ok { return .Invalid_Field }
 		}

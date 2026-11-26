@@ -174,10 +174,16 @@ begin_economy :: proc(economy: ^Economy, session: ^Job_Session, mission: ^Missio
 	economy.merchants = make([dynamic]Merchant, allocator)
 	if !economy.config.loaded { economy.config = economy_default_config() }
 	begin_needs_world(&economy.needs, session, allocator)
+	economy.builds = make([dynamic]House_Build, allocator)
+	economy.anchors = make([dynamic]Economy_Anchor, allocator)
+	economy.repairs = make([dynamic]int, allocator)
 	for place in session.workplaces {
 		stock := house_stock_for(houses, place.house, &economy.config)
 		if stock.storage { economy.report.storages += 1 } else if stock.outgoing != {} { economy.report.workshops += 1 }
 		append(&economy.stocks, stock)
+		// Placed houses start finished and full (combat's condition).
+		append(&economy.builds, construction_new_build(&economy.config.construction, houses, place.house, false))
+		append(&economy.anchors, Economy_Anchor{x = place.x, y = place.y, house = place.house, player = place.player})
 	}
 	in_startup := false
 	for line in mission.cif.lines {
@@ -267,6 +273,37 @@ Economy :: struct {
 	events:    [dynamic]Economy_Event,
 	// The `grain` group's seedlings the farmer sows.
 	grain_seeds: [dynamic]i32,
+	// Births of this step (task 46's end), made after every walker has run, so
+	// no walker loop sees the settler and walker arrays grow under it
+	// (economy_orders.odin).
+	births: [dynamic]Pending_Birth,
+	// Per player: Eat! orders that found no food (the player counter, Q4).
+	food_not_found: [MAX_JOB_PLAYERS]int,
+	// Construction (economy_construction.odin). Per workplace: its record
+	// (site materials and steps, condition) and its anchor, type and owner.
+	builds:  [dynamic]House_Build,
+	anchors: [dynamic]Economy_Anchor,
+	// The terrain points' heights (borrowed from the map view; the first build
+	// step flattens them), (width / 2) x (height / 2); empty: all 0.
+	heights: []u8,
+	// Per good: its pile elements (goods.cif Gfx), for refunds and surplus.
+	pile_elements: [GOOD_TYPES][MAX_GOOD_PILES]i32,
+	pile_counts:   [GOOD_TYPES]int,
+	// Seconds towards the next 12-tick house update (the site clock).
+	construction_clock: f64,
+	// Per player: site orders on his list (capped at max_sites); the jobs his
+	// settlers have held (JobsAllowsHouse unlocks).
+	site_orders: [MAX_JOB_PLAYERS]int,
+	jobs_seen:   [MAX_JOB_PLAYERS]Job_Set,
+	// Per settler: the house a builder repairs (task 8), -1 none; grown on use.
+	repairs: [dynamic]int,
+}
+
+// Economy_Anchor is a workplace's placement as the economy needs it.
+Economy_Anchor :: struct {
+	x, y:   int,
+	house:  int,
+	player: int,
 }
 
 // economy_house_closed: the house takes nobody in.
@@ -354,6 +391,13 @@ economy_destroy_house :: proc(economy: ^Economy, session: ^Job_Session, houses: 
 			}
 		}
 	}
+	// The refund (0x417c89, construction.md §8): a site gives back what was
+	// brought, a finished house half its goods and all its stock, as piles; a
+	// site's order goes.
+	if houses != nil { construction_refund(economy, houses, workplace) }
+	construction_drop_order(economy, workplace)
+	if workplace < len(economy.builds) { economy.builds[workplace].building = false }
+	place.building = false
 	if workplace < len(economy.stocks) { economy.stocks[workplace] = House_Stock{} }
 	// A fallen house is no merchant's post any more (0x45c382).
 	economy_merchants_forget_post(economy, workplace)
@@ -434,6 +478,8 @@ Economy_World :: struct {
 	// (economy_animals.odin); empty for none.
 	animal_types:     []Animal_Type,
 	animal_spawns:    []Animal_Spawn,
+	// The terrain points' heights, borrowed (economy.heights); empty: flat.
+	heights:          []u8,
 }
 
 GROUND_LAND :: u8(2)
@@ -446,6 +492,10 @@ destroy_economy :: proc(economy: ^Economy) {
 	delete(economy.idle_gates)
 	delete(economy.events)
 	delete(economy.grain_seeds)
+	delete(economy.births)
+	delete(economy.builds)
+	delete(economy.anchors)
+	delete(economy.repairs)
 	destroy_ground_layer(&economy.ground)
 	destroy_region_map(&economy.regions)
 	destroy_animal_world(&economy.animals)
@@ -497,6 +547,7 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		}
 	}
 	economy.landscape = world.landscape
+	economy.heights = world.heights
 	// Water and nutrition from the terrain patterns and the dug water holes, and
 	// the land and water regions (economy_ground.odin).
 	build_ground_layer(&economy.ground, world.width, world.height, world.ground_patterns, world.roads, allocator)
@@ -520,7 +571,14 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 	is_pile := make([]bool, len(set.elements), context.temp_allocator)
 	for &good in goods.goods {
 		for pile in good.piles[:good.pile_count] {
-			if index, found := find_landscape(set, pile.element); found { is_pile[index] = true }
+			if index, found := find_landscape(set, pile.element); found {
+				is_pile[index] = true
+				// The piles a refund or a surplus is laid as (construction).
+				if good.type >= 0 && good.type < GOOD_TYPES && economy.pile_counts[good.type] < MAX_GOOD_PILES {
+					economy.pile_elements[good.type][economy.pile_counts[good.type]] = i32(index)
+					economy.pile_counts[good.type] += 1
+				}
+			}
 		}
 	}
 	for element, i in set.elements {
@@ -606,9 +664,13 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 		economy_house_gate(economy, session, houses)
 	}
 	update_animals(economy, session, houses, SIM_STEP)
+	// The house update's site branch, every 12 ticks (economy_construction.odin).
+	construction_update(economy, session, houses, SIM_STEP)
 	for i in 0 ..< len(economy.pool.walkers) {
 		update_walker_task(economy, session, houses, landscape, i, SIM_STEP)
 	}
+	// Babies born this step join the session and the walkers now.
+	economy_make_births(economy, session)
 	update_walkers(&economy.pool, &economy.grid, f32(SIM_STEP))
 	if economy.needs.active {
 		// Every completed cell step costs food and sleep (0x4122e6), then the
@@ -643,7 +705,7 @@ economy_release_dead_walker :: proc(economy: ^Economy, index: int) {
 	task_release(economy, index)
 	walker_stop(&economy.pool, index)
 	walker := &economy.pool.walkers[index]
-	walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1, need_house = -1, need_partner = -1, hunt = {animal = -1}}
+	walker.task = Walker_Task{carry = -1, good = -1, source = -1, delivery = -1, resource = -1, workplace = -1, need_house = -1, need_partner = -1, need_resource = -1, hunt = {animal = -1}}
 	for &u in walker.task.unreachable { u = -1 }
 	walker.fighting = false
 	walker.dead = true

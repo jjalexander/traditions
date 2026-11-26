@@ -119,6 +119,18 @@ Ring_Command :: enum {
 	Clear_First_Post,
 	Clear_Second_Post,
 	Change_Profession,
+	// Row A for soldiers and scouts: 11015 Sleep! (115), 11016 Eat! (108,
+	// picking mode 13 sub 6). Stop! (11017) is not built.
+	Sleep,
+	Eat,
+	// Rows H, I, K, L: 11003 Assign a home (100, picking mode 3 sub 1), 11004
+	// Detach a home (104), 11030 Search spouse (112), 11032 / 11033 Get a boy
+	// (107) / a girl (109).
+	Assign_Home,
+	Detach_Home,
+	Search_Spouse,
+	Get_Boy,
+	Get_Girl,
 }
 
 MAX_RING_COMMANDS :: len(Ring_Command)
@@ -135,6 +147,9 @@ Job_Picking :: enum {
 	Workplace,
 	// A merchant's trading post (Job_View.picking_post: 0 or 1).
 	Trade_Post,
+	// Eat!'s cell (mode 13 sub 6) and Assign a home's dwelling (mode 3 sub 1).
+	Eat,
+	Home,
 }
 
 // Ring_Command_Art is a command's coin: its sprite and remap kind (button
@@ -155,6 +170,16 @@ RING_COMMAND_ART := [Ring_Command]Ring_Command_Art{
 	.Clear_First_Post   = {160, .Yellow},
 	.Clear_Second_Post  = {161, .Yellow},
 	.Change_Profession = {103, .Yellow},
+	// Home and spouse coins are green (kind 3, settler_window_ring.md §2); the
+	// soldier and birth coins' kinds were not read [A: yellow], nor Detach a
+	// home's [A: green, as the home coin].
+	.Sleep         = {115, .Yellow},
+	.Eat           = {108, .Yellow},
+	.Assign_Home   = {100, .Green},
+	.Detach_Home   = {104, .Green},
+	.Search_Spouse = {112, .Green},
+	.Get_Boy       = {107, .Yellow},
+	.Get_Girl      = {109, .Yellow},
 }
 
 // settler_ring_commands lists the ring's commands for a settler in the
@@ -168,16 +193,37 @@ settler_ring_commands :: proc(session: ^Job_Session, settler: int, posts := [2]i
 	entry := &session.settlers[settler]
 	job := entry.jobs.job
 	class := settler_class(&session.book, job)
-	if class != .Child { commands[count] = .Go_To; count += 1 }
-	if settler_takes_workplaces(&session.book, job) {
-		commands[count] = .Assign_Workplace; count += 1
-		if entry.workplace >= 0 { commands[count] = .Detach_Workplace; count += 1 }
+	add :: proc(commands: ^[MAX_RING_COMMANDS]Ring_Command, count: ^int, command: Ring_Command) {
+		commands[count^] = command
+		count^ += 1
+	}
+	if class != .Child { add(&commands, &count, .Go_To) }
+	// Row A: a directly controlled type (WalkOn 256) gets Sleep! and Eat!.
+	if needs_profile(session, settler).controlled {
+		add(&commands, &count, .Sleep)
+		add(&commands, &count, .Eat)
+	}
+	// Row B offers soldiers Assign workplace too: only a barracks takes them.
+	if settler_takes_workplaces(&session.book, job) || class == .Soldier {
+		add(&commands, &count, .Assign_Workplace)
+		if entry.workplace >= 0 { add(&commands, &count, .Detach_Workplace) }
 	}
 	if job == JOB_MERCHANT {
-		commands[count] = posts[0] >= 0 ? .Clear_First_Post : .Assign_First_Post; count += 1
-		commands[count] = posts[1] >= 0 ? .Clear_Second_Post : .Assign_Second_Post; count += 1
+		add(&commands, &count, posts[0] >= 0 ? .Clear_First_Post : .Assign_First_Post)
+		add(&commands, &count, posts[1] >= 0 ? .Clear_Second_Post : .Assign_Second_Post)
 	}
-	if job_takes_trades(&session.book, job) { commands[count] = .Change_Profession; count += 1 }
+	if job_takes_trades(&session.book, job) { add(&commands, &count, .Change_Profession) }
+	// Rows H and I: anyone but a child; Detach while he has a home.
+	if settler_is_adult(session, settler) {
+		add(&commands, &count, .Assign_Home)
+		if entry.has_home { add(&commands, &count, .Detach_Home) }
+	}
+	// Row K: an unmarried adult who is no soldier; row L: a fertile woman.
+	if settler_is_adult(session, settler) && !entry.has_partner && class != .Soldier { add(&commands, &count, .Search_Spouse) }
+	if family_fertile(session, settler) {
+		add(&commands, &count, .Get_Boy)
+		add(&commands, &count, .Get_Girl)
+	}
 	return
 }
 
@@ -373,16 +419,7 @@ settler_home_comfort :: proc(viewer: ^Viewer, entry: ^Job_Settler) -> House_Comf
 // settler_need_percent is a need row's bar: food and sleep of 10000,
 // conversation and religion of 250 (0x44dda6); full for an untracked settler.
 settler_need_percent :: proc(viewer: ^Viewer, entry: ^Job_Settler, need: Need) -> int {
-	n := &entry.needs
-	if !n.tracked { return 100 }
-	config := &viewer.jobs.economy.economy.needs.config
-	switch need {
-	case .Food: return n.food * 100 / max(config.need_max, 1)
-	case .Sleep: return n.sleep * 100 / max(config.need_max, 1)
-	case .Conversation: return n.social[.Conversation] * 100 / max(config.social_max, 1)
-	case .Religion: return n.social[.Religion] * 100 / max(config.social_max, 1)
-	}
-	return 0
+	return need_percent(&viewer.jobs.economy.economy.needs.config, &entry.needs, need)
 }
 
 // Trade list geometry: the listbox (Ingame_List, viewer_house_gui.odin) at
@@ -500,7 +537,9 @@ open_trade_window :: proc(jobs: ^Job_View, kind: Trade_Window_Kind, settler, sch
 	clear(&jobs.options)
 	switch kind {
 	case .Change_Trade:
-		job_session_trade_options(session, settler, &jobs.options)
+		// The rows are the settler's own player's offers; the order that picks
+		// one is still checked against the local player.
+		job_session_trade_options(session, settler, &jobs.options, session.settlers[settler].player)
 	case .School:
 		tree := make([dynamic]Trade_Option)
 		defer delete(tree)
@@ -527,7 +566,8 @@ open_trade_window :: proc(jobs: ^Job_View, kind: Trade_Window_Kind, settler, sch
 }
 
 // choose_trade_row carries out a click on a row and closes the window.
-choose_trade_row :: proc(jobs: ^Job_View, row: int) {
+choose_trade_row :: proc(viewer: ^Viewer, row: int) {
+	jobs := &viewer.jobs
 	session := &jobs.session
 	settler := jobs.trade.settler
 	option := jobs.options[row]
@@ -536,12 +576,12 @@ choose_trade_row :: proc(jobs: ^Job_View, row: int) {
 	case .Change_Trade:
 		// Choosing the current trade changes nothing and keeps the workplace.
 		if option.current { return }
-		if !job_session_change_trade(session, settler, option.job) { return }
+		if ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Change_Trade{settler = settler, job = option.job}); !ok { return }
 		job_notice(jobs, "Now %s%s", job_name(jobs, option.job), option.mastered ? " (master)" : "")
 		if trade_change_picks_workplace(&session.book, option.job) { start_picking(jobs, .Workplace, settler) }
 	case .School:
-		result := job_session_enroll(session, settler, jobs.trade.school, option.job)
-		if result == .Assigned { job_notice(jobs, "Studies %s at school", job_name(jobs, option.job)) } else { job_notice(jobs, "Cannot study: %v", result) }
+		ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Enroll{settler = settler, school = jobs.trade.school, trainee = option.job})
+		if ok { job_notice(jobs, "Studies %s at school", job_name(jobs, option.job)) } else { job_notice(jobs, "Cannot study: %v", reason) }
 	}
 }
 
@@ -582,13 +622,29 @@ run_ring_command :: proc(viewer: ^Viewer, command: Ring_Command, pointer: rl.Vec
 	case .Go_To: start_picking(jobs, .Walk, settler)
 	case .Assign_Workplace: start_picking(jobs, .Workplace, settler)
 	case .Detach_Workplace:
-		if job_session_release(&jobs.session, settler) { job_notice(jobs, "Workplace taken away") }
+		if ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Detach_Workplace{settler = settler}); ok { job_notice(jobs, "Workplace taken away") }
 	case .Change_Profession: _ = open_trade_window(jobs, .Change_Trade, settler, -1, pointer, screen_width, screen_height)
 	case .Assign_First_Post, .Assign_Second_Post:
 		start_picking(jobs, .Trade_Post, settler)
 		jobs.picking_post = command == .Assign_First_Post ? 0 : 1
 	case .Clear_First_Post, .Clear_Second_Post:
-		if economy_merchant_clear_post(&jobs.economy.economy, settler, command == .Clear_First_Post ? 0 : 1) { job_notice(jobs, "Trading post cleared") }
+		if ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Clear_Post{settler = settler, slot = command == .Clear_First_Post ? 0 : 1}); ok { job_notice(jobs, "Trading post cleared") }
+	case .Sleep:
+		if ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Sleep{settler = settler}); !ok { job_notice(jobs, "Cannot sleep now: %v", reason) }
+	case .Eat: start_picking(jobs, .Eat, settler)
+	case .Assign_Home: start_picking(jobs, .Home, settler)
+	case .Detach_Home:
+		if ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Detach_Home{settler = settler}); ok { job_notice(jobs, "Home taken away") }
+	case .Search_Spouse:
+		if ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Search_Spouse{settler = settler}); ok {
+			job_notice(jobs, "Looking for a spouse")
+		} else {
+			job_notice(jobs, "No spouse to be found: %v", reason)
+		}
+	case .Get_Boy, .Get_Girl:
+		if ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Give_Birth{settler = settler, boy = command == .Get_Boy}); ok {
+			job_notice(jobs, command == .Get_Boy ? "A boy is wanted" : "A girl is wanted")
+		}
 	}
 }
 
@@ -619,7 +675,7 @@ job_workplace_at_cell :: proc(viewer: ^Viewer, player, cell_x, cell_y: int) -> i
 	session := &viewer.jobs.session
 	workplace_of :: proc(session: ^Job_Session, house: Mission_House_Draw) -> int {
 		for &place, i in session.workplaces {
-			if place.x == house.x && place.y == house.y { return i }
+			if place.x == house.x && place.y == house.y && place.destroyed == house.destroyed { return i }
 		}
 		return -1
 	}
@@ -656,8 +712,21 @@ viewer_pick :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_h
 		session := &jobs.session
 		workplace := job_workplace_at_cell(viewer, session.settlers[settler].player, cell_x, cell_y)
 		if workplace < 0 { job_notice(jobs, "Choose one of your houses"); return }
-		if entry_name_equal(session.workplaces[workplace].name, SCHOOL_HOUSE) {
-			if !job_session_school_has_seat(session, settler, workplace) { job_notice(jobs, "Cannot work there: %v", Assign_Result.Full); return }
+		// A builder sent into a damaged finished house repairs it (command 30
+		// → 0x455253); into a site he works on it (Assign workplace).
+		if job_is_builder(session.settlers[settler].jobs.job) && viewer.jobs.economy.active && construction_damaged(&viewer.jobs.economy.economy, session, workplace) {
+			repaired, why := viewer_player_command(viewer, viewer_local_player(viewer), Command_Repair{settler = settler, workplace = workplace})
+			if repaired {
+				jobs.picking = .None
+				job_notice(jobs, "Repairs %s", job_workplace_name(jobs, workplace))
+			} else {
+				job_notice(jobs, "Cannot repair: %v", why)
+			}
+			return
+		}
+		ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Assign_Workplace{settler = settler, workplace = workplace})
+		if reason == .Is_A_School {
+			// A school with a seat for him opens its course list (Command_Enroll).
 			if open_trade_window(jobs, .School, settler, workplace, pointer, window_width, window_height) {
 				jobs.picking = .None
 			} else {
@@ -665,12 +734,11 @@ viewer_pick :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_h
 			}
 			return
 		}
-		result := job_session_assign(session, settler, workplace)
-		if result == .Assigned {
+		if ok {
 			jobs.picking = .None
 			job_notice(jobs, "Works at %s", job_workplace_name(jobs, workplace))
 		} else {
-			job_notice(jobs, "Cannot work there: %v", result)
+			job_notice(jobs, "Cannot work there: %v", reason)
 		}
 	case .Trade_Post:
 		// One of the player's stores, not already one of his posts (0x43267a
@@ -678,12 +746,29 @@ viewer_pick :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_h
 		session := &jobs.session
 		workplace := job_workplace_at_cell(viewer, session.settlers[settler].player, cell_x, cell_y)
 		if workplace < 0 { job_notice(jobs, "Choose one of your stores"); return }
-		result := economy_merchant_assign_post(&jobs.economy.economy, session, settler, jobs.picking_post, workplace)
-		if result == .Assigned {
+		ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Assign_Post{settler = settler, slot = jobs.picking_post, workplace = workplace})
+		if ok {
 			jobs.picking = .None
 			job_notice(jobs, "Trading post %d: %s", jobs.picking_post + 1, job_workplace_name(jobs, workplace))
 		} else {
-			job_notice(jobs, "Cannot trade there: %v", result)
+			job_notice(jobs, "Cannot trade there: %v", reason)
+		}
+	case .Eat:
+		// A cell he may walk to (mode 13); a refused cell keeps the picking.
+		if ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Eat{settler = settler, x = cell_x, y = cell_y}); ok {
+			jobs.picking = .None
+		} else {
+			job_notice(jobs, "Cannot eat there: %v", reason)
+		}
+	case .Home:
+		session := &jobs.session
+		home := job_workplace_at_cell(viewer, session.settlers[settler].player, cell_x, cell_y)
+		if home < 0 { job_notice(jobs, "Choose one of your dwellings"); return }
+		if ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Assign_Home{settler = settler, home = home}); ok {
+			jobs.picking = .None
+			job_notice(jobs, "Lives at %s", job_workplace_name(jobs, home))
+		} else {
+			job_notice(jobs, "Cannot live there: %v", reason)
 		}
 	}
 }
@@ -715,13 +800,15 @@ settler_draw_index :: proc(viewer: ^Viewer, settler: int) -> int {
 press_settler_button :: proc(viewer: ^Viewer, settler: int, id: Settler_Button) {
 	jobs := &viewer.jobs
 	entry := &jobs.session.settlers[settler]
-	local := entry.player == LOCAL_PLAYER
+	bonus :: proc(viewer: ^Viewer, settler: int, characteristic: Characteristic) {
+		_, _ = viewer_player_command(viewer, viewer_local_player(viewer), Command_Spend_Bonus{settler = settler, characteristic = characteristic})
+	}
 	switch id {
 	case .Close: viewer.selected_creature = -1
-	case .Bonus_Strength: if local { spend_bonus_point(&entry.jobs, .Strength) }
-	case .Bonus_Stamina: if local { spend_bonus_point(&entry.jobs, .Stamina) }
-	case .Bonus_Rhetoric: if local { spend_bonus_point(&entry.jobs, .Rhetoric) }
-	case .Bonus_Piety: if local { spend_bonus_point(&entry.jobs, .Piety) }
+	case .Bonus_Strength: bonus(viewer, settler, .Strength)
+	case .Bonus_Stamina: bonus(viewer, settler, .Stamina)
+	case .Bonus_Rhetoric: bonus(viewer, settler, .Rhetoric)
+	case .Bonus_Piety: bonus(viewer, settler, .Piety)
 	case .Jump_To_Settler: viewer_centre_on_settler(viewer, settler_draw_index(viewer, settler))
 	case .Jump_To_Workplace:
 		if entry.workplace >= 0 {
@@ -782,7 +869,7 @@ settler_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width
 				case scrolls && panel_hit(origin, scale, TRADE_ARROW_DOWN[0] - 8, TRADE_ARROW_DOWN[1] - 8, 16, 16, position):
 					trade.first = trade_list_clamp_first(trade.first + TRADE_SCROLL_ROWS, count)
 				case:
-					if row, ok := trade_list_row_at(origin, scale, trade.first, count, position); ok { choose_trade_row(jobs, row) }
+					if row, ok := trade_list_row_at(origin, scale, trade.first, count, position); ok { choose_trade_row(viewer, row) }
 				}
 			}
 			return true
@@ -1098,6 +1185,9 @@ draw_picking_hint :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	#partial switch jobs.picking {
 	case .Walk: hint = TEXT_SEND_TO
 	case .Trade_Post: hint = TEXT_CHOOSE_STOCK
+	// lib0 397 "Choose a home", 412 "Choose a place to search for food".
+	case .Home: hint = 397
+	case .Eat: hint = 412
 	}
 	text := ingame_text(gui, .Misc, hint)
 	width := ingame_text_width(gui, .Medium, text)
@@ -1118,4 +1208,5 @@ draw_settler_gui :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	if jobs.ring.open { draw_settler_ring(viewer, screen_height) }
 	if jobs.trade.open { draw_trade_window(viewer, screen_height) }
 	if jobs.picking != .None { draw_picking_hint(viewer, screen_width, screen_height) }
+	if jobs.build.open || jobs.build.placing { draw_build_gui(viewer, screen_width, screen_height) }
 }

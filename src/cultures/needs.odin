@@ -168,6 +168,21 @@ Needs_Config :: struct {
 	housework_put_seconds:     f64,
 	housework_install_seconds: f64,
 	housework_retry_seconds:   f64,
+	// Families and the player's orders (family.odin, economy_orders.odin).
+	// Look for spouse (task 26): the search radius in cell steps (0x4558d3
+	// passes 0x32; the unit is [A]) and the target's Wait_for_time(50)
+	// (0x459a86), seconds.
+	spouse_search_range:       int,
+	spouse_freeze_seconds:     f64,
+	// Have_Sex_At_Home (task 46) state 2: both wait 50 (0x452dbb(0x32)) [A unit],
+	// seconds.
+	birth_wait_seconds:        f64,
+	// Eat! that finds no food from the picked cell waits 10 before it fails
+	// (task 31), seconds.
+	eat_order_fail_seconds:    f64,
+	// The barracks offers "Support with beer" (option 9) to a soldier without
+	// the beer bit or with fewer units than this (0x4159c3) [V].
+	beer_offer_below:          int,
 }
 
 // needs_default_config is the original's values (spec_needs.md section 2).
@@ -257,6 +272,15 @@ needs_default_config :: proc() -> Needs_Config {
 		// [A] the pause before she tries again when task 36 found nothing to do
 		// (the original retries at the next decision; probe P6).
 		housework_retry_seconds = 2.0,
+		// [A] the radius 0x32 read as cell steps (left_out_mechanics.md Q11).
+		spouse_search_range = 50,
+		// Task 50 Wait_for_time(50) read as 50 world ticks, as task 1's wait [I].
+		spouse_freeze_seconds = 50 * ORIGINAL_TICK_SECONDS,
+		// [A] task 46's wait(50) read as 50 world ticks, as task 35's wait(10).
+		birth_wait_seconds = 50 * ORIGINAL_TICK_SECONDS,
+		// Task 31 with nothing found: wait 10 ticks, then the task fails (Q4).
+		eat_order_fail_seconds = 10 * ORIGINAL_TICK_SECONDS,
+		beer_offer_below = 100,
 	}
 }
 
@@ -711,6 +735,14 @@ Need_Errand :: enum u8 {
 	Idle,
 	// Task 34, Search_Free_Position: out of a house onto a free cell.
 	Step_Out,
+	// The player's orders (economy_orders.odin): task 26 Search_Partner ("Look
+	// for spouse"), task 46 Have_Sex_At_Home (the birth), task 51
+	// Stay_in_barracks (a recruit), and task 50 Wait_for_time on the spouse a
+	// searcher walks to.
+	Search_Partner,
+	Birth,
+	Barracks,
+	Frozen,
 }
 
 Need_Decision :: struct {

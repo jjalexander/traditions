@@ -26,7 +26,10 @@ Job_View :: struct {
 	has_creature_names: bool,
 	house_names:        Language_Table,
 	has_house_names:    bool,
-	texts:              Mission_Texts,
+	// The settler name lists (humannames.cif), read once.
+	names:              Human_Names,
+	has_names:          bool,
+	texts:             Mission_Texts,
 	has_texts:          bool,
 	chart:              bool,
 	gui:                Ingame_Gui,
@@ -60,6 +63,8 @@ Job_View :: struct {
 	economy:            Viewer_Economy,
 	// Soldiers' attacks, life and death (viewer_combat.odin).
 	combat:             Viewer_Combat,
+	// The build window and the house being placed (viewer_build_gui.odin).
+	build:              Build_Gui,
 }
 
 JOB_PANEL_TEXT :: 18
@@ -95,7 +100,14 @@ begin_viewer_jobs :: proc(viewer: ^Viewer) {
 	levels, levels_found := render_asset_bytes(&viewer.assets, JOB_DESCRIPTIONS_PATH)
 	tribes, tribes_found := render_asset_bytes(&viewer.assets, TRIBES_PATH)
 	if !levels_found || !tribes_found { return }
-	if error := begin_job_session(&jobs.session, &view.mission, &view.creature_set, &view.house_set, levels, tribes); error != .None {
+	// The name lists are read once; a missing file leaves every name "#<NO NAME>".
+	if !jobs.has_names {
+		if bytes, found := render_asset_bytes(&viewer.assets, HUMAN_NAMES_PATH); found {
+			names, error := parse_human_names(bytes)
+			if error == .None { jobs.names, jobs.has_names = names, true } else { destroy_human_names(&names) }
+		}
+	}
+	if error := begin_job_session(&jobs.session, &view.mission, &view.creature_set, &view.house_set, levels, tribes, names = jobs.has_names ? &jobs.names : nil); error != .None {
 		destroy_job_session(&jobs.session)
 		fmt.eprintfln("JOBS: job tables rejected (%v)", error)
 		return
@@ -135,6 +147,8 @@ close_job_windows :: proc(jobs: ^Job_View) {
 	jobs.ring.open = false
 	jobs.picking = .None
 	jobs.follow = false
+	jobs.build.open = false
+	jobs.build.placing = false
 }
 
 // end_viewer_jobs drops the session; it borrows from the map view, so this runs
@@ -161,10 +175,12 @@ destroy_viewer_jobs :: proc(viewer: ^Viewer) {
 	destroy_viewer_economy(viewer)
 	jobs := &viewer.jobs
 	delete(jobs.options)
+	delete(jobs.build.menu)
 	delete(jobs.shown_jobs)
 	delete(jobs.mini_draws)
 	if jobs.has_creature_names { destroy_language_table(&jobs.creature_names) }
 	if jobs.has_house_names { destroy_language_table(&jobs.house_names) }
+	if jobs.has_names { destroy_human_names(&jobs.names) }
 	destroy_ingame_gui(&jobs.gui)
 	if jobs.mini_view.id != 0 { rl.UnloadRenderTexture(jobs.mini_view) }
 	jobs^ = Job_View{}
@@ -172,8 +188,12 @@ destroy_viewer_jobs :: proc(viewer: ^Viewer) {
 
 // viewer_selected_settler maps the selected creature draw to its settler.
 viewer_selected_settler :: proc(viewer: ^Viewer) -> int {
+	return viewer_draw_settler(viewer, viewer.selected_creature)
+}
+
+// viewer_draw_settler maps a creature draw to its settler, -1 for none.
+viewer_draw_settler :: proc(viewer: ^Viewer, index: int) -> int {
 	if !viewer.jobs.active { return -1 }
-	index := viewer.selected_creature
 	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return -1 }
 	settler, ok := job_session_settler_for_source(&viewer.jobs.session, viewer.map_view.mission_creature_draws[index].source)
 	return ok ? settler : -1
@@ -197,8 +217,12 @@ job_workplace_name :: proc(jobs: ^Job_View, workplace: int) -> string {
 
 job_settler_name :: proc(jobs: ^Job_View, settler: int) -> (string, bool) {
 	entry := &jobs.session.settlers[settler]
-	if !entry.has_name || !jobs.has_texts { return "", false }
-	return mission_text(&jobs.texts, entry.name_text)
+	// SetCreatureName overwrites the name drawn at creation.
+	if entry.has_name && jobs.has_texts {
+		if text, found := mission_text(&jobs.texts, entry.name_text); found { return human_name_text(text), true }
+	}
+	if entry.name_length > 0 { return job_session_generated_name(entry), true }
+	return "", false
 }
 
 // viewer_sync_settler_looks redraws every settler whose job changed as the new
@@ -223,7 +247,7 @@ viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 		for draw, d in view.mission_creature_draws {
 			if draw.source == settler.source { draw_index = d; break }
 		}
-		if draw_index >= 0 && viewer.move.active && viewer.move.draw_index == draw_index { continue }
+		if draw_index >= 0 && viewer_walking(viewer, draw_index) { continue }
 		jobs.shown_jobs[i] = settler.jobs.job
 		if draw_index < 0 { continue }
 		type_index, known := job_type_index(&jobs.session.book, settler.jobs.job)
@@ -252,12 +276,12 @@ viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 // 0's settlers into one notice: the settler and trade when there is one event,
 // a count otherwise. Other players' settlers learn too, unannounced.
 @(private = "file")
-announce_job_events :: proc(jobs: ^Job_View) {
+announce_job_events :: proc(jobs: ^Job_View, local_player := LOCAL_PLAYER) {
 	own, certificates, bonus_points := 0, 0, 0
 	last: Job_Event
 	last_certificate := -1
 	for event in jobs.session.events {
-		if jobs.session.settlers[event.settler].player != LOCAL_PLAYER { continue }
+		if jobs.session.settlers[event.settler].player != local_player { continue }
 		own += 1
 		last = event
 		switch event.kind {
@@ -294,6 +318,8 @@ viewer_jobs_take_escape :: proc(viewer: ^Viewer) -> bool {
 	switch {
 	case jobs.chart: jobs.chart = false
 	case jobs.trade.open: jobs.trade.open = false; jobs.trade.dragging = false
+	case jobs.build.open: jobs.build.open = false
+	case jobs.build.placing: jobs.build.placing = false
 	case jobs.picking != .None: jobs.picking = .None
 	case jobs.ring.open: jobs.ring.open = false
 	case viewer.selected_house >= 0:
@@ -314,8 +340,10 @@ viewer_takes_walk_order :: proc(viewer: ^Viewer) -> bool {
 	jobs := &viewer.jobs
 	if !jobs.active { return true }
 	if jobs.chart { return false }
+	// A spectator (no local player) gives no walk orders.
+	if viewer_local_player(viewer) < 0 { return false }
 	settler := viewer_selected_settler(viewer)
-	return settler < 0 || jobs.session.settlers[settler].player == LOCAL_PLAYER
+	return settler < 0 || jobs.session.settlers[settler].player == viewer_local_player(viewer)
 }
 
 // viewer_right_click handles a right-click (released where it was pressed): on
@@ -370,6 +398,8 @@ viewer_right_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, w
 // through viewer_jobs_take_escape, before the session would leave the mission.
 Job_Keys :: struct {
 	trade, workplace, chart: bool,
+	// The build window (C [A]; construction.md §1).
+	build:                   bool,
 	bonus:                   [Characteristic]bool,
 }
 
@@ -378,6 +408,7 @@ job_keys_from_raylib :: proc() -> Job_Keys {
 		trade     = rl.IsKeyPressed(.B),
 		workplace = rl.IsKeyPressed(.E),
 		chart     = rl.IsKeyPressed(.F8),
+		build     = rl.IsKeyPressed(.C),
 	}
 	bonus_keys := [Characteristic]rl.KeyboardKey{.Strength = .ONE, .Stamina = .TWO, .Rhetoric = .THREE, .Piety = .FOUR}
 	for key, characteristic in bonus_keys { keys.bonus[characteristic] = rl.IsKeyPressed(key) }
@@ -405,9 +436,16 @@ viewer_jobs_sim_step :: proc(viewer: ^Viewer) {
 	// Finished work teaches (0x45b6f8), so the economy's certificates belong to
 	// the same step's announcement.
 	viewer_economy_sim_step(viewer)
+	// Site steps and repairs reach combat's conditions before it strikes.
+	viewer_construction_push_hp(viewer)
+	// Babies born in the step get their draws and combat bodies first.
+	viewer_sync_new_settlers(viewer)
 	// Combat moves soldiers' walkers and draws over the economy's poses.
 	viewer_combat_sim_step(viewer)
-	announce_job_events(jobs)
+	// Blows reach the economy's conditions; sites' draws follow their steps.
+	viewer_construction_pull_hp(viewer)
+	viewer_sync_houses(viewer)
+	announce_job_events(jobs, viewer_local_player(viewer))
 	announce_needs_events(viewer)
 	announce_economy_events(viewer)
 	rebuild_house_signs(&viewer.map_view, &jobs.session)
@@ -437,13 +475,15 @@ viewer_jobs_step :: proc(viewer: ^Viewer, keys: Job_Keys) {
 	if keys.chart { jobs.chart = !jobs.chart }
 	// The chart covers the windows, so nothing behind it takes orders.
 	if jobs.chart { return }
+	// The build window needs no selection, only the GUI art.
+	if keys.build && job_gui_ready(viewer) { build_gui_toggle(viewer, rl.GetScreenWidth(), rl.GetScreenHeight()) }
 	selected := viewer_selected_settler(viewer)
 	// Every window belongs to the selected settler and closes with the selection.
 	if jobs.trade.open && jobs.trade.settler != selected { jobs.trade.open = false }
 	if jobs.ring.open && jobs.ring.settler != selected { jobs.ring.open = false }
 	if jobs.picking != .None && jobs.picking_settler != selected { jobs.picking = .None }
 	if jobs.follow && jobs.follow_settler != selected { jobs.follow = false }
-	local := selected >= 0 && session.settlers[selected].player == LOCAL_PLAYER
+	local := selected >= 0 && session.settlers[selected].player == viewer_local_player(viewer)
 	if !local || !job_gui_ready(viewer) { return }
 	job := session.settlers[selected].jobs.job
 	if keys.trade {
@@ -464,7 +504,7 @@ viewer_jobs_step :: proc(viewer: ^Viewer, keys: Job_Keys) {
 		}
 	}
 	for pressed, characteristic in keys.bonus {
-		if pressed { spend_bonus_point(&session.settlers[selected].jobs, characteristic) }
+		if pressed { _, _ = viewer_player_command(viewer, viewer_local_player(viewer), Command_Spend_Bonus{settler = selected, characteristic = characteristic}) }
 	}
 }
 
@@ -479,17 +519,17 @@ viewer_jobs_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width
 	if jobs.chart { return true }
 	// Windows that cannot be drawn take no input.
 	if !job_gui_ready(viewer) { return false }
-	return settler_gui_pointer(viewer, pointer, screen_width, screen_height) || house_gui_pointer(viewer, pointer, screen_width, screen_height)
+	return build_gui_pointer(viewer, pointer, screen_width, screen_height) || settler_gui_pointer(viewer, pointer, screen_width, screen_height) || house_gui_pointer(viewer, pointer, screen_width, screen_height)
 }
 
 // JOB_CHART_FOOT is the strip below the chart's rows: its frame and a notice.
 JOB_CHART_FOOT :: 80
 
 @(private = "file")
-draw_job_chart :: proc(jobs: ^Job_View, houses: ^House_Set, screen_width, screen_height: i32) {
+draw_job_chart :: proc(jobs: ^Job_View, houses: ^House_Set, screen_width, screen_height: i32, player := LOCAL_PLAYER) {
 	session := &jobs.session
 	book := &session.book
-	tribe := &session.tribes[LOCAL_PLAYER]
+	tribe := &session.tribes[clamp(player, 0, MAX_JOB_PLAYERS - 1)]
 	buffer: [256]u8
 	// The chart lists what the mission can still give the tribe: trades and
 	// houses its forbids and allowed ranges leave reachable [M 14.2.10].
@@ -681,7 +721,7 @@ smoke_tutorial_ring :: proc(viewer: ^Viewer) -> bool {
 	viewer_right_click(viewer, on_sven, width, height)
 	commands, count := settler_ring_commands(&jobs.session, sven)
 	ring_opens := jobs.ring.open && viewer_selected_settler(viewer) == sven && jobs.ring.centre == on_sven &&
-		count == 3 && commands[0] == .Go_To && commands[1] == .Assign_Workplace && commands[2] == .Change_Profession
+		count >= 3 && commands[0] == .Go_To && commands[1] == .Assign_Workplace && commands[2] == .Change_Profession
 
 	_ = smoke_click(viewer, rect_centre(ring_coin_rect(2, on_sven, scale)), width, height)
 	trade_from_ring := !jobs.ring.open && jobs.trade.open
@@ -694,13 +734,14 @@ smoke_tutorial_ring :: proc(viewer: ^Viewer) -> bool {
 	go_to := jobs.picking == .Walk && !jobs.ring.open
 	target := on_sven - rl.Vector2{120, 0} * f32(scale)
 	_ = smoke_click(viewer, target, width, height)
-	walks := jobs.picking == .None && viewer.move.active && viewer.move.draw_index == sven_draw && viewer_selected_settler(viewer) == sven
+	walks := jobs.picking == .None && viewer_walking(viewer, sven_draw) && viewer_selected_settler(viewer) == sven
 	// He stops at once, so the captures after this show him where he stood.
-	if viewer.move.active {
-		draw := &viewer.map_view.mission_creature_draws[viewer.move.draw_index]
-		draw.animation = viewer.move.stand_animation
-		draw.frame = viewer.move.stand_frame
-		viewer.move.active = false
+	for &move in viewer.moves {
+		if !move.active { continue }
+		draw := &viewer.map_view.mission_creature_draws[move.draw_index]
+		draw.animation = move.stand_animation
+		draw.frame = move.stand_frame
+		move.active = false
 	}
 
 	viewer_right_click(viewer, on_sven, width, height)
@@ -804,13 +845,25 @@ smoke_select_settler :: proc(viewer: ^Viewer, x, y: int) -> bool {
 // `picking`, that command waits for its target and the pointer, with its hint,
 // is in the middle. Otherwise the pointer is kept off every window, so no
 // button shows its hover look.
-smoke_capture_jobs :: proc(viewer: ^Viewer, path: string, width, height: i32, menu, chart: bool, ring := false, picking := Job_Picking.None) {
+smoke_capture_jobs :: proc(viewer: ^Viewer, path: string, width, height: i32, menu, chart: bool, ring := false, picking := Job_Picking.None, placing := -1, build_window := false) {
 	jobs := &viewer.jobs
 	viewer_sync_settler_looks(viewer)
 	close_job_windows(jobs)
 	jobs.chart = chart
 	jobs.last_pointer = rl.Vector2{-1, -1}
 	jobs.pointer_down = false
+	// With `placing`, that house type is being placed with the pointer, its
+	// preview and verdict, in the middle.
+	if placing >= 0 {
+		jobs.build.placing, jobs.build.house = true, placing
+		jobs.last_pointer = rl.Vector2{f32(width) / 2, f32(height) / 2}
+	}
+	// With `build_window`, the build window is open at the left third.
+	if build_window {
+		jobs.last_pointer = rl.Vector2{f32(width) / 3, f32(height) / 5}
+		build_gui_toggle(viewer, width, height)
+		jobs.last_pointer = rl.Vector2{-1, -1}
+	}
 	if selected := viewer_selected_settler(viewer); selected >= 0 {
 		if menu { _ = open_trade_window(jobs, .Change_Trade, selected, -1, rl.Vector2{f32(width) / 2, f32(height) / 5}, width, height) }
 		if ring { jobs.ring = Settler_Ring{open = true, settler = selected, centre = rl.Vector2{f32(width) / 3, f32(height) / 2}} }
@@ -829,6 +882,7 @@ smoke_capture_jobs :: proc(viewer: ^Viewer, path: string, width, height: i32, me
 	rl.ClearBackground(rl.Color{12, 16, 18, 255})
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
+	draw_build_preview(viewer)
 	rlgl.DrawRenderBatchActive()
 	rl.EndTextureMode()
 	prepare_viewer_jobs(viewer, 0)
@@ -866,7 +920,8 @@ draw_viewer_jobs :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	jobs := &viewer.jobs
 	if !jobs.active || viewer.mode != .Game { return }
 	if jobs.chart {
-		draw_job_chart(jobs, &viewer.map_view.house_set, screen_width, screen_height)
+		// The chart shows the local player's tribe; a spectator sees player 0's.
+		draw_job_chart(jobs, &viewer.map_view.house_set, screen_width, screen_height, max(viewer_local_player(viewer), 0))
 	} else {
 		draw_house_gui(viewer, screen_width, screen_height)
 		draw_settler_gui(viewer, screen_width, screen_height)
