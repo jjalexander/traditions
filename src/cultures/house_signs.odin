@@ -301,13 +301,9 @@ house_sign_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_inde
 		width = sprite.width,
 		height = sprite.height,
 	}
-	if view.sprite_pages_sealed {
-		entry.texture = upload_rgba(sprite.width, sprite.height, pixels)
-	} else {
-		page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
-		entry.texture = view.sprite_pages[page].texture
-		entry.packed, entry.page, entry.rect = packed, page, rect
-	}
+	page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
+	entry.texture = view.sprite_pages[page].texture
+	entry.packed, entry.page, entry.rect = packed, page, rect
 	append(&view.textures, entry)
 	view.texture_index[cache_key] = len(view.textures) - 1
 	return len(view.textures) - 1, entry.texture.id != 0

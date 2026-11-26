@@ -298,8 +298,12 @@ pad, `.POINT` sampling) instead of one texture per sprite frame: a texture per s
 raylib flush its batch on nearly every world draw. On Heirs of Vinland the session holds
 41 GPU textures instead of 5296 (7 pages plus late arrivals) and the world pass switches
 texture 277 times for 612 sprites instead of 582. Pages keep their CPU copy only while
-the load pass fills them (`map_sprite_pages_seal`), and a sprite that was not predicted
-during loading gets its own texture rather than re-uploading a page every frame.
+the load pass fills them (`map_sprite_pages_seal`). A sprite first drawn in play (a new
+walk direction, a house just built, a sign) goes into free space on a page too: only its
+rect is uploaded (`UpdateTextureRec`, after flushing the queued draws), and a new GPU-only
+page opens when the pages are full. Before, each such sprite got a texture of its own: a
+game reached thousands, and closing it froze for over a second while raylib unloaded and
+logged each one [O: the user].
 
 Zoomed out, the frame used to be dominated by the terrain pass (about 12 fps on c1_01
 and under 2 on m_009 at zoom 0.2 in a 1920x1080 window, default build). Four changes

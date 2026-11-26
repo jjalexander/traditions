@@ -76,19 +76,27 @@ map_sprite_page_new :: proc(view: ^Map_View, width, height: int) -> int {
 	}
 	page.texture = upload_rgba(width, height, pixels)
 	rl.SetTextureFilter(page.texture, .POINT)
+	// A page opened after the load pass lives on the GPU only, like the sealed ones.
+	if view.sprite_pages_sealed {
+		delete(page.pixels)
+		page.pixels = nil
+		page.sealed = true
+	}
 	append(&view.sprite_pages, page)
 	return len(view.sprite_pages) - 1
 }
 
 // map_sprite_pack copies one decoded sprite into a page and returns its rect. Sprites
-// larger than a page get pages of their own instead of being rejected.
+// larger than a page get pages of their own instead of being rejected. While the load
+// pass fills the pages the sprite goes into their CPU copy, uploaded once at the seal;
+// after it, into the page texture's rect alone (a few hundred bytes, not the page), so
+// sprites first drawn in play share the pages too instead of a texture each.
 map_sprite_pack :: proc(view: ^Map_View, width, height: int, pixels: []rl.Color) -> (page: int, rect: rl.Rectangle, ok: bool) {
 	if width <= 0 || height <= 0 || len(pixels) != width * height { return 0, {}, false }
 	pad := MAP_SPRITE_PAGE_PAD
 	needed := max(max(width, height) + 2 * pad, MAP_SPRITE_PAGE_SIZE)
 	page = -1
 	for &candidate, index in view.sprite_pages {
-		if candidate.sealed { continue }
 		if candidate.width != needed { continue }
 		if candidate.cursor_x + width + pad > candidate.width {
 			candidate.cursor_x = pad
@@ -102,15 +110,24 @@ map_sprite_pack :: proc(view: ^Map_View, width, height: int, pixels: []rl.Color)
 	if page < 0 { page = map_sprite_page_new(view, needed, needed) }
 	target := &view.sprite_pages[page]
 	x, y := target.cursor_x, target.cursor_y
+	rect = rl.Rectangle{f32(x), f32(y), f32(width), f32(height)}
+	target.cursor_x += width + pad
+	target.shelf_height = max(target.shelf_height, height)
+	if target.pixels == nil {
+		if target.texture.id == 0 { return page, rect, false }
+		// Draws already queued must use the page as it was: flush them first, as
+		// upload_rgba does.
+		rlgl.DrawRenderBatchActive()
+		rl.UpdateTextureRec(target.texture, rect, raw_data(pixels))
+		return page, rect, true
+	}
 	for row in 0 ..< height {
 		source := pixels[row * width:(row + 1) * width]
 		destination := (y + row) * target.width + x
 		copy(target.pixels[destination:destination + width], source)
 	}
-	target.cursor_x += width + pad
-	target.shelf_height = max(target.shelf_height, height)
 	target.dirty = true
-	return page, rl.Rectangle{f32(x), f32(y), f32(width), f32(height)}, true
+	return page, rect, true
 }
 
 map_sprite_pages_flush :: proc(view: ^Map_View) {
@@ -1859,19 +1876,6 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 		return len(view.textures) - 1, false
 	}
 	defer delete(pixels, context.temp_allocator)
-	// Once the load pass has sealed the pages, a sprite that was not predicted there
-	// gets its own texture: extending a page would re-upload megabytes every frame.
-	if view.sprite_pages_sealed {
-		texture := upload_rgba(sprite.width, sprite.height, pixels)
-		entry := Map_Texture{
-			element = element_index, frame = frame, shadow = shadow, texture = texture,
-			hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
-			width = sprite.width, height = sprite.height,
-		}
-		append(&view.textures, entry)
-		view.texture_index[key] = len(view.textures) - 1
-		return len(view.textures) - 1, texture.id != 0
-	}
 	page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
 	texture := view.sprite_pages[page].texture
 	entry := Map_Texture{
@@ -2155,17 +2159,12 @@ fence_rail_texture :: proc(view: ^Map_View) -> (int, bool) {
 	pixels: [9]rl.Color
 	for &pixel in pixels { pixel = rl.WHITE }
 	entry := Map_Texture{element = -1, width = 3, height = 3}
-	if view.sprite_pages_sealed {
-		entry.texture = upload_rgba(3, 3, pixels[:])
-		entry.rect = rl.Rectangle{1, 1, 1, 1}
-	} else {
-		page, rect, packed := map_sprite_pack(view, 3, 3, pixels[:])
-		if !packed { return -1, false }
-		entry.texture = view.sprite_pages[page].texture
-		entry.packed = true
-		entry.page = page
-		entry.rect = rl.Rectangle{rect.x + 1, rect.y + 1, 1, 1}
-	}
+	page, rect, packed := map_sprite_pack(view, 3, 3, pixels[:])
+	if !packed { return -1, false }
+	entry.texture = view.sprite_pages[page].texture
+	entry.packed = true
+	entry.page = page
+	entry.rect = rl.Rectangle{rect.x + 1, rect.y + 1, 1, 1}
 	append(&view.textures, entry)
 	view.fence_rail_texel = len(view.textures) - 1
 	return view.fence_rail_texel, entry.texture.id != 0
@@ -2416,13 +2415,9 @@ creature_overlay_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_i
 		width = sprite.width,
 		height = sprite.height,
 	}
-	if view.sprite_pages_sealed {
-		entry.texture = upload_rgba(sprite.width, sprite.height, pixels)
-	} else {
-		page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
-		entry.texture = view.sprite_pages[page].texture
-		entry.packed, entry.page, entry.rect = packed, page, rect
-	}
+	page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
+	entry.texture = view.sprite_pages[page].texture
+	entry.packed, entry.page, entry.rect = packed, page, rect
 	append(&view.textures, entry)
 	view.texture_index[cache_key] = len(view.textures) - 1
 	return len(view.textures) - 1, entry.texture.id != 0
