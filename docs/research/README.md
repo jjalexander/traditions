@@ -86,6 +86,7 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 | File | Summary |
 |---|---|
 | survey/job-data.md | Survey of the installed game data for the job system: MasterJob ids, creature, job, tribe, house and goods tables, mission commands |
+| survey/tribe_tech_trees.md | Which tribes have a building tree in tribes.cif (only the Vikings) |
 | survey/manual-rules.md | Game rules from the manual, in the report's own words with section and page references |
 | survey/reader-patterns.md | How the repo reads CIF files, writes tests and runs `--check` |
 | survey/viewer-integration.md | Mission load path, input, selection and smoke test in the viewer, with suggested hooks for a job system |
