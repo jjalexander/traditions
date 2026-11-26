@@ -209,8 +209,9 @@ Tribe_House_Switch :: struct {
 //
 // TRIBE_ROLE_SWITCHES name tribal buildings that stand for a Viking house by
 // their role in the original, whatever their trades: the Maya warrior's house
-// is the Mayans' barracks [O: the user], though its data lists archers.
-TRIBE_ROLE_SWITCHES :: [?][2]string{{"maya_barrack", "barracks_house"}}
+// and the Inuit ice fortress are those tribes' barracks [O: the user], though
+// the one lists archers and the other no trade.
+TRIBE_ROLE_SWITCHES :: [?][2]string{{"maya_barrack", "barracks_house"}, {"eskimoes_barracks", "barracks_house"}}
 
 @(private = "file")
 record_tribe_house_switches :: proc(set: ^House_Set, allocator := context.allocator) {

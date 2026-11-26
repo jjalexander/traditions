@@ -27,19 +27,22 @@ placed_tribal_buildings_switch_when_their_trades_fit :: proc(t: ^testing.T) {
 		house(&lines, role.house, role.house, state, jobs)
 	}
 	donors := TRIBE_HOUSE_DONORS
-	for role in Tribe_House_Role {
-		name := donors[0].donors[role]
-		duplicate := false
-		for other in Tribe_House_Role { if other < role && entry_name_equal(donors[0].donors[other], name) { duplicate = true } }
-		if duplicate { continue }
-		jobs, state := "", 1542
-		switch name {
-		case "maya_hunter": jobs = "56 12"
-		case "maya_stock": jobs = "60 17"
-		case "maya_littleHomeB": state = 1541
-		case "maya_barrack": jobs = "79 80 81"
+	// The Maya and the Inuit donors.
+	for tribe in 0 ..< 2 {
+		for role in Tribe_House_Role {
+			name := donors[tribe].donors[role]
+			duplicate := false
+			for other in Tribe_House_Role { if other < role && entry_name_equal(donors[tribe].donors[other], name) { duplicate = true } }
+			if duplicate { continue }
+			jobs, state := "", 1542
+			switch name {
+			case "maya_hunter", "eskimoes_hunter": jobs = "56 12"
+			case "maya_stock", "eskimoes_stock": jobs = "60 17"
+			case "maya_littleHomeB", "eskimoes_home": state = 1541
+			case "maya_barrack": jobs = "79 80 81"
+			}
+			house(&lines, name, name, state, jobs)
 		}
-		house(&lines, name, name, state, jobs)
 	}
 	data := make_cif_text_fixture(lines[:])
 	defer delete(data)
@@ -58,6 +61,8 @@ placed_tribal_buildings_switch_when_their_trades_fit :: proc(t: ^testing.T) {
 	// The warrior's house is the Mayans' barracks by its role, though it lists
 	// archers.
 	expect_switch(t, &set, "maya_barrack", "tribe2:barracks_house")
+	// So is the Inuit ice fortress, which lists no trade.
+	expect_switch(t, &set, "eskimoes_barracks", "tribe3:barracks_house")
 	// A building with no trades that is no dwelling keeps its own logic: the
 	// temple is not turned into the school it draws.
 	expect_switch(t, &set, "maya_temple", "maya_temple")
