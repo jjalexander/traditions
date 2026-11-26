@@ -151,6 +151,8 @@ family_marriage_home_move_and_birth :: proc(t: ^testing.T) {
 	ok, reason = player_command_apply(&world, 0, Command_Give_Birth{settler = woman, boy = true})
 	testing.expect(t, ok && reason == .None)
 	testing.expect_value(t, session.settlers[woman].birth_order, BIRTH_ORDER_BOY)
+	// The order is her husband's next order at once (birth_order_husband.md).
+	testing.expect(t, session.settlers[man].birth_call)
 	for &entry in session.settlers { family_full_needs(&entry) }
 	testing.expect(t, family_run_until(&fixture, 900, family_born))
 	testing.expect_value(t, len(session.settlers), settlers_before + 1)

@@ -1,0 +1,29 @@
+# The birth order and the husband's pending order
+
+**Finding.** When the player gives a wife "Give birth to a boy / girl", the same order is also
+queued as her husband's next order, right away [O: the user, playing the original]. He goes home at
+his next task boundary and waits there for her, even while she is still filling the pantry.
+
+**What the static trace said.** `fork_a.md` (Births, step 2) traced only the housekeeping side:
+- Task 36 (0x457bd5..0x457c51) gives the husband pending order 46 (0x45a383(0x2e,0)) once she has
+  at least 4 pantry units and pushes task 46 herself [V].
+- The player's ring handler for the order (0x42d1b3) was read only as far as setting her order
+  (H+0x22: 4 boy, 5 girl). Whether it also calls 0x45a383(0x2e,0) for the husband was not traced
+  [U: 0x42d1b3 past the order store].
+
+The user's observation is that it does, so the engine now queues the husband's order at both
+points. Queuing it twice is harmless: the pending order is a flag, and task 46 (0x459bf1, state 2)
+already re-issues it while he is not on it.
+
+**The engine.** `player_commands.odin`, `Command_Give_Birth`:
+- sets her `birth_order`;
+- sets the husband's `birth_call` when she has a husband.
+
+At his next decision (`task_need_check`) he starts task 46. He walks home and waits in
+`task_birth_home`. Two outcomes:
+- She comes in (after the pantry run, if one was needed): both wait `birth_wait_seconds` and the
+  baby is born (`task_birth_done`).
+- She loses the order (no home or spouse left): he ends his task 46 and goes back to work [I].
+
+**Settle by.** Read 0x42d1b3 after the order store, or watch the husband in the original with the
+probe: give the order while her pantry is empty and log when his task changes to 46.

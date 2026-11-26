@@ -406,7 +406,15 @@ player_command_apply :: proc(world: ^Player_World, player: int, command: Player_
 	case Command_Search_Spouse:
 		if !order_search_spouse(world.economy, session, command_walker(world, c.settler)) { return false, .Nobody_Found }
 	case Command_Give_Birth:
-		session.settlers[c.settler].birth_order = c.boy ? BIRTH_ORDER_BOY : BIRTH_ORDER_GIRL
+		wife := &session.settlers[c.settler]
+		wife.birth_order = c.boy ? BIRTH_ORDER_BOY : BIRTH_ORDER_GIRL
+		// The order is also her husband's next order at once [O: the user, in
+		// the original]: he goes home at his next decision and waits there for
+		// her (task_birth_home), while she may still be filling the pantry
+		// (docs/research/needs/birth_order_husband.md).
+		if wife.has_partner && wife.partner >= 0 && wife.partner < len(session.settlers) {
+			session.settlers[wife.partner].birth_call = true
+		}
 	case Command_Barracks:
 		command_barracks(world, c)
 	case Command_Place_Site:

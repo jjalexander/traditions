@@ -137,9 +137,11 @@ left_out_mechanics.md Q4, Q10, Q11, combat/data.md §7 and combat/ranged_verify.
   there is; each forgets the other as an acquaintance; the player's marriage counter rises
   (`Job_Session.marriages`).
 - **Birth** (task 36 → 46, 0x457bd5) [V]: `Command_Give_Birth` sets her order (H+0x22: 4 boy,
-  5 girl). At her next housekeeping decision: with fewer than `birth_pantry` (4) pantry units she
+  5 girl) and gives her husband the pending order 46 at once [O: the user;
+  docs/research/needs/birth_order_husband.md], so he heads home at his next decision and waits for
+  her. At her next housekeeping decision: with fewer than `birth_pantry` (4) pantry units she
   brings food (task 37, forced); with no spouse the order is cleared; otherwise she walks home and
-  her husband gets the pending order 46, which he starts at his next decision. Once both are
+  her husband gets the pending order 46 again (if he is not already on it). Once both are
   inside, both wait `birth_wait_seconds` (50 ticks, [A]); she takes 4 pantry units and the baby is
   born at the home's door, her order cleared. The baby (0x415506): job 4 or 5, linked to the mother,
   living in her home, with the six random characteristic points and a baby's start values; he
