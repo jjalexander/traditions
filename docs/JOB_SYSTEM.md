@@ -137,9 +137,12 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
   tree as the variant it draws when that Viking house's trades include all of
   its own, or both are dwellings without trades (`placed_house_type`). On the
   installed data that switches 22 types (homes, woodcutter, hunter, fisher,
-  farmer, berry collector, gold mine, goldsmith, store, Maya tower). The Maya
-  temple, little home C and barrack, the Inuit temple and barracks, and the
-  Native American workhouse, war tent, tower and temple keep their own logic;
+  farmer, berry collector, gold mine, goldsmith, store, Maya tower). By its role
+  the Maya warrior's house (`maya_barrack`) joins as the barracks too, though its
+  data lists archers: it is the Mayans' equivalent of the Viking barracks [O: the
+  user] (`TRIBE_ROLE_SWITCHES`). The Maya temple and little home C, the Inuit
+  temple and barracks, and the Native American workhouse, war tent, tower and
+  temple keep their own logic;
 - rules keyed on a house name (the school, the rabbit tent, the economy
   config's per-type store totals) compare a variant's Viking source
   (`house_logic_name`).

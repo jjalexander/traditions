@@ -206,6 +206,12 @@ Tribe_House_Switch :: struct {
 // like one that starts the Vikings with them. Buildings with no such variant
 // (the Maya temple, the Native American workhouse and war tent) keep their own
 // logic.
+//
+// TRIBE_ROLE_SWITCHES name tribal buildings that stand for a Viking house by
+// their role in the original, whatever their trades: the Maya warrior's house
+// is the Mayans' barracks [O: the user], though its data lists archers.
+TRIBE_ROLE_SWITCHES :: [?][2]string{{"maya_barrack", "barracks_house"}}
+
 @(private = "file")
 record_tribe_house_switches :: proc(set: ^House_Set, allocator := context.allocator) {
 	jobs := make([dynamic]House_Jobs, context.temp_allocator)
@@ -235,6 +241,9 @@ record_tribe_house_switches :: proc(set: ^House_Set, allocator := context.alloca
 				for other in viking { if other == job { found = true } }
 				if !found { matches = false }
 			}
+		}
+		for role in TRIBE_ROLE_SWITCHES {
+			if entry_name_equal(set.houses[house].name, role[0]) && entry_name_equal(set.houses[source].name, role[1]) { matches = true }
 		}
 		if matches { append(&set.tribe_house_switches, Tribe_House_Switch{house, variant}) }
 	}

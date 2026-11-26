@@ -37,6 +37,7 @@ placed_tribal_buildings_switch_when_their_trades_fit :: proc(t: ^testing.T) {
 		case "maya_hunter": jobs = "56 12"
 		case "maya_stock": jobs = "60 17"
 		case "maya_littleHomeB": state = 1541
+		case "maya_barrack": jobs = "79 80 81"
 		}
 		house(&lines, name, name, state, jobs)
 	}
@@ -54,6 +55,9 @@ placed_tribal_buildings_switch_when_their_trades_fit :: proc(t: ^testing.T) {
 	// The Maya store's carriers are among the Viking store's inhabitants.
 	expect_switch(t, &set, "maya_stock", "tribe2:stock_tent")
 	expect_switch(t, &set, "maya_littleHomeB", "tribe2:residence_tent")
+	// The warrior's house is the Mayans' barracks by its role, though it lists
+	// archers.
+	expect_switch(t, &set, "maya_barrack", "tribe2:barracks_house")
 	// A building with no trades that is no dwelling keeps its own logic: the
 	// temple is not turned into the school it draws.
 	expect_switch(t, &set, "maya_temple", "maya_temple")
