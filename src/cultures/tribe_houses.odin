@@ -209,9 +209,21 @@ Tribe_House_Switch :: struct {
 //
 // TRIBE_ROLE_SWITCHES name tribal buildings that stand for a Viking house by
 // their role in the original, whatever their trades: the Maya warrior's house
-// and the Inuit ice fortress are those tribes' barracks [O: the user], though
-// the one lists archers and the other no trade.
-TRIBE_ROLE_SWITCHES :: [?][2]string{{"maya_barrack", "barracks_house"}, {"eskimoes_barracks", "barracks_house"}}
+// is the Mayans' barracks [O: the user], though its data lists archers (the
+// Mayans have their defence tower besides). The Inuit ice fortress stays their
+// tower: they have nothing else to serve as one.
+TRIBE_ROLE_SWITCHES :: [?][2]string{{"maya_barrack", "barracks_house"}}
+
+// TRIBE_VARIANT_NAMES name variants the game's texts have no name for, in
+// place of the Viking house's: the Inuit barracks, drawn as an ice fortress,
+// is the "Ice barracks" so it is not taken for their tower [O: the user].
+TRIBE_VARIANT_NAMES :: [?][2]string{{"tribe3:barracks_house", "Ice barracks"}}
+
+// tribe_variant_name: the engine's name for a house type, "" for none.
+tribe_variant_name :: proc(name: string) -> string {
+	for entry in TRIBE_VARIANT_NAMES { if entry_name_equal(entry[0], name) { return entry[1] } }
+	return ""
+}
 
 @(private = "file")
 record_tribe_house_switches :: proc(set: ^House_Set, allocator := context.allocator) {

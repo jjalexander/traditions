@@ -50,6 +50,10 @@ placed_tribal_buildings_switch_when_their_trades_fit :: proc(t: ^testing.T) {
 	defer destroy_house_set(&set)
 	testing.expect_value(t, error, Definition_Error.None)
 	add_tribe_house_variants(&set)
+	find_house_index :: proc(set: ^House_Set, name: string) -> int {
+		index, _ := find_house(set, name)
+		return index
+	}
 	expect_switch :: proc(t: ^testing.T, set: ^House_Set, placed, runs: string) {
 		index, _ := find_house(set, placed)
 		testing.expect_value(t, set.houses[placed_house_type(set, index)].name, runs)
@@ -61,8 +65,12 @@ placed_tribal_buildings_switch_when_their_trades_fit :: proc(t: ^testing.T) {
 	// The warrior's house is the Mayans' barracks by its role, though it lists
 	// archers.
 	expect_switch(t, &set, "maya_barrack", "tribe2:barracks_house")
-	// So is the Inuit ice fortress, which lists no trade.
-	expect_switch(t, &set, "eskimoes_barracks", "tribe3:barracks_house")
+	// The Inuit ice fortress stays their tower; their barracks is a variant of
+	// its own, the "Ice barracks".
+	expect_switch(t, &set, "eskimoes_barracks", "eskimoes_barracks")
+	testing.expect_value(t, house_logic_name(&set, find_house_index(&set, "eskimoes_barracks")), "tower_house")
+	testing.expect_value(t, tribe_variant_name("tribe3:barracks_house"), "Ice barracks")
+	testing.expect_value(t, tribe_variant_name("tribe2:barracks_house"), "")
 	// A building with no trades that is no dwelling keeps its own logic: the
 	// temple is not turned into the school it draws.
 	expect_switch(t, &set, "maya_temple", "maya_temple")

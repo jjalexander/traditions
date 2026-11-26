@@ -105,6 +105,9 @@ House_Jobs :: struct {
 	has_workers:   bool,
 	name_text:     int,
 	has_name_text: bool,
+	// A name the engine gives a tribe variant the game's texts do not name
+	// (TRIBE_VARIANT_NAMES); "" for none. It wins over name_text.
+	engine_name:   string,
 	// has_inputs: a `Stock 0 <good> ...` row, an incoming store. Reading the first
 	// number as 0 = in, 1 = out matches every workshop's inputs and outputs in the
 	// building help.
@@ -457,6 +460,7 @@ build_job_book :: proc(creatures: ^Creature_Set, houses: ^House_Set, levels_data
 		row := book.houses[source]
 		row.inhabitants = make([dynamic]int, allocator)
 		append(&row.inhabitants, ..book.houses[source].inhabitants[:])
+		row.engine_name = tribe_variant_name(houses.houses[len(book.houses)].name)
 		append(&book.houses, row)
 	}
 	if len(book.houses) != len(houses.houses) { return Job_Book{}, .Invalid_Field }

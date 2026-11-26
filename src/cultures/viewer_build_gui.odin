@@ -55,9 +55,7 @@ build_house_name :: proc(viewer: ^Viewer, house: int) -> string {
 	jobs := &viewer.jobs
 	book := &jobs.session.book
 	if house < 0 || house >= len(book.houses) { return "?" }
-	if jobs.has_house_names && book.houses[house].has_name_text {
-		if name, found := language_table_entry(&jobs.house_names, book.houses[house].name_text); found { return name }
-	}
+	if name, found := house_jobs_display_name(jobs, house); found { return name }
 	if viewer.map_view.has_house_set && house < len(viewer.map_view.house_set.houses) { return viewer.map_view.house_set.houses[house].name }
 	return "?"
 }

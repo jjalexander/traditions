@@ -208,11 +208,21 @@ job_name :: proc(jobs: ^Job_View, job: int) -> string {
 
 job_workplace_name :: proc(jobs: ^Job_View, workplace: int) -> string {
 	place := &jobs.session.workplaces[workplace]
-	house := &jobs.session.book.houses[place.house]
-	if jobs.has_house_names && house.has_name_text {
-		if name, found := language_table_entry(&jobs.house_names, house.name_text); found { return name }
-	}
+	if name, found := house_jobs_display_name(jobs, place.house); found { return name }
 	return place.name
+}
+
+// house_jobs_display_name: a house type's shown name, the engine's name for a
+// variant the texts do not name (TRIBE_VARIANT_NAMES), else its NameText row
+// in the game's language; false when it has neither.
+house_jobs_display_name :: proc(jobs: ^Job_View, house: int) -> (string, bool) {
+	if house < 0 || house >= len(jobs.session.book.houses) { return "", false }
+	row := &jobs.session.book.houses[house]
+	if row.engine_name != "" { return row.engine_name, true }
+	if jobs.has_house_names && row.has_name_text {
+		if name, found := language_table_entry(&jobs.house_names, row.name_text); found { return name, true }
+	}
+	return "", false
 }
 
 job_settler_name :: proc(jobs: ^Job_View, settler: int) -> (string, bool) {
@@ -572,8 +582,8 @@ draw_job_chart :: proc(jobs: ^Job_View, houses: ^House_Set, screen_width, screen
 	for name, i in shown_houses {
 		open := house_available(book, tribe, name)
 		label := name
-		if index, found := find_house(houses, name); found && jobs.has_house_names && book.houses[index].has_name_text {
-			if text, text_found := language_table_entry(&jobs.house_names, book.houses[index].name_text); text_found { label = text }
+		if index, found := find_house(houses, name); found {
+			if text, text_found := house_jobs_display_name(jobs, index); text_found { label = text }
 		}
 		row := i32(i / 2)
 		x := column + i32(i % 2) * ((screen_width - column - 40) / 2)

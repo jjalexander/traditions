@@ -137,15 +137,17 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
   tree as the variant it draws when that Viking house's trades include all of
   its own, or both are dwellings without trades (`placed_house_type`). On the
   installed data that switches 22 types (homes, woodcutter, hunter, fisher,
-  farmer, berry collector, gold mine, goldsmith, store, Maya tower). By their
-  role the Maya warrior's house (`maya_barrack`) and the Inuit ice fortress
-  (`eskimoes_barracks`) join as the barracks too, though the one's data lists
-  archers and the other's no trade: they are those tribes' equivalent of the
-  Viking barracks [O: the user] (`TRIBE_ROLE_SWITCHES`). Like it they hold no
-  archers and cannot be defended (no State 128), by the user's choice. The Inuit build menu's
-  tower is still the ice fortress with its own logic. The Maya temple and little
-  home C, the Inuit temple, and the Native American workhouse, war tent, tower
-  and temple keep their own logic;
+  farmer, berry collector, gold mine, goldsmith, store, Maya tower). By its role
+  the Maya warrior's house (`maya_barrack`) joins as the barracks too, though its
+  data lists archers: the Mayans have their defence tower besides, and the
+  warrior's house is their equivalent of the Viking barracks [O: the user]
+  (`TRIBE_ROLE_SWITCHES`). Like it, it holds no archers and cannot be defended
+  (no State 128), by the user's choice. The Inuit have nothing else to serve as a
+  tower, so the ice fortress (`eskimoes_barracks`) stays their tower with its own
+  logic; their barracks is the variant drawn as an ice fortress and named "Ice
+  barracks" (`TRIBE_VARIANT_NAMES`; the game's texts have no name for it) [O: the
+  user]. The Maya temple and little home C, the Inuit temple, and the Native
+  American workhouse, war tent, tower and temple keep their own logic;
 - rules keyed on a house name (the school, the rabbit tent, the economy
   config's per-type store totals) compare a variant's Viking source
   (`house_logic_name`).
