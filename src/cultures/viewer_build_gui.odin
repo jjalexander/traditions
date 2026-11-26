@@ -132,7 +132,9 @@ BUILD_BAD_EDGE :: rl.Color{255, 110, 90, 220}
 
 // draw_build_preview paints the placing house's footprint at the pointer's
 // anchor in the mission layer.
-draw_build_preview :: proc(viewer: ^Viewer) {
+// `camera` draws: the viewer's camera scaled to the layer (scaled_map_camera);
+// the pointer is still picked with the viewer's own camera.
+draw_build_preview :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	jobs := &viewer.jobs
 	house := jobs.build.house
 	view := &viewer.map_view
@@ -147,7 +149,7 @@ draw_build_preview :: proc(viewer: ^Viewer) {
 		for run in landscape_area(&view.landscape, area) {
 			for offset_x in run.x ..< run.x + run.count {
 				cx, cy := footprint_cell(x, y, offset_x, run.row)
-				draw_ground_tile(view, &viewer.camera, cx, cy, fill, edge)
+				draw_ground_tile(view, camera, cx, cy, fill, edge)
 			}
 		}
 	}

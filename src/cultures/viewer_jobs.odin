@@ -882,7 +882,7 @@ smoke_capture_jobs :: proc(viewer: ^Viewer, path: string, width, height: i32, me
 	rl.ClearBackground(rl.Color{12, 16, 18, 255})
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
-	draw_build_preview(viewer)
+	draw_build_preview(viewer, &viewer.camera)
 	rlgl.DrawRenderBatchActive()
 	rl.EndTextureMode()
 	prepare_viewer_jobs(viewer, 0)

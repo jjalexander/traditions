@@ -264,6 +264,14 @@ wider or taller than 4:3 cuts a strip off two sides, and the camera stops at wha
 not at the layer's edge. Otherwise the map's top and bottom rows stay out of reach,
 most of all when zoomed out. Home recentres on the mission start in the layer, too.
 
+The camera, picking and culling work in the 800x600 view's coordinates, but the live
+session draws the layer at the size the window shows it (`game_layer_scale`,
+`scaled_map_camera`): a 1600x1200 window gets a 1600x1200 layer drawn with the zoom and
+offsets doubled. Drawing at 800x600 and stretching that to the window scaled every sprite
+twice, nearest-neighbour by the zoom and then bilinear by the window, which made zoomed-in
+art blocky and blurred at once. Captures (`capture_mission_layer`, the smoke helpers)
+still draw at 800x600 so reference images stay comparable.
+
 Landscape animation uses the 71 ms frame clock plus a per-placement phase
 (`landscape_instance_phase`, derived from the placement's cell and name id): driving every
 copy from the clock alone made all instances of an element animate in lockstep.
@@ -285,7 +293,7 @@ bring that to about 107 and 83 fps (about 410 and 270 with `-o:speed`):
   AND and a popcount instead of scanning 96 transitions with name compares, six times per
   cell. A test checks both agree on every pattern pair.
 - Culling to the visible layer: the game session sets `map_cull_rect` to the part of the
-  800x600 mission layer the window shows (plus 2 px for the bilinear upscale) instead of
+  mission layer the window shows (plus 2 px of slack) instead of
   culling to the window, which drew up to 5.8 times the visible area. A cell's three
   transition lookups per side are skipped when that side's outer triangle is off screen,
   because every fan lies inside it. Each world item keeps its own cull (body, shadow,
