@@ -83,7 +83,8 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	// task 46, which his wife's task 36 gave him (economy_orders.odin).
 	if entry.birth_call {
 		entry.birth_call = false
-		task_birth_start(economy, session, index)
+		// While her pantry is short he brings food too (task_birth_help).
+		if !task_birth_help(economy, session, index) { task_birth_start(economy, session, index) }
 		return true
 	}
 	p := needs_profile(session, settler)
@@ -780,8 +781,17 @@ task_housework_update :: proc(economy: ^Economy, session: ^Job_Session, index: i
 	config := &economy.needs.config
 	entry := &session.settlers[walker.settler]
 	if walker.motion != .Standing { return }
+	// A husband's food run for a birth ends in the birth, not in housework.
+	birth_run_over :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
+		task := &economy.pool.walkers[index].task
+		housework_cancel(economy, &task.housework)
+		task.carry = -1
+		if !task_birth_help(economy, session, index) { task_birth_start(economy, session, index) }
+	}
+	for_birth := task.housework.for_birth
 	if !walker.arrived {
 		economy.counts.path_failures += 1
+		if for_birth { birth_run_over(economy, session, index); return }
 		housework_cancel(economy, &task.housework)
 		task.carry = -1
 		task_need_fail(economy, session, index, .Housekeep)
@@ -808,6 +818,7 @@ task_housework_update :: proc(economy: ^Economy, session: ^Job_Session, index: i
 	case .To_Source:
 		if !task_at_door(task, seconds, housework_take_seconds(config)) { return }
 		if !housework_take(economy, &task.housework) {
+			if for_birth { birth_run_over(economy, session, index); return }
 			task_need_fail(economy, session, index, .Housekeep)
 			return
 		}
@@ -818,6 +829,7 @@ task_housework_update :: proc(economy: ^Economy, session: ^Job_Session, index: i
 		if !task_at_door(task, seconds, housework_put_seconds(config, &task.housework)) { return }
 		housework_deliver(economy, &task.housework)
 		task.carry = -1
+		if for_birth { birth_run_over(economy, session, index); return }
 		if economy_house_closed(economy, task.workplace) { task_house_refused(economy, session, index); return }
 		task_wait_inside(walker, 0)
 	}

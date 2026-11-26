@@ -55,6 +55,9 @@ Housework :: struct {
 	home:   int,
 	// She carries the good.
 	carry:  bool,
+	// A husband's food run for a birth order (task_birth_help): he goes back
+	// to the birth when it ends or fails, never to housework.
+	for_birth: bool,
 }
 
 // The equip order of task 38's item table (furniture, crockery, oil).

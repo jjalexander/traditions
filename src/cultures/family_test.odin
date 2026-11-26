@@ -114,6 +114,14 @@ family_married :: proc(fixture: ^Economy_World_Fixture) -> bool { return fixture
 @(private = "file")
 family_born :: proc(fixture: ^Economy_World_Fixture) -> bool { return fixture.base.session.births[0] > 0 }
 
+// The husband (settler 1) is on a food run for the birth.
+@(private = "file")
+family_husband_helps :: proc(fixture: ^Economy_World_Fixture) -> bool {
+	economy := &fixture.base.economy
+	w := economy.walker_of_settler[1]
+	return w >= 0 && economy.pool.walkers[w].task.housework.for_birth
+}
+
 @(test)
 family_marriage_home_move_and_birth :: proc(t: ^testing.T) {
 	fixture: Economy_World_Fixture
@@ -154,6 +162,8 @@ family_marriage_home_move_and_birth :: proc(t: ^testing.T) {
 	// The order is her husband's next order at once (birth_order_husband.md).
 	testing.expect(t, session.settlers[man].birth_call)
 	for &entry in session.settlers { family_full_needs(&entry) }
+	// The pantry is empty, so he brings food too (both work to fulfil it).
+	testing.expect(t, family_run_until(&fixture, 300, family_husband_helps))
 	testing.expect(t, family_run_until(&fixture, 900, family_born))
 	testing.expect_value(t, len(session.settlers), settlers_before + 1)
 	baby := len(session.settlers) - 1

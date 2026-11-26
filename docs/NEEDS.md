@@ -138,8 +138,10 @@ left_out_mechanics.md Q4, Q10, Q11, combat/data.md §7 and combat/ranged_verify.
   (`Job_Session.marriages`).
 - **Birth** (task 36 → 46, 0x457bd5) [V]: `Command_Give_Birth` sets her order (H+0x22: 4 boy,
   5 girl) and gives her husband the pending order 46 at once [O: the user;
-  docs/research/needs/birth_order_husband.md], so he heads home at his next decision and waits for
-  her. At her next housekeeping decision: with fewer than `birth_pantry` (4) pantry units she
+  docs/research/needs/birth_order_husband.md]. Both work to fulfil it [O: the user]: at his next
+  decision, and while he waits at home, he brings food to their pantry while it holds fewer than
+  `birth_pantry` units (one unit a run from the nearest house holding food within his walk range,
+  `task_birth_help`), then goes home and waits for her. At her next housekeeping decision: with fewer than `birth_pantry` (4) pantry units she
   brings food (task 37, forced); with no spouse the order is cleared; otherwise she walks home and
   her husband gets the pending order 46 again (if he is not already on it). Once both are
   inside, both wait `birth_wait_seconds` (50 ticks, [A]); she takes 4 pantry units and the baby is

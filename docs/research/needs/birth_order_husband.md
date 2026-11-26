@@ -15,6 +15,19 @@ The user's observation is that it does, so the engine now queues the husband's o
 points. Queuing it twice is harmless: the pending order is a flag, and task 46 (0x459bf1, state 2)
 already re-issues it while he is not on it.
 
+**Both work to fulfil the order** [O: the user]. While the pantry holds fewer than the birth's 4
+units, the husband brings food to it as well, instead of only waiting at home.
+
+In the engine (`task_birth_help`, `economy_orders.odin`), he makes the same run as her task 37:
+- one food unit from the nearest house holding food within his walk range, carried home;
+- he does this at his first decision after the order, and again while he waits at home with the
+  pantry short;
+- after each run he goes back to the birth;
+- with no source in reach he simply goes home and waits.
+
+How the original's husband finds his source, and the size of each run, were not observed [U]: the
+engine reuses her task 37's choice.
+
 **The engine.** `player_commands.odin`, `Command_Give_Birth`:
 - sets her `birth_order`;
 - sets the husband's `birth_call` when she has a husband.
