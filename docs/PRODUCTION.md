@@ -202,6 +202,11 @@ experience or tools [M 11.10.3.1.1].
   up (1002), carries it home (carry walk), puts it down (1003), adds rate/10
   tenths and gains experience. With his hut full and no carrier he carries
   products to the nearest store [M 11.10.4.2.3].
+- **Known enemies** (the user's rule, not the original's): gatherers, huntsmen, fishermen,
+  shepherds and the farmer's sowing pass over any target within 12 cells of a hostile soldier or
+  15 cells of a hostile house that the player knows of (`economy_near_enemy`; the spots are written
+  once a game second from combat's attitudes, `economy_note_enemies`).
+  See [research/movement/enemy_keep.md](research/movement/enemy_keep.md).
 - Growth sweep: see "Growth and spreading" below.
 
 ## Transport (economy_tasks.odin)

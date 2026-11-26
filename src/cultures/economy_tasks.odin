@@ -450,8 +450,9 @@ task_remember_unreachable :: proc(task: ^Walker_Task, placement: int) {
 }
 
 // nearest_resource is the nearest unclaimed placement within `range` cell steps
-// of the centre that gives the good, -1 for none.
-nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, centre_y, range: int) -> int {
+// of the centre that gives the good, -1 for none; none near an enemy the
+// player knows of (economy_near_enemy).
+nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, centre_y, range: int, player := -1) -> int {
 	field := &economy.resources
 	best, best_distance := -1, max(int)
 	for i in economy.resource_list {
@@ -465,7 +466,7 @@ nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, 
 		if distance >= best_distance { continue }
 		skip := false
 		for u in task.unreachable { if u == i { skip = true } }
-		if skip { continue }
+		if skip || economy_near_enemy(economy, player, x, y) { continue }
 		best, best_distance = i, distance
 	}
 	return best
@@ -817,7 +818,7 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			task_wait_inside(walker, TASK_RETRY_SECONDS)
 			return
 		}
-		placement := nearest_resource(economy, task, good, door[0], door[1], timing.search_steps)
+		placement := nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player)
 		if placement < 0 {
 			// No ripe grain in reach: the farmer sows (search kind 7, 0x453c2e).
 			if job_is_farmer(session.settlers[walker.settler].jobs.job) && task_sow_begin(economy, economy.landscape, index, timing) { return }

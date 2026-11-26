@@ -236,6 +236,13 @@ Economy :: struct {
 	walker_of_settler: [dynamic]int,
 	// Per workplace: its door cell (EntryPoint through footprint_cell).
 	doors:  [dynamic][2]int,
+	// Per workplace: its player.
+	owners: [dynamic]int,
+	// Per player: the hostile soldiers and houses he knows of. His workers
+	// keep clear of them when they pick what to gather (economy_near_enemy).
+	// Combat sets them every step (viewer_combat.odin); empty: none known.
+	enemy_spots: [MAX_JOB_PLAYERS][dynamic]Enemy_Spot,
+	enemies_at:  f64,
 	counts: Economy_Counts,
 	// Resource changes already applied to the walk grid.
 	grid_changes: int,
@@ -304,6 +311,33 @@ Economy_Anchor :: struct {
 	x, y:   int,
 	house:  int,
 	player: int,
+}
+
+// Workers keep clear of known enemies when they pick what to gather [the
+// user's rule, not the original's]: nothing within ENEMY_KEEP_SOLDIER cells
+// of a hostile soldier or ENEMY_KEEP_HOUSE of a hostile house.
+// docs/research/movement/enemy_keep.md.
+ENEMY_KEEP_SOLDIER :: 12
+ENEMY_KEEP_HOUSE :: 15
+
+Enemy_Spot :: struct {
+	x, y, keep: int,
+}
+
+// economy_workplace_player: the player whose house it is, -1 for none.
+economy_workplace_player :: proc(economy: ^Economy, workplace: int) -> int {
+	if workplace < 0 || workplace >= len(economy.owners) { return -1 }
+	return economy.owners[workplace]
+}
+
+// economy_near_enemy: (x, y) lies within the keep of a hostile soldier or
+// house the player knows of; false for no player.
+economy_near_enemy :: proc(economy: ^Economy, player, x, y: int) -> bool {
+	if player < 0 || player >= MAX_JOB_PLAYERS { return false }
+	for spot in economy.enemy_spots[player] {
+		if cell_steps(x, y, spot.x, spot.y) <= spot.keep { return true }
+	}
+	return false
 }
 
 // economy_house_closed: the house takes nobody in.
@@ -507,6 +541,8 @@ destroy_economy :: proc(economy: ^Economy) {
 		delete(economy.resource_list)
 		delete(economy.walker_of_settler)
 		delete(economy.doors)
+		delete(economy.owners)
+		for &spots in economy.enemy_spots { delete(spots) }
 		delete(economy.timings)
 	}
 	economy^ = Economy{}
@@ -601,7 +637,9 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		}
 	}
 	economy.doors = make([dynamic][2]int, allocator)
+	economy.owners = make([dynamic]int, allocator)
 	for place in session.workplaces {
+		append(&economy.owners, place.player)
 		definition := &houses.houses[place.house]
 		door := [2]int{place.x, place.y}
 		if definition.has_entry {

@@ -472,6 +472,8 @@ economy_add_house :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 	if definition.has_entry { door[0], door[1] = footprint_cell(x, y, definition.entry_x, definition.entry_y) }
 	for len(economy.doors) < w { append(&economy.doors, [2]int{0, 0}) }
 	append(&economy.doors, door)
+	for len(economy.owners) < w { append(&economy.owners, -1) }
+	append(&economy.owners, player)
 	if len(economy.idle_gates) == w { append(&economy.idle_gates, 0) }
 	for len(economy.builds) < w { append(&economy.builds, House_Build{}) }
 	append(&economy.builds, build)

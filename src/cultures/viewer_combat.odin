@@ -451,6 +451,34 @@ viewer_combat_sim_step :: proc(viewer: ^Viewer) {
 		viewer_combat_pose(viewer, i)
 	}
 	viewer_combat_houses(viewer)
+	economy_note_enemies(&viewer.jobs.economy.economy, &viewer.jobs.session, &combat.state, &combat.config.rules)
+}
+
+// economy_note_enemies writes, for each player, the hostile soldiers on the
+// map and the hostile standing houses (what his view shows him) into
+// economy.enemy_spots, once a game second; his workers keep clear of them.
+economy_note_enemies :: proc(economy: ^Economy, session: ^Job_Session, state: ^Combat_State, rules: ^Combat_Rules) {
+	if !economy.has_world || economy.seconds < economy.enemies_at { return }
+	economy.enemies_at = economy.seconds + 1
+	for &spots in economy.enemy_spots { clear(&spots) }
+	players := 0
+	for &place in session.workplaces { players = max(players, place.player + 1) }
+	for &entry in session.settlers { players = max(players, entry.player + 1) }
+	players = min(players, MAX_JOB_PLAYERS)
+	for player in 0 ..< players {
+		spots := &economy.enemy_spots[player]
+		for &entry, i in session.settlers {
+			if entry.dead || entry.player == player || entry.player < 0 { continue }
+			if settler_class(&session.book, entry.jobs.job) != .Soldier || !combat_hostile(state, rules, player, entry.player) { continue }
+			x, y, inside := player_settler_cell(session, economy, i)
+			if inside { continue }
+			append(spots, Enemy_Spot{x = x, y = y, keep = ENEMY_KEEP_SOLDIER})
+		}
+		for &place in session.workplaces {
+			if place.destroyed || place.player == player || place.player < 0 || !combat_hostile(state, rules, player, place.player) { continue }
+			append(spots, Enemy_Spot{x = place.x, y = place.y, keep = ENEMY_KEEP_HOUSE})
+		}
+	}
 }
 
 // viewer_combat_houses applies the step's house changes: a fallen house leaves

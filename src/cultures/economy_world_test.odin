@@ -209,6 +209,30 @@ gathered_wood_reaches_the_store_and_becomes_tools :: proc(t: ^testing.T) {
 	_ = houses
 }
 
+// A known enemy next to one of the three pines: the woodcutter fells the other
+// two and leaves that one standing (economy_near_enemy).
+@(test)
+gatherers_keep_clear_of_known_enemies :: proc(t: ^testing.T) {
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := economy_world_mission_lines()
+	trees := [][2]int{{24, 18}, {16, 24}, {26, 22}}
+	testing.expect(t, build_economy_world(&fixture, lines[:], trees))
+	economy := &fixture.base.economy
+	run_economy(&fixture, 1)
+	player := economy_workplace_player(economy, economy.pool.walkers[0].task.workplace)
+	testing.expect(t, player >= 0)
+	append(&economy.enemy_spots[player], Enemy_Spot{x = 24, y = 17, keep = 1})
+	testing.expect(t, economy_near_enemy(economy, player, 24, 18))
+	testing.expect(t, !economy_near_enemy(economy, player, 16, 24))
+	testing.expect(t, !economy_near_enemy(economy, -1, 24, 18))
+	run_economy(&fixture, 600)
+	wood :: 1
+	testing.expect_value(t, economy.counts.gathered[wood], 4)
+	testing.expect(t, walk_grid_blocked(&economy.grid, 24, 18))
+	testing.expect(t, !walk_grid_blocked(&economy.grid, 16, 24))
+}
+
 @(test)
 gatherers_carry_their_goods_to_storage_when_their_store_is_full :: proc(t: ^testing.T) {
 	fixture: Economy_World_Fixture

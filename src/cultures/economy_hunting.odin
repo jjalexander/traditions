@@ -102,7 +102,7 @@ Hunt_Target :: struct {
 // hunt_find is the hunter's search (0x455f48 from the centre, count 1): the
 // nearest cadaver piece or huntable animal within `range` steps; animals in
 // water are left out [I: the walk-flag search never offers water cells].
-hunt_find :: proc(economy: ^Economy, centre_x, centre_y, range: int) -> (target: Hunt_Target, found: bool) {
+hunt_find :: proc(economy: ^Economy, centre_x, centre_y, range: int, player := -1) -> (target: Hunt_Target, found: bool) {
 	best := max(int)
 	target = Hunt_Target{animal = -1, cadaver = -1}
 	field := &economy.resources
@@ -110,7 +110,7 @@ hunt_find :: proc(economy: ^Economy, centre_x, centre_y, range: int) -> (target:
 		element := field.element[placement]
 		if element < 0 || int(field.lies_as[element]) != GOOD_CADAVER { continue }
 		x, y := int(field.x[placement]), int(field.y[placement])
-		if cell_steps(centre_x, centre_y, x, y) > range { continue }
+		if cell_steps(centre_x, centre_y, x, y) > range || economy_near_enemy(economy, player, x, y) { continue }
 		if d := cell_distance(centre_x, centre_y, x, y); d < best {
 			best = d
 			target = Hunt_Target{animal = -1, cadaver = placement, x = x, y = y}
@@ -122,7 +122,7 @@ hunt_find :: proc(economy: ^Economy, centre_x, centre_y, range: int) -> (target:
 		if animal.state == .Gone || !animal_huntable(world, &animal) { continue }
 		x, y := animal_cell(&animal)
 		if walk_grid_inside(&economy.grid, x, y) && economy.grid.flags[y * economy.grid.width + x] & WALK_WATER != 0 { continue }
-		if cell_steps(centre_x, centre_y, x, y) > range { continue }
+		if cell_steps(centre_x, centre_y, x, y) > range || economy_near_enemy(economy, player, x, y) { continue }
 		if d := cell_distance(centre_x, centre_y, x, y); d < best {
 			best = d
 			target = Hunt_Target{animal = i, cadaver = -1, x = x, y = y}
@@ -153,7 +153,7 @@ fish_shore_water :: proc(economy: ^Economy, x, y: int) -> (water_x, water_y: int
 
 // fish_find is the fisher's search: of the shore cells nearest the centre
 // (ring by ring) the first `candidates`, one at random.
-fish_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int) -> (shore_x, shore_y, water_x, water_y: int, region: u8, found: bool) {
+fish_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int, player := -1) -> (shore_x, shore_y, water_x, water_y: int, region: u8, found: bool) {
 	Hit :: struct { x, y, wx, wy: int, region: u8 }
 	hits: [8]Hit
 	count := 0
@@ -162,7 +162,7 @@ fish_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int)
 		for i in 0 ..< max(6 * r, 1) {
 			x, y := hex_ring_cell(centre_x, centre_y, r, i)
 			wx, wy, reg, ok := fish_shore_water(economy, x, y)
-			if !ok { continue }
+			if !ok || economy_near_enemy(economy, player, x, y) { continue }
 			hits[count] = Hit{x, y, wx, wy, reg}
 			count += 1
 			if count >= want { break search }
@@ -175,7 +175,7 @@ fish_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int)
 
 // sheep_find is the shepherd's search (0x4561de): of the woolly sheep nearest
 // the house within `range`, the first `candidates`, one at random.
-sheep_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int) -> int {
+sheep_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int, player := -1) -> int {
 	Hit :: struct { animal, distance: int }
 	hits: [8]Hit
 	count := 0
@@ -183,7 +183,7 @@ sheep_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int
 	for &animal, i in economy.animals.animals {
 		if animal.state == .Gone || animal.job != ANIMAL_SHEEP { continue }
 		x, y := animal_cell(&animal)
-		if cell_steps(centre_x, centre_y, x, y) > range { continue }
+		if cell_steps(centre_x, centre_y, x, y) > range || economy_near_enemy(economy, player, x, y) { continue }
 		hit := Hit{i, cell_distance(centre_x, centre_y, x, y)}
 		// Keep the nearest `want`, in order.
 		slot := count
@@ -218,7 +218,7 @@ sow_cell_fits :: proc(economy: ^Economy, landscape: ^Landscape_Set, seed: ^Lands
 
 // sow_find picks a random grain seedling and the nearest cell within `range`
 // that suits it and has nobody on it (0x454005 → 0x454f42).
-sow_find :: proc(economy: ^Economy, landscape: ^Landscape_Set, centre_x, centre_y, range: int) -> (x, y: int, found: bool) {
+sow_find :: proc(economy: ^Economy, landscape: ^Landscape_Set, centre_x, centre_y, range: int, player := -1) -> (x, y: int, found: bool) {
 	seeds := economy.grain_seeds[:]
 	if len(seeds) == 0 || landscape == nil { return }
 	seed := &landscape.elements[seeds[animal_random(&economy.animals) % len(seeds)]]
@@ -237,7 +237,7 @@ sow_find :: proc(economy: ^Economy, landscape: ^Landscape_Set, centre_x, centre_
 	for r in 0 ..= range {
 		for i in 0 ..< max(6 * r, 1) {
 			cx, cy := hex_ring_cell(centre_x, centre_y, r, i)
-			if taken[{cx, cy}] { continue }
+			if taken[{cx, cy}] || economy_near_enemy(economy, player, cx, cy) { continue }
 			if sow_cell_fits(economy, landscape, seed, cx, cy) { return cx, cy, true }
 		}
 	}
@@ -257,12 +257,13 @@ task_trade_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 	workplace := task.workplace
 	door := economy.doors[workplace]
 	config := &economy.config.trades
+	player := economy_workplace_player(economy, workplace)
 	hunt_reset(task)
 	#partial switch task.role {
 	case .Hunter:
 		return hunt_search(economy, index, timing)
 	case .Fisher:
-		sx, sy, wx, wy, region, found := fish_find(economy, door[0], door[1], job_search_steps(timing, config.fish_search_divisor), config.fish_candidates)
+		sx, sy, wx, wy, region, found := fish_find(economy, door[0], door[1], job_search_steps(timing, config.fish_search_divisor), config.fish_candidates, player)
 		if !found { return false }
 		task.hunt.x, task.hunt.y = sx, sy
 		task.hunt.water_x, task.hunt.water_y, task.hunt.region = wx, wy, region
@@ -270,7 +271,7 @@ task_trade_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 		return true
 	case .Shepherd:
 		place := &session.workplaces[workplace]
-		sheep := sheep_find(economy, place.x, place.y, job_search_steps(timing, config.shear_search_divisor), config.shear_candidates)
+		sheep := sheep_find(economy, place.x, place.y, job_search_steps(timing, config.shear_search_divisor), config.shear_candidates, player)
 		if sheep < 0 { return false }
 		animal_freeze(economy, sheep, config.shear_freeze_ticks)
 		x, y := animal_cell(&economy.animals.animals[sheep])
@@ -288,7 +289,7 @@ hunt_search :: proc(economy: ^Economy, index: int, timing: Walker_Timing) -> boo
 	walker := &economy.pool.walkers[index]
 	task := &walker.task
 	door := economy.doors[task.workplace]
-	target, found := hunt_find(economy, door[0], door[1], job_search_steps(timing, economy.config.trades.hunt_search_divisor))
+	target, found := hunt_find(economy, door[0], door[1], job_search_steps(timing, economy.config.trades.hunt_search_divisor), economy_workplace_player(economy, task.workplace))
 	if !found { return false }
 	if target.cadaver >= 0 {
 		task.resource = target.cadaver
@@ -470,7 +471,7 @@ task_sow_begin :: proc(economy: ^Economy, landscape: ^Landscape_Set, index: int,
 	walker := &economy.pool.walkers[index]
 	task := &walker.task
 	door := economy.doors[task.workplace]
-	x, y, found := sow_find(economy, landscape, door[0], door[1], job_search_steps(timing, economy.config.trades.sow_search_divisor))
+	x, y, found := sow_find(economy, landscape, door[0], door[1], job_search_steps(timing, economy.config.trades.sow_search_divisor), economy_workplace_player(economy, task.workplace))
 	if !found { return false }
 	hunt_reset(task)
 	task.hunt.x, task.hunt.y = x, y
