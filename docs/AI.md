@@ -1153,6 +1153,47 @@ move men into food houses that still have game or fish, and G1 sees the ground r
    them from dead tents again).
 3. **Reserved builders while no site stands** (player 1: 2 of 11 men idle all game).
 
+## Scripted computer players (`config/ai/default.per`, `src/cultures/computer_script*.odin`)
+
+Selected with `--ai script` (or `script:PATH`). Like an AoE2 AI script: `(defconst ...)` and
+`(defrule facts => actions)`, evaluated every game second in file order, with goals 1-32, timers 1-16,
+strategic numbers (`set-sn`) and `disable-self`. A script that does not parse is refused with its
+line. The engine side keeps the always-on services that need no rule: staffing, builders, homes,
+soldiers' meals and sleep, beer, bonus points, merchant posts. It also gives each man one owner a
+turn. The rules port brains v0-v4: food first, two build passes, the bread chain, the technology
+path, school, barracks, defence and births.
+
+### Important workers marry and live near their work
+
+This follows the user's way of playing the original: get the important workers married and housed,
+as close to their workplace as possible, so less of their day goes on errands [O: the user].
+- **Rank** (`ai_worker_rank`): 3 for a food house, 2 for a workshop that makes no building
+  material, 1 for any other place, 0 for none.
+- **`court-workers`**: single men of rank 2 or more are told to look for a wife, one per single
+  woman not already sought, the highest rank and masters first. The women are not sent to look
+  (the script has no `seek-spouses` rule).
+- **Homes**: a free dwelling goes first to a homeless couple, the husband with the highest rank,
+  then the one whose workplace is nearest. Only then does it go to a homeless single woman.
+- **`house-workers`**: a married worker of rank 2 or more moves with his family when a dwelling
+  with room lies 12 or more cells nearer his work (`SCRIPT_REHOME_GAIN`). He doesn't move while his
+  wife has a birth order, because the pantry stays behind.
+- **`build-dwelling`**: the new dwelling goes by the workplace of such a worker who needs a home.
+
+Bone Valley (f_010), 180 minutes, totals of the five players' scores:
+
+| Seed | Brain v4 | Script, women look | Script, important men court |
+|---|---|---|---|
+| 1 | 3822 | 3364 | 4528 |
+| 2 | 4031 | 3634 | 3917 |
+| 4 | 3034 | 3218 | 3840 |
+| 6 | 4068 | 3512 | 3507 |
+| mean | 3739 | 3432 | 3948 |
+
+- **Native Americans (player 4):** 1100-1339 against brain v4's 602-1086. Brain v4 married them
+  slowly; see [the spouse freeze](research/needs/spouse_freeze.md).
+- **Seed 6:** player 0 lost 20 dead to an attack.
+- **Soldiers:** the script still arms none at the barracks.
+
 ## Player actions the engine does not have yet
 
 These actions exist in the original but not in the engine, so neither the human nor a computer

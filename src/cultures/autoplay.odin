@@ -433,7 +433,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		sites := strings.builder_make(context.temp_allocator)
 		for &s in view.sites { fmt.sbprintf(&sites, " %s(%d,%d builders=%d needed=%v delivered=%v)", s.name, s.x, s.y, s.builders, s.needed, s.delivered) }
 		fmt.printfln("AUTOPLAY end sites %d:%s", view.player, strings.to_string(sites))
-		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d recruits=%d kitted=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.recruits, sa.kitted, ai_food_workers(sa, view), strings.to_string(acted))
+		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d kitted=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.kitted, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory
 	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }

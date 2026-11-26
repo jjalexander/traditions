@@ -138,6 +138,85 @@ script_feed_moves_a_surplus_worker_in_one_turn :: proc(t: ^testing.T) {
 	testing.expect_value(t, a.acted[.Feed], 1)
 }
 
+// A food worker, a material gatherer and a woman: the ranks and who courts.
+@(private = "file")
+script_test_village :: proc(view: ^Player_View) {
+	fisher := Player_House_View{workplace = 0, house = 1, kind = .Workshop, places = 3, workers = 1}
+	fisher.stock.outgoing = {GOOD_FOOD}
+	wood := Player_House_View{workplace = 1, house = 2, kind = .Workshop, places = 3, workers = 1, x = 10}
+	wood.stock.outgoing = {CONSTRUCTION_SLOT_GOODS[0]}
+	append(&view.houses, fisher, wood)
+	man := Player_Settler_View{workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, seeks_spouse = true, slot = .Worker}
+	a, b := man, man
+	a.settler, a.workplace = 1, 0
+	b.settler, b.workplace = 2, 1
+	woman := Player_Settler_View{settler = 3, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, female = true, seeks_spouse = true}
+	append(&view.settlers, a, b, woman)
+}
+
+@(test)
+script_court_workers_sends_the_food_worker_for_the_one_woman :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (court-workers))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view: Player_View
+	defer destroy_player_view(&view)
+	script_test_village(&view)
+	testing.expect_value(t, ai_worker_rank(&view, &view.settlers[0]), 3)
+	testing.expect_value(t, ai_worker_rank(&view, &view.settlers[1]), 1)
+	testing.expect_value(t, ai_worker_rank(&view, &view.settlers[2]), 0)
+	orders := script_think(a, &view)
+	testing.expect_value(t, len(orders), 1)
+	if len(orders) == 1 {
+		c, ok := orders[0].(Command_Search_Spouse)
+		testing.expect(t, ok && c.settler == 1)
+	}
+	// Once he is on his way the woman is spoken for.
+	view.settlers[0].errand = .Search_Partner
+	orders = script_think(a, &view)
+	testing.expect_value(t, len(orders), 0)
+}
+
+@(test)
+script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (house-workers))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view: Player_View
+	defer destroy_player_view(&view)
+	script_test_village(&view)
+	far := Player_House_View{workplace = 2, kind = .Dwelling, family_capacity = 1, x = 40}
+	near := Player_House_View{workplace = 3, kind = .Dwelling, family_capacity = 1, x = 2}
+	append(&view.houses, far, near)
+	// A homeless couple (the fisher and his wife) goes before a single woman
+	// standing at the dwelling.
+	view.settlers[0].partner, view.settlers[0].has_partner = 3, true
+	view.settlers[2].partner, view.settlers[2].has_partner = 1, true
+	single := Player_Settler_View{settler = 4, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, female = true, x = 40}
+	append(&view.settlers, single)
+	testing.expect_value(t, ai_home_candidate(a, &view, &view.houses[2], SCRIPT_HOME_RANGE), 1)
+	// Housed far from his work, he moves next to it.
+	view.settlers[0].home, view.settlers[0].has_home = 2, true
+	view.settlers[2].home, view.settlers[2].has_home = 2, true
+	view.houses[2].families, view.houses[2].residents = 1, 2
+	view.seconds = 1
+	orders := script_think(a, &view)
+	testing.expect_value(t, len(orders), 1)
+	if len(orders) == 1 {
+		c, ok := orders[0].(Command_Assign_Home)
+		testing.expect(t, ok && c.settler == 1 && c.home == 3)
+	}
+	// Not while his wife has a birth order.
+	view.settlers[2].birth_order = 4
+	view.seconds = 2
+	orders = script_think(a, &view)
+	testing.expect_value(t, len(orders), 0)
+}
+
 @(test)
 script_named_settler_has_one_owner_per_turn :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (feed))")

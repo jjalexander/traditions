@@ -43,10 +43,15 @@
 ; (stock 1 a head, average food bar 35 %) and the staffed food houses to feed
 ; everyone, the births already ordered and the newborn.
 
+; Important workers marry: a single man in a food house or a workshop is told
+; to look for a wife (the women are not sent to look), and a married one moves
+; to a dwelling nearer his work, so less of his day goes on walking home to
+; eat and sleep.
 (defrule
 	(timer-triggered family-timer)
 =>
-	(seek-spouses))
+	(court-workers)
+	(house-workers))
 
 (defrule
 	(timer-triggered family-timer)

@@ -43,6 +43,13 @@ SCRIPT_KIT_FIT :: 50
 SCRIPT_BEER_BELOW :: 100
 SCRIPT_KIT_WAIT :: 120.0
 SCRIPT_GROUND_PERIOD :: 15.0
+// Workers housed near their work (the user's way of playing): house-workers
+// moves an important worker's family when a dwelling with room lies at least
+// SCRIPT_REHOME_GAIN cells nearer his workplace than his home; court-workers
+// sends single men whose work ranks SCRIPT_COURT_RANK or more to look for a
+// wife. Policy.
+SCRIPT_REHOME_GAIN :: 12
+SCRIPT_COURT_RANK :: 2
 // The site search: rings round the store from SCRIPT_SITE_NEAR to
 // SCRIPT_SITE_REACH cells (build-far: to SCRIPT_FAR_REACH, keeping
 // SCRIPT_HOSTILE_KEEP off hostile houses and soldiers), fish within
@@ -109,6 +116,7 @@ Script_Ai :: struct {
 	acted:    [Script_Action_Kind]int,
 	fired:    int,
 	staffed, births, searches, homes, recruits, kitted: int,
+	courted, rehoused: int,
 }
 
 // computer_player_script loads config/ai/default.per (or `path`) and makes the
@@ -517,15 +525,57 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 
 // ---------------------------------------------------------------- homes and needs
 
+// ai_worker_rank: how much his work counts when homes and wives are handed
+// out: 3 a food house, 2 another workshop that makes no building material,
+// 1 any other place he works at, 0 none (women, soldiers, builders, the idle).
+ai_worker_rank :: proc(view: ^Player_View, s: ^Player_Settler_View) -> int {
+	if !s.adult || s.female || s.class == .Soldier || s.workplace < 0 || s.slot != .Worker { return 0 }
+	h := ai_house(view, s.workplace)
+	if h == nil { return 0 }
+	if ai_makes_food(h) { return 3 }
+	if h.kind != .Workshop { return 1 }
+	for good in CONSTRUCTION_SLOT_GOODS { if good in h.stock.outgoing { return 1 } }
+	return 2
+}
+
+// ai_cells: cell steps between two points.
+ai_cells :: proc(ax, ay, bx, by: int) -> int {
+	return max(abs(ax - bx), abs(ay - by))
+}
+
+// ai_work_cells: his workplace's distance from (x, y); his own position when
+// he has none.
+ai_work_cells :: proc(view: ^Player_View, s: ^Player_Settler_View, x, y: int) -> int {
+	if w := ai_house(view, s.workplace); w != nil { return ai_cells(w.x, w.y, x, y) }
+	return ai_cells(s.x, s.y, x, y)
+}
+
+// ai_home_candidate is who gets dwelling h: first the husband of a homeless
+// couple, the highest-ranked work first and then the workplace nearest h (his
+// family follows him in); else the homeless woman nearest h within `reach`
+// cells, so that she may look for a husband.
+ai_home_candidate :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, reach: int) -> int {
+	best, best_rank, best_d := -1, -1, max(int)
+	for &s in view.settlers {
+		if !s.adult || s.female || !s.has_partner || s.has_home || ai_named(a, s.settler) || ai_named(a, s.partner) { continue }
+		rank := ai_worker_rank(view, &s)
+		d := ai_work_cells(view, &s, h.x, h.y)
+		if rank > best_rank || (rank == best_rank && d < best_d) { best, best_rank, best_d = s.settler, rank, d }
+	}
+	if best >= 0 { return best }
+	best_d = reach * reach + 1
+	for &s in view.settlers {
+		if !s.adult || !s.female || s.has_home || ai_named(a, s.settler) { continue }
+		if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = s.settler, d }
+	}
+	return best
+}
+
 @(private = "file")
 ai_homes_empty :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		if h.kind != .Dwelling || h.family_capacity <= 0 || h.residents > 0 { continue }
-		best, best_d := -1, SCRIPT_HOME_RANGE * SCRIPT_HOME_RANGE + 1
-		for &s in view.settlers {
-			if !s.adult || !s.female || s.has_home || ai_named(a, s.settler) { continue }
-			if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = s.settler, d }
-		}
+		best := ai_home_candidate(a, view, &h, SCRIPT_HOME_RANGE)
 		if best < 0 { continue }
 		append(&a.orders, Command_Assign_Home{settler = best, home = h.workplace})
 		a.homes += 1
@@ -536,16 +586,92 @@ ai_homes_empty :: proc(a: ^Script_Ai, view: ^Player_View) {
 ai_homes_fill :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		if h.kind != .Dwelling || h.residents == 0 || h.families >= h.family_capacity { continue }
-		best, best_d := -1, max(int)
-		for &s in view.settlers {
-			if !s.adult || !s.female || s.has_home || ai_named(a, s.settler) { continue }
-			if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = s.settler, d }
-		}
+		best := ai_home_candidate(a, view, &h, max(int) / 4)
 		if best < 0 { return }
 		append(&a.orders, Command_Assign_Home{settler = best, home = h.workplace})
 		a.homes += 1
 		return
 	}
+}
+
+// house-workers: the married man with the highest-ranked work (rank 2 or
+// more) whose home lies SCRIPT_REHOME_GAIN cells farther from his workplace
+// than a dwelling with room moves there with his family; one move a call,
+// never while his wife has a birth order (the pantry stays behind).
+@(private = "file")
+ai_house_workers :: proc(a: ^Script_Ai, view: ^Player_View) {
+	best, best_home, best_rank, best_gain := -1, -1, 0, 0
+	for &s in view.settlers {
+		if !s.has_partner || !s.has_home || ai_named(a, s.settler) || ai_named(a, s.partner) { continue }
+		rank := ai_worker_rank(view, &s)
+		if rank < SCRIPT_COURT_RANK || rank < best_rank { continue }
+		wife := ai_settler(view, s.partner)
+		if wife == nil || wife.birth_order != 0 || wife.errand == .Birth { continue }
+		home := ai_house(view, s.home)
+		if home == nil { continue }
+		now := ai_work_cells(view, &s, home.x, home.y)
+		for &h in view.houses {
+			if h.kind != .Dwelling || h.workplace == s.home || h.families >= h.family_capacity { continue }
+			gain := now - ai_work_cells(view, &s, h.x, h.y)
+			if gain < SCRIPT_REHOME_GAIN { continue }
+			if rank > best_rank || gain > best_gain { best, best_home, best_rank, best_gain = s.settler, h.workplace, rank, gain }
+		}
+	}
+	if best < 0 { return }
+	append(&a.orders, Command_Assign_Home{settler = best, home = best_home})
+	a.rehoused += 1
+}
+
+// court-workers: as many single men as there are single women not already
+// sought, the highest-ranked work first (rank SCRIPT_COURT_RANK or more, a
+// master before a trainee), each look for a wife; he takes the nearest.
+@(private = "file")
+ai_court_workers :: proc(a: ^Script_Ai, view: ^Player_View) {
+	open := 0
+	for &s in view.settlers {
+		if !s.adult || s.has_partner { continue }
+		if s.female && s.errand != .Frozen && s.errand != .Search_Partner { open += 1 }
+		if !s.female && s.errand == .Search_Partner { open -= 1 }
+	}
+	for open > 0 {
+		best, best_key := -1, 0
+		for &s in view.settlers {
+			if !s.adult || s.female || s.has_partner || !s.seeks_spouse || ai_named(a, s.settler) { continue }
+			if s.errand != .None && s.errand != .Work && s.errand != .Idle { continue }
+			rank := ai_worker_rank(view, &s)
+			if rank < SCRIPT_COURT_RANK { continue }
+			key := rank * 2 + (s.master ? 1 : 0)
+			if key > best_key { best, best_key = s.settler, key }
+		}
+		if best < 0 { return }
+		append(&a.orders, Command_Search_Spouse{settler = best})
+		a.courted += 1
+		open -= 1
+	}
+}
+
+// ai_dwelling_anchor: where a new dwelling goes: by the workplace of the
+// highest-ranked worker (rank 2 or more) with a wife and no home, then one
+// whose home lies SCRIPT_REHOME_GAIN cells or more from his work, then a
+// single one; false when there is none.
+ai_dwelling_anchor :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
+	best_key := 0
+	for &s in view.settlers {
+		rank := ai_worker_rank(view, &s)
+		if rank < SCRIPT_COURT_RANK { continue }
+		w := ai_house(view, s.workplace)
+		if w == nil { continue }
+		need := 0
+		switch {
+		case s.has_partner && !s.has_home: need = 3
+		case s.has_partner:
+			if home := ai_house(view, s.home); home != nil && ai_cells(home.x, home.y, w.x, w.y) >= SCRIPT_REHOME_GAIN { need = 2 }
+		case !s.has_home: need = 1
+		}
+		if need == 0 { continue }
+		if key := need * 10 + rank; key > best_key { x, y, ok, best_key = w.x, w.y, true, key }
+	}
+	return
 }
 
 @(private = "file")
@@ -914,10 +1040,11 @@ ai_may_place :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 // ai_place puts a site of the row in the near rings (and, with `far`, the
 // wider ones after), within the site limits; a failed search is not tried
 // again for site-retry seconds.
-ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false) -> bool {
+ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil) -> bool {
 	if row == nil || !ai_may_place(a, view) || ai_retrying(a, view, row.house) || !ai_affordable(view, row) { return false }
 	cx, cy, ok := ai_centre(view)
 	if !ok { return false }
+	if p, has := at.?; has { cx, cy = p[0], p[1] }
 	needs := ai_food_resource(row)
 	x, y, found := ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs)
 	if !found && far { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, true) }
@@ -1200,8 +1327,11 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 			if row := ai_menu_row(view, s.house); row != nil && row.kind == .Dwelling { dwelling_site = true }
 		}
 		if !dwelling_site {
+			// By an important worker's workplace when one needs a home near it.
+			at: Maybe([2]int)
+			if x, y, ok := ai_dwelling_anchor(view); ok { at = [2]int{x, y} }
 			for &row in view.menu {
-				if row.kind == .Dwelling && ai_place(a, view, &row) { break }
+				if row.kind == .Dwelling && ai_place(a, view, &row, false, at) { break }
 			}
 		}
 	case .Build_School:
@@ -1226,6 +1356,8 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	case .Defend: ai_defend(a, view)
 	case .Seek_Spouses: ai_seek_spouses(a, view)
 	case .Give_Births: ai_give_births(a, view)
+	case .House_Workers: ai_house_workers(a, view)
+	case .Court_Workers: ai_court_workers(a, view)
 	}
 	if len(a.orders) > before { a.acted[act.kind] += 1 }
 }
@@ -1509,7 +1641,7 @@ ai_defend :: proc(a: ^Script_Ai, view: ^Player_View) {
 ai_seek_spouses :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &s in view.settlers {
 		if !s.adult || !s.female || !s.has_home || s.has_partner || ai_named(a, s.settler) { continue }
-		if !s.seeks_spouse || s.errand == .Search_Partner { continue }
+		if !s.seeks_spouse || s.errand == .Search_Partner || s.errand == .Frozen { continue }
 		if ai_roll(a) <= a.sn[.Marry_Roll] {
 			append(&a.orders, Command_Search_Spouse{settler = s.settler})
 			a.searches += 1
