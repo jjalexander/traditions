@@ -188,9 +188,11 @@ walker_begin_step :: proc(walker: ^Walker, grid: ^Walk_Grid) -> bool {
 		next := walker.path[walker.path_next]
 		nx, ny := int(next.x), int(next.y)
 		// The ground may have closed since the path was found (a house built);
-		// the goal cell itself is always enterable.
+		// the goal cell itself is always enterable, and so is blocked ground
+		// next to the blocked ground he stands on (his way out of it,
+		// pathfinding.odin).
 		is_goal := nx == walker.goal.x && ny == walker.goal.y
-		if !is_goal && walk_grid_blocked(grid, nx, ny) { return false }
+		if !is_goal && walk_grid_blocked(grid, nx, ny) && !walk_grid_blocked(grid, walker.x, walker.y) { return false }
 		walker.to_x, walker.to_y = nx, ny
 		walker.step = 0
 		walker.step_time = walker.speed

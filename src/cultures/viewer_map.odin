@@ -648,8 +648,17 @@ Mission_Creature_Draw :: struct {
 	interpolate:    bool,
 }
 
-// Mission_Move is one creature's straight-line walk order (Viewer.moves). It keeps the
-// stand animation so the creature returns to it on arrival.
+// Move_Waypoint is one corner of a routed walk order: a cell and its world point.
+Move_Waypoint :: struct {
+	x, y:           f32,
+	cell_x, cell_y: int,
+}
+
+// Mission_Move is one creature's walk order (Viewer.moves). A settler's order follows a
+// path over the economy's walk grid (waypoints: his start, then every cell of the path),
+// so he walks round houses, water and landscape objects; a creature with no walk grid
+// (an animal, a map without an economy) walks a straight line from its start to the
+// target. It keeps the stand animation so the creature returns to it on arrival.
 Mission_Move :: struct {
 	active:          bool,
 	draw_index:      int,
@@ -677,12 +686,65 @@ Mission_Move :: struct {
 	// (Mission_Creature_Draw.prev_x/interpolate, set by viewer_sim_step); clear
 	// after a new order or a load, so a jump is not drawn as a walk.
 	interpolate:      bool,
+	// The routed walk (empty for a straight one): owned by the move, freed by
+	// mission_move_destroy. to_x/to_y and to_cell are its last waypoint.
+	waypoints:        [dynamic]Move_Waypoint,
+	// The waypoint he walks from now, for the walk direction and the re-route.
+	segment:          int,
+	// The walk grid the route was found on (the economy's), borrowed; nil for a
+	// straight walk. Moves are cleared with the economy on a map change.
+	grid:             ^Walk_Grid,
+	// The cell the order named; a blocked one is reached beside it (to_cell).
+	target_cell_x:    int,
+	target_cell_y:    int,
+}
+
+// mission_move_destroy frees a move's route.
+mission_move_destroy :: proc(move: ^Mission_Move) {
+	delete(move.waypoints)
+	move.waypoints = nil
+}
+
+// mission_move_segment is the waypoint he walks from and how far along the segment
+// to the next one he is (0..1); for a straight walk, segment 0 and the whole fraction.
+mission_move_segment :: proc(move: ^Mission_Move) -> (segment: int, along: f32) {
+	fraction: f32 = 1
+	if move.duration > 0 { fraction = clamp(move.elapsed / move.duration, 0, 1) }
+	if len(move.waypoints) < 2 { return 0, fraction }
+	distance := fraction * move.duration * move.speed
+	last := len(move.waypoints) - 2
+	for i in 0 ..= last {
+		a, b := move.waypoints[i], move.waypoints[i + 1]
+		length := math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y))
+		if distance <= length || i == last {
+			if length <= 0 { return i, 1 }
+			return i, clamp(distance / length, 0, 1)
+		}
+		distance -= length
+	}
+	return last, 1
+}
+
+// mission_move_route_length is the routed walk's length in world pixels.
+mission_move_route_length :: proc(waypoints: []Move_Waypoint) -> f32 {
+	total: f32 = 0
+	for i in 1 ..< len(waypoints) {
+		a, b := waypoints[i - 1], waypoints[i]
+		total += math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y))
+	}
+	return total
 }
 
 // mission_move_cell is the cell nearest the walker's progress, interpolated in cell space
 // (row, and column in half-cell steps, which runs straight across the odd-row shift), so
 // it starts on the from cell and ends on the target without reading terrain height.
 mission_move_cell :: proc(move: ^Mission_Move) -> (x, y: int) {
+	if len(move.waypoints) >= 2 {
+		// A routed walk: the nearer end of the segment he is on.
+		segment, along := mission_move_segment(move)
+		point := move.waypoints[along >= 0.5 ? segment + 1 : segment]
+		return point.cell_x, point.cell_y
+	}
 	fraction: f32 = 1
 	if move.duration > 0 { fraction = clamp(move.elapsed / move.duration, 0, 1) }
 	from_u := f32(map_cell_half_steps(move.from_cell_x, move.from_cell_y))
@@ -716,6 +778,11 @@ creature_draw_position :: proc(view: ^Map_View, index: int) -> (x, y: f32) {
 // mission_move_position is the straight-line position at the move's current progress.
 mission_move_position :: proc(move: ^Mission_Move) -> (x, y: f32) {
 	if move.duration <= 0 { return move.to_x, move.to_y }
+	if len(move.waypoints) >= 2 {
+		segment, along := mission_move_segment(move)
+		a, b := move.waypoints[segment], move.waypoints[segment + 1]
+		return a.x + (b.x - a.x) * along, a.y + (b.y - a.y) * along
+	}
 	fraction := clamp(move.elapsed / move.duration, 0, 1)
 	return move.from_x + (move.to_x - move.from_x) * fraction, move.from_y + (move.to_y - move.from_y) * fraction
 }

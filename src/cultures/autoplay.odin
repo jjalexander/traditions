@@ -97,7 +97,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	}
 	viewer := Viewer{mode = .Game, maps = make([dynamic]string), selected_creature = -1, selected_house = -1, no_local_player = true}
 	defer delete(viewer.maps)
-	defer delete(viewer.moves)
+	defer viewer_destroy_moves(&viewer)
 	defer if viewer.map_loaded { destroy_map_view(&viewer.map_view) }
 	defer destroy_viewer_jobs(&viewer)
 	defer {
