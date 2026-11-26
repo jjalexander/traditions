@@ -612,6 +612,9 @@ Mission_House_Draw :: struct {
 	// (steps / build time) instead of whole.
 	site:       bool,
 	progress:   f32,
+	// Whole goods held per Stock row of its type (the economy's, kept current
+	// by viewer_economy_sync_stock): what its piles show.
+	stock:      [MAX_HOUSE_STOCK_ROWS]int,
 }
 
 Mission_Creature_Draw :: struct {
@@ -1777,6 +1780,26 @@ draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_C
 	}
 }
 
+// element_takes_palette_words reports whether the original's 16-bit drawer
+// colours an element of this Mode from its remap table's palette words rather
+// than the table's 8-bit remap (0x40609d: Mode 2, 29 and 90 go to 0x4060f1).
+// Mode 2 is every house and its goods overlays, 29 the house signs.
+element_takes_palette_words :: proc(mode: int) -> bool {
+	return mode == 2 || mode == 29 || mode == 90
+}
+
+// landscape_sprite_rgba decodes one frame of an element with the colours the
+// original's 16-bit draw gives it: the palette words of its RemapName for the
+// modes above, otherwise the remap into the system palette.
+landscape_sprite_rgba :: proc(element: ^Landscape_Element, sprite: ^Sprite, assets: ^Render_Assets, shadow: bool) -> ([]rl.Color, bool) {
+	if element.remap_name != "" && element_takes_palette_words(element.mode) {
+		colours, found := remap_table_rgb(&assets.remaps, element.remap_name)
+		if !found { return nil, false }
+		return sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, "", shadow, context.temp_allocator, &colours)
+	}
+	return sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+}
+
 landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index, frame: int, shadow: bool) -> (int, bool) {
 	key := Map_Texture_Key{element = element_index, frame = frame, shadow = shadow}
 	if cached, found := view.texture_index[key]; found {
@@ -1813,7 +1836,7 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 		view.texture_index[key] = len(view.textures) - 1
 		return len(view.textures) - 1, false
 	}
-	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+	pixels, pixels_ok := landscape_sprite_rgba(element, sprite, assets, shadow)
 	if !pixels_ok {
 		if view.report_absent_art {
 			fmt.eprintfln(
@@ -1830,7 +1853,7 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 	// Once the load pass has sealed the pages, a sprite that was not predicted there
 	// gets its own texture: extending a page would re-upload megabytes every frame.
 	if view.sprite_pages_sealed {
-		texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, element.remap_name, shadow, context.temp_allocator)
+		texture := upload_rgba(sprite.width, sprite.height, pixels)
 		entry := Map_Texture{
 			element = element_index, frame = frame, shadow = shadow, texture = texture,
 			hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
@@ -2217,9 +2240,52 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	selected := view.selection_heart.house_active && view.selection_heart.house == index
 	brightness := selected ? selection_house_brightness(view) : 1
 	draw_lit_sprite(view, &view.textures[packed_index], position, camera.zoom, brightness)
+	// The goods piles follow the body, before the Overlay rows (0x418e4b).
+	draw_house_stock(view, assets, camera, house, position, brightness)
 	draw_house_fire(view, assets, camera, house, position, frame_clock)
 	// The employee signs follow the body inside the house's draw (0x418d1d).
 	draw_house_signs(view, assets, camera, index, position)
+}
+
+// house_pile_frame is the bob a pile element shows for `units` goods: FirstBob
+// plus units - 1, held at the element's last frame (0x405ec2); none at 0.
+house_pile_frame :: proc(first_bob, elements, units: int) -> (frame: int, ok: bool) {
+	if units <= 0 || elements <= 0 { return 0, false }
+	return first_bob + min(units - 1, elements - 1), true
+}
+
+// draw_house_stock draws a house's goods piles (0x418e4b-0x418faa,
+// house_stock_display.md 2): a storage house none; otherwise every Stock row
+// whose flag is set and that holds goods, as its good's StockGFX element at the
+// body's draw position, frame by house_pile_frame, with the body's selection
+// pulse (the same flag argument, 0x418ec7). A flag-1 row without a StockGFX
+// entry takes the original's generic goods pile; the installed houses have
+// none, and it is not drawn here.
+draw_house_stock :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, house: Mission_House_Draw, position: rl.Vector2, brightness: f32) {
+	if !view.has_house_set || house.house < 0 || house.house >= len(view.house_set.houses) { return }
+	definition := &view.house_set.houses[house.house]
+	if definition.state & HOUSE_STATE_STORAGE != 0 { return }
+	for row, r in definition.stocks[:definition.stock_count] {
+		if row.flag == 0 || house.stock[r] <= 0 { continue }
+		gfx: ^House_Stock_Gfx
+		for &entry in definition.stock_gfx[:definition.stock_gfx_count] {
+			if entry.good == row.good { gfx = &entry; break }
+		}
+		if gfx == nil { continue }
+		if gfx.landscape == -1 {
+			// Resolved once, on first use.
+			index, found := find_landscape(&view.landscape, gfx.element)
+			gfx.landscape = found ? index : -2
+		}
+		if gfx.landscape < 0 || gfx.landscape >= len(view.landscape.elements) { continue }
+		element := &view.landscape.elements[gfx.landscape]
+		if !element.has_graphics { continue }
+		frame, shown := house_pile_frame(element.first_bob, element.elements, house.stock[r])
+		if !shown { continue }
+		cached, ok := landscape_texture(view, assets, gfx.landscape, frame, false)
+		if !ok { continue }
+		draw_lit_sprite(view, &view.textures[cached], position, camera.zoom, brightness)
+	}
 }
 
 // draw_house_fire draws a damaged house's fire (0x419070, buildings.md 4):

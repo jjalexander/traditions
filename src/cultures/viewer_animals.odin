@@ -358,6 +358,31 @@ smoke_hunter_and_well :: proc(viewer: ^Viewer) -> bool {
 	return done(economy, tent, pelt_before)
 }
 
+// smoke_hunter_tent_stock captures the local hunter tent's window and the tent
+// in the world once it holds goods: its goods rows and its piles
+// (house_stock_display.md).
+smoke_hunter_tent_stock :: proc(viewer: ^Viewer) -> bool {
+	ve := &viewer.jobs.economy
+	if !ve.active { return false }
+	view := &viewer.map_view
+	for &place, w in viewer.jobs.session.workplaces {
+		if place.player != LOCAL_PLAYER || !entry_name_equal(place.name, RABBIT_TENT_HOUSE) { continue }
+		draw := w < len(ve.house_draws) ? ve.house_draws[w] : -1
+		if draw < 0 { fmt.eprintln("SMOKE GAME hunter tent stock: the tent has no draw"); return false }
+		house := view.mission_houses[draw]
+		definition := &view.house_set.houses[house.house]
+		piles := 0
+		for row, r in definition.stocks[:definition.stock_count] {
+			fmt.printfln("SMOKE GAME hunter tent stock row %d %s %d/%d flag=%d", r, good_name(&ve.goods, row.good), house.stock[r], row.capacity, row.flag)
+			if row.flag != 0 && house.stock[r] > 0 { piles += 1 }
+		}
+		fmt.printfln("SMOKE GAME hunter tent stock gfx=%d piles drawn=%d, capture test-tmp/game-house-hunter.png", definition.stock_gfx_count, piles)
+		return piles > 0 && smoke_house_window(viewer, draw, "test-tmp/game-house-hunter")
+	}
+	fmt.eprintln("SMOKE GAME hunter tent stock: no local hunter tent")
+	return false
+}
+
 // smoke_trades_counts prints what growth, sowing and the idle counter did on
 // a running map.
 smoke_trades_counts :: proc(viewer: ^Viewer, label: string) {

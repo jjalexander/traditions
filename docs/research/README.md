@@ -45,6 +45,7 @@ This folder holds the research into the original Cultures (2000): how its mechan
 | production/trades_data_check.md | Engine-side checks of the animal trades and wells research: the recomputed ground layer against f_010's stored `oibm` (25600/25600), and the installation facts the implementation relies on (trade jobs and houses, animal data, event frames, grain seedlings, test missions) |
 | production/merchants_and_stores.md | Merchants' trip loop, mixed-cart loading and foreign trade; warehouse required/minimum/demand, window controls, who honours them, and every per-good capacity read point |
 | production/construction.md | Construction as player commands: build menu and house unlocks, placement rules (lattice, Base/ExtendedArea flags, slope, well water, fog, 40-cell vicinity) and who checks them, site material counters, BuildTime steps and the 1 s step clock, the builder work loop and auto-assignment, completion, demolition refund, road/fence/water orders and their caps, repair, with corrections |
+| production/house_stock_display.md | How a workshop shows its stock: the `StockGFX` piles drawn on the house (frame by units, stores excepted) and the house window's goods rows (icon, name, units/capacity, in/out mark) |
 
 ## timing/
 
@@ -82,6 +83,7 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 | rendering/spec_heart_verify.md | Check of spec_heart.md (half-scale view, body brightness pulse, player colour remap) |
 | rendering/spec_signs.md | House employee signs: art, per-player remap, shield per job, placement, resident banners |
 | rendering/spec_signs_verify.md | Check of spec_signs.md (player colour remap, texture-key sentinel) |
+| rendering/sign_colours.md | Which draws take a remap table's palette words (signs, houses and their goods) and which its 8-bit remap (hearts, build icons, animals); why violet signs looked brown |
 
 ## survey/
 

@@ -22,7 +22,9 @@ import rl "vendor:raylib"
 // Every kind has the close box, a live view of the house, the house's name and
 // a function bar; most add a box of figures, one per person holding a place in
 // the house (people control 0x4483e9). The player's storage adds its stock
-// (below), the school its pupils and the trades it teaches. A click on a
+// (below), a workshop its goods rows (0x44efe5: icon, name, units/capacity and
+// "<" in or ">" out per Stock row; house_stock_display.md 3), the school its
+// pupils and the trades it teaches. A click on a
 // pupil's slot chooses him, and a click on a course has him study that trade.
 //
 // The player's storage (mode 7, 0x44f6f2; merchants_and_stores.md §3) shows
@@ -34,12 +36,12 @@ import rl "vendor:raylib"
 // good its count and limit and its required and minimum, each with - / + (step
 // 1, 10 with Shift; commands 37-40 and the user's limit). Where these sit is
 // ours [A]: the original's positions for 50004-50007 and the list were not
-// read, and goods are named by goods.cif names (the goods icons' mapping is
-// unknown).
+// read, and goods are named by goods.cif names (the goods icon is GUI sprite
+// 40 + Type, 0x435be9, but where this list would draw it was not read).
 //
 // Left out, because the session does not model what they show: the condition
-// bar under the name (house +0x52 over a maximum by house level, 0x44f1a8), the
-// goods rows with their counts and arrows (0x44efe5), the dwelling's household
+// bar under the name (house +0x52 over a maximum by house level, 0x44f1a8; its
+// row is kept empty), the dwelling's household
 // goods icons (0x44f27e), Production with its - / + buttons (0x450862),
 // "Required goods" of a workshop (0x450b47), the storage's trade page (0x44b14b
 // toggle), the defence-mode icon and line (0x44f16c, 0x44f124), the
@@ -890,6 +892,11 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 			lines.y += INGAME_ROW
 			draw_ingame_line(gui, origin, scale, &lines, text)
 		}
+		// A workshop's goods rows follow the condition bar's row (0x44f5d5).
+		if kind == .Workshop || kind == .Other {
+			lines.y += INGAME_ROW
+			draw_house_stock_rows(viewer, index, origin, scale, &lines)
+		}
 	} else {
 		_ = draw_ingame_text(gui, .Small, .White, origin, panel.name_x, panel.name_y, name, scale)
 	}
@@ -974,6 +981,41 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 	// control's (0x448686). Hover is limited to the box, so the pupils the
 	// window draws in their slots (0x44fef6) get none here.
 	if on_figure { draw_ingame_tooltip(gui, house_person_label(jobs, hovered), pointer, screen_width, screen_height, scale) }
+}
+
+// The workshop goods rows (0x44efe5, house_stock_display.md 3): 6 px below the
+// line, one row of INGAME_ROW per Stock row, the good's icon (GUI sprite 40 +
+// good, 0x435be9) at x, y + 5, its name at x + 10, units/capacity ending at x +
+// 118 and "<" (incoming) or ">" (outgoing) at x + 128.
+HOUSE_STOCK_ROWS_GAP :: 6
+HOUSE_GOOD_ICON_BASE :: 40
+HOUSE_STOCK_NAME_X :: 10
+HOUSE_STOCK_AMOUNT_RIGHT :: 118
+HOUSE_STOCK_DIRECTION_X :: 128
+
+// draw_house_stock_rows draws a workshop's goods rows from the economy's stock
+// (0 without one) and its type's row capacities.
+draw_house_stock_rows :: proc(viewer: ^Viewer, index: int, origin: rl.Vector2, scale: i32, lines: ^Ingame_Lines) {
+	jobs := &viewer.jobs
+	gui := &jobs.gui
+	house := viewer.map_view.mission_houses[index]
+	set := &viewer.map_view.house_set
+	if house.house < 0 || house.house >= len(set.houses) { return }
+	definition := &set.houses[house.house]
+	workplace := house_workplace(viewer, index)
+	x := lines.left
+	lines.y += HOUSE_STOCK_ROWS_GAP
+	for row in definition.stocks[:definition.stock_count] {
+		units, _, _ := economy_house_units(viewer, workplace, row.good)
+		y := lines.y
+		draw_ingame_sprite(gui, &viewer.assets, HOUSE_GOOD_ICON_BASE + row.good, origin, x, y + 5, scale)
+		name := jobs.economy.has_goods ? good_name(&jobs.economy.goods, row.good) : "?"
+		_ = draw_ingame_text(gui, .Small, .White, origin, x + HOUSE_STOCK_NAME_X, y, name, scale)
+		amount := fmt.tprintf("%d/%d", units, row.capacity)
+		_ = draw_ingame_text(gui, .Small, .White, origin, x + HOUSE_STOCK_AMOUNT_RIGHT - ingame_text_width(gui, .Small, amount), y, amount, scale)
+		_ = draw_ingame_text(gui, .Small, .White, origin, x + HOUSE_STOCK_DIRECTION_X, y, row.incoming ? "<" : ">", scale)
+		lines.y += INGAME_ROW
+	}
 }
 
 // draw_storage_stock draws the player's storage's stock: the items required

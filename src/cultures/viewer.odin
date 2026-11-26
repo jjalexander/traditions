@@ -2018,6 +2018,12 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						rl.CloseWindow()
 						os.exit(2)
 					}
+					// The tent now holds Pelt and Food: its window rows and its piles.
+					if !smoke_hunter_tent_stock(&viewer) {
+						fmt.eprintln("SMOKE GAME hunter tent stock: no goods rows or piles to show")
+						rl.CloseWindow()
+						os.exit(2)
+					}
 				}
 				// Ice Age (f_009) gives the human the violet colour 5 with PlayerColor.
 				if viewer_start_map(&viewer, "data_m/f_009.map") {
