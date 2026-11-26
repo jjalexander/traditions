@@ -225,10 +225,13 @@ Map_View :: struct {
 	house_set: House_Set,
 	has_house_set: bool,
 	mission_houses: [dynamic]Mission_House_Draw,
-	// Employee signs (house_signs.odin): the sign01-03 elements, -1 when missing,
-	// and one sign per settler at work, rebuilt from the job session.
-	sign_elements: [3]int,
+	// House signs (house_signs.odin): the sign01-05 and signresident01-03
+	// elements, -1 when missing, one sign per occupant and the dwellings' family
+	// banners, rebuilt from the job session.
+	sign_elements: [5]int,
+	banner_elements: [3]int,
 	house_signs: [dynamic]House_Sign_Draw,
+	house_banners: [dynamic]House_Banner_Draw,
 	creature_set: Creature_Set,
 	has_creature_set: bool,
 	animations: Animation_Set,
@@ -331,6 +334,7 @@ load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context
 	if landscape_error != .None { fmt.eprintfln("MAP: landscape parse error %v", landscape_error); view.error = .Invalid_Definition; return view }
 	view.landscape = landscape
 	view.sign_elements = find_house_sign_elements(&view.landscape)
+	view.banner_elements = find_house_banner_elements(&view.landscape)
 	for chunk in view.parsed.chunks {
 		if chunk.tag == "nall" {
 			placements, placement_error := parse_nall(chunk.payload, allocator)
@@ -570,6 +574,7 @@ destroy_map_view :: proc(view: ^Map_View) {
 	if view.has_mission { destroy_mission(&view.mission) }
 	delete(view.mission_houses)
 	delete(view.house_signs)
+	delete(view.house_banners)
 	for &entry in view.textures {
 		// Packed entries share a page texture, which is unloaded once with the page.
 		if !entry.packed { unload_texture(&entry.texture) }
@@ -2235,8 +2240,8 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	brightness := selected ? selection_house_brightness(view) : 1
 	draw_lit_sprite(view, &view.textures[packed_index], position, camera.zoom, brightness)
 	draw_house_fire(view, assets, camera, house, position, frame_clock)
-	// The employee signs follow the body inside the house's draw (0x418d1d).
-	draw_house_signs(view, assets, camera, index, position)
+	// The signs and banners follow the body inside the house's draw (0x418d1d).
+	draw_house_signs(view, assets, camera, index, position, frame_clock)
 }
 
 // draw_house_fire draws a damaged house's fire (0x419070, buildings.md 4):

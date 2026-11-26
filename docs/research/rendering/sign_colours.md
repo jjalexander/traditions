@@ -227,9 +227,41 @@ reading the installed CDF and `palette.pcx`, not kept):
 - No capture of the original shows a violet player. For colour 5 the evidence is the code path
   plus the colour-0 screenshot checks above, which use the same tables and the same drawer.
 
+## Family banners and the unused shields
+
+- **[V] Banners** (spec_signs_verify.md 8, 0x419166-0x419276): a dwelling that shows no worker
+  sign draws one banner per family, in the house owner's colour, from `sign_y + 30 - 30m` with
+  30 px per drawn family. The frame is `FirstBob + (tick + y/3 + 2x) % 8` (0x405ea0). The engine
+  draws them like the signs: Mode 29, the faction sign table's palette words.
+- **[I] Families.** The original keys a family by each slot's family byte. The engine has no such
+  byte, so it groups a dwelling's residents itself (`house_family_flags`): spouses
+  (`SetCreaturePartner`) share a family, any other adult starts one, and a child joins the first
+  couple, else the first family. Man, woman and child as flags 1, 2 and 4 is the spec's inference.
+- **[D] The banner art sits in the dark end of the player row.** Over the 8 frames, the indices
+  in 16-31 the cloth uses peak at entries 2 and 3; the plain banner has almost nothing above
+  entry 6, while the ring banners use 10-15 for the highlights. The original's tables are just as
+  dark there for most colours (red, violet and yellow entries 2-3 are deep shades), so the plain
+  banner reads darker than the shields in the original too. A sheet of the three banners in all
+  16 faction tables beside the original's ten (scratch probe, not tracked) shows every faction
+  nameable from its banner, orange and brown closest. The engine keeps the faction ramp as it is
+  for banners; no lift.
+- **Unused shields (engine design).** The original looks up `sign04` and `sign05` at startup but
+  reads only sign01-03 (0x4147b9). The engine gives a student `sign04` (the long shield) and a
+  visitor `sign05` (the striped banner), stacked with the workers' signs in place order. Because
+  they count as signs, a dwelling with a student or visitor shows them in place of its banners,
+  by the original's rule that banners appear only when no sign does.
+- **[O] Captures** (local only, `test-tmp/`): `banners-c1_03_violet.png` (the colour-5 player's
+  dwelling in Kampagne 1 mission 3 with its plain banner), `banners-c1_03_rings.png` (the same
+  house with a forced two-ring and three-ring banner stacked above it) and
+  `banners-c1_03_students.png` (a tower with two soldier shields and a forced student and visitor).
+- **Houses carry no flags of their own.** No house element or landscape name in the data is a flag
+  or banner, and the house art uses entries 16-31 for wood (see the house tables above), so there
+  is nothing on the houses themselves to recolour.
+
 ## Open
 
-- Resident banners (`signresident01`-`03`) are not modelled at all.
+- **[A]** The banner's animation clock: the engine uses the landscape animation clock
+  (`landscape_animation_frame`) for `tick[0x4bcfb8]` (`docs/TO_MEASURE.md`).
 - **[U]** What writes the view draw mode `[view+0x34]`, and so whether an 8-bit display would draw
   houses and signs through the remap instead. The engine models the 16-bit result the screenshots
   show.

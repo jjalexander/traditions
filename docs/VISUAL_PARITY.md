@@ -166,8 +166,9 @@ their own `sign_Player01` remap replaced by `sign_playerNN` for the worker's
 soldier (MasterType 128) the octagonal one, everyone else a heart on a plank.
 The house type's `SignOffset dx dy` places them at
 `(32·dx + 16·(dy odd), 14·dy)` from the house's draw origin, and several
-shields stack upward 25 px apart. Students, visitors, homes and empty houses
-show none. At the start of Ragnarok – The Last Stand (`f_001`) the 16 scripted
+shields stack upward 25 px apart. The original gives students and visitors no
+sign and never draws `sign04`/`sign05`; the engine, by design, shows a student
+the long shield (`sign04`) and a visitor the striped banner (`sign05`). At the start of Ragnarok – The Last Stand (`f_001`) the 16 scripted
 workers give 12 hearts and 4 round shields (HQ, stock tent, both stock
 houses), the same houses as the original's screenshot 74
 (`test-tmp/game-last-stand-base.png`). The shields are coloured from the
@@ -182,8 +183,13 @@ sixteen faction colours, none white (`faction_colours.odin`), picked by the
 mission's `PlayerColor` (0-15). Signs, hearts and people's clothes all show the
 faction's colour; the original draws hearts through the 8-bit remap, so its violet
 player's hearts are dark red-brown. Creatures of no faction get the original white.
-Animals stay on the 8-bit remap, as in the original. The animated family banners a dwelling without workers shows
-(`signresident01`-`03`) are not modelled.
+Animals stay on the 8-bit remap, as in the original. A dwelling that shows no
+sign shows one animated family banner per family living there
+(`signresident01`-`03`, 0x419166-0x419276), stacked 30 px apart in the house
+owner's faction colour: two rings for a couple, three for a couple with
+children, plain otherwise. Families come from the script's `SetCreatureHome` and
+`SetCreaturePartner`, so only missions that set homes show banners at the start
+(Kampagne 1 missions 1 and 3; `test-tmp/banners-c1_03_violet.png`).
 
 ### Fence rails
 

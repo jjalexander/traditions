@@ -151,14 +151,54 @@ house_signs_list_workers_and_carriers_in_their_player_colour :: proc(t: ^testing
 	append(&session.settlers, Job_Settler{player = 1, workplace = 0, slot = .Worker, place = 0, jobs = {job = 60}})
 
 	rebuild_house_signs(&view, &session)
-	testing.expect_value(t, len(view.house_signs), 3)
+	testing.expect_value(t, len(view.house_signs), 5)
 	testing.expect_value(t, view.house_signs[0], House_Sign_Draw{house = 0, frame = 1, colour = 5, place = 0})
 	testing.expect_value(t, view.house_signs[1], House_Sign_Draw{house = 0, frame = 2, colour = 5, place = 1})
-	testing.expect_value(t, view.house_signs[2], House_Sign_Draw{house = 1, frame = 1, colour = 0, place = 0})
+	// Students and visitors carry the shields the original leaves unused.
+	testing.expect_value(t, view.house_signs[2], House_Sign_Draw{house = 0, frame = HOUSE_SIGN_STUDENT, colour = 5, place = 2})
+	testing.expect_value(t, view.house_signs[3], House_Sign_Draw{house = 0, frame = HOUSE_SIGN_VISITOR, colour = 5, place = 12})
+	testing.expect_value(t, view.house_signs[4], House_Sign_Draw{house = 1, frame = 1, colour = 0, place = 0})
 
 	// A rebuild replaces the list rather than adding to it.
 	session.settlers[0].slot = .None
 	session.settlers[0].workplace = -1
 	rebuild_house_signs(&view, &session)
-	testing.expect_value(t, len(view.house_signs), 2)
+	testing.expect_value(t, len(view.house_signs), 4)
+}
+
+@(test)
+house_families_pick_their_banners :: proc(t: ^testing.T) {
+	testing.expect_value(t, house_banner_for(0), -1)
+	testing.expect_value(t, house_banner_for(FAMILY_MAN), 0)
+	testing.expect_value(t, house_banner_for(FAMILY_WOMAN | FAMILY_CHILD), 0)
+	testing.expect_value(t, house_banner_for(FAMILY_MAN | FAMILY_WOMAN), 1)
+	testing.expect_value(t, house_banner_for(FAMILY_MAN | FAMILY_WOMAN | FAMILY_CHILD), 2)
+
+	// A couple, a single man, and a child: the child joins the couple.
+	members := []Family_Member{
+		{settler = 3, kind = FAMILY_MAN, partner = 7},
+		{settler = 4, kind = FAMILY_MAN, partner = -1},
+		{settler = 5, kind = FAMILY_CHILD, partner = -1},
+		{settler = 7, kind = FAMILY_WOMAN, partner = 3},
+	}
+	flags, count := house_family_flags(members)
+	testing.expect_value(t, count, 2)
+	testing.expect_value(t, flags[0], FAMILY_MAN | FAMILY_WOMAN | FAMILY_CHILD)
+	testing.expect_value(t, flags[1], FAMILY_MAN)
+
+	// With no couple a child joins the first family; alone it starts one.
+	flags, count = house_family_flags(members[1:3])
+	testing.expect_value(t, count, 1)
+	testing.expect_value(t, flags[0], FAMILY_MAN | FAMILY_CHILD)
+	flags, count = house_family_flags(members[2:3])
+	testing.expect_value(t, count, 1)
+	testing.expect_value(t, flags[0], FAMILY_CHILD)
+}
+
+@(test)
+house_banners_stack_and_animate :: proc(t: ^testing.T) {
+	testing.expect_value(t, house_banner_stack_y(0, 2), -30)
+	testing.expect_value(t, house_banner_stack_y(1, 2), 0)
+	testing.expect_value(t, house_banner_frame(0, 0, 0), 0)
+	testing.expect_value(t, house_banner_frame(3, 2, 6), (3 + 2 + 4) % 8)
 }

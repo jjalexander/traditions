@@ -146,6 +146,7 @@ end_viewer_jobs :: proc(viewer: ^Viewer) {
 	if jobs.active { destroy_job_session(&jobs.session) }
 	// The signs name the session's settlers.
 	clear(&viewer.map_view.house_signs)
+	clear(&viewer.map_view.house_banners)
 	if jobs.has_texts { destroy_mission_texts(&jobs.texts) }
 	jobs.active = false
 	jobs.has_texts = false
