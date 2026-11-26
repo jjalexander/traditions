@@ -132,8 +132,16 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
   `JobsAllowsHouse` and `HouseNeedsHouses` lines with each name mapped. Its jobs,
   colours and overlays stay its own. Their original houses stay defined, so
   scripts that place them still work, but leave the build lists;
-- rules keyed on a house name (the school, the rabbit tent) compare a variant's
-  Viking source (`house_logic_name`).
+- rules keyed on a house name (the school, the rabbit tent, the economy
+  config's per-type store totals) compare a variant's Viking source
+  (`house_logic_name`).
+
+Limits: the engine does not yet build houses in play, and the F8 chart is
+player 0's, who is always tribe 0, so today no variant is placed or shown; the
+mapping is data for when construction and other-tribe seats exist. For the Inuit
+and Native Americans the weapon workshops and barracks are reachable but feed
+soldier jobs (79-87) their `AllowedJobs` exclude; kept so the tree matches the
+Vikings', a known gap.
 
 On the installed data each of tribes 2, 3 and 4 opens 37 of its 39 houses once
 every certificate is held, the same as the Vikings (tailor and merchant have no

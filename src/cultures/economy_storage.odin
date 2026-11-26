@@ -81,12 +81,13 @@ storage_override_name :: proc(entry: ^Storage_Override) -> string {
 }
 
 // storage_total is a store's shared room: its house type's own total when the
-// config names it, else Level x total_capacity_per_level.
+// config names it (a tribe variant answers to its Viking house's name), else
+// Level x total_capacity_per_level.
 storage_total :: proc(config: ^Economy_Config, houses: ^House_Set, house: int) -> int {
 	if house < 0 || house >= len(houses.houses) { return 0 }
 	definition := &houses.houses[house]
 	for i in 0 ..< config.override_count {
-		if entry_name_equal(storage_override_name(&config.overrides[i]), definition.name) { return config.overrides[i].total }
+		if entry_name_equal(storage_override_name(&config.overrides[i]), house_logic_name(houses, house)) { return config.overrides[i].total }
 	}
 	return definition.level * config.total_capacity_per_level
 }
