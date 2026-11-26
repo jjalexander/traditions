@@ -193,6 +193,16 @@ remap_word_rgb :: proc(word: u32) -> Rgb {
 	return Rgb{u8(word >> 16), u8(word >> 8), u8(word)}
 }
 
+// remap_table_rgb is a named RemapTable's 256 palette words as RGB: what the
+// original's 16-bit drawer colours a pixel with, instead of the table's 8-bit
+// remap into the system palette.
+remap_table_rgb :: proc(remaps: ^Cdf_Remaps, name: string) -> (colors: [256]Rgb, ok: bool) {
+	index, found := find_base_remap(remaps, name)
+	if !found { return colors, false }
+	for word, i in remaps.tables[index].palette { colors[i] = remap_word_rgb(word) }
+	return colors, true
+}
+
 // remap16_row is one 16-colour row of the Remap16's own base table, as RGB.
 remap16_row :: proc(remaps: ^Cdf_Remaps, name: string) -> (row: [16]Rgb, ok: bool) {
 	for derived in remaps.derived {
