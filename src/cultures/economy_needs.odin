@@ -95,11 +95,13 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	if d.wants_marry { needs_note(needs, .Wants_Marry, settler, entry.needs.acquaintances[0].settler) }
 	#partial switch d.errand {
 	case .Eat:
-		// A worker who finds no food in reach goes on with his work instead of
-		// waiting, and tries again at his next boundary (the user's rule; the
-		// original waits, 0x45a52e). A baker with flour and water bakes, and his
-		// bread is food in reach.
-		if walker.task.role != .None && walker.task.role != .Housekeeper {
+		// A worker whose house makes food and who can make some now (every
+		// input in stock, room for it) bakes instead of waiting when no food is
+		// in reach, and tries to eat again at his next boundary: his own bread
+		// is then food in reach (the user's rule; the original waits, 0x45a52e,
+		// and a hungry baker stands beside his flour and water). Anyone else
+		// keeps the original's Waiting: working hungry walks him to death sooner.
+		if task_can_make_food_now(economy, walker) {
 			task_need_release(economy, index)
 			task_need_clear(&walker.task)
 			if task_eat_start(economy, session, index) { return true }
@@ -260,10 +262,22 @@ task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, er
 	}
 }
 
-// task_eat_away is task 21's search (0x453da6, good 2): the nearest house
-// holding food or ripe bush or food pile within his WalkRange; none fails the
-// meal.
+// task_can_make_food_now: a workshop worker whose house's product is Food,
+// with every input in stock and room for the product (task_decide's producer
+// test).
 @(private = "file")
+task_can_make_food_now :: proc(economy: ^Economy, walker: ^Walker) -> bool {
+	if walker.task.role != .Producer { return false }
+	workplace := walker.task.workplace
+	if workplace < 0 || workplace >= len(economy.stocks) { return false }
+	stock := &economy.stocks[workplace]
+	if house_product(stock) != GOOD_FOOD || stock_full(stock, GOOD_FOOD) { return false }
+	for good in 0 ..< GOOD_TYPES {
+		if good in stock.incoming && stock_units(stock, good) < 1 { return false }
+	}
+	return true
+}
+
 // task_eat_start sends him to eat: home when his pantry has a unit, else to
 // the nearest food from where he stands; false when there is none.
 task_eat_start :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> bool {
@@ -283,6 +297,10 @@ task_eat_start :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> 
 	return task_eat_search(economy, session, index)
 }
 
+// task_eat_away is task 21's search (0x453da6, good 2): the nearest house
+// holding food or ripe bush or food pile within his WalkRange; none fails the
+// meal.
+@(private = "file")
 task_eat_away :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	if !task_eat_search(economy, session, index) { task_need_fail(economy, session, index, .Eat) }
 }
