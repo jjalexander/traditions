@@ -524,6 +524,14 @@ player_view_field_ground :: proc(view: ^Player_View, x, y: int) -> bool {
 	return false
 }
 
+// player_view_walkable: a creature may stand at (x, y) (not water, rock or a
+// house), as the map shows it.
+player_view_walkable :: proc(view: ^Player_View, x, y: int) -> bool {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world || !walk_grid_inside(&economy.grid, x, y) { return false }
+	return !walk_grid_blocked(&economy.grid, x, y)
+}
+
 // player_view_door is the door cell of one of his houses; false without one.
 player_view_door :: proc(view: ^Player_View, workplace: int) -> (x, y: int, ok: bool) {
 	economy := view.place_world.economy

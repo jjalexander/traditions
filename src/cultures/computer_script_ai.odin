@@ -134,6 +134,9 @@ Script_Ai :: struct {
 	resting:  [dynamic]Script_Rest,
 	retry:    [dynamic]Script_Retry,
 	ground:   [dynamic]Script_Ground,
+	// When each land gatherer's house last had its good in its men's reach
+	// (ai_update_land, ai_demolish_exhausted).
+	land:     [dynamic]Script_Ground,
 	kits:     [dynamic]Script_Kit,
 	reserved: [dynamic]int,
 	// The builder crew: up to `builders` men kept for building, who carry at a
@@ -145,6 +148,9 @@ Script_Ai :: struct {
 	sn:       [Script_Sn]int,
 	next_staff, next_homes, next_ground, next_recruit: f64,
 	sites_this_turn: int,
+	// Whether green land is scarce round the base (ai_green_scarce), worked out
+	// once.
+	green_known, green_scarce: bool,
 	// Counters for the docs and tests: orders given by each action, rules fired.
 	acted:    [Script_Action_Kind]int,
 	fired:    int,
@@ -192,6 +198,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.resting)
 	delete(a.retry)
 	delete(a.ground)
+	delete(a.land)
 	delete(a.kits)
 	delete(a.reserved)
 	delete(a.crew)
@@ -212,6 +219,7 @@ script_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Command {
 	if view.seconds >= a.next_ground {
 		a.next_ground = view.seconds + SCRIPT_GROUND_PERIOD
 		ai_update_ground(a, view)
+		ai_update_land(a, view)
 	}
 	if view.seconds >= a.next_staff {
 		a.next_staff = view.seconds + f64(max(a.sn[.Staff_Period], 1))
@@ -1235,7 +1243,44 @@ ai_on_field :: proc(view: ^Player_View, farms: [][2]int, x, y: int, range := SCR
 	return false
 }
 
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE) -> (x, y: int, found: bool) {
+// SCRIPT_GREEN_RANGE, SCRIPT_GREEN_SCARCE: green land is scarce when under
+// SCRIPT_GREEN_SCARCE percent of the terrain points within SCRIPT_GREEN_RANGE
+// steps of the base suit grain (a winter map). Guessed (docs/TO_MEASURE.md).
+SCRIPT_GREEN_RANGE :: 30
+SCRIPT_GREEN_SCARCE :: 25
+
+// ai_green_scarce: the base stands where green land is scarce, so that every
+// patch of it is kept for the farms, not only the ground round a farm
+// [O: the user saw houses built on the little green land of winter maps].
+ai_green_scarce :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool {
+	if a.green_known { return a.green_scarce }
+	a.green_known = true
+	points, green := 0, 0
+	for dy in -SCRIPT_GREEN_RANGE ..= SCRIPT_GREEN_RANGE {
+		for dx in -SCRIPT_GREEN_RANGE ..= SCRIPT_GREEN_RANGE {
+			x, y := cx + dx, cy + dy
+			if x < 0 || y < 0 || cell_steps(cx, cy, x, y) > SCRIPT_GREEN_RANGE { continue }
+			if _, _, sx, sy := ground_cell_point(x, y); sx != 0 || sy != 0 { continue }
+			if !player_view_walkable(view, x, y) { continue }
+			points += 1
+			if player_view_field_ground(view, x, y) { green += 1 }
+		}
+	}
+	a.green_scarce = points > 0 && green * 100 < points * SCRIPT_GREEN_SCARCE
+	return a.green_scarce
+}
+
+// ai_on_green: a house at (x, y) would stand on green land (its anchor or a
+// cell next to it).
+ai_on_green :: proc(view: ^Player_View, x, y: int) -> bool {
+	if player_view_field_ground(view, x, y) { return true }
+	for nb in cell_neighbours(x, y) {
+		if player_view_field_ground(view, nb[0], nb[1]) { return true }
+	}
+	return false
+}
+
+ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false) -> (x, y: int, found: bool) {
 	// A gatherer's site needs SCRIPT_LAND_ENOUGH of its good within
 	// SCRIPT_LAND_RANGE: those within the search's reach are listed once.
 	spots := make([dynamic][2]int, context.temp_allocator)
@@ -1260,6 +1305,7 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				if !walking && d >= best_d { continue }
 				if keep > 0 && ai_near_hostile(view, ax, ay, keep) { continue }
 				if len(farms) > 0 && ai_on_field(view, farms, ax, ay, field_range) { continue }
+				if off_green && ai_on_green(view, ax, ay) { continue }
 				if player_view_check_place(view, house, ax, ay) != .None { continue }
 				walk := 0
 				if walking {
@@ -1323,7 +1369,14 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// stand on it).
 	farms := make([dynamic][2]int, context.temp_allocator)
 	if !ai_sows(row) { ai_farm_spots(view, &farms) }
-	x, y, found := ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:])
+	// Where green land is scarce, every patch of it is kept for farms, near and
+	// far, before the rules below allow any.
+	x, y, found := 0, 0, false
+	if !ai_sows(row) && ai_green_scarce(a, view, cx, cy) {
+		x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], off_green = true)
+		if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], off_green = true) }
+	}
+	if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:]) }
 	// Beyond the core round the farm doors the green land is a preference: a
 	// near site there beats a far one (a base ringed by green land would
 	// otherwise stop growing). The core stays free [O: the user saw a mill
@@ -1642,6 +1695,7 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	case .Pioneer: ai_pioneer(a, view)
 	case .Enroll_Certificate: ai_enroll_certificate(a, view)
 	case .Release_Dead_Ground: ai_release_dead_ground(a, view)
+	case .Demolish_Exhausted: ai_demolish_exhausted(a, view)
 	case .Quarry: ai_quarry(a, view)
 	case .Arm_Recruits: ai_arm_recruits(a, view)
 	case .Defend: ai_defend(a, view)
@@ -1846,6 +1900,57 @@ ai_release_dead_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 			append(&a.orders, Command_Detach_Workplace{settler = s.settler})
 			return
 		}
+	}
+}
+
+// SCRIPT_GATHER_SEARCH: how far a gatherer looks for his good round his
+// house's door, in cell steps (JobWalkRange 100 x 0.4, the default trade's;
+// docs/TO_MEASURE.md).
+SCRIPT_GATHER_SEARCH :: 40
+
+// ai_update_land: a house that gathers from the land (not a farm, whose farmer
+// sows) and still has its good within SCRIPT_GATHER_SEARCH of its door is seen
+// now; a new one starts as seen.
+@(private = "file")
+ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
+	spots := make([dynamic][2]int, context.temp_allocator)
+	for &h in view.houses {
+		row := ai_menu_row(view, h.house)
+		good, gathers := player_view_land_good(view, row)
+		if !gathers || ai_sows(row) { continue }
+		index := -1
+		for g, i in a.land { if g.workplace == h.workplace { index = i } }
+		if index < 0 {
+			append(&a.land, Script_Ground{workplace = h.workplace, seen = view.seconds})
+			continue
+		}
+		x, y, has_door := player_view_door(view, h.workplace)
+		if !has_door { x, y = h.x, h.y }
+		clear(&spots)
+		player_view_land_spots(view, good, x, y, SCRIPT_GATHER_SEARCH, &spots)
+		if len(spots) > 0 { a.land[index].seen = view.seconds }
+	}
+}
+
+// demolish-exhausted: a land gatherer's house whose good has been gone from
+// its men's reach for ground-memory seconds, and which holds none of it any
+// more, is torn down, one a turn; its men are free for other work [O: the
+// user saw a stonemason's tent left with no stone in reach].
+@(private = "file")
+ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
+	for g, i in a.land {
+		h := ai_house(view, g.workplace)
+		if h == nil {
+			unordered_remove(&a.land, i)
+			return
+		}
+		if view.seconds - g.seen <= f64(a.sn[.Ground_Memory]) { continue }
+		good, gathers := player_view_land_good(view, ai_menu_row(view, h.house))
+		// A whole good still in the house waits to be carried out first.
+		if !gathers || h.stock.tenths[good] >= 10 { continue }
+		append(&a.orders, Command_Demolish{workplace = h.workplace})
+		unordered_remove(&a.land, i)
+		return
 	}
 }
 

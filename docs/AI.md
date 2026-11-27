@@ -1219,6 +1219,21 @@ their men before the first site, so they never built [O: the user].
   measured from the farm's anchor and the whole reserve gave way when no other near site existed.) As a hard rule it stopped player
   1, whose base is ringed by green land, at about 35 people on three of four seeds (score 232-527
   against about 1250).
+- **Where green land is scarce, off all of it.** When under 25% of the walkable terrain points within
+  30 steps of the base suit grain (`SCRIPT_GREEN_SCARCE`, `SCRIPT_GREEN_RANGE`, `ai_green_scarce`,
+  worked out once a game), a house other than a farm first looks for a site off any green land,
+  near rings, then far ones for a gatherer or a far build. Only when none exists do the rules
+  above apply. The user saw houses built on the little green land of winter maps, which left the
+  farms no room [O: the user]. Untested in an autoplay run; both values are guesses.
+
+### Exhausted houses are torn down
+
+A house that gathers from the land (not a farm) whose good has been gone from within 40 cells of
+its door for ground-memory seconds (180), and which holds no whole good of it, is demolished, one a
+turn (`demolish-exhausted` in `default.per`, `ai_demolish_exhausted`). Its men are then free for
+other work. The user saw a stonemason's tent left with no stone in reach [O: the user]. 40 cells is
+the default trade's search radius (JobWalkRange 100 × 0.4 [A]). The rule is the computer players'
+only; a human player tears down his own houses. Untested in an autoplay run.
 
 Bone Valley, 180 minutes, totals with the placement rules (near rings, walking distance):
 
