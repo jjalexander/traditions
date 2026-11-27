@@ -117,6 +117,8 @@ by 0x423e97, [I]).
   wherever base ≥ 0 and base + 10 ≤ 15.
 - With two or more holes in that 7-cell patch the sum wraps (for example base 6 + 20 = 26 →
   10).
+- Observed with the probe on snow (water 0 → 10 at two points, a well placed, built and
+  producing beside the hole): `well_on_snow_probe.md` [O].
 
 Road cells are `rtsm` bit 0 with `& 0x30 == 0` (0x41f5b2, already in `NEEDS.md`). Type 0x20
 (set by the road builder's neighbour clear 0x41f490 → 0x41f55a) is [U].
