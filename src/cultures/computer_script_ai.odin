@@ -1937,7 +1937,10 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		row := ai_menu_row(view, h.house)
 		good, gathers := player_view_land_good(view, row)
-		if !gathers || ai_sows(row) { continue }
+		// Hunters and fishers live on animals, not on what lies on the land:
+		// release-dead-ground looks after them [O: autoplay, Heirs of Vinland,
+		// where the Inuit tore down their hunter's and fisher's tents].
+		if !gathers || ai_sows(row) || ai_food_resource(row) != nil { continue }
 		index := -1
 		for g, i in a.land { if g.workplace == h.workplace { index = i } }
 		if index < 0 {

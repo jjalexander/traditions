@@ -398,6 +398,13 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		if food := stock_units(&h.stock, GOOD_FOOD); food > 0 { fmt.sbprintf(&b, "(food %d)", food) }
 	}
 	fmt.printfln("AUTOPLAY end houses %d:%s", view.player, strings.to_string(b))
+	// Houses whose outline covers green land (the farmer's ground), farms
+	// included, with their anchors.
+	green := strings.builder_make(context.temp_allocator)
+	for &h in view.houses {
+		if player_view_footprint_green(view, h.house, h.x, h.y) { fmt.sbprintf(&green, " %s@%d,%d", h.name, h.x, h.y) }
+	}
+	fmt.printfln("AUTOPLAY end on green %d:%s", view.player, strings.to_string(green))
 	// The men left without work, with the rows of their Change Trade list.
 	for &s in view.settlers {
 		if !s.takes_workplace || (s.workplace >= 0 && s.slot != .Visitor) { continue }

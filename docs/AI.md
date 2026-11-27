@@ -1240,7 +1240,10 @@ its door for ground-memory seconds (180), and which holds no whole good of it, i
 turn (`demolish-exhausted` in `default.per`, `ai_demolish_exhausted`). Its men are then free for
 other work. The user saw a stonemason's tent left with no stone in reach [O: the user]. 40 cells is
 the default trade's search radius (JobWalkRange 100 × 0.4 [A]). The rule is the computer players'
-only; a human player tears down his own houses. Untested in an autoplay run.
+only; a human player tears down his own houses. Hunters and fishers are left out: their food comes
+from animals, and release-dead-ground looks after them. In the first 30-minute run on Heirs of
+Vinland (seed 1) the rule counted them in, found no food lying on the land, and the Inuit tore down
+their hunter's tent and a fisher's tent (3 demolitions, 1 birth against 9 before) [O: autoplay].
 
 Bone Valley, 180 minutes, totals with the placement rules (near rings, walking distance):
 
