@@ -405,6 +405,9 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		if player_view_footprint_green(view, h.house, h.x, h.y) { fmt.sbprintf(&green, " %s@%d,%d", h.name, h.x, h.y) }
 	}
 	fmt.printfln("AUTOPLAY end on green %d:%s", view.player, strings.to_string(green))
+	places := strings.builder_make(context.temp_allocator)
+	for &h in view.houses { fmt.sbprintf(&places, " %s@%d,%d", h.name, h.x, h.y) }
+	fmt.printfln("AUTOPLAY end places %d:%s", view.player, strings.to_string(places))
 	// The men left without work, with the rows of their Change Trade list.
 	for &s in view.settlers {
 		if !s.takes_workplace || (s.workplace >= 0 && s.slot != .Visitor) { continue }
