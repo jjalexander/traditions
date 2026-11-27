@@ -1908,6 +1908,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if p, has := at.?; has {
 		append(&centres, p)
 	} else {
+		ai_chain_anchors(view, row, &centres)
 		for &h in view.houses {
 			if h.kind != .Storage { continue }
 			// An outpost store serves the gatherers only: homes and
@@ -1934,6 +1935,26 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
 	a.refused[.No_Site] += 1
 	return false
+}
+
+// ai_chain_anchors adds the doors of his workshops and sites that make what
+// the row takes in, or take in what it makes (the farm and the bakery for a
+// mill, the mill and the well for a bakery), so the houses of a production
+// chain stand together [O: the user]. Stores, homes, schools and barracks are
+// no anchors: every chain passes through them.
+ai_chain_anchors :: proc(view: ^Player_View, row: ^Player_Menu_House, centres: ^[dynamic][2]int) {
+	if row.kind != .Workshop && row.kind != .Other { return }
+	for &h in view.houses {
+		if h.kind != .Workshop && h.kind != .Other { continue }
+		if row.incoming & h.stock.outgoing == {} && row.outgoing & h.stock.incoming == {} { continue }
+		if x, y, ok := player_view_door(view, h.workplace); ok { append(centres, [2]int{x, y}) }
+	}
+	for &s in view.sites {
+		r := ai_menu_row(view, s.house)
+		if r == nil || (r.kind != .Workshop && r.kind != .Other) { continue }
+		if row.incoming & r.outgoing == {} && row.outgoing & r.incoming == {} { continue }
+		if x, y := player_view_site_door(view, s.house, s.x, s.y); x >= 0 && y >= 0 { append(centres, [2]int{x, y}) }
+	}
 }
 
 // ai_search_from is ai_place's search round one door (cx, cy).

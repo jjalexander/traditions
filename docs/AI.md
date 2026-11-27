@@ -1421,6 +1421,30 @@ bakeries made, food is all food made:
     bakery) changed nothing measurable (starved 41 against 39 over the six runs). It stays, since it
     feeds bakeries that now work.
 
+### A production chain stands together
+
+The user wants the houses of a production chain built close to one another [O: the user]. A
+workshop's site is now searched round its partners' doors before the stores' doors
+(`ai_chain_anchors`). Partners are his workshops and sites that make what the new house takes in, or
+take in what it makes: the farm and the bakery for a mill, the mill and the well for a bakery.
+Stores, homes, schools and barracks never count as partners, because every chain passes through
+them.
+
+Measured against the commit before (farmer sowing included in both), 180 minutes, all five players.
+The distances are the mean cell distance from each mill to its nearest farm and from each bakery to
+its nearest mill, from the end of the run:
+
+| Run | Mill to farm | Bakery to mill | Bread | Score |
+|---|---|---|---|---|
+| f_010 seed 1 | 19.5 → 13.1 | 26.0 → 12.0 | 206 → 348 | 3887 → 4583 |
+| f_010 seed 2 | 19.5 → 11.1 | 23.8 → 19.4 | 226 → 328 | 3880 → 3935 |
+| f_010 seed 4 | 11.9 → 11.7 | 18.7 → 19.5 | 310 → 260 | 4236 → 4319 |
+| f_010 seed 6 | 19.5 → 11.1 | 32.6 → 19.3 | 207 → 271 | 3790 → 4181 |
+| f_005 seed 1 | 28.5 → 10.5 | 35.8 → 7.3 | 37 → 105 | 3394 → 3566 |
+
+The bakery still stands about 30 cells from its well. The well is placed by the ground water, not by
+its partners.
+
 ## Player actions the engine does not have yet
 
 These actions exist in the original but not in the engine, so neither the human nor a computer

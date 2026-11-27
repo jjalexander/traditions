@@ -184,7 +184,11 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 			else if row.kind == .Workshop && !ai_supplied(view, &row) { short = "unsupplied" }
 			else if row.kind == .Workshop && !ai_can_staff(sa, view, &row) { short = "unstaffed" }
 			else if ai_retrying(sa, view, row.house) { short = "retrying" }
-			if short != "" { fmt.sbprintf(&line, " %s:%s", row.name, short) }
+			if short == "unaffordable" {
+				fmt.sbprintf(&line, " %s:%s%v", row.name, short, row.needed)
+			} else if short != "" {
+				fmt.sbprintf(&line, " %s:%s", row.name, short)
+			}
 			// Any row waiting after a failed search: what the preview says
 			// on the lattice anchors within the far reach.
 			if short == "retrying" {
