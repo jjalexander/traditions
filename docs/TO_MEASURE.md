@@ -46,6 +46,7 @@ When a value is settled: put the measured number in its place, change its tag to
 
 | Value | Guess | Where | Settle by |
 |---|---|---|---|
+| One water hole's digging time when the data has no BuildRiver animation (the installed data gives 115 ticks [D]) | 120 ticks (BuildStreet's) | `dig_ticks`, economy_construction.odin; research/production/well_digging_rule.md | Only needed for data without slot 2003 on the trainee builder; time a BuildRiver in the original |
 | How long a carrier works at a well for one bucket (the user's rule: water is drawn by whoever fetches it) | 10 s | `well_draw_seconds`, economy_trades_config.odin; economy.yaml `wells.draw_seconds`; research/production/well_drawing.md | Watch a bakery's carrier at the well in the original and time his stay |
 | A wandering animal's direction | each of the 6 equally likely (the original's draw was not traced to its bias) | `animal_decide`, economy_animals.odin | Disassemble the direction draw in the wander branch of 0x411a08 |
 | How long one wander step takes | the animal type's `walk_step_seconds` (ceil(256 / WalkSpeed) ticks), as for settlers | `Animal_Type.step_seconds`, viewer_animals.odin | Probe: a rabbit's cell changes over 200 ticks |

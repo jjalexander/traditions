@@ -257,10 +257,15 @@ construction_placement_checks_each_rule :: proc(t: ^testing.T) {
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 20, 40), Command_Refusal.Too_Steep)
 	f.heights[20 * 40 + 11] = 40
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 20, 40), Command_Refusal.None)
-	// A well needs ground water 10 round it.
+	// A well needs ground water 10 round it, or ground its site can dig water
+	// holes in (the user's rule): refused only where no hole may go (every
+	// cell marked, as a road).
+	testing.expect_value(t, check(&f, 0, CONSTRUCTION_WELL, 30, 24), Command_Refusal.None)
+	for i in 0 ..< len(economy.roads) / 2 { economy.roads[2 * i] = 0x01 }
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_WELL, 30, 24), Command_Refusal.No_Water)
 	for &w in economy.ground.water { w = 12 }
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_WELL, 30, 24), Command_Refusal.None)
+	for &r in economy.roads { r = 0 }
 	// Player 1 has no creature within 40 cells; far from player 0's people
 	// player 0 is refused too.
 	testing.expect_value(t, check(&f, 1, CONSTRUCTION_TENT, 30, 40), Command_Refusal.Too_Far)

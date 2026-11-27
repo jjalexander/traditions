@@ -194,6 +194,8 @@ Economy_Counts :: struct {
 	surplus:         int,
 	houses_built:    int,
 	repairs:         int,
+	// Water holes dug for wells (economy_digging.odin).
+	water_holes:     int,
 	refunded:        [GOOD_TYPES]int,
 }
 

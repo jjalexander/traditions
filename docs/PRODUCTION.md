@@ -354,7 +354,13 @@ windows and the computer players use the same checks.
   1. The anchor is on the map (`Off_Map`).
   2. The anchor is on the terrain-point lattice (`Bad_Anchor`).
   3. The type has a footprint element (`No_Footprint`).
-  4. A well needs water >= 10 on hex rings 1..3 (`No_Water`).
+  4. A well needs water >= 10 on hex rings 1..3, or ground where its site can
+     dig water holes to reach it (`No_Water` when it cannot). By the user's rule
+     there are no "Dig for water" orders. Instead the site's BuildTime grows by
+     one BuildRiver (115 ticks [D], 10 build steps) per hole needed: 1 on water
+     0..5, 2 on 6..9. The holes are dug when the well is finished
+     (`economy_digging.odin`). Research:
+     [well_digging_rule.md](research/production/well_digging_rule.md).
   5. Every ExtendedArea cell is on the map, on buildable ground and in no
      BaseArea (`Ground_Blocked`).
   6. Every BaseArea cell is in no BaseArea or ExtendedArea (`Area_Blocked`),

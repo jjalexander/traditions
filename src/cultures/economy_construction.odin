@@ -13,7 +13,9 @@ package cultures
 // - **Placement** (§3): the anchor on the terrain-point lattice; every
 //   ExtendedArea cell buildable ground and in no BaseArea; every BaseArea cell
 //   in no BaseArea or ExtendedArea and within BuildGroundDeltaHeight of the
-//   anchor's height; a well needs water >= 10 on rings 1..3; an own creature
+//   anchor's height; a well needs water >= 10 on rings 1..3, or ground where
+//   its site digs water holes to it (the user's rule in place of the
+//   original's water orders, economy_digging.odin); an own creature
 //   within 40 cells. The fog rule is left out: the engine has no fog. Human
 //   and computer players get the same test (construction_check_place).
 // - **Site** (§4, §5): a house with flag 4. Goods are used strictly in
@@ -63,6 +65,11 @@ Construction_Config :: struct {
 	condition_per_good: int,
 	// BuildHouse (slot 2001): 21 frames x Replays 10 at 1 frame a tick [D].
 	build_house_ticks:  int,
+	// BuildRiver (slot 2003): digging one water hole, the time a well's site
+	// gains per hole it needs (economy_digging.odin). Read from the builder's
+	// animation when the data has it (construction_read_dig_ticks: 115 [D]);
+	// else this guess, BuildStreet's 120 ticks [A].
+	dig_ticks:          int,
 	// Repair: HP per BuildHouse cycle (0x41a569(+20)).
 	repair_hp:          int,
 	// Occupant places of a house (+0x1c..+0x4b).
@@ -93,6 +100,7 @@ construction_default_config :: proc() -> Construction_Config {
 		step_ticks = 12,
 		condition_per_good = 100,
 		build_house_ticks = 210,
+		dig_ticks = 120,
 		repair_hp = 20,
 		builder_places = JOB_WORKPLACE_PLACES,
 		vicinity_cells = 40,
@@ -124,11 +132,12 @@ load_construction_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config
 	node, found := yaml_get(doc, "construction")
 	if !found { return }
 	if node.kind != .Map { config_warn(reader, node.line, "`construction` must be a block of keys"); return }
-	config_keys(reader, node, {"sets", "step_ticks", "condition_per_good", "build_house_ticks", "repair_hp", "builder_places", "vicinity_cells", "max_sites", "refund_reach", "refund_pile_max", "completion_extra_steps", "ground_delta_default", "surplus_to_ground", "pickup_cells"})
+	config_keys(reader, node, {"sets", "step_ticks", "condition_per_good", "build_house_ticks", "dig_ticks", "repair_hp", "builder_places", "vicinity_cells", "max_sites", "refund_reach", "refund_pile_max", "completion_extra_steps", "ground_delta_default", "surplus_to_ground", "pickup_cells"})
 	BIG :: 1 << 20
 	config_int(reader, node, "step_ticks", &config.step_ticks, 1, BIG)
 	config_int(reader, node, "condition_per_good", &config.condition_per_good, 1, BIG)
 	config_int(reader, node, "build_house_ticks", &config.build_house_ticks, 1, BIG)
+	config_int(reader, node, "dig_ticks", &config.dig_ticks, 1, BIG)
 	config_int(reader, node, "repair_hp", &config.repair_hp, 1, BIG)
 	config_int(reader, node, "builder_places", &config.builder_places, 1, JOB_WORKPLACE_PLACES)
 	config_int(reader, node, "vicinity_cells", &config.vicinity_cells, 0, BIG)
@@ -177,6 +186,8 @@ House_Build :: struct {
 	hp_changed: bool,
 	// It holds a type-4 order on the player's list (idle builders find it).
 	ordered:    bool,
+	// A well's site: the water holes its BuildTime includes (economy_digging.odin).
+	dig_holes:  int,
 }
 
 // construction_slot is the material slot of a good, -1 for none.
@@ -450,7 +461,10 @@ construction_check_place :: proc(economy: ^Economy, session: ^Job_Session, house
 	if !construction_on_lattice(x, y) { return .Bad_Anchor }
 	element, found := construction_footprint(economy, houses, house)
 	if !found { return .No_Footprint }
-	if house_is_well(houses, house) && !well_has_water(economy, x, y) { return .No_Water }
+	// A well needs water, or ground where its site can dig holes to it.
+	if house_is_well(houses, house) {
+		if _, ok := well_dig_plan(economy, element, x, y); !ok { return .No_Water }
+	}
 	if !construction_extended_free(economy, element, x, y) { return .Ground_Blocked }
 	if refusal := construction_base_free(economy, houses, house, element, x, y); refusal != .None { return refusal }
 	if !construction_own_creature_near(economy, session, player, x, y) { return .Too_Far }
@@ -467,6 +481,8 @@ construction_check_place :: proc(economy: ^Economy, session: ^Job_Session, house
 economy_add_house :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player, house, x, y: int, site: bool) -> int {
 	config := &economy.config.construction
 	build := construction_new_build(config, houses, house, site)
+	// A well's site digs its water holes too (before the footprint is stamped).
+	construction_add_dig_time(economy, houses, house, x, y, &build)
 	definition := &houses.houses[house]
 	append(&session.workplaces, Job_Workplace{source = -1, player = player, house = house, name = house_logic_name(houses, house), x = x, y = y, building = build.building})
 	w := len(session.workplaces) - 1
@@ -633,6 +649,9 @@ construction_drop_order :: proc(economy: ^Economy, workplace: int) {
 // builders released (0x412328(house, 0x10)) and the owner told (message 0x15).
 construction_complete :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, workplace: int) {
 	construction_finish_setup(economy, houses, workplace)
+	// A well's holes are dug by now (economy_digging.odin).
+	if house_is_well(houses, economy_house_type(economy, workplace)) { well_dig_holes(economy, houses, workplace) }
+	economy.builds[workplace].dig_holes = 0
 	place := &session.workplaces[workplace]
 	place.building = false
 	for &entry, i in session.settlers {

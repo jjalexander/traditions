@@ -1,5 +1,7 @@
 package cultures
 
+import "core:slice"
+
 // The economy: every placed house's stock of goods, seeded from the mission
 // script, and the rules for what a house takes.
 //
@@ -308,6 +310,11 @@ Economy :: struct {
 	jobs_seen:   [MAX_JOB_PLAYERS]Job_Set,
 	// Per settler: the house a builder repairs (task 8), -1 none; grown on use.
 	repairs: [dynamic]int,
+	// Water holes (economy_digging.odin): the map's `rtsm` layer, copied so a
+	// finished well's holes can be dug (zeros when the map has none); the
+	// terrain patterns the ground water is recomputed from (copied).
+	roads:           []u8,
+	ground_patterns: Ground_Patterns,
 }
 
 // Economy_Anchor is a workplace's placement as the economy needs it.
@@ -534,6 +541,11 @@ destroy_economy :: proc(economy: ^Economy) {
 	delete(economy.builds)
 	delete(economy.anchors)
 	delete(economy.repairs)
+	delete(economy.roads)
+	delete(economy.ground_patterns.water_a)
+	delete(economy.ground_patterns.water_b)
+	delete(economy.ground_patterns.nutrition_a)
+	delete(economy.ground_patterns.nutrition_b)
 	destroy_ground_layer(&economy.ground)
 	destroy_region_map(&economy.regions)
 	destroy_animal_world(&economy.animals)
@@ -590,7 +602,16 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 	economy.heights = world.heights
 	// Water and nutrition from the terrain patterns and the dug water holes, and
 	// the land and water regions (economy_ground.odin).
-	build_ground_layer(&economy.ground, world.width, world.height, world.ground_patterns, world.roads, allocator)
+	economy.roads = make([]u8, max(len(world.roads), world.width * world.height * 2), allocator)
+	copy(economy.roads, world.roads)
+	// Copied: the setup builds them in temporary memory.
+	economy.ground_patterns = Ground_Patterns{
+		water_a = slice.clone(world.ground_patterns.water_a, allocator),
+		water_b = slice.clone(world.ground_patterns.water_b, allocator),
+		nutrition_a = slice.clone(world.ground_patterns.nutrition_a, allocator),
+		nutrition_b = slice.clone(world.ground_patterns.nutrition_b, allocator),
+	}
+	build_ground_layer(&economy.ground, world.width, world.height, world.ground_patterns, economy.roads, allocator)
 	build_region_map(&economy.regions, world.width, world.height, world.ground, allocator)
 	economy.idle_gates = make([dynamic]int, len(session.workplaces), allocator)
 	economy.events = make([dynamic]Economy_Event, allocator)

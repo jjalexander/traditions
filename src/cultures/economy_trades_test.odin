@@ -569,6 +569,42 @@ a_well_gives_water_to_whoever_draws_it_while_the_ground_is_wet :: proc(t: ^testi
 	}
 }
 
+// A well may stand on dry ground (the user's rule in place of the water
+// orders): its site takes one BuildRiver a water hole on top of its
+// BuildTime, and the holes are dug when it is finished. Snow (water 0) needs
+// one hole, meadow (7) two (7 + 10 wraps to 1), wet ground none.
+@(test)
+a_well_on_dry_ground_digs_its_holes_while_it_is_built :: proc(t: ^testing.T) {
+	lines := trades_mission("fountain_tent", 0)
+	Case :: struct { water: u8, holes: int }
+	for c in ([3]Case{{0, 1}, {7, 2}, {10, 0}}) {
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		if !testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 40, water = c.water, food = 4})) { continue }
+		economy, houses := &f.economy, &f.jobs.houses
+		well, found := find_house(houses, "fountain_tent")
+		if !testing.expect(t, found) { continue }
+		houses.houses[well].build_time = 20
+		x, y := 30, 28
+		plan, ok := well_dig_plan(economy, -1, x, y)
+		testing.expect(t, ok)
+		testing.expect_value(t, plan.count, c.holes)
+		config := &economy.config.construction
+		base := construction_new_build(config, houses, well, true).build_time
+		w := economy_add_house(economy, &f.session, houses, 0, well, x, y, true)
+		build := &economy.builds[w]
+		testing.expect_value(t, build.dig_holes, c.holes)
+		testing.expect(t, build.build_time >= base + c.holes * construction_dig_steps(config))
+		testing.expect(t, build.build_time < base + c.holes * construction_dig_steps(config) + max(build.n, 1))
+		if build.n > 0 { testing.expect_value(t, build.build_time % build.n, 0) }
+		testing.expect_value(t, well_has_water(economy, x, y), c.holes == 0)
+		construction_complete(economy, &f.session, houses, w)
+		testing.expect(t, well_has_water(economy, x, y))
+		testing.expect_value(t, economy.counts.water_holes, c.holes)
+		testing.expect(t, well_supplies(economy, &f.session, w, GOOD_WATER))
+	}
+}
+
 @(test)
 an_unmanned_workplace_raises_the_idle_notice_once_at_forty_gates :: proc(t: ^testing.T) {
 	f: Trades_Fixture

@@ -177,6 +177,7 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 	})
 	needs_set_config(&ve.economy.needs, session, needs_config, true)
 	needs_set_animations(&ve.economy.needs, build_needs_animations(&view.creature_set, &view.animations, &ve.economy.needs.config))
+	construction_read_dig_ticks(&ve.economy, &view.creature_set, &view.animations)
 	ve.economy.needs.active = true
 	ve.looks = make([dynamic]Walker_Look)
 	for walker in ve.economy.pool.walkers {
