@@ -732,9 +732,13 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			return
 		}
 		source := &economy.stocks[task.source]
-		// At a well he draws the bucket himself, which takes longer.
+		// At a well he draws the bucket himself, which takes longer, and one
+		// at a time: while another draws he waits his turn at the door.
 		if source.well {
+			if task.action != TASK_ACTION_DOOR && well_busy(economy, task.source, index) { return }
+			source.drawer = index + 1
 			if !task_at_door(task, seconds, economy.config.trades.well_draw_seconds) { return }
+			source.drawer = 0
 			source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
 			if !well_supplies(economy, session, task.source, task.good) {
 				economy.stocks[task.delivery].promised_in[task.good] = max(economy.stocks[task.delivery].promised_in[task.good] - 1, 0)

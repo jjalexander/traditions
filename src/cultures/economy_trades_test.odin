@@ -569,6 +569,34 @@ a_well_gives_water_to_whoever_draws_it_while_the_ground_is_wet :: proc(t: ^testi
 	}
 }
 
+// One person draws at a well at a time (the user's rule): another who comes
+// waits his turn; a drawer who is called away or dies frees it.
+@(test)
+a_well_serves_one_drawer_at_a_time :: proc(t: ^testing.T) {
+	lines := trades_mission("fountain_tent", 0)
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	if !testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 40, water = 10, food = 4})) { return }
+	economy := &f.economy
+	// Walker 0 draws; index 1 stands for anyone else who comes.
+	if !testing.expect(t, len(economy.pool.walkers) >= 1) { return }
+	testing.expect(t, !well_busy(economy, 0, 1))
+	drawing := &economy.pool.walkers[0].task
+	drawing.phase, drawing.source, drawing.action = .To_Source, 0, TASK_ACTION_DOOR
+	economy.stocks[0].drawer = 1
+	testing.expect(t, well_busy(economy, 0, 1))
+	// His own turn never blocks him.
+	testing.expect(t, !well_busy(economy, 0, 0))
+	// Called away: the well is free again.
+	drawing.phase = .Idle
+	testing.expect(t, !well_busy(economy, 0, 1))
+	testing.expect_value(t, economy.stocks[0].drawer, 0)
+	drawing.phase = .To_Source
+	economy.stocks[0].drawer = 1
+	economy.pool.walkers[0].dead = true
+	testing.expect(t, !well_busy(economy, 0, 1))
+}
+
 // A well may stand on dry ground (the user's rule in place of the water
 // orders): its site takes one BuildRiver a water hole on top of its
 // BuildTime, and the holes are dug when it is finished. Snow (water 0) needs

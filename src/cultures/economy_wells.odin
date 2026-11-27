@@ -15,7 +15,9 @@ package cultures
 // by the user's rule, whoever needs water (a bakery's or brewery's carrier)
 // walks to a well whose ground is wet, works there `well_draw_seconds` and
 // leaves with one bucket (well_supplies; the To_Source phase in
-// economy_tasks.odin). docs/research/production/well_drawing.md.
+// economy_tasks.odin). One draws at a well at a time; another who comes
+// waits his turn at the door (well_busy).
+// docs/research/production/well_drawing.md.
 //
 // The well's placement test (the same ring test, 0x436880) is part of
 // construction_check_place (economy_construction.odin).
@@ -62,6 +64,22 @@ well_supplies :: proc(economy: ^Economy, session: ^Job_Session, w, good: int) ->
 	place := &session.workplaces[w]
 	if !stock.well || good not_in stock.outgoing || place.building || place.destroyed { return false }
 	return well_has_water(economy, place.x, place.y)
+}
+
+// well_busy: someone other than walker `index` is drawing at well w (the
+// user's rule: one at a time). A drawer who left, died or was called away
+// frees it.
+well_busy :: proc(economy: ^Economy, w, index: int) -> bool {
+	if w < 0 || w >= len(economy.stocks) { return false }
+	stock := &economy.stocks[w]
+	d := stock.drawer - 1
+	if d < 0 || d == index { return false }
+	if d < len(economy.pool.walkers) {
+		walker := &economy.pool.walkers[d]
+		if !walker.dead && walker.task.phase == .To_Source && walker.task.source == w && walker.task.action == TASK_ACTION_DOOR { return true }
+	}
+	stock.drawer = 0
+	return false
 }
 
 // economy_house_gate runs one 360-tick gate over every house.

@@ -312,7 +312,8 @@ Research: wells_growth_planting.md §3 and §7.
   nothing. A well (`State 16`) whose wettest point on rings 1..3 has water
   >= 10 is a supply of Water to anyone. A bakery's or brewery's carrier walks
   there, works `wells.draw_seconds` (10 s [A]) at its door and carries one
-  bucket away. Research: [well_drawing.md](research/production/well_drawing.md).
+  bucket away. One draws at a well at a time; anyone else waits at the door
+  for his turn. Research: [well_drawing.md](research/production/well_drawing.md).
 
 ## Growth and spreading (resources.odin)
 

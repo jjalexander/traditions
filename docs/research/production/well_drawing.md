@@ -18,6 +18,10 @@ original's automatic filling is no longer modelled.
 - At the well the carrier works `well_draw_seconds` (10 game seconds, `config/economy.yaml`
   `wells.draw_seconds`) at the door. He then leaves with one Water for the house that wants it.
   If the ground has dried meanwhile, he goes home empty.
+- One person draws at a well at a time (the user's rule, 2026-11-27: "Multiple people should not
+  be able to use the same well at the same time"). Anyone else who arrives meanwhile waits at the
+  door until the well is free (`well_busy`, `House_Stock.drawer`). A drawer who dies or is called
+  away frees it.
 - `counts.well_water` counts the buckets drawn.
 
 The 10 s is the engine's choice [A]. Nothing was measured in the original.

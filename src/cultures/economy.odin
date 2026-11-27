@@ -54,6 +54,9 @@ House_Stock :: struct {
 	// A well (State 16): it holds no water; whoever comes for its product draws
 	// it there (economy_wells.odin).
 	well:     bool,
+	// The walker drawing water at it now, + 1 (0: free); one at a time
+	// (well_busy).
+	drawer:   int,
 	// Goods a carrier is on his way to fetch, and room one is on his way to fill.
 	promised_out: [GOOD_TYPES]int,
 	promised_in:  [GOOD_TYPES]int,
