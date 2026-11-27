@@ -202,6 +202,13 @@ experience or tools [M 11.10.3.1.1].
   up (1002), carries it home (carry walk), puts it down (1003), adds rate/10
   tenths and gains experience. With his hut full and no carrier he carries
   products to the nearest store [M 11.10.4.2.3].
+- **Fallen logs** (the user's rule, not the original's): wood lying on the map (the `trunk`
+  elements, felled trees, wood piles: Mode 11) is picked up without a hut. A store carrier with
+  nothing to collect from houses brings one in from within his range; a builder whose wood no house
+  holds takes one from within 30 cells of his site (`construction.pickup_cells` [A]) to the site.
+  The woodcutter already takes lying wood as well as felling. Both leave alone any log within reach
+  of one of the player's staffed woodcutters' huts (`nearest_lying`), which take their own felled
+  logs. On Heirs of Vinland this lets the Inuit, who start with no wood, build a first hut.
 - **A full row: the worker carries it himself** (the user's rule): every worker whose product row
   is full (gatherer, huntsman, fisherman, shepherd, workshop worker) takes one good to the nearest
   store with room, carrier or not, instead of standing idle until a carrier comes. He waits only

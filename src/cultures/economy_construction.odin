@@ -83,6 +83,9 @@ Construction_Config :: struct {
 	// The deliberate deviation: a refused delivery is dropped as a pile
 	// (true) instead of vanishing as in the original (false).
 	surplus_to_ground:  bool,
+	// The user's rule: a builder whose good no house holds picks it up where
+	// it lies (a fallen log) within this many cells of the site [A].
+	pickup_cells:       int,
 }
 
 construction_default_config :: proc() -> Construction_Config {
@@ -99,6 +102,7 @@ construction_default_config :: proc() -> Construction_Config {
 		completion_extra_steps = 2,
 		ground_delta_default = 20,
 		surplus_to_ground = true,
+		pickup_cells = 30,
 	}
 	sets := [CONSTRUCTION_SETS][]int{
 		{1, 1, 1, 4},
@@ -120,7 +124,7 @@ load_construction_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config
 	node, found := yaml_get(doc, "construction")
 	if !found { return }
 	if node.kind != .Map { config_warn(reader, node.line, "`construction` must be a block of keys"); return }
-	config_keys(reader, node, {"sets", "step_ticks", "condition_per_good", "build_house_ticks", "repair_hp", "builder_places", "vicinity_cells", "max_sites", "refund_reach", "refund_pile_max", "completion_extra_steps", "ground_delta_default", "surplus_to_ground"})
+	config_keys(reader, node, {"sets", "step_ticks", "condition_per_good", "build_house_ticks", "repair_hp", "builder_places", "vicinity_cells", "max_sites", "refund_reach", "refund_pile_max", "completion_extra_steps", "ground_delta_default", "surplus_to_ground", "pickup_cells"})
 	BIG :: 1 << 20
 	config_int(reader, node, "step_ticks", &config.step_ticks, 1, BIG)
 	config_int(reader, node, "condition_per_good", &config.condition_per_good, 1, BIG)
@@ -133,6 +137,7 @@ load_construction_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config
 	config_int(reader, node, "refund_pile_max", &config.refund_pile_max, 1, 100)
 	config_int(reader, node, "completion_extra_steps", &config.completion_extra_steps, 0, 100)
 	config_int(reader, node, "ground_delta_default", &config.ground_delta_default, 0, 255)
+	config_int(reader, node, "pickup_cells", &config.pickup_cells, 0, 255)
 	surplus := config.surplus_to_ground ? 1 : 0
 	if config_int(reader, node, "surplus_to_ground", &surplus, 0, 1) { config.surplus_to_ground = surplus == 1 }
 	sets, sets_found := yaml_get(node, "sets")
@@ -855,6 +860,25 @@ task_builder_update :: proc(economy: ^Economy, session: ^Job_Session, index: int
 		if task.carry < 0 { task.phase, task.timer = .Idle, 0; return }
 		construction_send_to_site(economy, index, workplace)
 		return
+	case .Build_Pick:
+		if walker.motion != .Standing { return }
+		if !walker.arrived {
+			economy.counts.path_failures += 1
+			task_remember_unreachable(task, task.resource)
+			task_release(economy, index)
+			task.phase, task.timer = .Idle, TASK_RETRY_SECONDS
+			return
+		}
+		if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return }
+		if taken, ok := resource_take(&economy.resources, task.resource); ok {
+			task.carry = taken
+			economy.counts.gathered[taken] += 1
+		}
+		task_release(economy, index)
+		task.action = 0
+		if task.carry < 0 { task.phase, task.timer = .Idle, 0; return }
+		construction_send_to_site(economy, index, workplace)
+		return
 	case .Build_Carry:
 		if walker.motion != .Standing { return }
 		if !walker.arrived {
@@ -920,6 +944,14 @@ task_builder_update :: proc(economy: ^Economy, session: ^Job_Session, index: int
 	}
 	source := nearest_supply(economy, session, player, good, -1, walker.x, walker.y)
 	if source < 0 {
+		// No house holds it: a fallen log (or any good of it lying) near the
+		// site will do (the user's rule; the original fetches only from houses
+		// [I]).
+		site := economy.doors[workplace]
+		if placement := nearest_lying(economy, session, task, good, site[0], site[1], config.pickup_cells, player); placement >= 0 {
+			task_begin_pickup(economy, index, placement, .Build_Pick)
+			return
+		}
 		// No source: the fetch fails and Work with it; he tries again.
 		task.timer = TASK_RETRY_SECONDS
 		return

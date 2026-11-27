@@ -217,6 +217,31 @@ a_worker_fetches_a_missing_input_nobody_is_bringing :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_store_carrier_brings_in_a_fallen_log :: proc(t: ^testing.T) {
+	// Nothing to collect from houses: the headquarters' carrier picks up the
+	// wood lying near his store; a log within a staffed woodcutter's reach he
+	// leaves to the woodcutter.
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := [7]Cif_Line{
+		{kind = 1, text = "Control"},
+		{kind = 2, text = "MapFile \"x.map\""},
+		{kind = 1, text = "StartUp"},
+		{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+		{kind = 2, text = "SetCreature 0 60 40 42 1"},
+		{kind = 2, text = "SetCreatureWork 40 42 40 40"},
+		{kind = 2, text = "SetCreature 0 1 50 50 1"},
+	}
+	testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+	economy := &fixture.base.economy
+	wood :: 1
+	testing.expect_value(t, construction_drop_goods(economy, 46, 44, wood, 1), 1)
+	run_economy(&fixture, 90)
+	testing.expect_value(t, stock_units(&economy.stocks[0], wood), 1)
+	testing.expect_value(t, economy.counts.gathered[wood], 1)
+}
+
+@(test)
 gathered_wood_reaches_the_store_and_becomes_tools :: proc(t: ^testing.T) {
 	fixture: Economy_World_Fixture
 	defer destroy_economy_world_fixture(&fixture)

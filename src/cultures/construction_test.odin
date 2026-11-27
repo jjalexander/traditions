@@ -325,6 +325,24 @@ brain2_site_search_uses_the_preview_check :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_builder_picks_up_a_fallen_log_when_no_store_holds_wood :: proc(t: ^testing.T) {
+	// The store has no wood: the builders take the wood lying near the site
+	// to it instead of waiting.
+	f: Construction_Fixture
+	defer construction_fixture_destroy(&f)
+	if !construction_fixture(t, &f) { return }
+	economy, session := &f.base.economy, &f.base.session
+	wood :: 1
+	economy.stocks[0].tenths[wood] = 0
+	testing.expect_value(t, construction_drop_goods(economy, 34, 40, wood, 3), 3)
+	construction_place_site(economy, session, &f.base.jobs.houses, 0, CONSTRUCTION_TENT, 30, 40)
+	construction_run(&f, 120)
+	// The tent's three wood all came off the ground.
+	testing.expect_value(t, economy.counts.gathered[wood], 3)
+	testing.expect_value(t, economy.counts.site_deliveries[wood], 3)
+}
+
+@(test)
 construction_site_steps_people_off_its_footprint :: proc(t: ^testing.T) {
 	// One walks across the anchor, one stands on it: the site steps both to
 	// an open cell, and the walker goes on to his goal.

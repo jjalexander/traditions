@@ -39,6 +39,7 @@ package cultures
 // original restarts the Work task where he stands].
 
 // Good Types [D goods.cif]: what the trades carry and deposit.
+GOOD_WOOD :: 1
 GOOD_PELT :: 4
 GOOD_GRAIN :: 6
 GOOD_WATER :: 8

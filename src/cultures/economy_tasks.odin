@@ -112,6 +112,9 @@ Task_Phase :: enum u8 {
 	Build_Fetch,
 	Build_Carry,
 	Build_Act,
+	// A builder walking to a lying good (task.resource) his site needs, then
+	// picking it up (timer).
+	Build_Pick,
 	// Repair: the walk to the house's entry, then BuildHouse cycles (timer).
 	Repair_Walk,
 	Repair_Act,
@@ -449,7 +452,6 @@ task_begin_delivery :: proc(economy: ^Economy, index, good, delivery: int) {
 	task_send_to_house(economy, index, delivery, .To_Delivery)
 }
 
-@(private = "file")
 task_remember_unreachable :: proc(task: ^Walker_Task, placement: int) {
 	task.unreachable[task.unreachable_next] = placement
 	task.unreachable_next = (task.unreachable_next + 1) % TASK_UNREACHABLE_MEMORY
@@ -476,6 +478,53 @@ nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, 
 		best, best_distance = i, distance
 	}
 	return best
+}
+
+// nearest_lying is the nearest unclaimed placement within `range` cell steps
+// of the centre where the good lies ready to pick up (a fallen log, a pile),
+// -1 for none. It leaves alone what a gatherer of the player's will fetch
+// (none within `range` of one of his staffed huts that gathers the good: a
+// woodcutter takes his own felled logs) and anything near an enemy he knows
+// of.
+nearest_lying :: proc(economy: ^Economy, session: ^Job_Session, task: ^Walker_Task, good, centre_x, centre_y, range, player: int) -> int {
+	huts := make([dynamic][2]int, context.temp_allocator)
+	for &place, w in session.workplaces {
+		if place.player != player || place.building || place.destroyed || place.workers == 0 || w >= len(economy.doors) { continue }
+		if gathered, gathers := house_gathers_from_land(economy, w); gathers && gathered == good { append(&huts, economy.doors[w]) }
+	}
+	field := &economy.resources
+	best, best_distance := -1, max(int)
+	for i in economy.resource_list {
+		if field.claimed[i] >= 0 || field.timer[i] > 0 { continue }
+		element := field.element[i]
+		if element < 0 || int(field.lies_as[element]) != good { continue }
+		x, y := int(field.x[i]), int(field.y[i])
+		if cell_steps(centre_x, centre_y, x, y) > range { continue }
+		distance := cell_distance(centre_x, centre_y, x, y)
+		if distance >= best_distance { continue }
+		watched := false
+		for hut in huts { if cell_steps(hut[0], hut[1], x, y) <= range { watched = true; break } }
+		if watched { continue }
+		skip := false
+		for u in task.unreachable { if u == i { skip = true } }
+		if skip || economy_near_enemy(economy, player, x, y) { continue }
+		best, best_distance = i, distance
+	}
+	return best
+}
+
+// task_begin_pickup claims a lying good and sends him to pick it up; the
+// gatherer's walk and pick-up (To_Resource, At_Resource) bring it home.
+task_begin_pickup :: proc(economy: ^Economy, index, placement: int, phase := Task_Phase.To_Resource) {
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	economy.resources.claimed[placement] = i32(index)
+	task.resource = placement
+	task.phase = phase
+	task.action = 0
+	task.timer = 0
+	walker_go_outside(walker)
+	walker_send(&economy.pool, index, Path_Goal{x = int(economy.resources.x[placement]), y = int(economy.resources.y[placement]), accept_adjacent = true})
 }
 
 // task_credit_work gives the settler a finished piece of work's experience
@@ -734,7 +783,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		// Handled above.
 	case .Hunt_Walk, .Hunt_Act, .Fish_Walk, .Fish_Act, .Shear_Walk, .Shear_Act, .Sow_Walk, .Sow_Act:
 		// task_trade_update, above.
-	case .Build_Fetch, .Build_Carry, .Build_Act, .Repair_Walk, .Repair_Act:
+	case .Build_Fetch, .Build_Carry, .Build_Act, .Build_Pick, .Repair_Walk, .Repair_Act:
 		// task_builder_update / task_repair_update, above.
 	}
 }
@@ -930,6 +979,14 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		if best >= 0 {
 			task_begin_fetch(economy, index, best_good, best, workplace)
 			return
+		}
+		// Nothing to collect: he brings in a fallen log lying within his range
+		// (the user's rule; the original's carriers take only from houses [I]).
+		if stock_room(stock, GOOD_WOOD) > 0 {
+			if placement := nearest_lying(economy, session, task, GOOD_WOOD, door[0], door[1], timing.search_steps, player); placement >= 0 {
+				task_begin_pickup(economy, index, placement)
+				return
+			}
 		}
 		task_wait_inside(walker, TASK_RETRY_SECONDS)
 	}
