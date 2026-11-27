@@ -248,8 +248,9 @@ needs_default_config :: proc() -> Needs_Config {
 		work_conversation = -1,
 		work_religion = -1,
 		social_urgent = -1,
-		walk_cost_road = 10,
-		walk_cost_off_road = 20,
+		// Half the original's 10 and 20 (0x41d3bf), by the user's design.
+		walk_cost_road = 5,
+		walk_cost_off_road = 10,
 		walk_cost_divisor = 2,
 		house_item_life = 40,
 		house_wear = 1,
@@ -509,8 +510,9 @@ needs_walk_halved :: proc(n: ^Settler_Needs, p: Needs_Profile) -> bool {
 	return profile_human(p) && (profile_soldier(p) || p.merchant || .Shoes in n.gear)
 }
 
-// needs_walk_cost charges one completed cell step (0x4122e6): 10 on a road,
-// 20 off it (0x41d3bf), halved for needs_walk_halved; food and sleep alike.
+// needs_walk_cost charges one completed cell step (0x4122e6): 5 on a road,
+// 10 off it (the user's halving of the original's 10 and 20, 0x41d3bf),
+// halved for needs_walk_halved; food and sleep alike.
 needs_walk_cost :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profile, road: bool) -> int {
 	cost := road ? config.walk_cost_road : config.walk_cost_off_road
 	if needs_walk_halved(n, p) && config.walk_cost_divisor > 0 { cost /= config.walk_cost_divisor }

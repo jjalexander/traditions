@@ -138,9 +138,11 @@ work:
 
 walking:
   # Food and sleep per completed cell step onto a road (the map's rtsm layer, bit 0 set and
-  # bits 0x30 clear) and off it (0x4122e6, 0x41d3bf, 0x41f5b2) [V].
-  cost_road: 10
-  cost_off_road: 20
+  # bits 0x30 clear) and off it (0x4122e6, 0x41f5b2) [V]. DESIGN CHOICE (the user's), not the
+  # original's: half its 10 and 20 (0x41d3bf), so walking drains food and sleep half as fast
+  # (docs/research/needs/food_drain_measured.md).
+  cost_road: 5
+  cost_off_road: 10
   # Soldiers, merchants and anyone with shoes divide the cost by this (0x45baab) [V].
   cost_divisor: 2
   # A step onto a road cell is walked at WalkSpeed x num / den (0x4172f1) [V].

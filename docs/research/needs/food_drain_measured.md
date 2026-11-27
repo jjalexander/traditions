@@ -48,5 +48,11 @@ engine walks at the original's step time and charges each step once. Nothing fou
 more than the original. A slower drain would be a design change (for example
 `walking.cost_off_road` / `cost_road` or `passive.food_drain` in config/needs.yaml).
 
+**Decision (the user, 2026-11-28): halve the walking cost**, to 10 off road and 5 on a road
+(config/needs.yaml `walking`, and the built-in values). Walking now drains food and sleep half as
+fast as in the original; the needs tick and work costs are unchanged. The same 20-minute run
+afterwards: walking 278,270 food for 34,442 steps, needs tick 98,290, work 15,752; 99 meals
+instead of 201; average food 5,661.
+
 Not checked: whether the original's settlers walk as many steps per minute in the same
 situation (probe P2 in spec_needs.md measures the per-step cost only, and was not run).

@@ -174,26 +174,28 @@ needs_work_cost_is_20_less_each_characteristic :: proc(t: ^testing.T) {
 }
 
 @(test)
-needs_walking_costs_20_off_road_halved_for_shoes_soldiers_and_merchants :: proc(t: ^testing.T) {
+needs_walking_costs_10_off_road_halved_for_shoes_soldiers_and_merchants :: proc(t: ^testing.T) {
 	config := needs_default_config()
 	n := full_needs(&config)
-	testing.expect_value(t, needs_walk_cost(&config, &n, man_profile(0, 0), false), 20)
-	testing.expect_value(t, needs_walk_cost(&config, &n, man_profile(0, 0), true), 10)
-	testing.expect_value(t, n.food, 9970)
-	testing.expect_value(t, n.sleep, 9970)
-	n.gear += {.Shoes}
+	// Half the original's 20 and 10 (the user's design).
 	testing.expect_value(t, needs_walk_cost(&config, &n, man_profile(0, 0), false), 10)
+	testing.expect_value(t, needs_walk_cost(&config, &n, man_profile(0, 0), true), 5)
+	testing.expect_value(t, n.food, 9985)
+	testing.expect_value(t, n.sleep, 9985)
+	n.gear += {.Shoes}
+	testing.expect_value(t, needs_walk_cost(&config, &n, man_profile(0, 0), false), 5)
 	n.gear = {}
 	soldier := Needs_Profile{flags = MASTER_TYPE_HUMAN | MASTER_TYPE_MALE | MASTER_TYPE_SOLDIER}
-	testing.expect_value(t, needs_walk_cost(&config, &n, soldier, false), 10)
+	testing.expect_value(t, needs_walk_cost(&config, &n, soldier, false), 5)
 	merchant := man_profile(0, 0)
 	merchant.merchant = true
-	testing.expect_value(t, needs_walk_cost(&config, &n, merchant, true), 5)
-	// Full food to a quarter, continuously off road: 375 steps.
+	// 5 halved, rounded down.
+	testing.expect_value(t, needs_walk_cost(&config, &n, merchant, true), 2)
+	// Full food to a quarter, continuously off road: 750 steps.
 	m := full_needs(&config)
 	steps := 0
 	for m.food > 2500 { needs_walk_cost(&config, &m, man_profile(0, 0), false); steps += 1 }
-	testing.expect_value(t, steps, 375)
+	testing.expect_value(t, steps, 750)
 }
 
 @(test)
@@ -536,7 +538,7 @@ needs_world_runs_a_hungry_settler_eating_at_home :: proc(t: ^testing.T) {
 	needs_step(&world, &session, stocks, world.config.needs_period_seconds + SIXTY)
 	testing.expect_value(t, man.needs.food, 1000)
 	needs_charge_walk(&world, &session, 0, 1)
-	testing.expect_value(t, man.needs.food, 980)
+	testing.expect_value(t, man.needs.food, 990)
 	// Message 0 comes from a decision (an adult below 1000), not from the tick.
 	hungry := false
 	for event in world.events { if event.kind == .Hungry && event.index == 0 { hungry = true } }
@@ -553,7 +555,7 @@ needs_world_runs_a_hungry_settler_eating_at_home :: proc(t: ^testing.T) {
 	testing.expect(t, !needs_settler_eat(&world, &session, stocks, 0, true))
 	testing.expect_value(t, needs_restock_home(&world, stocks, 0, GOOD_FOOD, 1), 2)
 	testing.expect(t, needs_settler_eat(&world, &session, stocks, 0, true))
-	testing.expect_value(t, man.needs.food, 5980)
+	testing.expect_value(t, man.needs.food, 5990)
 	testing.expect_value(t, stock_units(&stocks[0], GOOD_FOOD), 1)
 	// Oil lights the fire; the home visit then fills religion and, being
 	// married, conversation.
@@ -875,7 +877,7 @@ needs_talk_events_home_meal_babies_and_characteristics :: proc(t: ^testing.T) {
 	baby := Needs_Profile{flags = MASTER_TYPE_HUMAN | MASTER_TYPE_BABY}
 	b := Settler_Needs{tracked = true, food = 1500, sleep = 4000}
 	needs_walk_cost(&config, &b, baby, false)
-	testing.expect_value(t, b.food, 1480)
+	testing.expect_value(t, b.food, 1490)
 	b.food = 0
 	testing.expect_value(t, needs_decide(&config, &b, baby, false).errand, Need_Errand.None)
 	// Six random characteristic points for every human, capped at 10.
@@ -1040,7 +1042,7 @@ needs_roads_cost_less_and_walk_faster :: proc(t: ^testing.T) {
 	testing.expect_value(t, pool.walkers[w].road_steps_done, 4)
 	// Four road steps at 0.6 s, not 0.9 s.
 	testing.expect(t, seconds < 4 * 0.9 - 0.2)
-	// The needs charge 10 a road step, 20 off it.
+	// The needs charge 5 a road step, 10 off it (the user's halving).
 	fixture, fixture_error := build_rules_fixture()
 	defer destroy_job_fixture(&fixture)
 	testing.expect_value(t, fixture_error, Definition_Error.None)
@@ -1058,7 +1060,7 @@ needs_roads_cost_less_and_walk_faster :: proc(t: ^testing.T) {
 	world.active = true
 	session.settlers[0].needs.food = 5000
 	needs_charge_walk(&world, &session, 0, 5, 3)
-	testing.expect_value(t, session.settlers[0].needs.food, 5000 - 3 * 10 - 2 * 20)
+	testing.expect_value(t, session.settlers[0].needs.food, 5000 - 3 * 5 - 2 * 10)
 }
 
 @(test)
