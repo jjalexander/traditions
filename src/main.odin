@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3] [--out FILE.csv] [--expect REF.csv] [--expect-hash H]]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3] [--out FILE.csv] [--expect REF.csv] [--expect-hash H]]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -43,6 +43,7 @@ main :: proc() {
 	focus := cultures.Map_Focus{}
 	gui_focus := cultures.Gui_Focus{forced_state = -1, campaign_segment = -1, scenario_row = -1}
 	autoplay := cultures.Autoplay_Options{minutes = 30}
+	texture_probe := 0
 
 	args := os.args[1:]
 	index := 0
@@ -126,6 +127,15 @@ main :: proc() {
 				os.exit(2)
 			}
 			autoplay.minutes = minutes
+		case "--texture-probe":
+			index += 1
+			minutes, minutes_ok := 0, false
+			if index < len(args) { minutes, minutes_ok = strconv.parse_int(args[index]) }
+			if !minutes_ok || minutes < 1 || minutes > 100000 {
+				fmt.eprintln("--texture-probe expects a number of game minutes from 1")
+				os.exit(2)
+			}
+			texture_probe = minutes
 		case "--seed":
 			index += 1
 			seed, seed_ok := u64(0), false
@@ -230,6 +240,11 @@ main :: proc() {
 			os.exit(1)
 		}
 		fmt.printfln("Validated Cultures installation: %s", installation.root)
+		return
+	}
+
+	if texture_probe > 0 {
+		if !cultures.run_texture_probe(&installation, texture_probe) { os.exit(1) }
 		return
 	}
 

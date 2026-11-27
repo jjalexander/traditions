@@ -358,8 +358,11 @@ creature_picking_finds_the_sprite_under_the_pointer :: proc(t: ^testing.T) {
 	cell := map_cell_world(&view, 10, 20)
 	centre := rl.Vector2{f32(cell.x), f32(cell.y)}
 
-	// One creature with a 30x40 sprite drawn from its hotspot.
-	append(&view.mission_creature_draws, Mission_Creature_Draw{frame = 0, x = 10, y = 20})
+	// One creature with a 30x40 sprite drawn from its hotspot. Its animation (0) was
+	// looked up as library 0, whose frame 0 is cached.
+	view.creature_sprites.body_libraries = make([dynamic]int, 1, context.temp_allocator)
+	view.creature_sprites.body_libraries[0] = 0 + 1
+	append(&view.mission_creature_draws, Mission_Creature_Draw{frame = 0, x = 10, y = 20, head = OVERLAY_NONE, cap = OVERLAY_NONE, job_hat = OVERLAY_NONE})
 	append(&view.textures, Map_Texture{width = 30, height = 40, hotspot = Terrain_Point{-15, -38}})
 	view.texture_index[Map_Texture_Key{element = CREATURE_TEXTURE_BASE, frame = 0}] = 0
 
@@ -372,18 +375,23 @@ creature_picking_finds_the_sprite_under_the_pointer :: proc(t: ^testing.T) {
 	testing.expect(t, !miss)
 
 	// A creature whose frame has no texture yet is skipped, not picked or mis-attributed.
-	append(&view.mission_creature_draws, Mission_Creature_Draw{frame = 7, x = 10, y = 20})
+	append(&view.mission_creature_draws, Mission_Creature_Draw{frame = 7, x = 10, y = 20, head = OVERLAY_NONE, cap = OVERLAY_NONE, job_hat = OVERLAY_NONE})
 	index, ok = mission_creature_at(&view, centre, &camera)
 	testing.expect(t, ok)
 	testing.expect_value(t, index, 0)
 
-	// Overlapping creatures: the one drawn last is on top and gets picked.
-	append(&view.mission_creature_draws, Mission_Creature_Draw{frame = 0, x = 10, y = 20})
-	append(&view.textures, Map_Texture{width = 30, height = 40, hotspot = Terrain_Point{-15, -38}})
-	view.texture_index[Map_Texture_Key{element = CREATURE_TEXTURE_BASE + 2, frame = 0}] = 1
+	// So is one whose animation's library was never looked up.
+	append(&view.mission_creature_draws, Mission_Creature_Draw{animation = 1, frame = 0, x = 10, y = 20, head = OVERLAY_NONE, cap = OVERLAY_NONE, job_hat = OVERLAY_NONE})
 	index, ok = mission_creature_at(&view, centre, &camera)
 	testing.expect(t, ok)
-	testing.expect_value(t, index, 2)
+	testing.expect_value(t, index, 0)
+
+	// Overlapping creatures: the one drawn last is on top and gets picked. Frames are
+	// shared, so it shows the first creature's cached frame.
+	append(&view.mission_creature_draws, Mission_Creature_Draw{frame = 0, x = 10, y = 20, head = OVERLAY_NONE, cap = OVERLAY_NONE, job_hat = OVERLAY_NONE})
+	index, ok = mission_creature_at(&view, centre, &camera)
+	testing.expect(t, ok)
+	testing.expect_value(t, index, 3)
 }
 
 @(test)

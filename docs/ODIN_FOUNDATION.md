@@ -301,6 +301,25 @@ texture 277 times for 612 sprites instead of 582. Pages keep their CPU copy only
 the load pass fills them (`map_sprite_pages_seal`), and a sprite that was not predicted
 during loading gets its own texture rather than re-uploading a page every frame.
 
+People and animals do not use those pages (`creature_sprites.odin`). Every person wears
+a colour table of his own, so baking colours into the sprites gave each person a texture
+per frame and carry animation, made when he was first drawn in it and kept until the
+window closed: a long game reached about 167,000 textures. Instead each frame is stored
+once, as palette indices, in index pages shared by every draw (keyed by library and
+bob, written rect by rect so they stay open for the whole game). The colours live in one
+palette texture: the system palette, a carry palette per distinct CarryGoodRemapTables
+list (rows 14 and 15, transparent where the list paints nothing), and one palette per
+person's table and per remap name. The world shader (`render_sharp.odin`) looks every
+texel up before it filters, so shadows, encoding three, carry rows, sharp and smooth
+filtering and the selection pulse look as before. Indexed quads are told apart by a
+texture-coordinate offset, so the world pass keeps a single shader and batch; the palette
+texture sits on its own texture unit, which raylib's batch never rebinds. With
+`--texture-probe 30` (Bone Valley, a computer player on every faction, the mission layer
+drawn twice a game second with the camera on each settler in turn) the map view held
+38,266 textures after 30 game minutes before, rising by about 600 a minute, and 718
+after: 8 sprite pages, 4 index pages, the palette texture (141 palettes) and 705
+landscape and sign frames first drawn after loading, which the art set bounds.
+
 Zoomed out, the frame used to be dominated by the terrain pass (about 12 fps on c1_01
 and under 2 on m_009 at zoom 0.2 in a 1920x1080 window, default build). Four changes
 bring that to about 107 and 83 fps (about 410 and 270 with `-o:speed`):

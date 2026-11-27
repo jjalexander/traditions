@@ -485,9 +485,11 @@ viewer_load_creature_batch :: proc(viewer: ^Viewer, batch := 2) {
 }
 
 // viewer_map_gpu_textures counts the textures a map view actually holds: the packer
-// collapses thousands of sprites into a handful of pages.
+// collapses thousands of sprites into a handful of pages, and creatures share index
+// pages and one palette texture.
 viewer_map_gpu_textures :: proc(view: ^Map_View) -> int {
-	count := len(view.sprite_pages)
+	count := len(view.sprite_pages) + len(view.creature_sprites.pages)
+	if view.creature_sprites.palettes.texture.id != 0 { count += 1 }
 	for &entry in view.textures {
 		if !entry.packed && entry.texture.id != 0 { count += 1 }
 	}

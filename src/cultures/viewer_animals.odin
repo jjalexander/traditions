@@ -197,7 +197,6 @@ viewer_animals_sim_step :: proc(viewer: ^Viewer) {
 			if creature, found := animal_walk_type(viewer, animal.job); found && creature.has_walk_type {
 				draw.walk_type = creature.walk_type
 				draw.remap = creature.remap_name
-				map_forget_creature_textures(view, index)
 			}
 		}
 		if animal.changed || !ve.animal_walks[i].ok { ve.animal_walks[i] = walk_animations(viewer, draw.walk_type) }

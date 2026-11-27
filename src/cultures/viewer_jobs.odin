@@ -257,10 +257,9 @@ viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 		animation, animation_ok := creature_stand_animation(&view.animations, &view.walks, creature_type.walk_type)
 		if !animation_ok { continue }
 		draw := &view.mission_creature_draws[draw_index]
-		// Every frame cached for this draw (stand and walk) is dropped first. The
-		// person keeps their own colours: a new trade changes clothes' shape, not
-		// their colours.
-		map_forget_creature_textures(view, draw_index)
+		// The person keeps their own colours: a new trade changes clothes' shape, not
+		// their colours. Frames are cached per library and bob, shared by everyone,
+		// so the new animation's frames need nothing dropped.
 		entry := &view.animations.animations[animation]
 		draw.animation = animation
 		draw.frame = entry.bob_offset + entry.bobs[0]
