@@ -787,6 +787,9 @@ check_job_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stats) {
 	}
 	defer if has_goods { destroy_good_set(&goods) }
 	stats.goods = len(goods.goods)
+	// Scripted warriors get their tribe's job as the game gives them (tribe_warriors.odin).
+	check_tribes, check_tribes_error := parse_tribes(bytes[3])
+	defer destroy_tribe_set(&check_tribes)
 	for entry in maps.entries {
 		if !extension_is(entry.name, ".map") { continue }
 		stem := entry.name[:len(entry.name) - 4]
@@ -798,6 +801,7 @@ check_job_semantics :: proc(installation: ^Installation, stats: ^Corpus_Stats) {
 			destroy_mission(&mission)
 			continue
 		}
+		if check_tribes_error == .None { mission_apply_tribe_jobs(&mission, &check_tribes) }
 		session: Job_Session
 		session_error := begin_job_session(&session, &mission, &creatures, &houses, bytes[2], bytes[3])
 		if session_error == .None {

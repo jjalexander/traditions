@@ -94,6 +94,17 @@ roll_person_overlays :: proc(flags: int, ranges: ^[OVERLAY_CATEGORIES]Overlay_Ra
 	return
 }
 
+// regrow_person_overlays keeps head and cap across a change of creature type,
+// except growing up (baby -> child 0x45a6dc, child -> adult 0x45a7ea), which
+// rolls them again (0x411727): a baby gets a head and a child's head gives way
+// to an adult's. The new roll draws from a stream of its own per source and age.
+regrow_person_overlays :: proc(old_flags, new_flags, source: int, ranges: ^[OVERLAY_CATEGORIES]Overlay_Range, head, cap: u8) -> (u8, u8) {
+	young :: MASTER_TYPE_CHILD | MASTER_TYPE_BABY
+	if old_flags & young == new_flags & young { return head, cap }
+	rng := person_rng_seed(person_overlays_seed(source) ~ u64(new_flags & young + 1) * 0x9e3779b97f4a7c15)
+	return roll_person_overlays(new_flags, ranges, &rng)
+}
+
 // soldier_class is 0x40303e: the second and third soldier, spearman and archer
 // ranks wear the later soldier hats.
 soldier_class :: proc(master_job: int) -> int {

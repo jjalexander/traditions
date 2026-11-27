@@ -953,6 +953,8 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 		tribe_error: Definition_Error
 		tribe_set, tribe_error = parse_tribes(tribe_bytes)
 		if tribe_error == .None {
+			// The draws below and the job session read the swapped jobs.
+			mission_apply_tribe_jobs(&view.mission, &tribe_set)
 			tribe_colors = mission_tribe_colors(&view.mission, &tribe_set)
 			view.player_overlay_ranges, view.player_has_tribe = mission_overlay_ranges(&view.mission, &tribe_set)
 		} else {

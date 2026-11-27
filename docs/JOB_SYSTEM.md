@@ -195,7 +195,7 @@ certificate puts the manual's master hat on him. Head and hair stay as rolled
 
 | Command | Effect |
 | --- | --- |
-| `SetCreature <player> <job> <x> <y>` | A settler in that job. A settler placed as a master holds the certificate, and his tribe counts the job as mastered. |
+| `SetCreature <player> <job> <x> <y>` | A settler in that job. A settler placed as a master holds the certificate, and his tribe counts the job as mastered. A Viking warrior (jobs 79-87) placed for an Inuit or Native American player becomes that tribe's warrior (43, or 40/41/42 for archer/soldier/spearman), as every creation in the original does (`tribe_warriors.odin`; [V] 0x411057, [O] c1_02, see `docs/research/rendering/spec_heads.md` section 3). |
 | `Tribe <player> <id>` / `TRIBE` | The player's tribe. No script assigns player 0 a tribe; unassigned players use tribe 0, the Vikings [A]. |
 | `ForbidJob`, `ForbidHouse`, `AllowHouse` `<player> ...` | Narrow or widen the player's trades and houses. House names are matched without case. |
 | `SetCreatureWork <cx> <cy> <hx> <hy>` | Sends the settler on one cell to the house on another. When two people share the cell, the one whose job the house employs is meant; in every installed case exactly one does. Otherwise the cell is ambiguous and left unassigned. |

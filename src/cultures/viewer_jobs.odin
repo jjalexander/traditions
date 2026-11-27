@@ -248,6 +248,7 @@ viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 			if draw.source == settler.source { draw_index = d; break }
 		}
 		if draw_index >= 0 && viewer_walking(viewer, draw_index) { continue }
+		old_job := jobs.shown_jobs[i]
 		jobs.shown_jobs[i] = settler.jobs.job
 		if draw_index < 0 { continue }
 		type_index, known := job_type_index(&jobs.session.book, settler.jobs.job)
@@ -265,9 +266,14 @@ viewer_sync_settler_looks :: proc(viewer: ^Viewer) {
 		draw.frame = entry.bob_offset + entry.bobs[0]
 		draw.remap = creature_type.remap_name
 		draw.walk_type = creature_type.walk_type
-		// A new type recomputes only the job hat (0x45a8fb -> 0x45c09d): head and cap
-		// stay as rolled at creation.
-		draw.job_hat = job_hat_overlay(creature_type.master_type, creature_type.master_job, map_player_overlay_ranges(view, settler.player))
+		ranges := map_player_overlay_ranges(view, settler.player)
+		old_flags := creature_type.master_type
+		if old_index, old_known := job_type_index(&jobs.session.book, old_job); old_known && old_index < len(view.creature_set.types) {
+			old_flags = view.creature_set.types[old_index].master_type
+		}
+		draw.head, draw.cap = regrow_person_overlays(old_flags, creature_type.master_type, settler.source, ranges, draw.head, draw.cap)
+		// A new type recomputes the job hat (0x45a8fb -> 0x45c09d).
+		draw.job_hat = job_hat_overlay(creature_type.master_type, creature_type.master_job, ranges)
 	}
 }
 
