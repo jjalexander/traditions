@@ -62,9 +62,12 @@ SCRIPT_HOSTILE_KEEP :: 25
 // for a house whose men stay in, SCRIPT_HOSTILE_KEEP + SCRIPT_GATHER_ROAM for
 // one whose men go out to gather (they walk that far from the door). Policy.
 SCRIPT_SITE_KEEP :: 15
-// The green land within SCRIPT_FIELD_RANGE cells of his farms is kept for
-// their grain: no other house stands on it. Policy.
+// The green land round his farms' doors is kept for their grain, where the
+// farmer sows first: within SCRIPT_FIELD_CORE cells no other house ever stands
+// on it; out to SCRIPT_FIELD_RANGE it is avoided while another near site
+// exists. Policy.
 SCRIPT_FIELD_RANGE :: 10
+SCRIPT_FIELD_CORE :: 6
 SCRIPT_GATHER_ROAM :: 15
 SCRIPT_FISH_RANGE :: 6
 SCRIPT_GAME_RANGE :: 15
@@ -1183,22 +1186,28 @@ ai_site_steps :: proc(view: ^Player_View, steps: []i32, width, house, x, y: int)
 // ring plus SCRIPT_DETOUR_SLACK (the long way round a mountain or a lake);
 // rings stop once they lie beyond the best walk. Without, the nearest anchor
 // in the first ring with one.
-// ai_farm_spots: his farms and farm sites (rows whose men sow); their green
-// land round them is kept for the grain.
+// ai_farm_spots: the doors of his farms and farm sites (rows whose men sow):
+// the farmer sows the nearest free cells to his door, so the green land round
+// it is kept for the grain.
 ai_farm_spots :: proc(view: ^Player_View, out: ^[dynamic][2]int) {
 	for &h in view.houses {
-		if ai_sows(ai_menu_row(view, h.house)) { append(out, [2]int{h.x, h.y}) }
+		if !ai_sows(ai_menu_row(view, h.house)) { continue }
+		x, y, ok := player_view_door(view, h.workplace)
+		if !ok { x, y = h.x, h.y }
+		append(out, [2]int{x, y})
 	}
 	for &s in view.sites {
-		if ai_sows(ai_menu_row(view, s.house)) { append(out, [2]int{s.x, s.y}) }
+		if !ai_sows(ai_menu_row(view, s.house)) { continue }
+		x, y := player_view_site_door(view, s.house, s.x, s.y)
+		append(out, [2]int{x, y})
 	}
 }
 
 // ai_on_field: a house at (x, y) would stand on the green land within
-// SCRIPT_FIELD_RANGE of one of `farms` (its anchor or a cell next to it).
-ai_on_field :: proc(view: ^Player_View, farms: [][2]int, x, y: int) -> bool {
+// `range` cells of one of `farms` (its anchor or a cell next to it).
+ai_on_field :: proc(view: ^Player_View, farms: [][2]int, x, y: int, range := SCRIPT_FIELD_RANGE) -> bool {
 	near := false
-	for f in farms { if cell_steps(x, y, f[0], f[1]) <= SCRIPT_FIELD_RANGE { near = true; break } }
+	for f in farms { if cell_steps(x, y, f[0], f[1]) <= range { near = true; break } }
 	if !near { return false }
 	if player_view_field_ground(view, x, y) { return true }
 	for nb in cell_neighbours(x, y) {
@@ -1207,7 +1216,7 @@ ai_on_field :: proc(view: ^Player_View, farms: [][2]int, x, y: int) -> bool {
 	return false
 }
 
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil) -> (x, y: int, found: bool) {
+ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE) -> (x, y: int, found: bool) {
 	// A gatherer's site needs SCRIPT_LAND_ENOUGH of its good within
 	// SCRIPT_LAND_RANGE: those within the search's reach are listed once.
 	spots := make([dynamic][2]int, context.temp_allocator)
@@ -1231,7 +1240,7 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				d := dx * dx + dy * dy
 				if !walking && d >= best_d { continue }
 				if keep > 0 && ai_near_hostile(view, ax, ay, keep) { continue }
-				if len(farms) > 0 && ai_on_field(view, farms, ax, ay) { continue }
+				if len(farms) > 0 && ai_on_field(view, farms, ax, ay, field_range) { continue }
 				if player_view_check_place(view, house, ax, ay) != .None { continue }
 				walk := 0
 				if walking {
@@ -1295,9 +1304,11 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	farms := make([dynamic][2]int, context.temp_allocator)
 	if !ai_sows(row) { ai_farm_spots(view, &farms) }
 	x, y, found := ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:])
-	// The green land is a preference: a near site on it beats a far one (a
-	// base ringed by green land would otherwise stop growing).
-	if !found && len(farms) > 0 { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width) }
+	// Beyond the core round the farm doors the green land is a preference: a
+	// near site there beats a far one (a base ringed by green land would
+	// otherwise stop growing). The core stays free [O: the user saw a mill
+	// built in front of a farm].
+	if !found && len(farms) > 0 { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], SCRIPT_FIELD_CORE) }
 	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:]) }
 	// No grain in reach: a farm takes a plain near site, as the farmer sows.
 	// Any other gatherer (berries, wood, stone, ore) is not built without its

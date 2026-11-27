@@ -1201,10 +1201,13 @@ their men before the first site, so they never built [O: the user].
   `SCRIPT_GATHER_ROAM`). This is what lets gatherers use the wider rings again: searching them
   without the keep put houses and men in the neighbours' reach, and player 0 lost 33-63 settlers to
   attacks on every seed (totals 2374-3299).
-- **Off the farms' green land, if possible.** A house other than a farm avoids the green land (the
-  ground a grain seedling fits) within 10 cells of his farms and farm sites (`SCRIPT_FIELD_RANGE`,
-  `ai_on_field`): the user saw a house built on a farm's field [O: the user]. It is a preference: when
-  no near site is off the field, a near site on it beats a far one. As a hard rule it stopped player
+- **Off the farms' green land.** A house other than a farm avoids the green land (the ground a
+  grain seedling fits) within 10 cells of his farms' and farm sites' doors, where the farmer sows
+  first (`SCRIPT_FIELD_RANGE`, `ai_on_field`): the user saw a house built on a farm's field [O: the
+  user]. Within 6 cells of a farm door (`SCRIPT_FIELD_CORE`) it never stands on it: the user saw a
+  mill built right in front of a farm [O: the user]. Between 6 and 10 it is a preference: when no
+  near site is off the field, a near site there beats a far one. (Until then the distance was
+  measured from the farm's anchor and the whole reserve gave way when no other near site existed.) As a hard rule it stopped player
   1, whose base is ringed by green land, at about 35 people on three of four seeds (score 232-527
   against about 1250).
 
