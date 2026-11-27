@@ -135,12 +135,28 @@ texture_probe_compare :: proc(viewer: ^Viewer) -> bool {
 	// The world pass's filter at whole zooms, and raylib's own point sampling (the
 	// house window's figures, mission captures), zoomed out and at a GUI scale
 	// that is not whole.
-	Probe_Case :: struct { filtered: bool, zoom: f32 }
-	cases := [?]Probe_Case{{true, 1}, {true, 2}, {false, 0.5}, {false, 1}, {false, 1.5}, {false, 2}}
+	Probe_Case :: struct { filtered: bool, filter: Pixel_Art_Filter, zoom: f32 }
+	cases := [?]Probe_Case{
+		{true, .Sharp, 1}, {true, .Sharp, 2}, {true, .Smooth, 1}, {true, .Smooth, 2},
+		{false, .Sharp, 0.5}, {false, .Sharp, 1}, {false, .Sharp, 1.5}, {false, .Sharp, 2},
+	}
+	saved_filter := pixel_art_filter
+	defer pixel_art_filter = saved_filter
+	for filter in Pixel_Art_Filter {
+		pixel_art_filter = filter
+		active := pixel_art_begin()
+		pixel_art_end(active)
+		if !active { fmt.printfln("TEXTURE PROBE the %v filter shader did not compile", filter); return false }
+	}
+	// What the compared layers cover: carry palettes (one or two rows painted),
+	// remap palettes (animals), shadows and encoding three.
 	layers, compared, failed := 0, 0, 0
+	carry_layers, partial_carry_layers, remap_layers, shadow_layers, system_layers := 0, 0, 0, 0, 0
 	// [filtered, point]: indexed against the own texture, indexed against the page
 	// copy, and the page copy against the own texture (the old code against itself).
-	indexed_own, indexed_page, page_own: [2]Probe_Stat
+	// [sharp, smooth, point]
+	indexed_own, indexed_page, page_own: [3]Probe_Stat
+	KIND_NAMES :: [3]string{"sharp", "smooth", "point"}
 	for &draw, index in view.mission_creature_draws {
 		if draw.hidden || draw.animation < 0 || draw.animation >= len(view.animations.animations) { continue }
 		animation := &view.animations.animations[draw.animation]
@@ -186,12 +202,23 @@ texture_probe_compare :: proc(viewer: ^Viewer) -> bool {
 			}
 			if !drawable { continue }
 			layers += 1
+			if shadow { shadow_layers += 1 }
+			if sprite.encoding == 3 { system_layers += 1 }
+			if !draw.has_colors { remap_layers += 1 }
+			if palette.carry > 0 && !shadow {
+				carry_layers += 1
+				// A carry palette that leaves one of rows 14 and 15 to the person.
+				palettes := &view.creature_sprites.palettes
+				base := (palette.carry / INDEXED_PALETTES_PER_ROW) * CREATURE_PALETTE_WIDTH + (palette.carry % INDEXED_PALETTES_PER_ROW) * 256
+				if palettes.pixels[base + 14 * 16].a == 0 || palettes.pixels[base + 15 * 16].a == 0 { partial_carry_layers += 1 }
+			}
 			old := upload_rgba(sprite.width, sprite.height, pixels)
 			defer unload_texture(&old)
 			entry := &view.textures[entry_index]
 			rl.UpdateTextureRec(page_copy, entry.rect, raw_data(pixels))
 			for c in cases {
-				kind := c.filtered ? 0 : 1
+				kind := !c.filtered ? 2 : c.filter == .Smooth ? 1 : 0
+				pixel_art_filter = c.filter
 				for tint in ([2]rl.Color{rl.WHITE, rl.ColorFromNormalized(rl.Vector4{0.6, 0.6, 0.6, 1})}) {
 					own := render(target, .Own_Texture, c.filtered, view, entry, palette, old, page_copy, c.zoom, tint)
 					copied := render(target, .Page_Copy, c.filtered, view, entry, palette, old, page_copy, c.zoom, tint)
@@ -210,18 +237,23 @@ texture_probe_compare :: proc(viewer: ^Viewer) -> bool {
 			rl.UpdateTextureRec(page_copy, entry.rect, raw_data(blank_rect))
 		}
 	}
-	fmt.printfln("TEXTURE PROBE compare layers=%d renders=%d drawable_mismatch=%d", layers, compared, failed)
-	for kind in 0 ..< 2 {
+	fmt.printfln(
+		"TEXTURE PROBE compare layers=%d (carry=%d of which partial=%d remap=%d shadow=%d encoding3=%d) renders=%d drawable_mismatch=%d",
+		layers, carry_layers, partial_carry_layers, remap_layers, shadow_layers, system_layers, compared, failed,
+	)
+	names := KIND_NAMES
+	for kind in 0 ..< 3 {
 		fmt.printfln(
 			"TEXTURE PROBE compare %s: indexed/own differing=%d delta=%d | indexed/page differing=%d delta=%d | old page/own differing=%d delta=%d",
-			kind == 0 ? "filtered" : "point", indexed_own[kind].differing, indexed_own[kind].largest_delta,
+			names[kind], indexed_own[kind].differing, indexed_own[kind].largest_delta,
 			indexed_page[kind].differing, indexed_page[kind].largest_delta, page_own[kind].differing, page_own[kind].largest_delta,
 		)
 	}
 	// Against the frame in a page as large as an index page the palette path must
-	// match (a dimmed tint may round a few pixels by a step or two: the frame is
-	// addressed 2 texture widths to the right, a hair off the texel centre).
-	return failed == 0 && indexed_page[0].largest_delta <= 2 && indexed_page[1].largest_delta <= 2
+	// match (a dimmed tint may round a few pixels by a step or two, likely because
+	// the frame is addressed 2 texture widths to the right, a hair off the texel
+	// centre).
+	return failed == 0 && indexed_page[0].largest_delta <= 2 && indexed_page[1].largest_delta <= 2 && indexed_page[2].largest_delta <= 2
 }
 
 @(private = "file")

@@ -310,8 +310,7 @@ bob, written rect by rect so they stay open for the whole game). The colours liv
 palette texture: the system palette, a carry palette per distinct CarryGoodRemapTables
 list (rows 14 and 15, transparent where the list paints nothing), and one palette per
 person's table and per remap name. The world shader (`render_sharp.odin`) looks every
-texel up before it filters, so shadows, encoding three, carry rows, sharp and smooth
-filtering and the selection pulse look as before. Indexed quads are told apart by a
+texel up before it filters. Indexed quads are told apart by a
 texture-coordinate offset, so the world pass keeps a single shader and batch; the palette
 texture sits on its own texture unit, which raylib's batch never rebinds. With
 `--texture-probe 30` (Bone Valley, a computer player on every faction, the mission layer
@@ -320,13 +319,18 @@ drawn twice a game second with the camera on each settler in turn) the map view 
 after: 8 sprite pages, 4 index pages, the palette texture (141 palettes) and 705
 landscape and sign frames first drawn after loading, which the art set bounds. The probe
 then draws every creature's current shadow, body, head and cap both ways (palette, and the
-former RGBA decode with the person's table and carry rows) through the world filter at
-zoom 1 and 2 and through raylib's point sampling at 0.5, 1, 1.5 and 2: point sampling
-matches the RGBA frame placed in a page of the same size exactly, and the world filter
-does too except a few pixels under the dimmed selection light, by at most 2/255 (the
-offset coordinates sample a hair off the texel centre). Against a frame in a texture of
-its own, point sampling at fractional zooms picks the other texel at some texel edges, as
-the old code already did between its pages and its per-sprite textures.
+former RGBA decode with the person's table and carry rows) through the sharp and smooth
+world filters at zoom 1 and 2 and through raylib's point sampling at 0.5, 1, 1.5 and 2.
+After 10 game minutes that is 1,020 layers: 203 with a carry palette, 620 animals' remap
+palettes, 300 shadows (no creature frame used encoding three and no carry palette left a
+row to the person; those paths have only the unit test). Point sampling matches the RGBA
+frame placed in a page of the same size exactly, and both filters do too except a few
+pixels by at most 2/255, under the dimmed selection light and at smooth's edge blends
+(likely because the offset coordinates sample a hair off the texel centre). Against a
+frame in a texture of its own, point sampling at fractional zooms and the smooth filter
+pick or blend other texels at some edges, as the old code already did between its pages
+and its per-sprite textures; the game smoke test's captures differ from the old build's
+only there (the house window's figures, the zoom-0.5 capture) and in a timed notice.
 
 Zoomed out, the frame used to be dominated by the terrain pass (about 12 fps on c1_01
 and under 2 on m_009 at zoom 0.2 in a 1920x1080 window, default build). Four changes
