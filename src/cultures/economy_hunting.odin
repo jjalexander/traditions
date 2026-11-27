@@ -490,6 +490,7 @@ trade_deposit :: proc(economy: ^Economy, stock: ^House_Stock, good, tenths: int)
 			if stock.capacity[target] <= 0 { continue }
 			stock_add_tenths(stock, target, tenths)
 			economy.counts.produced[target] += tenths
+			stock.made[target] += tenths
 			deposited = true
 		}
 		return deposited
@@ -497,6 +498,7 @@ trade_deposit :: proc(economy: ^Economy, stock: ^House_Stock, good, tenths: int)
 	if good == house_product(stock) {
 		stock_add_tenths(stock, good, tenths)
 		economy.counts.produced[good] += tenths
+		stock.made[good] += tenths
 		return true
 	}
 	return false

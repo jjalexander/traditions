@@ -75,6 +75,31 @@ autoplay_trace_sites :: proc(session: ^Job_Session, economy: ^Economy, minute: i
 	}
 }
 
+// autoplay_trace_chain prints, per player, each workshop with inputs: what it
+// holds of them, what it made of its product, and each worker's task phase,
+// the good in his hands, the good he fetches and from where.
+autoplay_trace_chain :: proc(session: ^Job_Session, economy: ^Economy, minute: int) {
+	for p in 0 ..< MAX_JOB_PLAYERS {
+		line := strings.builder_make(context.temp_allocator)
+		any := false
+		for &place, w in session.workplaces {
+			if place.player != p || place.destroyed || place.building || w >= len(economy.stocks) { continue }
+			stock := &economy.stocks[w]
+			if stock.incoming == {} || stock.outgoing == {} { continue }
+			any = true
+			fmt.sbprintf(&line, " %s(%d,%d", place.name, place.x, place.y)
+			for good in stock.incoming { fmt.sbprintf(&line, " in%d=%d", good, stock_units(stock, good)) }
+			for good in stock.outgoing { fmt.sbprintf(&line, " out%d=%d made=%d", good, stock_units(stock, good), stock.made[good] / 10) }
+			for &walker in economy.pool.walkers {
+				if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) || session.settlers[walker.settler].workplace != w { continue }
+				fmt.sbprintf(&line, " [%d %v carry=%d good=%d src=%d]", walker.settler, walker.task.phase, walker.task.carry, walker.task.good, walker.task.source)
+			}
+			fmt.sbprint(&line, ")")
+		}
+		if any { fmt.printfln("AUTOPLAY minute %d chain %d:%s", minute, p, strings.to_string(line)) }
+	}
+}
+
 // autoplay_trace_menu prints a player's building materials (held/fetchable),
 // the placement refusals so far, and each build-window row that fails a
 // test: unaffordable (the slots short), unsupplied or unstaffed.
@@ -401,6 +426,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 			write_rows(&csv, &hashed, step / AUTOPLAY_STEPS_PER_MINUTE, session, economy, present, players[:], &summary)
 			if options.trace_sites {
 				autoplay_trace_sites(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
+				autoplay_trace_chain(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				for p in 0 ..< MAX_JOB_PLAYERS {
 					if !present[p] { continue }
 					player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
@@ -672,6 +698,35 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 			fmt.sbprintf(&wells, " drawn=%d", economy.counts.well_water)
 		}
 		fmt.printfln("AUTOPLAY end wells %d:%s", view.player, strings.to_string(wells))
+		// Food each house made over the game, in whole units.
+		made := strings.builder_make(context.temp_allocator)
+		if economy := view.place_world.economy; economy != nil {
+			total := 0
+			for &h in view.houses {
+				if h.workplace >= len(economy.stocks) { continue }
+				if n := economy.stocks[h.workplace].made[GOOD_FOOD] / 10; n > 0 {
+					fmt.sbprintf(&made, " %s@%d,%d=%d", h.name, h.x, h.y, n)
+					total += n
+				}
+			}
+			fmt.sbprintf(&made, " total=%d", total)
+		}
+		fmt.printfln("AUTOPLAY end food made %d:%s", view.player, strings.to_string(made))
+		// Each workshop with inputs: workers, what it holds of each input, and
+		// what it made of its product.
+		chain := strings.builder_make(context.temp_allocator)
+		if economy := view.place_world.economy; economy != nil {
+			for &h in view.houses {
+				if h.workplace >= len(economy.stocks) { continue }
+				stock := &economy.stocks[h.workplace]
+				if stock.incoming == {} { continue }
+				fmt.sbprintf(&chain, " %s(w%d", h.name, h.workers)
+				for good in stock.incoming { fmt.sbprintf(&chain, " in%d=%d", good, stock_units(stock, good)) }
+				for good in stock.outgoing { fmt.sbprintf(&chain, " out%d=%d made=%d", good, stock_units(stock, good), stock.made[good] / 10) }
+				fmt.sbprint(&chain, ")")
+			}
+		}
+		fmt.printfln("AUTOPLAY end chain %d:%s", view.player, strings.to_string(chain))
 		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d kitted=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.kitted, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory

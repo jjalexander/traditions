@@ -57,6 +57,9 @@ House_Stock :: struct {
 	// The walker drawing water at it now, + 1 (0: free); one at a time
 	// (well_busy).
 	drawer:   int,
+	// Tenths of each good the house has made itself (gathered, caught or
+	// produced), for reports.
+	made:     [GOOD_TYPES]int,
 	// Goods a carrier is on his way to fetch, and room one is on his way to fill.
 	promised_out: [GOOD_TYPES]int,
 	promised_in:  [GOOD_TYPES]int,

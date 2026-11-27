@@ -665,6 +665,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			tenths := production_tenths(task_rate(session, houses, settler, workplace))
 			stock_add_tenths(stock, product, tenths)
 			economy.counts.produced[product] += tenths
+			stock.made[product] += tenths
 		}
 		economy.counts.cycles += 1
 		task_credit_work(economy, session, index)
