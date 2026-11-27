@@ -17,7 +17,8 @@ import rl "vendor:raylib"
 //   well for one (mode 12, drawn as a workshop).
 // - A construction site (house byte & 4) has a window of its own (mode 11),
 //   not read; a site opens its type's window here with a progress line
-//   (house_construction_text) [A].
+//   (house_construction_text) and one line per material
+//   (house_site_materials_text) [A].
 //
 // Every kind has the close box, a live view of the house, the house's name and
 // a function bar; most add a box of figures, one per person holding a place in
@@ -900,6 +901,13 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 			lines.y += INGAME_ROW
 			draw_ingame_line(gui, origin, scale, &lines, text)
 		}
+		// A site's materials, one line a good.
+		materials := make([dynamic]string, context.temp_allocator)
+		house_site_materials_text(viewer, index, &materials)
+		for text in materials {
+			lines.y += INGAME_ROW
+			draw_ingame_line(gui, origin, scale, &lines, text)
+		}
 		// A workshop's goods rows follow the condition bar's row (0x44f5d5).
 		if kind == .Workshop || kind == .Other {
 			lines.y += INGAME_ROW
@@ -1055,6 +1063,30 @@ house_held_goods_text :: proc(viewer: ^Viewer, index: int, out: ^[dynamic]string
 		name := jobs.economy.has_goods ? good_name(&jobs.economy.goods, good) : "?"
 		append(out, fmt.tprintf("%s: %d", name, units))
 	}
+}
+
+// house_site_materials_text lists a building site's materials, one line per
+// good its ConstructionSet takes: arrived (built in or lying there) of
+// needed, and how many lie there not yet built in, as "Wood: 2/3 (1 here)"
+// (our lines: the original's site window, mode 11, is not read [A]).
+house_site_materials_text :: proc(viewer: ^Viewer, index: int, out: ^[dynamic]string) {
+	jobs := &viewer.jobs
+	w := house_workplace(viewer, index)
+	economy := &jobs.economy.economy
+	if w < 0 || !jobs.economy.active || w >= len(economy.builds) || !economy.builds[w].building { return }
+	build := &economy.builds[w]
+	for good, slot in CONSTRUCTION_SLOT_GOODS {
+		if build.needed[slot] <= 0 { continue }
+		name := jobs.economy.has_goods ? good_name(&jobs.economy.goods, good) : "?"
+		append(out, site_material_line(name, build.used[slot], build.delivered[slot], build.needed[slot]))
+	}
+}
+
+// site_material_line is one material's line: arrived of needed, and how
+// many lie at the site when any do.
+site_material_line :: proc(name: string, used, delivered, needed: int) -> string {
+	if delivered > 0 { return fmt.tprintf("%s: %d/%d (%d here)", name, used + delivered, needed, delivered) }
+	return fmt.tprintf("%s: %d/%d", name, used + delivered, needed)
 }
 
 // draw_house_held_goods draws house_held_goods_text as info lines, or

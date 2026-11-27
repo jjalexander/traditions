@@ -210,3 +210,11 @@ school_rows_sort_ignoring_case :: proc(t: ^testing.T) {
 	testing.expect(t, !text_less_fold("[ Weaver", "[ weaver"))
 	testing.expect(t, text_less_fold("[ Potter", "[ Potters"))
 }
+
+@(test)
+site_material_lines_count_what_arrived :: proc(t: ^testing.T) {
+	// One wood built in and one lying there of three; no pelt yet.
+	testing.expect_value(t, site_material_line("Wood", 1, 1, 3), "Wood: 2/3 (1 here)")
+	testing.expect_value(t, site_material_line("Pelt", 0, 0, 1), "Pelt: 0/1")
+	testing.expect_value(t, site_material_line("Stone", 2, 0, 2), "Stone: 2/2")
+}
