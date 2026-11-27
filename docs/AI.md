@@ -1222,9 +1222,16 @@ their men before the first site, so they never built [O: the user].
 - **Where green land is scarce, off all of it.** When under 25% of the walkable terrain points within
   30 steps of the base suit grain (`SCRIPT_GREEN_SCARCE`, `SCRIPT_GREEN_RANGE`, `ai_green_scarce`,
   worked out once a game), a house other than a farm first looks for a site off any green land,
-  near rings, then far ones for a gatherer or a far build. Only when none exists do the rules
-  above apply. The user saw houses built on the little green land of winter maps, which left the
-  farms no room [O: the user]. Untested in an autoplay run; both values are guesses.
+  near rings, then far ones for a gatherer or a far build. Off means no cell of the house's
+  outline (its ground and the ring it keeps clear, `player_view_footprint_green`) nor a cell next
+  to one is green. A farm first looks for a site off the green land with its door within 6 cells
+  of it, so the farmer has all of it to sow. Only when none exists do the rules above apply. The
+  user saw houses built on the little green land of winter maps, which left the farms no room
+  [O: the user]. The first version tested only the anchor and the cells next to it, and the Inuit
+  on Heirs of Vinland still built on the strip of green beside their store (1% of the walkable
+  ground within 30 cells of it) [O: the user]: of the 99 sites a woodcutter's hut could take
+  within 20 cells, the anchor test passed 3 that lie on green and the outline test catches 7.
+  Untested in an autoplay run; both values are guesses.
 
 ### Exhausted houses are torn down
 

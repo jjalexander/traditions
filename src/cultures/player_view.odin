@@ -524,6 +524,28 @@ player_view_field_ground :: proc(view: ^Player_View, x, y: int) -> bool {
 	return false
 }
 
+// player_view_footprint_green: a house of this type placed at (x, y) would
+// cover green land with any cell of its ground or the ring it keeps clear (the
+// outline the build window shows); with `margin`, also a cell next to one of
+// them (the ground drawn green blends a little past the cells grain fits).
+player_view_footprint_green :: proc(view: ^Player_View, house, x, y: int, margin := false) -> bool {
+	w := &view.place_world
+	if w.economy == nil || w.economy.landscape == nil { return false }
+	element, found := construction_footprint(w.economy, w.houses, house)
+	if !found { return false }
+	for run in landscape_area(w.economy.landscape, w.economy.landscape.elements[element].extended_area) {
+		for offset_x in run.x ..< run.x + run.count {
+			cx, cy := footprint_cell(x, y, offset_x, run.row)
+			if player_view_field_ground(view, cx, cy) { return true }
+			if !margin { continue }
+			for nb in cell_neighbours(cx, cy) {
+				if player_view_field_ground(view, nb[0], nb[1]) { return true }
+			}
+		}
+	}
+	return false
+}
+
 // player_view_walkable: a creature may stand at (x, y) (not water, rock or a
 // house), as the map shows it.
 player_view_walkable :: proc(view: ^Player_View, x, y: int) -> bool {
