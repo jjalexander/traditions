@@ -613,6 +613,22 @@ listbox_scroll_keeps_the_selected_row_visible :: proc(t: ^testing.T) {
 }
 
 @(test)
+listbox_scroll_bar_and_keyboard_move_the_first_row :: proc(t: ^testing.T) {
+	// A selection already in view leaves a scrolled list where it is.
+	testing.expect_value(t, gui_listbox_keep_visible(6, 8, 5), 6)
+	// Above or below the view, the list moves the least that shows it.
+	testing.expect_value(t, gui_listbox_keep_visible(6, 2, 5), 2)
+	testing.expect_value(t, gui_listbox_keep_visible(6, 13, 5), 9)
+	// A 100-pixel track with a 20-pixel thumb, 25 rows of which 5 fit: the thumb
+	// at the top shows row 0, at the bottom row 20, half way row 10.
+	testing.expect_value(t, gui_listbox_first_at(0, 100, 20, 25, 5), 0)
+	testing.expect_value(t, gui_listbox_first_at(100, 100, 20, 25, 5), 20)
+	testing.expect_value(t, gui_listbox_first_at(50, 100, 20, 25, 5), 10)
+	// Nothing to scroll.
+	testing.expect_value(t, gui_listbox_first_at(50, 100, 20, 4, 5), 0)
+}
+
+@(test)
 listbox_rows_come_from_the_screen_s_map_family :: proc(t: ^testing.T) {
 	testing.expect_value(t, gui_screen_row_filter("Select Easy Map Screen"), Gui_Row_Filter.Beginner)
 	testing.expect_value(t, gui_screen_row_filter("Single Tutorial Screen"), Gui_Row_Filter.Tutorial)

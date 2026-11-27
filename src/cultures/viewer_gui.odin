@@ -157,6 +157,15 @@ Gui_View :: struct {
 	listbox_row_height: f32,
 	listbox_first_offset: f32,
 	listbox_rows: [dynamic]int,
+	// Scrolling the list: the first row shown, how many rows fit, whether the next
+	// frame scrolls to the selection (keyboard or flag), the scroll bar's track and
+	// thumb length as drawn this frame, and whether the thumb is being dragged.
+	listbox_first:    int,
+	listbox_visible:  int,
+	listbox_follow:   bool,
+	listbox_track:    rl.Rectangle,
+	listbox_thumb:    f32,
+	listbox_dragging: bool,
 	pointer_enabled: bool,
 	pointer: rl.Vector2,
 	pointer_down: bool,
@@ -1050,7 +1059,16 @@ draw_gui_listbox_rows :: proc(view: ^Gui_View, assets: ^Render_Assets, field: ^D
 	// to the filtered list; scrolling then keeps it visible.
 	selected := clamp(view.listbox_selected, 0, max(0, len(visible_rows) - 1))
 	view.scenario_selected = selected
-	first_row := gui_listbox_first_row(selected, visible)
+	// The list keeps its own scroll position (wheel, scroll bar); a selection made
+	// from the keyboard scrolls it into view.
+	first_row := view.listbox_first
+	if view.listbox_follow {
+		first_row = gui_listbox_keep_visible(first_row, selected, visible)
+		view.listbox_follow = false
+	}
+	first_row = clamp(first_row, 0, max(0, len(visible_rows) - visible))
+	view.listbox_first = first_row
+	view.listbox_visible = visible
 	for i in 0 ..< min(visible, len(visible_rows) - first_row) {
 		row := &view.scenarios[visible_rows[first_row + i]]
 		row_rectangle := rl.Rectangle{
@@ -1106,6 +1124,7 @@ gui_scenario_text :: proc(text: string) -> string {
 gui_select_scenario_row :: proc(view: ^Gui_View, index: int) {
 	view.scenario_selected = index
 	view.listbox_selected = index
+	view.listbox_follow = true
 }
 
 // gui_selected_scenario is the row the current screen has highlighted, clamped to
@@ -1119,8 +1138,55 @@ gui_selected_scenario :: proc(view: ^Gui_View) -> (^Gui_Scenario_Row, bool) {
 
 // gui_listbox_first_row is the scroll offset that keeps the selected row visible.
 gui_listbox_first_row :: proc(selected, visible: int) -> int {
-	if visible <= 0 || selected < visible { return 0 }
-	return selected - visible + 1
+	return gui_listbox_keep_visible(0, selected, visible)
+}
+
+// gui_listbox_keep_visible moves the first shown row the least that brings the
+// selected row into view.
+gui_listbox_keep_visible :: proc(first, selected, visible: int) -> int {
+	if visible <= 0 { return 0 }
+	if selected < first { return max(0, selected) }
+	if selected >= first + visible { return selected - visible + 1 }
+	return first
+}
+
+// Rows one turn of the mouse wheel scrolls the list.
+GUI_LISTBOX_WHEEL_ROWS :: 3
+
+// gui_listbox_first_at is the first row for a scroll bar thumb dragged to `y`
+// pixels below the top of a track `track_height` tall, the thumb `thumb` long
+// and centred on the pointer.
+gui_listbox_first_at :: proc(y, track_height, thumb: f32, rows, visible: int) -> int {
+	travel := track_height - thumb
+	if travel <= 0 || rows <= visible || visible <= 0 { return 0 }
+	fraction := clamp((y - thumb / 2) / travel, 0, 1)
+	return int(math.round(fraction * f32(rows - visible)))
+}
+
+// gui_listbox_scroll scrolls the list with the mouse wheel over it or by
+// pressing and dragging on its scroll bar. It returns true while the scroll bar
+// has the mouse, so that press and its release do nothing else.
+gui_listbox_scroll :: proc(view: ^Gui_View, wheel: f32, press, down: bool) -> bool {
+	rows := len(view.listbox_rows)
+	visible := view.listbox_visible
+	if !view.pointer_enabled || visible <= 0 || rows <= visible {
+		view.listbox_dragging = false
+		return false
+	}
+	pointer := view.pointer
+	on_track := rl.CheckCollisionPointRec(pointer, view.listbox_track)
+	if wheel != 0 && (on_track || rl.CheckCollisionPointRec(pointer, view.listbox_rect)) {
+		step := wheel > 0 ? -GUI_LISTBOX_WHEEL_ROWS : GUI_LISTBOX_WHEEL_ROWS
+		view.listbox_first = clamp(view.listbox_first + step, 0, rows - visible)
+	}
+	if press && on_track { view.listbox_dragging = true }
+	if !view.listbox_dragging { return false }
+	if !down {
+		view.listbox_dragging = false
+		return true
+	}
+	view.listbox_first = gui_listbox_first_at(pointer.y - view.listbox_track.y, view.listbox_track.height, view.listbox_thumb, rows, visible)
+	return true
 }
 
 // gui_listbox_row_at_pointer resolves the hovered list row from the geometry the
@@ -1135,7 +1201,10 @@ gui_listbox_row_at_pointer :: proc(view: ^Gui_View) -> (int, bool) {
 	offset := pointer.y - box.y - view.listbox_first_offset
 	if offset < 0 { return 0, false }
 	index := int(offset / view.listbox_row_height)
-	if index < 0 || index >= len(view.listbox_rows) { return 0, false }
+	if index < 0 || (view.listbox_visible > 0 && index >= view.listbox_visible) { return 0, false }
+	// Rows count from the top of the list, not from the first row shown.
+	index += view.listbox_first
+	if index >= len(view.listbox_rows) { return 0, false }
 	return index, true
 }
 
@@ -1217,13 +1286,16 @@ draw_gui_listbox_scrollbar :: proc(view: ^Gui_View, assets: ^Render_Assets, rect
 	thumb := &view.graphics[thumb_index]
 	// The thumb never exceeds the track and never shrinks below the grip art; it
 	// travels with the first visible row.
-	length := f32(thumb.height)
+	length := f32(thumb.height) * scale
 	travel := f32(0)
 	if rows > visible && visible > 0 {
-		length = max(f32(thumb.height) * f32(visible) / f32(rows), 8 * scale)
+		length = max(f32(thumb.height) * scale * f32(visible) / f32(rows), 8 * scale)
 		track_length := f32(track.height) * scale - length
 		travel = track_length * f32(first_row) / f32(max(1, rows - visible))
 	}
+	// The track takes presses and drags (gui_listbox_scroll).
+	view.listbox_track = rl.Rectangle{x, y, f32(max(track.width, thumb.width)) * scale, f32(track.height) * scale}
+	view.listbox_thumb = length
 	y += travel
 	rl.DrawTexturePro(
 		thumb.texture,
@@ -1452,6 +1524,7 @@ gui_menu_control_center :: proc(view: ^Gui_View, id: int) -> (rl.Vector2, bool) 
 
 // gui_menu_update turns live mouse presses and Escape into menu transitions.
 gui_menu_update :: proc(view: ^Gui_View) -> (Menu_Step, string) {
+	if gui_listbox_scroll(view, rl.GetMouseWheelMove(), rl.IsMouseButtonPressed(.LEFT), rl.IsMouseButtonDown(.LEFT)) { return .None, "" }
 	return gui_menu_input(view, rl.IsMouseButtonPressed(.LEFT), rl.IsMouseButtonReleased(.LEFT), rl.IsKeyPressed(.ESCAPE))
 }
 
@@ -1569,6 +1642,8 @@ draw_gui_view :: proc(view: ^Gui_View, assets: ^Render_Assets) {
 	delete(view.listbox_rows)
 	view.listbox_rows = nil
 	view.listbox_rect = rl.Rectangle{}
+	view.listbox_track = rl.Rectangle{}
+	view.listbox_visible = 0
 	view.listbox_row_height = 0
 	view.listbox_first_offset = 0
 	if !view.pointer_fixed {
