@@ -167,6 +167,10 @@ Script_Ai :: struct {
 	// The builder crew: up to `builders` men kept for building, who carry at a
 	// store while nothing is being built (ai_builders).
 	crew:     [dynamic]int,
+	// The houses keep-staffed names, bottom of the ladder first: the other
+	// staffing rules leave their men there, and a man leaves one only for a
+	// kept house named after it (ai_keep_staffed).
+	kept:     [dynamic]string,
 	disabled: [dynamic]bool,
 	goals:    [SCRIPT_GOALS]int,
 	timers:   [SCRIPT_TIMERS]Script_Timer,
@@ -240,6 +244,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.kits)
 	delete(a.reserved)
 	delete(a.crew)
+	delete(a.kept)
 	delete(a.disabled)
 	delete(a.walk)
 	delete(a.walk_queue)
@@ -1475,7 +1480,7 @@ ai_food_men :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 // ai_surplus_house: a non-food workshop that makes something and whose every
 // output the store holds `surplus` of.
 ai_surplus_house :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	if h.kind != .Workshop || ai_makes_food(h) || card(h.stock.outgoing) == 0 { return false }
+	if h.kind != .Workshop || ai_makes_food(h) || card(h.stock.outgoing) == 0 || ai_kept_rank(a, h) >= 0 { return false }
 	for good in h.stock.outgoing {
 		if view.goods[good] < a.sn[.Surplus] { return false }
 	}
@@ -1544,14 +1549,67 @@ ai_unlock_job :: proc(view: ^Player_View, name: string) -> int {
 }
 
 // ai_may_leave: a man may leave his house when it keeps another worker, or
-// when a free man (not kept) can take his place.
+// when another man (not kept) can take his place: a free man, or a worker of a
+// house that keeps another worker and makes no food (the farmer master who
+// follows the miller master up the ladder) [O: autoplay f_010 seed 1, a lone
+// miller never left for the bakery while the farm held a farmer master].
 ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View, leaver: int) -> bool {
 	if from.workers >= 2 { return true }
 	for &s in view.settlers {
-		if s.settler == leaver || !ai_free(&s) || ai_reserved(a, s.settler) { continue }
-		if job, _ := ai_trade_for(&s, from.jobs); job >= 0 { return true }
+		if s.settler == leaver || !s.takes_workplace || s.studying || ai_reserved(a, s.settler) { continue }
+		if job, _ := ai_trade_for(&s, from.jobs); job < 0 { continue }
+		if ai_free(&s) { return true }
+		if s.workplace < 0 || s.workplace == from.workplace || s.slot != .Worker { continue }
+		if other := ai_house(view, s.workplace); other != nil && other.workers >= 2 && !ai_makes_food(other) { return true }
 	}
 	return false
+}
+
+// ai_kept_rank: where keep-staffed named the house (0 first), -1 when it is
+// not kept.
+ai_kept_rank :: proc(a: ^Script_Ai, h: ^Player_House_View) -> int {
+	for name, i in a.kept { if name == h.name { return i } }
+	return -1
+}
+
+// keep-staffed: each finished workshop of this name takes men up to its
+// places, one man per call, and from then on the other staffing rules leave
+// its men where they are. The man is the nearest free man with one of its
+// trades on his list, else the nearest worker of a house he may leave that
+// makes no food; out of a kept house only into one named after it, so men
+// climb the ladder (farm, mill, bakery: a miller must be a farmer master, a
+// baker a miller master) and never fall back down it. [O: autoplay f_010
+// seed 1: farms finished and stood empty for 40 minutes, a mill stood empty
+// 45 minutes beside a farm whose only farmer was a master, and the berry
+// collectors (also farmer masters' trade) took the millers.]
+@(private = "file")
+ai_keep_staffed :: proc(a: ^Script_Ai, view: ^Player_View, name: string) {
+	known := false
+	for k in a.kept { if k == name { known = true } }
+	if !known { append(&a.kept, name) }
+	for &h in view.houses {
+		if h.name != name || h.kind != .Workshop || h.places <= 0 { continue }
+		if h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+		rank := ai_kept_rank(a, &h)
+		for pass in 0 ..< 2 {
+			best: ^Player_Settler_View
+			best_d := max(int)
+			for &s in view.settlers {
+				if !s.takes_workplace || s.studying || s.workplace == h.workplace || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+				if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
+				if pass == 0 && !ai_free(&s) { continue }
+				if pass == 1 {
+					if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
+					from := ai_house(view, s.workplace)
+					if from == nil || ai_makes_food(from) || from.kind != .Workshop { continue }
+					if r := ai_kept_rank(a, from); r >= 0 && r >= rank { continue }
+					if !ai_may_leave(a, view, from, s.settler) { continue }
+				}
+				if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &s, d }
+			}
+			if best != nil && ai_send(a, view, best, h.workplace, h.jobs) { return }
+		}
+	}
 }
 
 // ai_can_staff: a free man (not kept) has one of the row's trades, or for a
@@ -2231,6 +2289,8 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	case .Fill_Places: ai_fill_places(a, view)
 	case .Release_For_Food: ai_release_for_food(a, view)
 	case .Staff_Empty_Food: ai_staff_empty_food(a, view)
+	case .Staff_Chain_Carriers: ai_staff_chain_carriers(a, view)
+	case .Keep_Staffed: ai_keep_staffed(a, view, act.arg)
 	case .Feed: ai_feed(a, view)
 	case .Pioneer: ai_pioneer(a, view)
 	case .Enroll_Certificate: ai_enroll_certificate(a, view)
@@ -2315,7 +2375,7 @@ ai_release_for_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if !s.takes_workplace || s.studying || s.workplace < 0 || s.slot == .Builder || s.slot == .Visitor { continue }
 		if ai_reserved(a, s.settler) || ai_named(a, s.settler) || !ai_food_trade(view, &s) { continue }
 		from := ai_house(view, s.workplace)
-		if from == nil || from.kind != .Workshop || from.workers < 2 || ai_makes_food(from) { continue }
+		if from == nil || from.kind != .Workshop || from.workers < 2 || ai_makes_food(from) || ai_kept_rank(a, from) >= 0 { continue }
 		append(&a.orders, Command_Detach_Workplace{settler = s.settler})
 		return
 	}
@@ -2338,11 +2398,48 @@ ai_staff_empty_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 		for &s in view.settlers {
 			if !s.takes_workplace || s.workplace < 0 || s.slot != .Worker || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 			from := ai_house(view, s.workplace)
-			if from == nil || from.kind != .Workshop || ai_makes_food(from) { continue }
+			if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept_rank(a, from) >= 0 { continue }
 			material := false
 			for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
 			if material { continue }
 			if ai_send(a, view, &s, h.workplace, h.jobs) { return }
+		}
+	}
+}
+
+// staff-chain-carriers: a staffed workshop that makes food from inputs, or
+// makes an input of a food workshop (a bakery, a mill), gets a carrier in its
+// carrier place, so its worker makes goods instead of fetching his inputs and
+// carrying his product away: the nearest free man, else a worker of a surplus
+// non-food workshop. One man per call. [O: autoplay f_010 seed 1, a lone
+// baker made 9 food in 80 minutes while his mill held 20 flour.]
+@(private = "file")
+ai_staff_chain_carriers :: proc(a: ^Script_Ai, view: ^Player_View) {
+	carrier: Job_Set
+	job_set_insert(&carrier, SCRIPT_CARRIER_ROW)
+	job_set_insert(&carrier, SCRIPT_CARRIER_MASTER)
+	// What the player's food workshops take in (flour, water).
+	food_inputs: Good_Mask
+	for &h in view.houses { if ai_makes_food(&h) { food_inputs += h.stock.incoming } }
+	for &h in view.houses {
+		if h.kind != .Workshop || !h.takes_carrier || h.carriers > 0 || h.workers == 0 || h.stock.incoming == {} { continue }
+		if !ai_makes_food(&h) && h.stock.outgoing & food_inputs == {} { continue }
+		if ai_queued(a, h.workplace) > 0 { continue }
+		for pass in 0 ..< 2 {
+			best: ^Player_Settler_View
+			best_d := max(int)
+			for &s in view.settlers {
+				if !s.takes_workplace || s.studying || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+				if pass == 0 && !ai_free(&s) { continue }
+				if pass == 1 {
+					if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
+					from := ai_house(view, s.workplace)
+					if from == nil || !ai_surplus_house(a, view, from) { continue }
+				}
+				if job, _ := ai_trade_for(&s, carrier); job < 0 { continue }
+				if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &s, d }
+			}
+			if best != nil && ai_send(a, view, best, h.workplace, carrier) { return }
 		}
 	}
 }
@@ -2402,7 +2499,7 @@ ai_pioneer :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if !s.takes_workplace || s.studying || s.workplace < 0 || s.slot == .Builder || s.slot == .Visitor { continue }
 			if ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 			from := ai_house(view, s.workplace)
-			if from == nil || !ai_may_leave(a, view, from, s.settler) { continue }
+			if from == nil || ai_kept_rank(a, from) >= 0 || !ai_may_leave(a, view, from, s.settler) { continue }
 			if a.sn[.Keep_Food_Men] != 0 && ai_makes_food(from) { continue }
 			if job, now := ai_trade_for(&s, h.jobs); job < 0 || now { continue }
 			if ai_send(a, view, &s, h.workplace, h.jobs) { return }
@@ -2522,7 +2619,7 @@ ai_quarry :: proc(a: ^Script_Ai, view: ^Player_View) {
 				if pass == 1 {
 					if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
 					from := ai_house(view, s.workplace)
-					if from == nil || ai_makes_food(from) || from.workplace == h.workplace || !ai_may_leave(a, view, from, s.settler) { continue }
+					if from == nil || ai_makes_food(from) || from.workplace == h.workplace || ai_kept_rank(a, from) >= 0 || !ai_may_leave(a, view, from, s.settler) { continue }
 				}
 				if ai_send(a, view, &s, h.workplace, h.jobs) { return }
 			}

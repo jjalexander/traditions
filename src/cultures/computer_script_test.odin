@@ -138,6 +138,72 @@ script_feed_moves_a_surplus_worker_in_one_turn :: proc(t: ^testing.T) {
 	testing.expect_value(t, a.acted[.Feed], 1)
 }
 
+// A farm with a farmer master (who may become a miller) and a trainee, an
+// empty mill; with `master_in_mill` the master is the mill's miller and the
+// trainee works the farm alone.
+@(private = "file")
+script_test_ladder :: proc(view: ^Player_View, master_in_mill: bool) {
+	farm := Player_House_View{workplace = 0, house = 1, name = "farmer_tent", kind = .Workshop, places = 3, workers = master_in_mill ? 1 : 2}
+	job_set_insert(&farm.jobs, 58)
+	job_set_insert(&farm.jobs, 15)
+	farm.stock.outgoing = {6}
+	mill := Player_House_View{workplace = 1, house = 2, name = "miller_house", kind = .Workshop, places = 1, workers = master_in_mill ? 1 : 0, x = 8}
+	job_set_insert(&mill.jobs, 61)
+	job_set_insert(&mill.jobs, 18)
+	mill.stock.incoming = {6}
+	mill.stock.outgoing = {7}
+	append(&view.houses, farm, mill)
+	man := Player_Settler_View{workplace = 0, slot = .Worker, takes_workplace = true, takes_trade = true, home = -1, partner = -1, in_house = -1, adult = true}
+	master, trainee := man, man
+	master.settler, master.job = 1, 15
+	if master_in_mill { master.job, master.workplace = 61, 1 }
+	trainee.settler, trainee.job = 2, 58
+	job_set_insert(&master.trades, 58)
+	job_set_insert(&master.trades, 15)
+	job_set_insert(&master.trades, 61)
+	job_set_insert(&trainee.trades, 58)
+	append(&view.settlers, master, trainee)
+}
+
+@(test)
+script_keep_staffed_climbs_the_ladder_and_never_falls_back :: proc(t: ^testing.T) {
+	text := "(defrule (true) => (keep-staffed farmer_tent) (keep-staffed miller_house))"
+	{
+		// The farm keeps its trainee: the master goes to the mill as a miller.
+		script, _, _ := script_parse(text)
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		script_test_ladder(&view, false)
+		view.seconds = 100
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		orders := script_think(a, &view)
+		testing.expect_value(t, len(orders), 2)
+		if len(orders) == 2 {
+			c, ok := orders[0].(Command_Change_Trade)
+			testing.expect(t, ok && c.settler == 1 && c.job == 61)
+			w, ok2 := orders[1].(Command_Assign_Workplace)
+			testing.expect(t, ok2 && w.settler == 1 && w.workplace == 1)
+		}
+	}
+	{
+		// The farm has free places, but the miller does not go back down.
+		script, _, _ := script_parse(text)
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		script_test_ladder(&view, true)
+		view.seconds = 100
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		orders := script_think(a, &view)
+		testing.expect_value(t, len(orders), 0)
+	}
+}
+
 // A food worker, a material gatherer and a woman: the ranks and who courts.
 @(private = "file")
 script_test_village :: proc(view: ^Player_View) {

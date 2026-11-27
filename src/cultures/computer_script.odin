@@ -168,6 +168,8 @@ Script_Action_Kind :: enum u8 {
 	Fill_Places,
 	Release_For_Food,
 	Staff_Empty_Food,
+	Staff_Chain_Carriers,
+	Keep_Staffed,
 	Feed,
 	Pioneer,
 	Enroll_Certificate,
@@ -213,6 +215,8 @@ SCRIPT_ACTIONS := [?]Script_Action_Info{
 	{"fill-places", .Fill_Places, .None},
 	{"release-for-food", .Release_For_Food, .None},
 	{"staff-empty-food", .Staff_Empty_Food, .None},
+	{"staff-chain-carriers", .Staff_Chain_Carriers, .None},
+	{"keep-staffed", .Keep_Staffed, .Arg},
 	{"feed", .Feed, .None},
 	{"pioneer", .Pioneer, .None},
 	{"enroll-certificate", .Enroll_Certificate, .None},
@@ -560,7 +564,7 @@ script_read_action :: proc(r: ^Script_Reader, n: ^Script_Node) -> (action: Scrip
 		if action.index < 1 || action.index > SCRIPT_GOALS { return {}, script_fail(r, n.line, "goal %d is not 1-%d", action.index, SCRIPT_GOALS) }
 	case .Enable_Timer, .Disable_Timer:
 		if action.index < 1 || action.index > SCRIPT_TIMERS { return {}, script_fail(r, n.line, "timer %d is not 1-%d", action.index, SCRIPT_TIMERS) }
-	case .Set_Sn, .Disable_Self, .Build, .Build_Far, .Build_Food, .Build_Dwelling, .Build_School, .Build_Barracks, .Build_Workshop, .Build_Path, .Fill_Places, .Release_For_Food, .Staff_Empty_Food, .Feed, .Pioneer, .Enroll_Certificate, .Release_Dead_Ground, .Demolish_Exhausted, .Quarry, .Arm_Recruits, .Defend, .Seek_Spouses, .Give_Births, .House_Workers, .Court_Workers:
+	case .Set_Sn, .Disable_Self, .Build, .Build_Far, .Build_Food, .Build_Dwelling, .Build_School, .Build_Barracks, .Build_Workshop, .Build_Path, .Fill_Places, .Release_For_Food, .Staff_Empty_Food, .Staff_Chain_Carriers, .Keep_Staffed, .Feed, .Pioneer, .Enroll_Certificate, .Release_Dead_Ground, .Demolish_Exhausted, .Quarry, .Arm_Recruits, .Defend, .Seek_Spouses, .Give_Births, .House_Workers, .Court_Workers:
 	}
 	return action, true
 }

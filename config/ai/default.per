@@ -14,7 +14,9 @@
 ; - food tents in the wider rings (21-40 cells): more men killed, then starving;
 ; - detaching food workers and hoping another rule re-hires them: the men churned;
 ; - one worker per food tent: worse at 180 minutes;
-; - hunters and fishers in the bread chain's houses: growth stalled at 28.
+; - hunters and fishers in the bread chain's houses: growth stalled at 28;
+; - food wanted under 1 food a head and a 45 % food bar: the unlock path
+;   stopped just as the game ran out.
 
 (defconst build-timer 1)
 (defconst staff-timer 2)
@@ -70,10 +72,26 @@
 ; Every 5 seconds. Fill-places runs only for a tribe with unlock lines on its
 ; technology chart and not while a food house waits for staff.
 
+; The bread ladder, once a mill is wanted: farm, mill and bakery are staffed
+; first and their men stay. A miller must be a farmer master and a baker a
+; miller master, so the farm fills up to train them, and a master climbs to
+; the next house while a man below takes his place. Named bottom first.
+(defrule
+	(timer-triggered staff-timer)
+	(or (goal bread-goal == 1)
+	    (house-count miller_house > 0))
+=>
+	(keep-staffed farmer_tent)
+	(keep-staffed miller_house)
+	(keep-staffed baker_house))
+
+; A bakery or mill with a worker gets a carrier, so the worker bakes or
+; grinds instead of fetching flour, water and grain himself.
 (defrule
 	(timer-triggered staff-timer)
 =>
 	(staff-empty-food)
+	(staff-chain-carriers)
 	(pioneer)
 	(release-dead-ground)
 	(demolish-exhausted)

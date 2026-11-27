@@ -1366,6 +1366,61 @@ Bone Valley (f_010), 180 minutes, totals of the five players' scores:
 - **Seed 6:** player 0 lost 20 dead to an attack.
 - **Soldiers:** the script still arms none at the barracks.
 
+### The bread ladder is staffed first
+
+The user saw the game and fish run out before the bread chain worked: mills queued as soon as they
+were offered, but stood without a miller; farms stood empty after they were finished. Settlers need
+a master's trade for the next step up: a miller must be a farmer master, a baker a miller master
+([job data](research/survey/job-data.md)). A farmer trainee masters in about 3 minutes [O].
+
+What the autoplay trace (`--trace-sites`, the `bread` line: who can take trades 15, 61, 18 and 62,
+where they work, the farm, mill, well and bakery) showed on Bone Valley, seed 1 [O]:
+- **Player 0:** the mill stood 0/1 from minute 6 to 51. The only farmer master was the farm's only
+  worker, and nothing let him leave.
+- **Player 1:** the berry collectors' trade also needs a farmer master. Berry houses make food, so
+  `staff-empty-food` took millers out of the mill three times. The miller never mastered, so no
+  bakery was ever built.
+- **Player 4:** the farm, built as the mill's stepping stone, stood 0/3 from minute 5 to 48. It is
+  not a path house, so `pioneer` did not staff it, and no man was free.
+- **The bakery:** its build-path row was refused as unstaffed while the only miller could not leave
+  the mill.
+
+The fix has three parts:
+- **`keep-staffed <house>`:** each finished workshop of that name takes men up to its places, one per
+  call: the nearest free man with its trade on his list, else a worker of a non-food house he may
+  leave. The other staffing rules (`staff-empty-food`, `feed`, `release-for-food`, `pioneer`,
+  `quarry`, the surplus test) leave a kept house's men where they are. Out of a kept house a man
+  only goes to one named after it, so men climb the ladder and never fall back.
+- **`ai_may_leave`:** a lone worker may also leave when an employed man with his trade works in a
+  non-food house that keeps another worker. The farmer master in a full farm can follow the miller
+  master who goes to the bakery.
+- **The script:** `keep-staffed` runs for farm, mill and bakery once the bread goal is set or a mill
+  stands.
+
+Measured on Bone Valley (f_010) and f_005, 180 minutes, all five players. Bread is what the
+bakeries made, food is all food made:
+
+| Run | Bread before | Bread after | Food before | Food after | Starved before / after |
+|---|---|---|---|---|---|
+| f_010 seed 1 | 97 | 257 | 2276 | 2406 | 9 / 6 |
+| f_010 seed 2 | 26 | 265 | 2131 | 2406 | 6 / 7 |
+| f_010 seed 4 | 37 | 302 | 2286 | 2507 | 6 / 5 |
+| f_010 seed 6 | 0 | 220 | 2317 | 2302 | 6 / 5 |
+| f_005 seed 1 | 1 | 65 | 1593 | 1659 | 9 / 14 |
+| f_005 seed 2 | 25 | 125 | 1433 | 1569 | 5 / 13 |
+
+- **Ladder timing:** on seed 1, players 0 and 1 staff the mill at minute 4 and the bakery at minute
+  24-25. Before, player 0 staffed them at minutes 51 and 91, and player 1 never had a baker.
+- **What is left:** bread is still about a tenth of the food. One bakery makes about 0.6 food a
+  minute; the script builds one farm, one mill and one bakery. On f_005 only player 0 builds a mill.
+- **Measured and left out:**
+  - **Food alarm:** making `food-wanted` also hold under 1 food a head and a 45 % average food bar
+    halted the unlock path just as the game ran out (scores 2654 and 2979 against 4246 and 4619 on
+    seeds 4 and 6).
+  - **Carriers:** before the ladder fix, `staff-chain-carriers` (a carrier for the mill and the
+    bakery) changed nothing measurable (starved 41 against 39 over the six runs). It stays, since it
+    feeds bakeries that now work.
+
 ## Player actions the engine does not have yet
 
 These actions exist in the original but not in the engine, so neither the human nor a computer

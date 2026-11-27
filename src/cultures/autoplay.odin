@@ -100,6 +100,44 @@ autoplay_trace_chain :: proc(session: ^Job_Session, economy: ^Economy, minute: i
 	}
 }
 
+// autoplay_trace_bread prints a player's bread ladder: the men who could take
+// the miller's and the baker's trade (a farmer master, a miller master), where
+// they work, the farm, mill, well and bakery (workers/places, sites), and the
+// food made so far from game, fish and berries against bread.
+autoplay_trace_bread :: proc(view: ^Player_View, minute: int) {
+	line := strings.builder_make(context.temp_allocator)
+	ladder := [?]int{15, 61, 18, 62}
+	for job in ladder {
+		holders, working := 0, 0
+		fmt.sbprintf(&line, " can%d=", job)
+		at := strings.builder_make(context.temp_allocator)
+		for &s in view.settlers {
+			if s.job != job && !job_set_has(s.trades, job) { continue }
+			holders += 1
+			place := "free"
+			if s.studying { place = "study" } else if s.workplace >= 0 {
+				if h := ai_house(view, s.workplace); h != nil { place = h.name }
+				working += 1
+			}
+			fmt.sbprintf(&at, "%s%s%s", strings.builder_len(at) > 0 ? "," : "", s.job == job ? "*" : "", place)
+		}
+		fmt.sbprintf(&line, "%d[%s]", holders, strings.to_string(at))
+	}
+	names := [?]string{"farmer_tent", "miller_house", "fountain_tent", "baker_house"}
+	for name in names {
+		fmt.sbprintf(&line, " %s=", name)
+		for &h in view.houses { if h.name == name { fmt.sbprintf(&line, "%d/%d,", h.workers, h.places) } }
+		for &s in view.sites { if s.name == name { fmt.sbprint(&line, "site,") } }
+	}
+	ground, bread, ground_men := 0, 0, 0
+	for &h in view.houses {
+		if !ai_makes_food(&h) { continue }
+		if h.stock.incoming == {} { ground += h.stock.made[GOOD_FOOD] / 10; ground_men += h.workers } else { bread += h.stock.made[GOOD_FOOD] / 10 }
+	}
+	fmt.sbprintf(&line, " ground_food=%d ground_men=%d bread=%d", ground, ground_men, bread)
+	fmt.printfln("AUTOPLAY minute %d bread %d:%s", minute, view.player, strings.to_string(line))
+}
+
 // autoplay_trace_menu prints a player's building materials (held/fetchable),
 // the placement refusals so far, and each build-window row that fails a
 // test: unaffordable (the slots short), unsupplied or unstaffed.
@@ -431,6 +469,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 					if !present[p] { continue }
 					player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 					autoplay_trace_menu(&view, &players[p], step / AUTOPLAY_STEPS_PER_MINUTE)
+					autoplay_trace_bread(&view, step / AUTOPLAY_STEPS_PER_MINUTE)
 				}
 			}
 		}
