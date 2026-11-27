@@ -318,7 +318,15 @@ texture sits on its own texture unit, which raylib's batch never rebinds. With
 drawn twice a game second with the camera on each settler in turn) the map view held
 38,266 textures after 30 game minutes before, rising by about 600 a minute, and 718
 after: 8 sprite pages, 4 index pages, the palette texture (141 palettes) and 705
-landscape and sign frames first drawn after loading, which the art set bounds.
+landscape and sign frames first drawn after loading, which the art set bounds. The probe
+then draws every creature's current shadow, body, head and cap both ways (palette, and the
+former RGBA decode with the person's table and carry rows) through the world filter at
+zoom 1 and 2 and through raylib's point sampling at 0.5, 1, 1.5 and 2: point sampling
+matches the RGBA frame placed in a page of the same size exactly, and the world filter
+does too except a few pixels under the dimmed selection light, by at most 2/255 (the
+offset coordinates sample a hair off the texel centre). Against a frame in a texture of
+its own, point sampling at fractional zooms picks the other texel at some texel edges, as
+the old code already did between its pages and its per-sprite textures.
 
 Zoomed out, the frame used to be dominated by the terrain pass (about 12 fps on c1_01
 and under 2 on m_009 at zoom 0.2 in a 1920x1080 window, default build). Four changes

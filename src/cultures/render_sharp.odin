@@ -81,8 +81,9 @@ vec2 prepare() {
     return fragTexCoord - vec2(2.0, 0.0);
 }
 
-vec4 fetch_premultiplied(ivec2 i) {
-    vec4 c = texelFetch(texture0, clamp(i, ivec2(0), last_texel), 0);
+// premultiplied colours a texel (an index-page texel through its palette) and
+// premultiplies it.
+vec4 premultiplied(vec4 c) {
     if (indexed) {
         if (c.a == 0.0) return vec4(0.0);
         int index = int(c.r * 255.0 + 0.5);
@@ -99,6 +100,10 @@ vec4 fetch_premultiplied(ivec2 i) {
         c = vec4(rgb, c.a);
     }
     return vec4(c.rgb * c.a, c.a);
+}
+
+vec4 fetch_premultiplied(ivec2 i) {
+    return premultiplied(texelFetch(texture0, clamp(i, ivec2(0), last_texel), 0));
 }
 
 // Sharp bilinear at pix (texel units), scale = screen pixels per texel.
@@ -122,16 +127,15 @@ vec4 finish(vec4 premultiplied) {
 }
 `
 
-// Nearest sampling, as a .POINT texture under raylib's own shader: used for
+// Point sampling, as a .POINT texture under raylib's own shader: used for
 // indexed sprites drawn outside the world pass (the house window's figures,
-// the map inspector).
+// mission captures, the map inspector). The texel comes from the sampler
+// itself, so it is the one the hardware's point filter picks.
 @(private = "file")
 NEAREST_MAIN :: `
 void main() {
-    vec2 size = vec2(textureSize(texture0, 0));
-    last_texel = ivec2(size) - 1;
     vec2 uv = prepare();
-    finalColor = finish(fetch_premultiplied(ivec2(floor(uv * size))));
+    finalColor = finish(premultiplied(texture(texture0, uv)));
 }
 `
 

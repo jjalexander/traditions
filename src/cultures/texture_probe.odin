@@ -9,7 +9,9 @@ import rl "vendor:raylib"
 // settler in turn, so every person is drawn in the frames he walks and works
 // in. Each game minute it prints how many textures the map view holds and the
 // GL name a fresh texture gets, which is how a texture leak shows: both must
-// stay flat while the population grows.
+// stay flat while the population grows. At the end it checks every creature's
+// palette-drawn layers against the former baked RGBA path
+// (texture_probe_compare).
 TEXTURE_PROBE_MAP :: "data_m/f_010.map"
 TEXTURE_PROBE_DRAW_STEPS :: 30
 
@@ -77,7 +79,149 @@ run_texture_probe :: proc(installation: ^Installation, minutes: int) -> bool {
 		}
 		if step % 3600 == 0 { texture_probe_report(&viewer, step / 3600) }
 	}
-	return true
+	return texture_probe_compare(&viewer)
+}
+
+// texture_probe_compare draws every creature's current layers (shadow, body,
+// head, cap) twice through the world shader, once from its index-page frame and
+// palette and once from the frame decoded straight to RGBA with the person's
+// own table and carry rows (sprite_rgba, the former path), at zoom 1 and 2 and
+// at full and dimmed light, and counts the pixels that differ. At whole zooms
+// the filter samples texel centres, so the two must match exactly.
+@(private = "file")
+texture_probe_compare :: proc(viewer: ^Viewer) -> bool {
+	view := &viewer.map_view
+	assets := &viewer.assets
+	target := rl.LoadRenderTexture(512, 512)
+	defer rl.UnloadRenderTexture(target)
+	// The former RGBA frame copied to the same rect of a page as large as an
+	// index page: the old code drew frames packed during loading from such pages.
+	blank := make([]rl.Color, MAP_SPRITE_PAGE_SIZE * MAP_SPRITE_PAGE_SIZE)
+	page_copy := upload_rgba(MAP_SPRITE_PAGE_SIZE, MAP_SPRITE_PAGE_SIZE, blank)
+	delete(blank)
+	defer unload_texture(&page_copy)
+	Probe_Draw :: enum { Own_Texture, Page_Copy, Indexed }
+	render :: proc(target: rl.RenderTexture, how: Probe_Draw, filtered: bool, view: ^Map_View, entry: ^Map_Texture, palette: Sprite_Palette, old, page_copy: rl.Texture, zoom: f32, tint: rl.Color) -> rl.Image {
+		rl.BeginTextureMode(target)
+		rl.ClearBackground(rl.Color{0, 0, 0, 0})
+		active := filtered && pixel_art_begin()
+		switch how {
+		case .Indexed:
+			position := rl.Vector2{16 - f32(entry.hotspot.x) * zoom, 16 - f32(entry.hotspot.y) * zoom}
+			draw_sprite_entry(view, entry, position, zoom, tint, palette)
+			indexed_sprites_end()
+		case .Page_Copy:
+			rl.DrawTexturePro(page_copy, entry.rect, rl.Rectangle{16, 16, f32(entry.width) * zoom, f32(entry.height) * zoom}, rl.Vector2{}, 0, tint)
+		case .Own_Texture:
+			rl.DrawTextureEx(old, rl.Vector2{16, 16}, 0, zoom, tint)
+		}
+		pixel_art_end(active)
+		rl.EndTextureMode()
+		return rl.LoadImageFromTexture(target.texture)
+	}
+	Probe_Stat :: struct { differing, largest_delta: int }
+	compare :: proc(a, b: rl.Image, stat: ^Probe_Stat) {
+		x := ([^]rl.Color)(a.data)[:512 * 512]
+		y := ([^]rl.Color)(b.data)[:512 * 512]
+		wrong := false
+		for p, i in x {
+			q := y[i]
+			if p == q { continue }
+			wrong = true
+			stat.largest_delta = max(stat.largest_delta, abs(int(p.r) - int(q.r)), abs(int(p.g) - int(q.g)), abs(int(p.b) - int(q.b)), abs(int(p.a) - int(q.a)))
+		}
+		if wrong { stat.differing += 1 }
+	}
+	// The world pass's filter at whole zooms, and raylib's own point sampling (the
+	// house window's figures, mission captures), zoomed out and at a GUI scale
+	// that is not whole.
+	Probe_Case :: struct { filtered: bool, zoom: f32 }
+	cases := [?]Probe_Case{{true, 1}, {true, 2}, {false, 0.5}, {false, 1}, {false, 1.5}, {false, 2}}
+	layers, compared, failed := 0, 0, 0
+	// [filtered, point]: indexed against the own texture, indexed against the page
+	// copy, and the page copy against the own texture (the old code against itself).
+	indexed_own, indexed_page, page_own: [2]Probe_Stat
+	for &draw, index in view.mission_creature_draws {
+		if draw.hidden || draw.animation < 0 || draw.animation >= len(view.animations.animations) { continue }
+		animation := &view.animations.animations[draw.animation]
+		person: ^[256]Rgb
+		colors: [256]Rgb
+		if draw.has_colors && draw.colors < len(view.person_colors) {
+			colors = view.person_colors[draw.colors]
+			apply_person_carry_rows(&colors, &assets.remaps, animation.carry_good_remap_tables[:])
+			person = &colors
+		}
+		palette, _ := creature_palette(view, assets, index)
+		for layer in 0 ..< 4 {
+			free_all(context.temp_allocator)
+			entry_index: int
+			drawable: bool
+			library_name := ""
+			shadow := layer == 0
+			switch layer {
+			case 0:
+				if !creature_shadow_available(view, assets, index) { continue }
+				entry_index, drawable = creature_texture(view, assets, index, draw.frame, true)
+				library_name = animation.shadow_bob_library
+			case 1:
+				entry_index, drawable = creature_texture(view, assets, index, draw.frame, false)
+				library_name = animation.bob_library
+			case:
+				overlay, head, ok := creature_overlay_index(&draw, layer == 2 ? MAP_LAYER_HEAD : MAP_LAYER_CAP)
+				if !ok { continue }
+				entry_index, drawable = creature_overlay_texture(view, assets, index, draw.frame, layer == 2 ? MAP_LAYER_HEAD : MAP_LAYER_CAP)
+				library_name = overlay_library_name(head, overlay)
+			}
+			library_index, found, decode_error := map_find_animation_library(view, assets, library_name)
+			sprite: ^Sprite
+			sprite_ok := false
+			if decode_error == .None && found { sprite, sprite_ok = bmd_bob(&assets.animation_libraries[library_index].library, draw.frame) }
+			pixels: []rl.Color
+			pixels_ok := false
+			if sprite_ok { pixels, pixels_ok = sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator, person) }
+			if pixels_ok != drawable {
+				failed += 1
+				if failed <= 5 { fmt.printfln("TEXTURE PROBE compare draw=%d layer=%d old drawable=%v new drawable=%v", index, layer, pixels_ok, drawable) }
+				continue
+			}
+			if !drawable { continue }
+			layers += 1
+			old := upload_rgba(sprite.width, sprite.height, pixels)
+			defer unload_texture(&old)
+			entry := &view.textures[entry_index]
+			rl.UpdateTextureRec(page_copy, entry.rect, raw_data(pixels))
+			for c in cases {
+				kind := c.filtered ? 0 : 1
+				for tint in ([2]rl.Color{rl.WHITE, rl.ColorFromNormalized(rl.Vector4{0.6, 0.6, 0.6, 1})}) {
+					own := render(target, .Own_Texture, c.filtered, view, entry, palette, old, page_copy, c.zoom, tint)
+					copied := render(target, .Page_Copy, c.filtered, view, entry, palette, old, page_copy, c.zoom, tint)
+					indexed := render(target, .Indexed, c.filtered, view, entry, palette, old, page_copy, c.zoom, tint)
+					compare(indexed, own, &indexed_own[kind])
+					compare(indexed, copied, &indexed_page[kind])
+					compare(copied, own, &page_own[kind])
+					compared += 1
+					rl.UnloadImage(own)
+					rl.UnloadImage(copied)
+					rl.UnloadImage(indexed)
+				}
+			}
+			// Clear the rect again, so the copy's pad stays transparent for the next frame.
+			blank_rect := make([]rl.Color, sprite.width * sprite.height, context.temp_allocator)
+			rl.UpdateTextureRec(page_copy, entry.rect, raw_data(blank_rect))
+		}
+	}
+	fmt.printfln("TEXTURE PROBE compare layers=%d renders=%d drawable_mismatch=%d", layers, compared, failed)
+	for kind in 0 ..< 2 {
+		fmt.printfln(
+			"TEXTURE PROBE compare %s: indexed/own differing=%d delta=%d | indexed/page differing=%d delta=%d | old page/own differing=%d delta=%d",
+			kind == 0 ? "filtered" : "point", indexed_own[kind].differing, indexed_own[kind].largest_delta,
+			indexed_page[kind].differing, indexed_page[kind].largest_delta, page_own[kind].differing, page_own[kind].largest_delta,
+		)
+	}
+	// Against the frame in a page as large as an index page the palette path must
+	// match (a dimmed tint may round a few pixels by a step or two: the frame is
+	// addressed 2 texture widths to the right, a hair off the texel centre).
+	return failed == 0 && indexed_page[0].largest_delta <= 2 && indexed_page[1].largest_delta <= 2
 }
 
 @(private = "file")
