@@ -251,6 +251,7 @@ Script_Sn :: enum u8 {
 	Keep_Food_Men,     // 1: pioneer never takes a man out of a food house
 	Ground_Memory,     // seconds a food house's game or fish stays seen
 	Defend_Range,      // cells round his houses defend watches
+	Outposts,          // 1: found stores by wanted resources beyond every store's reach
 }
 
 SCRIPT_SN_NAMES := [Script_Sn]string{
@@ -276,6 +277,7 @@ SCRIPT_SN_NAMES := [Script_Sn]string{
 	.Keep_Food_Men = "keep-food-men",
 	.Ground_Memory = "ground-memory",
 	.Defend_Range = "defend-range",
+	.Outposts = "outposts",
 }
 
 // The engine side's defaults: the values brains v0-v4 measured (docs/AI.md).
@@ -303,6 +305,7 @@ SCRIPT_SN_DEFAULTS := [Script_Sn]int{
 	.Keep_Food_Men = 1,
 	.Ground_Memory = 180,
 	.Defend_Range = 20,
+	.Outposts = 0,
 }
 
 // Good names a script may use in (goods name op value).

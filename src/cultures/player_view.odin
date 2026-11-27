@@ -512,6 +512,18 @@ player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: 
 	}
 }
 
+// player_view_game_spots appends the cells of the huntable animals on the
+// whole map: the game the human sees grazing there. Reads the map only.
+player_view_game_spots :: proc(view: ^Player_View, out: ^[dynamic][2]int) {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return }
+	for &animal in economy.animals.animals {
+		if animal.state == .Gone || !animal_huntable(&economy.animals, &animal) { continue }
+		x, y := animal_cell(&animal)
+		append(out, [2]int{x, y})
+	}
+}
+
 // player_view_field_ground: the ground at (x, y) suits the farmer's grain
 // (the green land the map shows; ground_fits for a grain seedling).
 player_view_field_ground :: proc(view: ^Player_View, x, y: int) -> bool {

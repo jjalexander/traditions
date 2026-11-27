@@ -177,6 +177,68 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 			}
 		}
 		fmt.sbprintf(&line, " | refused=%v path=%v food_wanted=%v", sa.refused, sa.path_refused, ai_food_wanted(sa, view))
+		if sa.sn[.Outposts] > 0 {
+			o := &sa.outpost
+			fmt.sbprintf(&line, " outpost: active=%v target=%v walker=%d placed=%d failed=%d", o.active, o.target, o.walker, sa.outposts, len(sa.outpost_failed))
+			if w := ai_settler(view, o.walker); o.active && w != nil { fmt.sbprintf(&line, " walker_at=%d,%d", w.x, w.y) }
+			if row := ai_menu_row(view, o.house); row != nil { fmt.sbprintf(&line, " for=%s", row.name) }
+			far := make([dynamic][2]int, context.temp_allocator)
+			ai_far_gatherers(view, &far)
+			fmt.sbprintf(&line, " far_gatherers=%v pending=%v", far[:], ai_outpost_pending(sa, view))
+			// Why no store goes beside the first far gatherer.
+			if len(far) > 0 {
+				if row := ai_store_row(view); row == nil {
+					fmt.sbprint(&line, " no_store_row")
+				} else {
+					counts: [Command_Refusal]int
+					g := far[0]
+					for dy in -SCRIPT_SITE_REACH ..= SCRIPT_SITE_REACH {
+						for dx in -SCRIPT_SITE_REACH ..= SCRIPT_SITE_REACH {
+							x, y := g[0] + dx, g[1] + dy
+							if _, _, sx, sy := ground_cell_point(x, y); sx != 0 || sy != 0 { continue }
+							counts[player_view_check_place(view, row.house, x, y)] += 1
+						}
+					}
+					fmt.sbprintf(&line, " store=%s afford=%v at_first=", row.name, ai_affordable(view, row))
+					for n, refusal in counts { if n > 0 { fmt.sbprintf(&line, "%v:%d,", refusal, n) } }
+				}
+			}
+			for &row in view.menu {
+				if !ai_retrying(sa, view, row.house) || !ai_gatherer_row(view, &row) { continue }
+				fmt.sbprintf(&line, " %s(afford %v staff %v detach %v)", row.name, ai_affordable(view, &row), ai_can_staff(sa, view, &row), ai_detachable_for(sa, view, row.jobs))
+			}
+			// Why the gatherer's site does not go down while the walker stands
+			// there.
+			if w := ai_settler(view, o.walker); o.active && w != nil && cell_steps(w.x, w.y, o.target[0], o.target[1]) <= SCRIPT_OUTPOST_REACH {
+				if row := ai_menu_row(view, o.house); row == nil {
+					fmt.sbprint(&line, " no_row")
+				} else {
+					counts: [Command_Refusal]int
+					for dy in -SCRIPT_OUTPOST_REACH ..= SCRIPT_OUTPOST_REACH {
+						for dx in -SCRIPT_OUTPOST_REACH ..= SCRIPT_OUTPOST_REACH {
+							x, y := o.target[0] + dx, o.target[1] + dy
+							if _, _, sx, sy := ground_cell_point(x, y); sx != 0 || sy != 0 { continue }
+							counts[player_view_check_place(view, row.house, x, y)] += 1
+						}
+					}
+					fmt.sbprintf(&line, " affordable=%v sites=%d place=", ai_affordable(view, row), len(view.sites))
+					for n, refusal in counts { if n > 0 { fmt.sbprintf(&line, "%v:%d,", refusal, n) } }
+				}
+			}
+			// Each store's food and what a merchant fills it to; each
+			// merchant's visits and load.
+			if economy := view.place_world.economy; economy != nil {
+				for &h in view.houses {
+					if h.kind != .Storage { continue }
+					fmt.sbprintf(&line, " store%d(food %d need %d out=%v)", h.workplace, stock_units(&h.stock, GOOD_FOOD), store_need(&h.stock, GOOD_FOOD), ai_is_outpost(view, &h))
+				}
+				for &s in view.settlers {
+					if s.job != JOB_MERCHANT || s.settler >= len(economy.merchants) { continue }
+					m := &economy.merchants[s.settler]
+					fmt.sbprintf(&line, " merchant%d(posts %v visits %d cart %d)", s.settler, m.posts, m.visits, merchant_cart_used(m))
+				}
+			}
+		}
 	}
 	fmt.printfln("AUTOPLAY minute %d menu %d:%s", minute, view.player, strings.to_string(line))
 }

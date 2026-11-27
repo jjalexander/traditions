@@ -128,6 +128,23 @@ Script_Walk :: struct {
 	steps: [dynamic]i32,
 }
 
+// Script_Outpost: the store he is founding by a distant resource (ai_outpost):
+// where, for which row's resource, who walks there first, since when and when
+// he was last sent.
+Script_Outpost :: struct {
+	target:      [2]int,
+	house:       int,
+	walker:      int,
+	since, sent: f64,
+	active:      bool,
+}
+
+// Script_Placed: a far gatherer he placed, waiting for its store.
+Script_Placed :: struct {
+	at:    [2]int,
+	since: f64,
+}
+
 Script_Timer :: struct {
 	on: bool,
 	at: f64,
@@ -177,6 +194,12 @@ Script_Ai :: struct {
 	walk_at:    f64,
 	walk_width: int,
 	walks:      [dynamic]Script_Walk,
+	// The outpost being founded, the targets given up on, and how many
+	// outpost stores he placed (ai_outpost).
+	outpost:        Script_Outpost,
+	outpost_failed: [dynamic][2]int,
+	outpost_placed: [dynamic]Script_Placed,
+	outposts:       int,
 }
 
 // computer_player_script loads config/ai/default.per (or `path`) and makes the
@@ -220,6 +243,8 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.disabled)
 	delete(a.walk)
 	delete(a.walk_queue)
+	delete(a.outpost_failed)
+	delete(a.outpost_placed)
 	for &w in a.walks { delete(w.steps) }
 	delete(a.walks)
 	free(a)
@@ -237,6 +262,11 @@ script_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Command {
 		a.next_ground = view.seconds + SCRIPT_GROUND_PERIOD
 		ai_update_ground(a, view)
 		ai_update_land(a, view)
+		if a.sn[.Outposts] > 0 {
+			ai_outpost(a, view)
+			ai_outpost_store(a, view)
+			ai_outpost_merchant(a, view)
+		}
 	}
 	if view.seconds >= a.next_staff {
 		a.next_staff = view.seconds + f64(max(a.sn[.Staff_Period], 1))
@@ -517,6 +547,9 @@ ai_staff :: proc(a: ^Script_Ai, view: ^Player_View) {
 		for &h in view.houses {
 			if ai_makes_food(&h) != (pass == 0) { continue }
 			wanted := ai_wanted(a, &h)
+			// An outpost store keeps one worker: someone of his near the
+			// ground for the gatherers' sites (the vicinity rule).
+			if a.sn[.Outposts] > 0 && ai_is_outpost(view, &h) { wanted = min(wanted, 1) }
 			workers := h.workers + ai_queued(a, h.workplace)
 			if wanted == 0 || workers >= wanted || workers >= h.places { continue }
 			ai_staff_house(a, view, &h)
@@ -916,6 +949,16 @@ ai_spend_bonus :: proc(a: ^Script_Ai, view: ^Player_View) {
 ai_merchant_posts :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &s in view.settlers {
 		if s.job != JOB_MERCHANT || s.posts[0] != MERCHANT_NO_POST || s.posts[1] != MERCHANT_NO_POST || ai_named(a, s.settler) { continue }
+		// With outposts, he links the first store with an outpost store no
+		// merchant serves yet.
+		if a.sn[.Outposts] > 0 {
+			home := ai_first_store(view)
+			if out := ai_unserved_outpost(view); home >= 0 && out >= 0 {
+				append(&a.orders, Command_Assign_Post{settler = s.settler, slot = 0, workplace = home})
+				append(&a.orders, Command_Assign_Post{settler = s.settler, slot = 1, workplace = out})
+				continue
+			}
+		}
 		first, second := -1, -1
 		first_d, second_d := max(int), max(int)
 		for &h in view.houses {
@@ -931,6 +974,383 @@ ai_merchant_posts :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if second < 0 { continue }
 		append(&a.orders, Command_Assign_Post{settler = s.settler, slot = 0, workplace = first})
 		append(&a.orders, Command_Assign_Post{settler = s.settler, slot = 1, workplace = second})
+	}
+}
+
+// ---------------------------------------------------------------- outposts
+
+// Outposts (strategic number `outposts`, off by default): a gatherer may stand
+// anywhere safe, however far from his stores [the user]. A gatherer's row that
+// searched round every store and found no site (it waits site-retry seconds)
+// names the resource: game for a hunter's row while food is wanted, the land
+// good for any other gatherer's. Its nearest cluster on safe ground, by the
+// walk from his first store, beside which the gatherer could stand, is the
+// target. A soldier (else a free man) walks there first, as a site needs one
+// of his people within the vicinity; then the gatherer's site goes down beside
+// him. A gatherer beyond the far reach of every store gets a store beside it
+// (an outpost), which a merchant links with the first store; more gatherers
+// follow there by the search round every store.
+SCRIPT_OUTPOST_CLUSTER :: 10 // cells round a spot its cluster counts [A]
+SCRIPT_OUTPOST_GAME :: 5 // huntable animals a game cluster needs [A]
+SCRIPT_OUTPOST_REACH :: 8 // the gatherer site's rings round the target [A]
+SCRIPT_OUTPOST_WAIT :: 600.0 // seconds before a target is given up [A]
+SCRIPT_OUTPOST_RESEND :: 60.0 // seconds between Go To orders to the walker [A]
+SCRIPT_OUTPOST_HOME_FOOD :: 30 // food the first store requires while a merchant serves an outpost [A]
+SCRIPT_OUTPOST_TRIES :: 20 // clusters a target search looks at for an anchor (policy, cost)
+SCRIPT_OUTPOST_FAR :: SCRIPT_FAR_REACH + SCRIPT_SITE_REACH // a gatherer with no store this near gets one [A]
+
+// ai_first_store: the workplace of his first store; -1 without one.
+ai_first_store :: proc(view: ^Player_View) -> int {
+	for &h in view.houses { if h.kind == .Storage { return h.workplace } }
+	return -1
+}
+
+// ai_house_door: the house's door, its anchor when it has none.
+ai_house_door :: proc(view: ^Player_View, h: ^Player_House_View) -> [2]int {
+	if x, y, ok := player_view_door(view, h.workplace); ok { return {x, y} }
+	return {h.x, h.y}
+}
+
+// ai_is_outpost: a store whose door lies beyond the far reach of the first
+// store's.
+ai_is_outpost :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	if h.kind != .Storage { return false }
+	home := ai_house(view, ai_first_store(view))
+	if home == nil || home.workplace == h.workplace { return false }
+	a, b := ai_house_door(view, home), ai_house_door(view, h)
+	return cell_steps(a[0], a[1], b[0], b[1]) > SCRIPT_FAR_REACH
+}
+
+// ai_outpost_used: one of his houses or sites other than a store stands
+// within the site search's reach of the outpost store's door.
+ai_outpost_used :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	door := ai_house_door(view, h)
+	reach := SCRIPT_SITE_REACH + SCRIPT_DOOR_OFFSET
+	for &o in view.houses {
+		if o.kind != .Storage && cell_steps(o.x, o.y, door[0], door[1]) <= reach { return true }
+	}
+	for &s in view.sites {
+		if row := ai_menu_row(view, s.house); row != nil && row.kind != .Storage && cell_steps(s.x, s.y, door[0], door[1]) <= reach { return true }
+	}
+	return false
+}
+
+// ai_outpost_pending: a store site stands, an outpost store nothing uses yet,
+// or a gatherer he placed far away still waits for its store (for up to
+// twice outpost-wait seconds); no new far gatherer is placed meanwhile.
+ai_outpost_pending :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	for &s in view.sites {
+		if row := ai_menu_row(view, s.house); row != nil && row.kind == .Storage { return true }
+	}
+	for &h in view.houses {
+		if ai_is_outpost(view, &h) && !ai_outpost_used(view, &h) { return true }
+	}
+	for i := len(a.outpost_placed) - 1; i >= 0; i -= 1 {
+		p := a.outpost_placed[i]
+		if view.seconds - p.since > 2 * SCRIPT_OUTPOST_WAIT || ai_store_near(view, p.at[0], p.at[1], SCRIPT_OUTPOST_FAR) {
+			ordered_remove(&a.outpost_placed, i)
+		}
+	}
+	return len(a.outpost_placed) > 0
+}
+
+// ai_gatherer_row: the row gathers from the map: game or fish, or a good
+// lying on the land (the farm, which sows, is left out).
+ai_gatherer_row :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	if row == nil || ai_sows(row) { return false }
+	if ai_food_resource(row) != nil { return true }
+	_, gathers := player_view_land_good(view, row)
+	return gathers
+}
+
+// ai_far_gatherers lists the doors of his gatherers' houses and sites with no
+// store and no store site within SCRIPT_OUTPOST_FAR of their anchors: where
+// outpost stores go (the walk starts at the door; the anchor lies inside the
+// house's own ground). The site search's wider rings reach 40 cells from a
+// store's door, so a gatherer there keeps carrying home [O: a store beside
+// one cost Bone Valley's player 4 half its shoes].
+ai_far_gatherers :: proc(view: ^Player_View, out: ^[dynamic][2]int) {
+	for &h in view.houses {
+		if !ai_gatherer_row(view, ai_menu_row(view, h.house)) { continue }
+		if !ai_store_near(view, h.x, h.y, SCRIPT_OUTPOST_FAR) { append(out, ai_house_door(view, &h)) }
+	}
+	for &s in view.sites {
+		if !ai_gatherer_row(view, ai_menu_row(view, s.house)) { continue }
+		if !ai_store_near(view, s.x, s.y, SCRIPT_OUTPOST_FAR) {
+			dx, dy := player_view_site_door(view, s.house, s.x, s.y)
+			append(out, [2]int{dx, dy})
+		}
+	}
+}
+
+// ai_unserved_outpost: an outpost store in use that is no merchant's post;
+// -1.
+ai_unserved_outpost :: proc(view: ^Player_View) -> int {
+	for &h in view.houses {
+		if !ai_is_outpost(view, &h) || !ai_outpost_used(view, &h) { continue }
+		served := false
+		for &s in view.settlers {
+			if s.job == JOB_MERCHANT && (s.posts[0] == h.workplace || s.posts[1] == h.workplace) { served = true; break }
+		}
+		if !served { return h.workplace }
+	}
+	return -1
+}
+
+// ai_store_row: the build window's store row he can afford (the first, else
+// the first offered); nil without one.
+ai_store_row :: proc(view: ^Player_View) -> ^Player_Menu_House {
+	first: ^Player_Menu_House
+	for &row in view.menu {
+		if row.kind != .Storage { continue }
+		if ai_affordable(view, &row) { return &row }
+		if first == nil { first = &row }
+	}
+	return first
+}
+
+// ai_store_near: a store or a store site stands within `reach` of (x, y).
+ai_store_near :: proc(view: ^Player_View, x, y, reach: int) -> bool {
+	for &h in view.houses {
+		if h.kind == .Storage && cell_steps(h.x, h.y, x, y) <= reach { return true }
+	}
+	for &s in view.sites {
+		if row := ai_menu_row(view, s.house); row != nil && row.kind == .Storage && cell_steps(s.x, s.y, x, y) <= reach { return true }
+	}
+	return false
+}
+
+// ai_outpost_target: the gatherer anchor beside the nearest safe cluster of a
+// wanted resource, by the walk from his first store, and the row; false for
+// none.
+ai_outpost_target :: proc(a: ^Script_Ai, view: ^Player_View) -> (target: [2]int, house: int, ok: bool) {
+	home := ai_house(view, ai_first_store(view))
+	if home == nil { return }
+	door := ai_house_door(view, home)
+	steps, width := ai_walk_from(a, view, door[0], door[1])
+	if width <= 0 { return }
+	spots := make([dynamic][2]int, context.temp_allocator)
+	Candidate :: struct { at: [2]int, walk: int }
+	candidates := make([dynamic]Candidate, context.temp_allocator)
+	// Food rows first, then the gatherers of building material and ore.
+	for pass in 0 ..< 2 do for &row in view.menu {
+		if !ai_retrying(a, view, row.house) || (ai_food_resource(&row) != nil) != (pass == 0) { continue }
+		// Staffed by a free man only: nobody leaves a working house for it.
+		if !ai_gatherer_row(view, &row) || !ai_affordable(view, &row) || !ai_can_staff(a, view, &row) { continue }
+		enough := SCRIPT_LAND_ENOUGH
+		land := -1
+		clear(&spots)
+		if resource, is_food := ai_food_resource(&row).?; is_food {
+			// Fish is not listed yet: only game names a target.
+			if resource != .Game || !ai_food_wanted(a, view) { continue }
+			player_view_game_spots(view, &spots)
+			enough = SCRIPT_OUTPOST_GAME
+		} else {
+			land, _ = player_view_land_good(view, &row)
+			player_view_land_spots(view, land, door[0], door[1], max(int), &spots)
+		}
+		keep := ai_site_keep(view, &row)
+		clear(&candidates)
+		spot_loop: for p in spots {
+			i := p[1] * width + p[0]
+			if i < 0 || i >= len(steps) || steps[i] < 0 { continue }
+			for f in a.outpost_failed { if cell_steps(f[0], f[1], p[0], p[1]) <= SCRIPT_OUTPOST_CLUSTER { continue spot_loop } }
+			if ai_near_hostile(view, p[0], p[1], keep) || ai_near_foreign(view, p[0], p[1], keep) { continue }
+			append(&candidates, Candidate{p, int(steps[i])})
+		}
+		// Nearest walk first (insertion sort: a few hundred spots).
+		for i in 1 ..< len(candidates) {
+			c := candidates[i]
+			j := i
+			for j > 0 && candidates[j - 1].walk > c.walk { candidates[j] = candidates[j - 1]; j -= 1 }
+			candidates[j] = c
+		}
+		tried := 0
+		for c in candidates {
+			if tried >= SCRIPT_OUTPOST_TRIES { break }
+			n := 0
+			for p in spots {
+				if cell_steps(c.at[0], c.at[1], p[0], p[1]) <= SCRIPT_OUTPOST_CLUSTER { n += 1; if n >= enough { break } }
+			}
+			if n < enough { continue }
+			tried += 1
+			// The target is a gatherer anchor beside the cluster that only
+			// waits for one of his people to come near (game grazes in the
+			// forest, where nothing can be built).
+			if x, y, found := ai_outpost_anchor(view, &row, c.at[0], c.at[1], keep, land, spots[:]); found { return {x, y}, row.house, true }
+		}
+	}
+	return
+}
+
+// ai_near_foreign: another tribe's house, friend or foe, within `keep` cells
+// of (x, y): a far gatherer's men never hunt or dig on its ground [O: Bone
+// Valley seed 1, a hunter 26 cells from a neighbour's houses, then 55 killed].
+ai_near_foreign :: proc(view: ^Player_View, x, y, keep: int) -> bool {
+	for &h in view.foreign_houses {
+		if max(abs(h.x - x), abs(h.y - y)) <= keep { return true }
+	}
+	return false
+}
+
+// ai_outpost_anchor: the nearest anchor within the outpost reach of (x, y)
+// where the row's gatherer could stand, its resource in reach, once one of his
+// people is near.
+ai_outpost_anchor :: proc(view: ^Player_View, row: ^Player_Menu_House, x, y, keep, land: int, spots: [][2]int) -> (ax, ay: int, found: bool) {
+	needs := ai_food_resource(row)
+	for r in 0 ..= SCRIPT_OUTPOST_REACH {
+		for dy in -r ..= r {
+			for dx in -r ..= r {
+				if max(abs(dx), abs(dy)) != r { continue }
+				px, py := x + dx, y + dy
+				if px < 0 || py < 0 { continue }
+				if _, _, sx, sy := ground_cell_point(px, py); sx != 0 || sy != 0 { continue }
+				if ai_near_hostile(view, px, py, keep) || ai_near_foreign(view, px, py, keep) { continue }
+				if refusal := player_view_check_place(view, row.house, px, py); refusal != .None && refusal != .Too_Far { continue }
+				if resource, has := needs.?; has {
+					range := resource == .Fish ? SCRIPT_FISH_RANGE : SCRIPT_GAME_RANGE
+					if !player_view_resource_near(view, resource, px, py, range) { continue }
+				}
+				if land >= 0 {
+					n := 0
+					for p in spots {
+						if cell_steps(px, py, p[0], p[1]) <= SCRIPT_LAND_RANGE { n += 1; if n >= SCRIPT_LAND_ENOUGH { break } }
+					}
+					if n < SCRIPT_LAND_ENOUGH { continue }
+				}
+				return px, py, true
+			}
+		}
+	}
+	return
+}
+
+// ai_outpost_walker: the soldier outside every house nearest the target, else
+// the nearest available man who is not a kept builder; -1.
+ai_outpost_walker :: proc(a: ^Script_Ai, view: ^Player_View, target: [2]int) -> int {
+	for pass in 0 ..< 2 {
+		best, best_d := -1, max(int)
+		for &s in view.settlers {
+			if pass == 0 && (s.class != .Soldier || s.in_house >= 0 || ai_named(a, s.settler)) { continue }
+			if pass == 1 && (!ai_available(a, &s) || ai_is_builder(&s)) { continue }
+			if d := cell_steps(s.x, s.y, target[0], target[1]); d < best_d { best, best_d = s.settler, d }
+		}
+		if best >= 0 { return best }
+	}
+	return -1
+}
+
+// ai_outpost places one far gatherer at a time: target, walker, then the
+// gatherer's site.
+@(private = "file")
+ai_outpost :: proc(a: ^Script_Ai, view: ^Player_View) {
+	o := &a.outpost
+	if !o.active {
+		if ai_outpost_pending(a, view) { return }
+		target, house, ok := ai_outpost_target(a, view)
+		if !ok { return }
+		walker := ai_outpost_walker(a, view, target)
+		if walker < 0 { return }
+		append(&a.orders, Command_Go_To{settler = walker, x = target[0], y = target[1]})
+		// A man is kept out of the staffing meanwhile; a soldier takes no
+		// workplace, and his meals and sleep go on (he is sent on again).
+		if s := ai_settler(view, walker); s != nil && s.class != .Soldier { ai_rest(a, walker, view.seconds + SCRIPT_OUTPOST_WAIT) }
+		o^ = {target = target, house = house, walker = walker, since = view.seconds, sent = view.seconds, active = true}
+		return
+	}
+	// The gatherer or its site stands by the target: placed. The walker is
+	// free again.
+	placed := false
+	for &h in view.houses { if h.house == o.house && cell_steps(h.x, h.y, o.target[0], o.target[1]) <= SCRIPT_OUTPOST_REACH { placed = true } }
+	for &s in view.sites { if s.house == o.house && cell_steps(s.x, s.y, o.target[0], o.target[1]) <= SCRIPT_OUTPOST_REACH { placed = true } }
+	if placed {
+		o.active = false
+		for r, i in a.resting {
+			if r.settler == o.walker { ordered_remove(&a.resting, i); break }
+		}
+		return
+	}
+	w := ai_settler(view, o.walker)
+	if w == nil || view.seconds - o.since > SCRIPT_OUTPOST_WAIT {
+		append(&a.outpost_failed, o.target)
+		o.active = false
+		return
+	}
+	// The gatherer may go down past max-sites and its row's site-retry: the
+	// walker stands waiting for it.
+	if row := ai_menu_row(view, o.house); row != nil && a.sites_this_turn < a.sn[.Sites_Per_Turn] && ai_affordable(view, row) {
+		land := -1
+		if ai_food_resource(row) == nil { land, _ = player_view_land_good(view, row) }
+		steps := ai_walk_steps(a, view, o.target[0], o.target[1])
+		width := a.walk_width
+		if x, y, found := ai_find_site(view, row.house, o.target[0], o.target[1], 0, SCRIPT_OUTPOST_REACH, ai_food_resource(row), ai_site_keep(view, row), land, steps, width); found && !ai_near_foreign(view, x, y, ai_site_keep(view, row)) {
+			append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
+			a.sites_this_turn += 1
+			a.outposts += 1
+			append(&a.outpost_placed, Script_Placed{at = {x, y}, since = view.seconds})
+			return
+		}
+	}
+	// Not there yet: sent on again now and then, in case something turned him.
+	if cell_steps(w.x, w.y, o.target[0], o.target[1]) > SCRIPT_OUTPOST_REACH && view.seconds - o.sent >= SCRIPT_OUTPOST_RESEND {
+		append(&a.orders, Command_Go_To{settler = o.walker, x = o.target[0], y = o.target[1]})
+		o.sent = view.seconds
+	}
+}
+
+// ai_outpost_store: a gatherer far from every store gets a store beside it
+// (past max-sites), where its men bring what they gather.
+@(private = "file")
+ai_outpost_store :: proc(a: ^Script_Ai, view: ^Player_View) {
+	if a.sites_this_turn >= a.sn[.Sites_Per_Turn] { return }
+	far := make([dynamic][2]int, context.temp_allocator)
+	ai_far_gatherers(view, &far)
+	if len(far) == 0 { return }
+	row := ai_store_row(view)
+	if row == nil || !ai_affordable(view, row) { return }
+	for g in far {
+		steps := ai_walk_steps(a, view, g[0], g[1])
+		width := a.walk_width
+		if x, y, found := ai_find_site(view, row.house, g[0], g[1], SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, SCRIPT_SITE_KEEP, -1, steps, width); found {
+			append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
+			a.sites_this_turn += 1
+			return
+		}
+	}
+}
+
+// ai_outpost_merchant: an outpost store that no merchant serves gets one, a
+// man whose list offers the merchant's trade: a free one, else one carrying
+// at a store (ai_merchant_posts then gives him his posts); none while a
+// merchant still waits for posts.
+@(private = "file")
+ai_outpost_merchant :: proc(a: ^Script_Ai, view: ^Player_View) {
+	// While a merchant serves an outpost, the first store asks for food
+	// (its Required button), so he brings the outpost's food home.
+	home := ai_house(view, ai_first_store(view))
+	if home != nil && home.stock.required[GOOD_FOOD] < SCRIPT_OUTPOST_HOME_FOOD {
+		for &s in view.settlers {
+			if s.job != JOB_MERCHANT || (s.posts[0] != home.workplace && s.posts[1] != home.workplace) { continue }
+			append(&a.orders, Command_Store_Policy{workplace = home.workplace, good = GOOD_FOOD, command = .Required_Up, step = STORE_STEP_SHIFT})
+			break
+		}
+	}
+	if ai_unserved_outpost(view) < 0 { return }
+	for &s in view.settlers {
+		if s.job == JOB_MERCHANT && s.posts[0] == MERCHANT_NO_POST && s.posts[1] == MERCHANT_NO_POST { return }
+	}
+	for pass in 0 ..< 2 {
+		for &s in view.settlers {
+			if ai_is_builder(&s) || ai_named(a, s.settler) || ai_reserved(a, s.settler) || s.studying || !job_set_has(s.trades, JOB_MERCHANT) { continue }
+			if pass == 0 && !ai_free(&s) { continue }
+			if pass == 1 {
+				h := ai_house(view, s.workplace)
+				if h == nil || h.kind != .Storage { continue }
+			}
+			// Changing trade releases his place.
+			append(&a.orders, Command_Change_Trade{settler = s.settler, job = JOB_MERCHANT})
+			return
+		}
 	}
 }
 
@@ -1432,6 +1852,9 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	} else {
 		for &h in view.houses {
 			if h.kind != .Storage { continue }
+			// An outpost store serves the gatherers only: homes and
+			// workshops stay at the base.
+			if a.sn[.Outposts] > 0 && ai_is_outpost(view, &h) && !ai_gatherer_row(view, row) { continue }
 			if x, y, has_door := player_view_door(view, h.workplace); has_door { append(&centres, [2]int{x, y}) } else { append(&centres, [2]int{h.x, h.y}) }
 		}
 		if len(centres) == 0 {
@@ -1443,6 +1866,9 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	for c in centres {
 		x, y, found := ai_search_from(a, view, row, c[0], c[1], far)
 		if !found { continue }
+		// With outposts, a gatherer keeps its distance from every tribe's
+		// houses, as the far ones do.
+		if a.sn[.Outposts] > 0 && ai_gatherer_row(view, row) && ai_near_foreign(view, x, y, ai_site_keep(view, row)) { continue }
 		append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
 		a.sites_this_turn += 1
 		return true
