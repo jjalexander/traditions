@@ -94,7 +94,21 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	if d.hungry { needs_note_hungry(needs, settler, &entry.needs) }
 	if d.wants_marry { needs_note(needs, .Wants_Marry, settler, entry.needs.acquaintances[0].settler) }
 	#partial switch d.errand {
-	case .Eat, .Sleep, .Talk, .Pray:
+	case .Eat:
+		// A worker who finds no food in reach goes on with his work instead of
+		// waiting, and tries again at his next boundary (the user's rule; the
+		// original waits, 0x45a52e). A baker with flour and water bakes, and his
+		// bread is food in reach.
+		if walker.task.role != .None && walker.task.role != .Housekeeper {
+			task_need_release(economy, index)
+			task_need_clear(&walker.task)
+			if task_eat_start(economy, session, index) { return true }
+			if entry.needs.food < needs.config.hungry_below { needs_note_hungry(needs, settler, &entry.needs) }
+			return false
+		}
+		task_need_start(economy, session, index, d.errand)
+		return true
+	case .Sleep, .Talk, .Pray:
 		task_need_start(economy, session, index, d.errand)
 		return true
 	case .Equip:
@@ -192,16 +206,7 @@ task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, er
 	task_need_clear(task)
 	switch errand {
 	case .Eat:
-		// A closed home (fallen, or below the forced exit) takes nobody in: the
-		// search for food instead, as when the way home fails.
-		if pantry, ok := needs_home_pantry(session, economy.stocks[:], settler); ok && entry.home < len(economy.doors) && stock_units(pantry, GOOD_FOOD) > 0 && !economy_house_closed(economy, entry.home) {
-			task.need_home = true
-			task.need_house = entry.home
-			door := economy.doors[entry.home]
-			task_need_begin_walk(economy, index, .Eat, Path_Goal{x = door[0], y = door[1]})
-			return
-		}
-		task_eat_away(economy, session, index)
+		if !task_eat_start(economy, session, index) { task_need_fail(economy, session, index, .Eat) }
 	case .Sleep:
 		p := needs_profile(session, settler)
 		// A closed home: the nap, as when the way home fails.
@@ -259,6 +264,25 @@ task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, er
 // holding food or ripe bush or food pile within his WalkRange; none fails the
 // meal.
 @(private = "file")
+// task_eat_start sends him to eat: home when his pantry has a unit, else to
+// the nearest food from where he stands; false when there is none.
+task_eat_start :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> bool {
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	settler := walker.settler
+	entry := &session.settlers[settler]
+	// A closed home (fallen, or below the forced exit) takes nobody in: the
+	// search for food instead, as when the way home fails.
+	if pantry, ok := needs_home_pantry(session, economy.stocks[:], settler); ok && entry.home < len(economy.doors) && stock_units(pantry, GOOD_FOOD) > 0 && !economy_house_closed(economy, entry.home) {
+		task.need_home = true
+		task.need_house = entry.home
+		door := economy.doors[entry.home]
+		task_need_begin_walk(economy, index, .Eat, Path_Goal{x = door[0], y = door[1]})
+		return true
+	}
+	return task_eat_search(economy, session, index)
+}
+
 task_eat_away :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	if !task_eat_search(economy, session, index) { task_need_fail(economy, session, index, .Eat) }
 }

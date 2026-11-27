@@ -217,6 +217,29 @@ a_worker_fetches_a_missing_input_nobody_is_bringing :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_hungry_worker_with_no_food_in_reach_works_instead_of_waiting :: proc(t: ^testing.T) {
+	// Below the eat line with no food anywhere: he goes on working (the user's
+	// rule; the original waits) and is noted hungry below 1000.
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := worker_errand_lines()
+	testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+	economy, session := &fixture.base.economy, &fixture.base.session
+	economy.needs.active = true
+	wood :: 1
+	joiner := 0
+	stock_add(&economy.stocks[joiner], wood, 3)
+	settler := &session.settlers[0]
+	settler.needs.food = 900
+	settler.needs.sleep = 9000
+	for &s in settler.needs.social { s = 250 }
+	run_economy(&fixture, 60)
+	testing.expect(t, economy.counts.cycles >= 1)
+	testing.expect(t, settler.needs.hungry_noted)
+	testing.expect_value(t, economy.needs.meals, 0)
+}
+
+@(test)
 a_store_carrier_brings_in_a_fallen_log :: proc(t: ^testing.T) {
 	// Nothing to collect from houses: the headquarters' carrier picks up the
 	// wood lying near his store; a log within a staffed woodcutter's reach he
