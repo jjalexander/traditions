@@ -70,6 +70,19 @@ Art_Canvas :: struct {
 	filled: []bool,
 	shadow: []bool,
 	seed:   u32,
+	// While above 0, samples are drawn `scale` times as far from `pivot` (a
+	// yard's props, drawn larger than life to read at the game's size).
+	pivot:  [3]f32,
+	scale:  f32,
+}
+
+// How much larger than life a workplace's props are drawn.
+ART_PROP_SCALE :: f32(1.6)
+
+// art_prop_at: the next prop stands at (x, z), drawn larger round it.
+art_prop_at :: proc(c: ^Art_Canvas, x, z: f32) {
+	c.pivot = {x, 0, z}
+	c.scale = ART_PROP_SCALE
 }
 
 // The ground a building stands on, from its type's base area: the cells'
@@ -80,35 +93,36 @@ Art_Lot :: struct {
 	door_x, door_z: f32,
 }
 
-// The tribes and roles painted here: every role whose donor is the tribe's
-// building for another role.
-HOUSE_ART_ROLES :: [?]struct {
-	tribe: int,
-	role:  Tribe_House_Role,
-}{
-	{2, .Craft}, {2, .Well}, {2, .School},
-	{3, .Wood}, {3, .Field}, {3, .Mine}, {3, .Craft}, {3, .Metal}, {3, .Well}, {3, .School}, {3, .Barracks},
-	{4, .Mine}, {4, .Craft}, {4, .Metal}, {4, .Well}, {4, .School},
-}
-
-// house_art_painted: a picture of ours stands for the tribe's variant of the
-// role.
-house_art_painted :: proc(tribe: int, role: Tribe_House_Role) -> bool {
-	for entry in HOUSE_ART_ROLES { if entry.tribe == tribe && entry.role == role { return true } }
-	return false
-}
-
-// house_art_role: the tribe and Viking role a house type is the variant of;
-// false for any other type.
-house_art_role :: proc(set: ^House_Set, house: int) -> (tribe: int, role: Tribe_House_Role, ok: bool) {
-	if set == nil { return }
+// house_art_role: the tribe, Viking house and its role a tribe variant stands
+// for; false for any other type (an original house, a tribe's own building
+// filling a role).
+house_art_role :: proc(set: ^House_Set, house: int) -> (tribe: int, role: Tribe_House_Role, viking: string, ok: bool) {
+	if set == nil || house < len(set.houses) - len(set.variant_sources) || house >= len(set.houses) { return }
 	for entry in set.tribe_houses {
 		if entry.house != house { continue }
 		for r in VIKING_HOUSE_ROLES {
-			if entry_name_equal(r.house, entry.viking) { return entry.tribe, r.role, true }
+			if entry_name_equal(r.house, entry.viking) { return entry.tribe, r.role, r.house, true }
 		}
 	}
 	return
+}
+
+// house_art_painted: a variant is drawn with a picture of ours unless its
+// donor is the building it stands for: the variant a placed tribal building
+// joins the tree as (the Inuit hunter's igloo as their hunter's tent), and
+// the temple. Every other variant borrowed a building another house also
+// shows, and gets its own picture [O: the user saw buildings sharing one].
+house_art_painted :: proc(set: ^House_Set, house: int) -> bool {
+	_, role, _, ok := house_art_role(set, house)
+	if !ok || role == .Temple { return false }
+	for s in set.tribe_house_switches { if s.variant == house { return false } }
+	return true
+}
+
+// house_art_key: one picture per tribe and Viking house.
+house_art_key :: proc(tribe: int, viking: string) -> int {
+	for r, i in VIKING_HOUSE_ROLES { if entry_name_equal(r.house, viking) { return tribe * 64 + i } }
+	return tribe * 64 + 63
 }
 
 // house_art_lot: the lot of a house type's base area and entry.
@@ -302,7 +316,9 @@ art_shade :: proc(col: [3]f32, n: [3]f32, lit: bool, gloss: f32) -> [3]f32 {
 
 // art_splat paints one surface sample: the nearest surface to the viewer
 // keeps the pixel; every sample above the ground marks its shadow.
-art_splat :: proc(c: ^Art_Canvas, p, n: [3]f32, m: Art_Material, a, b: f32, shadows := true) {
+art_splat :: proc(c: ^Art_Canvas, p_in, n: [3]f32, m: Art_Material, a, b: f32, shadows := true) {
+	p := p_in
+	if c.scale > 0 { p = c.pivot + (p - c.pivot) * c.scale }
 	sx := f32(ART_ANCHOR_X) + p.x
 	sy := f32(ART_ANCHOR_Y) + p.z * ART_SQUASH - p.y
 	ix, iy := int(math.floor(sx)), int(math.floor(sy))
@@ -595,16 +611,567 @@ art_finish :: proc(c: ^Art_Canvas) -> (image: rl.Image, hotspot: Terrain_Point, 
 	return image, Terrain_Point{x = x0 - ART_ANCHOR_X, y = y0 - ART_ANCHOR_Y}, true
 }
 
-// paint_house_art paints the tribe's building for the role on its lot.
-paint_house_art :: proc(tribe: int, role: Tribe_House_Role, lot: Art_Lot) -> (image: rl.Image, hotspot: Terrain_Point, ok: bool) {
-	if !house_art_painted(tribe, role) { return }
-	c := art_canvas_make(u32(tribe * 64 + int(role)) * 2654435761 + 12345, context.temp_allocator)
-	switch tribe {
-	case 2: art_maya(&c, role, lot)
-	case 3: art_inuit(&c, role, lot)
-	case 4: art_natives(&c, role, lot)
+// paint_house_art paints the tribe's building for a Viking house (of the
+// role) on its lot: the well, school and Inuit barracks as whole designs, the
+// homes by size, and every workplace as the tribe's building for its role
+// with the props of its own trade in the yard.
+paint_house_art :: proc(tribe: int, role: Tribe_House_Role, viking: string, lot: Art_Lot) -> (image: rl.Image, hotspot: Terrain_Point, ok: bool) {
+	if tribe < 2 || tribe > 4 { return }
+	c := art_canvas_make(u32(house_art_key(tribe, viking)) * 2654435761 + 12345, context.temp_allocator)
+	#partial switch role {
+	case .Well, .School:
+		art_whole(&c, tribe, role, lot)
+	case .Barracks:
+		if tribe == 3 {
+			art_inuit(&c, role, lot)
+		} else {
+			art_base(&c, tribe, role, lot)
+			art_props(&c, viking, lot)
+		}
+	case .Small_Home, .Home, .Big_Home:
+		art_home(&c, tribe, role, lot)
+	case:
+		art_base(&c, tribe, role, lot)
+		art_props(&c, viking, lot)
 	}
 	return art_finish(&c)
+}
+
+art_whole :: proc(c: ^Art_Canvas, tribe: int, role: Tribe_House_Role, lot: Art_Lot) {
+	switch tribe {
+	case 2: art_maya(c, role, lot)
+	case 3: art_inuit(c, role, lot)
+	case 4: art_natives(c, role, lot)
+	}
+}
+
+// art_tipi: a hide tipi with a painted band, poles out of its top and its
+// door towards the entry.
+art_tipi :: proc(c: ^Art_Canvas, x, z, r, h: f32, band: Art_Material, door_x, door_z: f32) {
+	art_cone(c, x, z, r, r * 1.2, 0, h, .Hide_Light)
+	art_cone(c, x, z, r + 0.6, r * 1.2 + 0.6, 0, h, band, 0.18, 0.26)
+	art_cone(c, x, z, r + 0.6, r * 1.2 + 0.6, 0, h, .Black, 0.55, 0.58)
+	for k in 0 ..< 5 {
+		theta := f32(k) * 1.26 + 0.4
+		art_tube(c, {x + math.cos(theta) * 2, h - 4, z + math.sin(theta) * 2}, {x + math.cos(theta) * 7, h + 12, z + math.sin(theta) * 7}, 1, .Wood)
+	}
+	fz := z + r * 1.2 * 0.92
+	fx := x + clamp(door_x - x, -r * 0.3, r * 0.3)
+	art_quad(c, {fx - 6, 0.5, fz + 1}, {12, 0, 0}, {6, h * 0.32, -r * 0.35}, .Hole, true)
+	_ = door_z
+}
+
+// art_lodge: a long lodge of reed mats with a bark crown.
+art_lodge :: proc(c: ^Art_Canvas, x, z, rx, rz, h, door_x: f32) {
+	art_dome(c, x, z, rx, rz, h, .Reed)
+	art_dome(c, x, z, rx + 0.8, rz + 0.8, h + 0.8, .Bark, 0, 1.2)
+	art_tube(c, {x - 4, h - 2, z}, {x - 8, h + 12, z}, 1, .Wood)
+	art_tube(c, {x + 4, h - 2, z}, {x + 9, h + 11, z}, 1, .Wood)
+	art_door(c, clamp(door_x, x - rx * 0.5, x + rx * 0.5), z + rz, 14, 22)
+}
+
+// art_maya_hut: a sandstone hut with a red band and a thatched hip roof.
+art_maya_hut :: proc(c: ^Art_Canvas, x0, z0, x1, z1, h, door_x: f32) {
+	art_frustum(c, x0, z0, x1, z1, 0, h, 4, .Sandstone)
+	art_box(c, x0 + 3, h - 8, z1 - 3.5, x1 - 3, h - 4, z1 - 3, .Red)
+	art_hip_roof(c, x0 - 6, z0 - 6, x1 + 6, z1 + 6, h, h * 0.9)
+	art_door(c, clamp(door_x, x0 + 12, x1 - 12), z1 - 4, 14, 22)
+}
+
+// The yard: where a workplace's props stand, round its main building.
+Art_Yard :: struct {
+	a, b, c: [2]f32, // front right, front left, back right
+}
+
+art_yard :: proc(lot: Art_Lot) -> Art_Yard {
+	cx, cz, hx, hz := art_lot_frame(lot)
+	return Art_Yard{a = {cx + hx * 0.62, cz + hz * 0.4}, b = {cx - hx * 0.62, cz + hz * 0.62}, c = {cx + hx * 0.66, cz - hz * 0.2}}
+}
+
+// art_base: the tribe's building for the role, at the back left of the lot.
+art_base :: proc(c: ^Art_Canvas, tribe: int, role: Tribe_House_Role, lot: Art_Lot) {
+	cx, cz, hx, hz := art_lot_frame(lot)
+	dx, dz := lot.door_x, lot.door_z
+	bx, bz := cx - hx * 0.2, cz - hz * 0.3
+	big := role == .Store || role == .Barracks
+	switch tribe {
+	case 3:
+		if role == .Metal {
+			art_igloo(c, bx, bz, hx * 0.5, hz * 0.48, 38, dx, dz, .Stone)
+			art_cylinder(c, bx + hx * 0.3, bz - hz * 0.25, 7, 8, 24, 26, .Stone)
+			art_disc(c, bx + hx * 0.3, bz - hz * 0.25, 5, 6, 50.5, .Fire)
+		} else {
+			s := f32(big ? 0.58 : 0.5)
+			art_igloo(c, bx, bz, hx * s, hz * s, big ? 44 : 38, dx, dz)
+		}
+	case 2:
+		w := f32(big ? 0.55 : 0.48)
+		art_maya_hut(c, bx - hx * w, bz - hz * 0.35, bx + hx * w, bz + hz * 0.45, big ? 36 : 32, dx)
+		if role == .Metal {
+			art_cylinder(c, bx + hx * 0.3, bz - hz * 0.3, 5, 6, 0, 70, .Clay)
+			art_disc(c, bx + hx * 0.3, bz - hz * 0.3, 4, 5, 70.5, .Fire)
+		}
+	case 4:
+		#partial switch role {
+		case .Craft, .Metal, .Store, .Barracks:
+			art_lodge(c, bx, bz, hx * 0.55, hz * 0.4, 42, dx)
+			if role == .Metal {
+				art_cylinder(c, bx + hx * 0.35, bz - hz * 0.2, 5, 6, 0, 52, .Stone)
+				art_disc(c, bx + hx * 0.35, bz - hz * 0.2, 4, 5, 52.5, .Fire)
+			}
+		case:
+			band := Art_Material.Red
+			#partial switch role {
+			case .Wood: band = .Turquoise
+			case .Hunt: band = .Black
+			case .Field: band = .Yellow
+			case .Mine: band = .Red
+			}
+			art_tipi(c, bx, bz, hx * 0.42, 62, band, dx, dz)
+		}
+	}
+}
+
+// art_home: the tribe's dwelling by size.
+art_home :: proc(c: ^Art_Canvas, tribe: int, role: Tribe_House_Role, lot: Art_Lot) {
+	cx, cz, hx, hz := art_lot_frame(lot)
+	dx, dz := lot.door_x, lot.door_z
+	switch tribe {
+	case 3:
+		// Two joined igloos for a home, three for a big home.
+		art_igloo(c, cx - hx * 0.15, cz - hz * 0.25, hx * 0.5, hz * 0.48, 40, dx, dz)
+		art_igloo(c, cx + hx * 0.5, cz - hz * 0.4, hx * 0.32, hz * 0.32, 28, cx + hx * 0.6, cz)
+		if role == .Big_Home { art_igloo(c, cx - hx * 0.65, cz - hz * 0.5, hx * 0.3, hz * 0.3, 26, cx - hx * 0.7, cz) }
+		art_tube(c, {cx - hx * 0.7, 0, cz + hz * 0.5}, {cx - hx * 0.7, 30, cz + hz * 0.5}, 1.3, .Wood)
+		art_tube(c, {cx - hx * 0.4, 0, cz + hz * 0.5}, {cx - hx * 0.4, 30, cz + hz * 0.5}, 1.3, .Wood)
+		art_quad(c, {cx - hx * 0.7, 28, cz + hz * 0.5}, {hx * 0.3, 0, 0}, {0, -16, 0}, .Fur)
+	case 2:
+		art_maya_hut(c, cx - hx * 0.6, cz - hz * 0.6, cx + hx * 0.3, cz + hz * 0.2, 32, dx)
+		if role == .Big_Home { art_maya_hut(c, cx + hx * 0.35, cz - hz * 0.55, cx + hx * 0.85, cz - hz * 0.05, 26, cx + hx * 0.6) }
+		art_dome(c, cx + hx * 0.6, cz + hz * 0.55, 9, 9, 14, .Leaf, 0, -0.3)
+	case 4:
+		// A big lodge and a tipi beside it.
+		art_lodge(c, cx - hx * 0.25, cz - hz * 0.3, hx * 0.5, hz * 0.38, 40, dx)
+		art_tipi(c, cx + hx * 0.55, cz - hz * 0.2, hx * 0.3, 50, .Turquoise, cx + hx * 0.55, cz)
+		if role == .Big_Home { art_tipi(c, cx - hx * 0.7, cz + hz * 0.35, hx * 0.25, 44, .Red, cx - hx * 0.7, cz + hz * 0.6) }
+		art_disc(c, cx + hx * 0.2, cz + hz * 0.6, 7, 8, 0.5, .Stone)
+		art_dome(c, cx + hx * 0.2, cz + hz * 0.6, 4, 4, 5, .Fire, 0.5)
+	}
+}
+
+// ---------------------------------------------------------------- props
+
+art_planks :: proc(c: ^Art_Canvas, x, z: f32) {
+	for k in 0 ..< 4 {
+		y := f32(k) * 2.4
+		art_box(c, x - 14 + f32(k & 1), y, z - 5, x + 14 + f32(k & 1), y + 2, z + 5, .Wood_Light)
+	}
+}
+
+art_sawhorse :: proc(c: ^Art_Canvas, x, z: f32) {
+	for side in ([2]f32{-1, 1}) {
+		art_tube(c, {x + side * 10, 0, z - 4}, {x + side * 10, 12, z}, 1, .Wood)
+		art_tube(c, {x + side * 10, 0, z + 4}, {x + side * 10, 12, z}, 1, .Wood)
+	}
+	art_tube(c, {x - 14, 12, z}, {x + 14, 12, z}, 2.5, .Bark, .Log_End)
+}
+
+art_table :: proc(c: ^Art_Canvas, x, z: f32, top: Art_Material = .Wood_Light) {
+	for leg in ([4][2]f32{{-9, -5}, {9, -5}, {-9, 5}, {9, 5}}) {
+		art_tube(c, {x + leg.x, 0, z + leg.y}, {x + leg.x, 9, z + leg.y}, 1, .Wood)
+	}
+	art_box(c, x - 11, 9, z - 7, x + 11, 11, z + 7, top)
+}
+
+art_chair :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_box(c, x - 4, 5, z - 4, x + 4, 6.5, z + 4, .Wood_Light)
+	for leg in ([4][2]f32{{-3.5, -3.5}, {3.5, -3.5}, {-3.5, 3.5}, {3.5, 3.5}}) {
+		art_tube(c, {x + leg.x, 0, z + leg.y}, {x + leg.x, 5, z + leg.y}, 0.7, .Wood)
+	}
+	art_box(c, x - 4, 6.5, z - 4.5, x + 4, 14, z - 3.5, .Wood_Light)
+}
+
+// art_rack: a frame of two posts and a bar, `w` wide and `h` high.
+art_rack :: proc(c: ^Art_Canvas, x, z, w, h: f32) {
+	art_tube(c, {x - w / 2, 0, z}, {x - w / 2, h, z}, 1.4, .Wood)
+	art_tube(c, {x + w / 2, 0, z}, {x + w / 2, h, z}, 1.4, .Wood)
+	art_tube(c, {x - w / 2 - 2, h, z}, {x + w / 2 + 2, h, z}, 1.2, .Wood_Light)
+}
+
+art_bows :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_rack(c, x, z, 30, 26)
+	for k in 0 ..< 3 {
+		bx := x - 9 + f32(k) * 9
+		art_tube(c, {bx, 25, z + 1}, {bx - 3, 14, z + 1}, 0.9, .Wood)
+		art_tube(c, {bx - 3, 14, z + 1}, {bx, 3, z + 1}, 0.9, .Wood)
+		art_tube(c, {bx, 25, z + 1.5}, {bx, 3, z + 1.5}, 0.3, .White)
+	}
+}
+
+art_target :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_tube(c, {x, 0, z}, {x, 10, z}, 1.2, .Wood)
+	rings := [3]Art_Material{.White, .Red, .Yellow}
+	for k in 0 ..< 3 {
+		r := f32(9 - k * 3)
+		art_dome(c, x, z + 0.5 + f32(k) * 0.5, r, 0.6, r, rings[k], 10, -math.PI / 2, math.PI / 2)
+	}
+}
+
+art_spears :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_rack(c, x, z, 26, 18)
+	for k in 0 ..< 5 {
+		sx := x - 10 + f32(k) * 5
+		art_tube(c, {sx, 0, z + 1}, {sx + 2, 34, z + 1}, 0.8, .Wood_Light)
+		art_cone(c, sx + 2, z + 1, 1.6, 1.6, 34, 6, .Metal)
+	}
+}
+
+art_swords :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_rack(c, x, z, 28, 20)
+	for k in 0 ..< 4 {
+		sx := x - 9 + f32(k) * 6
+		art_quad(c, {sx - 1, 2, z + 1}, {2, 0, 0}, {0, 22, 0}, .Metal)
+		art_box(c, sx - 3.5, 22, z, sx + 3.5, 23.5, z + 2, .Yellow)
+	}
+}
+
+art_shields :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_rack(c, x, z, 34, 22)
+	colours := [3]Art_Material{.Red, .Turquoise, .Yellow}
+	for k in 0 ..< 3 {
+		sx := x - 11 + f32(k) * 11
+		art_dome(c, sx, z + 1.5, 5.5, 1.5, 6.5, colours[k], 12, -math.PI / 2, math.PI / 2)
+		art_dome(c, sx, z + 2.5, 1.6, 1, 1.6, .Metal, 12, -math.PI / 2, math.PI / 2)
+	}
+}
+
+art_anvil :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_cylinder(c, x, z, 6, 7, 0, 8, .Bark, .Log_End)
+	art_box(c, x - 8, 8, z - 3.5, x + 8, 13, z + 3.5, .Metal)
+	art_cone(c, x + 9, z, 3, 3, 10.5, 0, .Metal)
+}
+
+art_forge :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_box(c, x - 12, 0, z - 9, x + 12, 12, z + 8, .Stone)
+	art_quad(c, {x - 7, 2, z + 8.5}, {14, 0, 0}, {0, 8, 0}, .Fire)
+	art_cylinder(c, x + 6, z - 5, 4, 4, 12, 16, .Stone)
+}
+
+art_furnace :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_cone(c, x, z, 12, 14, 0, 44, .Stone, 0, 0.62)
+	art_disc(c, x, z, 4.5, 5.3, 27.5, .Fire)
+	art_quad(c, {x - 4, 1, z + 13}, {8, 0, 0}, {0, 8, -2}, .Fire)
+}
+
+art_tool_rack :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_rack(c, x, z, 26, 24)
+	for k in 0 ..< 4 {
+		tx := x - 9 + f32(k) * 6
+		art_tube(c, {tx, 4, z + 1}, {tx, 22, z + 1}, 0.8, .Wood_Light)
+		if k & 1 == 0 {
+			art_box(c, tx - 3, 3, z + 0.5, tx + 3, 7, z + 2, .Metal)
+		} else {
+			art_tube(c, {tx - 4, 20, z + 1}, {tx + 4, 21, z + 1}, 1, .Metal)
+		}
+	}
+}
+
+art_hide_frame :: proc(c: ^Art_Canvas, x, z: f32, m: Art_Material = .Hide) {
+	art_rack(c, x, z, 24, 30)
+	art_tube(c, {x - 14, 6, z}, {x + 14, 6, z}, 1, .Wood_Light)
+	art_quad(c, {x - 10, 7, z + 0.6}, {20, 0, 0}, {0, 21, 0}, m)
+}
+
+art_boots :: proc(c: ^Art_Canvas, x, z: f32) {
+	for k in 0 ..< 3 {
+		bx := x + f32(k) * 7
+		art_box(c, bx - 2, 0, z - 2, bx + 2, 7, z + 2, .Hide)
+		art_box(c, bx - 2, 0, z + 2, bx + 2, 2.5, z + 6, .Hide)
+	}
+}
+
+art_sheaves :: proc(c: ^Art_Canvas, x, z: f32) {
+	for k in 0 ..< 3 {
+		sx := x + f32(k - 1) * 9
+		art_cone(c, sx, z + f32(k & 1) * 4, 4, 4, 0, 16, .Grain)
+		art_cylinder(c, sx, z + f32(k & 1) * 4, 2.4, 2.4, 6, 1.5, .Rope)
+	}
+}
+
+art_furrows :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_disc(c, x, z, 20, 26, 0.3, .Clay)
+	for k in 0 ..< 5 {
+		art_tube(c, {x - 16, 0.6, z - 18 + f32(k) * 9}, {x + 16, 0.6, z - 18 + f32(k) * 9}, 1.2, .Leaf)
+	}
+}
+
+art_pen :: proc(c: ^Art_Canvas, x, z: f32) {
+	corners := [4][2]f32{{-18, -16}, {18, -16}, {18, 16}, {-18, 16}}
+	for k in 0 ..< 4 {
+		a, b := corners[k], corners[(k + 1) % 4]
+		art_tube(c, {x + a.x, 0, z + a.y}, {x + a.x, 10, z + a.y}, 1.2, .Wood)
+		art_tube(c, {x + a.x, 8, z + a.y}, {x + b.x, 8, z + b.y}, 0.8, .Wood_Light)
+		art_tube(c, {x + a.x, 4, z + a.y}, {x + b.x, 4, z + b.y}, 0.8, .Wood_Light)
+	}
+	for s in ([2][2]f32{{-6, -2}, {7, 5}}) {
+		art_dome(c, x + s.x, z + s.y, 6, 5, 6, .Fur, 3, -0.6, math.PI / 2)
+		art_dome(c, x + s.x + 6, z + s.y + 1, 2, 2, 2.4, .Black, 6, -math.PI / 2, math.PI / 2)
+	}
+}
+
+art_baskets :: proc(c: ^Art_Canvas, x, z: f32, fill: Art_Material) {
+	for k in 0 ..< 3 {
+		bx := x + f32(k - 1) * 10
+		art_cylinder(c, bx, z + f32(k & 1) * 3, 5, 5, 0, 7, .Thatch)
+		art_dome(c, bx, z + f32(k & 1) * 3, 4.5, 4.5, 2.5, fill, 7)
+	}
+}
+
+art_bush :: proc(c: ^Art_Canvas, x, z: f32, berries: bool) {
+	art_dome(c, x, z, 9, 9, 12, .Leaf, 0, -0.3)
+	if !berries { return }
+	for k in 0 ..< 6 {
+		theta := f32(k) * 1.05
+		art_dome(c, x + math.cos(theta) * 6, z + math.sin(theta) * 6 + 2, 1.4, 1.4, 1.4, .Red, 7 + f32(k & 1) * 3, -math.PI / 2, math.PI / 2)
+	}
+}
+
+art_herbs :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_rack(c, x, z, 28, 26)
+	for k in 0 ..< 5 {
+		art_cone(c, x - 11 + f32(k) * 5.5, z + 0.5, 2.5, 2.5, 26, -12, .Leaf)
+	}
+}
+
+art_millstone :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_cylinder(c, x, z, 12, 13, 0, 5, .Stone, .Stone)
+	art_cylinder(c, x, z, 10, 11, 5, 4, .Stone, .Stone)
+	art_tube(c, {x, 9, z}, {x + 18, 10, z}, 1.2, .Wood)
+}
+
+art_sacks :: proc(c: ^Art_Canvas, x, z: f32) {
+	for k in 0 ..< 3 {
+		art_dome(c, x + f32(k - 1) * 8, z + f32(k & 1) * 4, 4.5, 4.5, 9, .Hide_Light, 0, -0.5)
+	}
+}
+
+art_mine_mouth :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_dome(c, x, z, 20, 18, 22, .Stone, 0, -0.2)
+	art_door(c, x, z + 15, 12, 13)
+	art_tube(c, {x - 7, 0, z + 16}, {x - 7, 13, z + 16}, 1.4, .Wood)
+	art_tube(c, {x + 7, 0, z + 16}, {x + 7, 13, z + 16}, 1.4, .Wood)
+	art_tube(c, {x - 9, 13, z + 16}, {x + 9, 13, z + 16}, 1.4, .Wood)
+}
+
+art_cart :: proc(c: ^Art_Canvas, x, z: f32, load: Art_Material) {
+	art_box(c, x - 9, 4, z - 5, x + 9, 11, z + 5, .Wood)
+	art_dome(c, x, z, 7, 4, 4, load, 11)
+	for side in ([2]f32{-1, 1}) {
+		art_tube(c, {x + side * 6, 3.5, z + 5.5}, {x + side * 6, 3.5, z + 6.5}, 3.5, .Wood_Light, .Wood)
+	}
+}
+
+art_nuggets :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_rocks(c, x, z, 10)
+	for k in 0 ..< 5 {
+		art_dome(c, x - 6 + f32(k) * 3, z + 6 - f32(k & 1) * 4, 1.8, 1.8, 1.8, .Yellow, 8 + f32(k & 1) * 4, -math.PI / 2, math.PI / 2)
+	}
+}
+
+art_clay_pit :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_disc(c, x, z, 14, 16, 0.4, .Clay)
+	art_disc(c, x, z, 9, 11, 0.6, .Water)
+	for k in 0 ..< 3 {
+		for j in 0 ..< 3 - k {
+			bx := x + 22 + f32(j) * 6 + f32(k) * 3
+			art_box(c, bx - 2.5, f32(k) * 3, z - 3, bx + 2.5, f32(k) * 3 + 3, z + 3, .Clay)
+		}
+	}
+}
+
+art_kiln :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_dome(c, x, z, 12, 13, 20, .Clay)
+	art_door(c, x, z + 12, 7, 8)
+	art_quad(c, {x - 3, 0.5, z + 12.6}, {6, 0, 0}, {0, 5, 0}, .Fire)
+}
+
+art_shelf_pots :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_box(c, x - 14, 0, z - 4, x + 14, 2, z + 4, .Wood)
+	art_box(c, x - 14, 10, z - 4, x + 14, 12, z + 4, .Wood)
+	art_tube(c, {x - 13, 0, z}, {x - 13, 12, z}, 1, .Wood)
+	art_tube(c, {x + 13, 0, z}, {x + 13, 12, z}, 1, .Wood)
+	art_pot(c, x - 7, z, 3.5)
+	art_pot(c, x + 2, z, 3.5, .Red)
+	art_pot(c, x - 2, z, 3, .Turquoise)
+	art_pot(c, x + 8, z - 0.5, 3)
+}
+
+art_oven :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_dome(c, x, z, 14, 15, 18, .Stone)
+	art_door(c, x, z + 14, 8, 8)
+	art_quad(c, {x - 3.5, 0.5, z + 14.6}, {7, 0, 0}, {0, 5, 0}, .Fire)
+	art_cylinder(c, x + 6, z - 6, 2.5, 2.5, 14, 10, .Stone)
+}
+
+art_loaves :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_table(c, x, z)
+	for k in 0 ..< 3 {
+		art_dome(c, x - 6 + f32(k) * 6, z, 2.6, 2, 2.4, .Clay, 11)
+	}
+}
+
+art_barrels :: proc(c: ^Art_Canvas, x, z: f32) {
+	for k in 0 ..< 3 {
+		bx := x + f32(k - 1) * 10
+		art_cylinder(c, bx, z + f32(k & 1) * 4, 5, 5, 0, 12, .Wood, .Wood_Light)
+		art_cylinder(c, bx, z + f32(k & 1) * 4, 5.3, 5.3, 2.5, 1, .Metal)
+		art_cylinder(c, bx, z + f32(k & 1) * 4, 5.3, 5.3, 8.5, 1, .Metal)
+	}
+}
+
+art_vat :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_cylinder(c, x, z, 11, 12, 0, 13, .Wood)
+	art_disc(c, x, z, 11, 12, 13, .Wood, 0.85)
+	art_disc(c, x, z, 9.5, 10.5, 11, .Grain)
+}
+
+art_cloth :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_table(c, x, z)
+	colours := [3]Art_Material{.Red, .Turquoise, .Yellow}
+	for k in 0 ..< 3 {
+		art_tube(c, {x - 9, 13 + f32(k) * 0.5, z - 4 + f32(k) * 4}, {x + 9, 13 + f32(k) * 0.5, z - 4 + f32(k) * 4}, 1.8, colours[k], colours[k])
+	}
+}
+
+art_loom :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_rack(c, x, z, 22, 32)
+	art_tube(c, {x - 12, 6, z}, {x + 12, 6, z}, 1.2, .Wood)
+	art_quad(c, {x - 9, 8, z + 0.5}, {18, 0, 0}, {0, 8, 0}, .Red)
+	art_quad(c, {x - 9, 16, z + 0.5}, {18, 0, 0}, {0, 7, 0}, .White)
+	art_quad(c, {x - 9, 23, z + 0.5}, {18, 0, 0}, {0, 7, 0}, .Turquoise)
+}
+
+art_crates :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_box(c, x - 12, 0, z - 6, x, 11, z + 5, .Wood_Light)
+	art_box(c, x + 1, 0, z - 4, x + 12, 9, z + 6, .Wood)
+	art_box(c, x - 7, 11, z - 4, x + 3, 19, z + 4, .Wood_Light)
+}
+
+art_stall :: proc(c: ^Art_Canvas, x, z: f32) {
+	art_table(c, x, z, .Wood)
+	art_rack(c, x, z - 7, 26, 24)
+	art_quad(c, {x - 15, 24, z - 7}, {30, 0, 0}, {0, -5, 14}, .Red)
+	art_quad(c, {x - 15, 24.2, z - 6.5}, {30, 0, 0}, {0, -5, 14}, .Yellow, true)
+	art_pot(c, x - 5, z, 2.5, .Yellow)
+	art_dome(c, x + 4, z, 3, 3, 3, .Leaf, 11)
+}
+
+// art_props: what stands in a workplace's yard, by its trade.
+art_props :: proc(c: ^Art_Canvas, viking: string, lot: Art_Lot) {
+	y := art_yard(lot)
+	a, b, k := y.a, y.b, y.c
+	defer c.scale = 0
+	A :: proc(c: ^Art_Canvas, p: [2]f32) -> [2]f32 { art_prop_at(c, p.x, p.y); return p }
+	switch viking {
+	case "woodworker_tent":
+		p := A(c, a); art_log_pile(c, p.x, p.y, 4, 3)
+		q := A(c, b); art_stump_axe(c, q.x, q.y)
+	case "joiner_tent":
+		p := A(c, a); art_planks(c, p.x, p.y)
+		q := A(c, b); art_sawhorse(c, q.x, q.y)
+	case "cabinetmaker_house":
+		p := A(c, a); art_table(c, p.x, p.y); art_chair(c, p.x + 16, p.y + 4)
+		q := A(c, b); art_planks(c, q.x, q.y)
+	case "weaponsmithery_bows_house":
+		p := A(c, a); art_bows(c, p.x, p.y)
+		q := A(c, b); art_target(c, q.x, q.y)
+	case "weaponsmithery_spears_house":
+		p := A(c, a); art_spears(c, p.x, p.y)
+		q := A(c, b); art_log_pile(c, q.x, q.y, 3, 2, 26, 2.5)
+	case "hunter_tent":
+		p := A(c, a); art_hide_frame(c, p.x, p.y)
+		q := A(c, b); art_spears(c, q.x, q.y)
+	case "shoemaker_house":
+		p := A(c, a); art_hide_frame(c, p.x, p.y)
+		q := A(c, b); art_boots(c, q.x - 7, q.y)
+	case "coatcutter_house":
+		p := A(c, a); art_hide_frame(c, p.x, p.y, .Fur)
+		q := A(c, b); art_table(c, q.x, q.y, .Fur)
+	case "fisher_tent":
+		p := A(c, a); art_rack(c, p.x, p.y, 30, 24)
+		q := A(c, b); art_baskets(c, q.x, q.y, .Water)
+	case "farmer_tent":
+		p := A(c, a); art_furrows(c, p.x, p.y)
+		q := A(c, b); art_sheaves(c, q.x, q.y)
+	case "shepherd_house":
+		p := A(c, a); art_pen(c, p.x, p.y)
+	case "berrycollector_house":
+		p := A(c, a); art_bush(c, p.x, p.y, true)
+		q := A(c, b); art_baskets(c, q.x, q.y, .Red)
+	case "herb_house":
+		p := A(c, a); art_herbs(c, p.x, p.y)
+		q := A(c, b); art_bush(c, q.x, q.y, false)
+	case "miller_house":
+		p := A(c, a); art_millstone(c, p.x, p.y)
+		q := A(c, b); art_sacks(c, q.x, q.y)
+	case "stonecollector_tent":
+		p := A(c, a); art_rocks(c, p.x, p.y, 14)
+		q := A(c, b); art_pick(c, q.x, q.y)
+	case "miner_house":
+		r := A(c, k); art_mine_mouth(c, r.x, r.y)
+		p := A(c, a); art_cart(c, p.x, p.y + 6, .Stone)
+		q := A(c, b); art_pick(c, q.x, q.y)
+	case "gold_miner_house":
+		p := A(c, a); art_nuggets(c, p.x, p.y)
+		q := A(c, b); art_cart(c, q.x, q.y, .Yellow)
+	case "clayworker_tent":
+		p := A(c, a); art_clay_pit(c, p.x - 10, p.y)
+		q := A(c, b); art_pot(c, q.x, q.y, 6)
+	case "potter_house":
+		r := A(c, k); art_kiln(c, r.x, r.y)
+		p := A(c, a); art_shelf_pots(c, p.x, p.y + 4)
+	case "baker_house":
+		r := A(c, k); art_oven(c, r.x, r.y)
+		p := A(c, a); art_loaves(c, p.x, p.y + 4)
+		q := A(c, b); art_sacks(c, q.x, q.y)
+	case "brewery_house":
+		p := A(c, a); art_vat(c, p.x, p.y)
+		q := A(c, b); art_barrels(c, q.x + 6, q.y)
+	case "tailor_house":
+		p := A(c, a); art_cloth(c, p.x, p.y)
+		q := A(c, b); art_rack(c, q.x, q.y, 22, 26)
+		art_quad(c, {q.x - 8, 6, q.y + 0.5}, {16, 0, 0}, {0, 19, 0}, .Turquoise)
+	case "webmill_house":
+		p := A(c, a); art_loom(c, p.x, p.y)
+		q := A(c, b); art_sacks(c, q.x, q.y)
+	case "toolsmith_house":
+		p := A(c, a); art_anvil(c, p.x, p.y)
+		q := A(c, b); art_tool_rack(c, q.x, q.y)
+	case "iron_smelter_house":
+		p := A(c, a); art_furnace(c, p.x, p.y - 4)
+		q := A(c, b); art_rocks(c, q.x, q.y, 10, .Black)
+	case "goldsmithery_house":
+		p := A(c, a); art_forge(c, p.x, p.y)
+		q := A(c, b); art_nuggets(c, q.x, q.y)
+	case "weaponsmithery_swords_house":
+		p := A(c, a); art_swords(c, p.x, p.y)
+		q := A(c, b); art_anvil(c, q.x, q.y)
+	case "weapon_smithery_armory":
+		p := A(c, a); art_shields(c, p.x, p.y)
+		q := A(c, b); art_anvil(c, q.x, q.y)
+	case "stock_tent", "stock_house":
+		p := A(c, a); art_crates(c, p.x, p.y)
+		q := A(c, b); art_barrels(c, q.x + 6, q.y)
+		if viking == "stock_house" { r := A(c, k); art_sacks(c, r.x, r.y + 10) }
+	case "merchant_house":
+		p := A(c, a); art_stall(c, p.x, p.y)
+		q := A(c, b); art_crates(c, q.x + 4, q.y)
+	case "barracks_house":
+		p := A(c, a); art_spears(c, p.x, p.y)
+		q := A(c, b); art_shields(c, q.x + 4, q.y)
+	case "tower_house":
+		p := A(c, a); art_spears(c, p.x, p.y)
+	}
 }
 
 // ---------------------------------------------------------------- buildings
@@ -692,55 +1259,6 @@ art_inuit :: proc(c: ^Art_Canvas, role: Tribe_House_Role, lot: Art_Lot) {
 	cx, cz, hx, hz := art_lot_frame(lot)
 	dx, dz := lot.door_x, lot.door_z
 	#partial switch role {
-	case .Wood:
-		// An igloo with a pile of logs and a chopping block before it.
-		art_igloo(c, cx - hx * 0.2, cz - hz * 0.25, hx * 0.55, hz * 0.55, 40, dx, dz)
-		art_log_pile(c, cx + hx * 0.55, cz + hz * 0.25, 4, 3)
-		art_stump_axe(c, cx - hx * 0.7, cz + hz * 0.55)
-	case .Field:
-		// An igloo with a drying rack of bundles and sacks.
-		art_igloo(c, cx - hx * 0.15, cz - hz * 0.3, hx * 0.55, hz * 0.5, 38, dx, dz)
-		rx, rz := cx + hx * 0.55, cz + hz * 0.2
-		art_tube(c, {rx - 16, 0, rz}, {rx - 16, 30, rz}, 1.6, .Wood)
-		art_tube(c, {rx + 16, 0, rz}, {rx + 16, 30, rz}, 1.6, .Wood)
-		art_tube(c, {rx - 19, 30, rz}, {rx + 19, 30, rz}, 1.4, .Wood_Light)
-		for k in 0 ..< 5 {
-			bx := rx - 12 + f32(k) * 6
-			art_cone(c, bx, rz, 3, 3, 30, -14, .Grain)
-		}
-		art_dome(c, cx - hx * 0.7, cz + hz * 0.6, 7, 8, 12, .Hide_Light, 0, -0.4)
-		art_dome(c, cx - hx * 0.45, cz + hz * 0.7, 6, 7, 10, .Hide_Light, 0, -0.4)
-	case .Mine:
-		// An igloo, a heap of stone and a sledge with a pick.
-		art_igloo(c, cx - hx * 0.25, cz - hz * 0.3, hx * 0.5, hz * 0.5, 36, dx, dz)
-		art_rocks(c, cx + hx * 0.55, cz - hz * 0.05, 14)
-		sx, sz := cx + hx * 0.35, cz + hz * 0.6
-		art_tube(c, {sx - 18, 2, sz - 5}, {sx + 14, 2, sz - 5}, 1.5, .Bone)
-		art_tube(c, {sx - 18, 2, sz + 5}, {sx + 14, 2, sz + 5}, 1.5, .Bone)
-		art_box(c, sx - 14, 3, sz - 6, sx + 10, 7, sz + 6, .Wood_Light)
-		art_rocks(c, sx - 2, sz - 2, 6)
-		art_pick(c, cx - hx * 0.75, cz + hz * 0.45)
-	case .Craft:
-		// An igloo with a hide tent beside it, pots and a work bench.
-		art_igloo(c, cx - hx * 0.25, cz - hz * 0.3, hx * 0.5, hz * 0.5, 36, dx, dz)
-		art_cone(c, cx + hx * 0.5, cz - hz * 0.2, 20, 26, 0, 46, .Hide_Light)
-		art_cone(c, cx + hx * 0.5, cz - hz * 0.2, 20.6, 26.6, 0, 46, .Hide, 0.55, 0.62)
-		art_tube(c, {cx + hx * 0.5 - 3, 40, cz - hz * 0.2}, {cx + hx * 0.5 - 6, 54, cz - hz * 0.2}, 1, .Wood)
-		art_tube(c, {cx + hx * 0.5 + 3, 40, cz - hz * 0.2}, {cx + hx * 0.5 + 6, 54, cz - hz * 0.2}, 1, .Wood)
-		art_box(c, cx + hx * 0.1, 0, cz + hz * 0.45, cx + hx * 0.6, 9, cz + hz * 0.7, .Wood, .Wood_Light)
-		art_pot(c, cx + hx * 0.25, cz + hz * 0.57, 4, .Clay)
-		art_pot(c, cx - hx * 0.7, cz + hz * 0.55, 6, .Clay)
-		art_pot(c, cx - hx * 0.55, cz + hz * 0.75, 5, .Bone)
-	case .Metal:
-		// A stone igloo with a smoking forge chimney and an anvil.
-		art_igloo(c, cx - hx * 0.15, cz - hz * 0.3, hx * 0.55, hz * 0.52, 40, dx, dz, .Stone)
-		art_cylinder(c, cx + hx * 0.15, cz - hz * 0.55, 7, 8, 26, 26, .Stone)
-		art_disc(c, cx + hx * 0.15, cz - hz * 0.55, 5, 6, 52.5, .Fire)
-		fx, fz := cx + hx * 0.6, cz + hz * 0.3
-		art_box(c, fx - 12, 0, fz - 10, fx + 12, 12, fz + 8, .Stone)
-		art_quad(c, {fx - 7, 2, fz + 8.5}, {14, 0, 0}, {0, 8, 0}, .Fire)
-		art_cylinder(c, cx - hx * 0.65, cz + hz * 0.6, 6, 7, 0, 8, .Bark, .Log_End)
-		art_box(c, cx - hx * 0.65 - 8, 8, cz + hz * 0.6 - 4, cx - hx * 0.65 + 8, 14, cz + hz * 0.6 + 4, .Metal)
 	case .Well:
 		// A hole in the ice, rimmed with blocks, under a frame with a bucket.
 		wx, wz := cx, cz
@@ -792,21 +1310,6 @@ art_maya :: proc(c: ^Art_Canvas, role: Tribe_House_Role, lot: Art_Lot) {
 	cx, cz, hx, hz := art_lot_frame(lot)
 	dx, dz := lot.door_x, lot.door_z
 	#partial switch role {
-	case .Craft:
-		// A sandstone workshop with a hip roof of thatch, a kiln and pots.
-		bx0, bx1 := cx - hx * 0.75, cx + hx * 0.3
-		bz0, bz1 := cz - hz * 0.6, cz + hz * 0.25
-		art_frustum(c, bx0, bz0, bx1, bz1, 0, 34, 4, .Sandstone)
-		art_box(c, bx0 + 3, 26, bz1 - 3.5, bx1 - 3, 30, bz1 - 3, .Red)
-		art_hip_roof(c, bx0 - 6, bz0 - 6, bx1 + 6, bz1 + 6, 34, 32)
-		art_door(c, clamp(dx, bx0 + 12, bx1 - 12), bz1 - 4, 14, 22)
-		kx, kz := cx + hx * 0.6, cz - hz * 0.15
-		art_dome(c, kx, kz, 15, 17, 24, .Clay)
-		art_door(c, kx, kz + 16, 8, 9)
-		art_cylinder(c, kx + 3, kz - 6, 3, 3, 18, 12, .Clay)
-		art_pot(c, cx + hx * 0.45, cz + hz * 0.6, 6, .Clay)
-		art_pot(c, cx + hx * 0.7, cz + hz * 0.55, 5, .Turquoise)
-		art_pot(c, cx - hx * 0.55, cz + hz * 0.6, 5, .Red)
 	case .Well:
 		// A stone well on two steps, with a painted frame and a bucket.
 		art_frustum(c, cx - hx * 0.8, cz - hz * 0.7, cx + hx * 0.8, cz + hz * 0.7, 0, 5, 2, .Sandstone, .Sandstone)
@@ -845,53 +1348,8 @@ art_maya :: proc(c: ^Art_Canvas, role: Tribe_House_Role, lot: Art_Lot) {
 art_natives :: proc(c: ^Art_Canvas, role: Tribe_House_Role, lot: Art_Lot) {
 	cx, cz, hx, hz := art_lot_frame(lot)
 	dx, dz := lot.door_x, lot.door_z
-	tipi :: proc(c: ^Art_Canvas, x, z, r, h: f32, band: Art_Material, door_x, door_z: f32) {
-		art_cone(c, x, z, r, r * 1.2, 0, h, .Hide_Light)
-		art_cone(c, x, z, r + 0.6, r * 1.2 + 0.6, 0, h, band, 0.18, 0.26)
-		art_cone(c, x, z, r + 0.6, r * 1.2 + 0.6, 0, h, .Black, 0.55, 0.58)
-		for k in 0 ..< 5 {
-			theta := f32(k) * 1.26 + 0.4
-			art_tube(c, {x + math.cos(theta) * 2, h - 4, z + math.sin(theta) * 2}, {x + math.cos(theta) * 7, h + 12, z + math.sin(theta) * 7}, 1, .Wood)
-		}
-		// The door faces the entry.
-		fz := z + r * 1.2 * 0.92
-		fx := x + clamp(door_x - x, -r * 0.3, r * 0.3)
-		art_quad(c, {fx - 6, 0.5, fz + 1}, {12, 0, 0}, {6, h * 0.32, -r * 0.35}, .Hole, true)
-		_ = door_z
-	}
+	tipi :: art_tipi
 	#partial switch role {
-	case .Mine:
-		tipi(c, cx - hx * 0.25, cz - hz * 0.3, hx * 0.42, 62, .Red, dx, dz)
-		art_rocks(c, cx + hx * 0.55, cz - hz * 0.05, 14)
-		art_pick(c, cx + hx * 0.2, cz + hz * 0.55)
-		art_cylinder(c, cx - hx * 0.65, cz + hz * 0.55, 7, 8, 0, 10, .Thatch)
-		art_rocks(c, cx - hx * 0.65, cz + hz * 0.52, 4)
-	case .Craft:
-		// A long lodge of reed mats with a loom and pots.
-		lodge_x, lodge_z := cx - hx * 0.15, cz - hz * 0.25
-		art_dome(c, lodge_x, lodge_z, hx * 0.62, hz * 0.42, 44, .Reed)
-		art_dome(c, lodge_x, lodge_z, hx * 0.62 + 0.8, hz * 0.42 + 0.8, 44.8, .Bark, 0, 1.2)
-		art_tube(c, {lodge_x - 4, 42, lodge_z}, {lodge_x - 8, 56, lodge_z}, 1, .Wood)
-		art_tube(c, {lodge_x + 4, 42, lodge_z}, {lodge_x + 9, 55, lodge_z}, 1, .Wood)
-		art_door(c, clamp(dx, lodge_x - hx * 0.3, lodge_x + hx * 0.3), lodge_z + hz * 0.42, 14, 22)
-		lx, lz := cx + hx * 0.65, cz + hz * 0.2
-		art_tube(c, {lx - 10, 0, lz}, {lx - 10, 32, lz}, 1.4, .Wood)
-		art_tube(c, {lx + 10, 0, lz}, {lx + 10, 32, lz}, 1.4, .Wood)
-		art_tube(c, {lx - 12, 32, lz}, {lx + 12, 32, lz}, 1.2, .Wood)
-		art_quad(c, {lx - 9, 8, lz + 0.5}, {18, 0, 0}, {0, 8, 0}, .Red)
-		art_quad(c, {lx - 9, 16, lz + 0.5}, {18, 0, 0}, {0, 7, 0}, .White)
-		art_quad(c, {lx - 9, 23, lz + 0.5}, {18, 0, 0}, {0, 7, 0}, .Turquoise)
-		art_pot(c, cx - hx * 0.6, cz + hz * 0.6, 6)
-		art_pot(c, cx - hx * 0.35, cz + hz * 0.68, 5)
-	case .Metal:
-		// A tipi with a stone forge, fire and an anvil stone.
-		tipi(c, cx - hx * 0.3, cz - hz * 0.35, hx * 0.38, 56, .Yellow, dx, dz)
-		fx, fz := cx + hx * 0.5, cz - hz * 0.05
-		art_box(c, fx - 13, 0, fz - 11, fx + 13, 14, fz + 9, .Stone)
-		art_cylinder(c, fx + 5, fz - 6, 5, 5, 14, 18, .Stone)
-		art_quad(c, {fx - 8, 2, fz + 9.5}, {14, 0, 0}, {0, 9, 0}, .Fire)
-		art_dome(c, cx - hx * 0.3, cz + hz * 0.6, 9, 10, 9, .Stone, 0, -0.3)
-		art_box(c, cx - hx * 0.3 - 7, 8, cz + hz * 0.6 - 3, cx - hx * 0.3 + 7, 12, cz + hz * 0.6 + 3, .Metal)
 	case .Well:
 		// A ring of logs round the water under a frame with a bucket.
 		art_cylinder(c, cx, cz, 20, 24, 0, 13, .Bark)
@@ -939,9 +1397,9 @@ house_art_entry :: proc(view: ^Map_View, house: int) -> (art: ^House_Art, ok: bo
 		return &view.house_art[cached], true
 	}
 	view.house_art_of[house] = -1
-	tribe, role, has_role := house_art_role(&view.house_set, house)
-	if !has_role || !house_art_painted(tribe, role) { return nil, false }
-	key := tribe * 64 + int(role)
+	tribe, role, viking, has_role := house_art_role(&view.house_set, house)
+	if !has_role || !house_art_painted(&view.house_set, house) { return nil, false }
+	key := house_art_key(tribe, viking)
 	for &a, i in view.house_art {
 		if a.key == key {
 			view.house_art_of[house] = i
@@ -953,7 +1411,7 @@ house_art_entry :: proc(view: ^Map_View, house: int) -> (art: ^House_Art, ok: bo
 	if !found || !definition.has_temp_landscape { return nil, false }
 	runs := landscape_area(&view.landscape, view.landscape.elements[element].base_area)
 	lot := house_art_lot(runs, definition.entry_x, definition.entry_y)
-	image, hotspot, painted := paint_house_art(tribe, role, lot)
+	image, hotspot, painted := paint_house_art(tribe, role, viking, lot)
 	if !painted { return nil, false }
 	texture := rl.LoadTextureFromImage(image)
 	append(&view.textures, Map_Texture{element = -1, frame = key, texture = texture, hotspot = hotspot, width = int(image.width), height = int(image.height)})

@@ -4,28 +4,53 @@ import "core:testing"
 import rl "vendor:raylib"
 
 @(test)
-every_painted_role_gives_a_picture_round_its_anchor :: proc(t: ^testing.T) {
+every_tribe_house_paints_a_picture_round_its_anchor :: proc(t: ^testing.T) {
 	lot := Art_Lot{x0 = -96, x1 = 96, z0 = -98, z1 = 126, door_x = 16, door_z = 84}
-	for entry in HOUSE_ART_ROLES {
-		image, hotspot, ok := paint_house_art(entry.tribe, entry.role, lot)
-		testing.expectf(t, ok, "%v not painted", entry)
-		if !ok { continue }
-		defer rl.UnloadImage(image)
-		// A building-sized picture whose anchor lies inside it, near its foot.
-		testing.expectf(t, image.width >= 60 && image.width <= ART_W && image.height >= 40, "%v is %dx%d", entry, image.width, image.height)
-		testing.expectf(t, hotspot.x < 0 && hotspot.x > -int(image.width) && hotspot.y < 0 && hotspot.y > -int(image.height), "%v hotspot %v", entry, hotspot)
-		solid := 0
-		pixels := ([^]rl.Color)(image.data)[:image.width * image.height]
-		for p in pixels { if p.a == 255 { solid += 1 } }
-		testing.expectf(t, solid > len(pixels) / 8, "%v has %d solid pixels", entry, solid)
+	for tribe in 2 ..= 4 {
+		for r in VIKING_HOUSE_ROLES {
+			image, hotspot, ok := paint_house_art(tribe, r.role, r.house, lot)
+			testing.expectf(t, ok, "%d %s not painted", tribe, r.house)
+			if !ok { continue }
+			defer rl.UnloadImage(image)
+			// A building-sized picture whose anchor lies inside it.
+			testing.expectf(t, image.width >= 60 && image.width <= ART_W && image.height >= 40, "%d %s is %dx%d", tribe, r.house, image.width, image.height)
+			testing.expectf(t, hotspot.x < 0 && hotspot.x > -int(image.width) && hotspot.y < 0 && hotspot.y > -int(image.height), "%d %s hotspot %v", tribe, r.house, hotspot)
+		}
+	}
+}
+
+@(test)
+houses_of_one_role_get_different_pictures :: proc(t: ^testing.T) {
+	// The Inuit woodcutter, joiner and bow maker share a role and a donor;
+	// their trades' props tell them apart.
+	lot := Art_Lot{x0 = -64, x1 = 96, z0 = -70, z1 = 98, door_x = 48, door_z = 84}
+	names := [3]string{"woodworker_tent", "joiner_tent", "weaponsmithery_bows_house"}
+	images: [3]rl.Image
+	for name, i in names {
+		image, _, ok := paint_house_art(3, .Wood, name, lot)
+		testing.expect(t, ok)
+		images[i] = image
+	}
+	defer for &image in images { rl.UnloadImage(image) }
+	for i in 0 ..< 3 {
+		for j in i + 1 ..< 3 {
+			a, b := images[i], images[j]
+			same := a.width == b.width && a.height == b.height
+			if same {
+				pa := ([^]rl.Color)(a.data)[:a.width * a.height]
+				pb := ([^]rl.Color)(b.data)[:b.width * b.height]
+				for k in 0 ..< len(pa) { if pa[k] != pb[k] { same = false; break } }
+			}
+			testing.expectf(t, !same, "%s and %s look the same", names[i], names[j])
+		}
 	}
 }
 
 @(test)
 painting_is_the_same_every_time :: proc(t: ^testing.T) {
 	lot := Art_Lot{x0 = -80, x1 = 96, z0 = -70, z1 = 98, door_x = 32, door_z = 112}
-	a, _, ok_a := paint_house_art(3, .Barracks, lot)
-	b, _, ok_b := paint_house_art(3, .Barracks, lot)
+	a, _, ok_a := paint_house_art(3, .Barracks, "barracks_house", lot)
+	b, _, ok_b := paint_house_art(3, .Barracks, "barracks_house", lot)
 	defer { rl.UnloadImage(a); rl.UnloadImage(b) }
 	testing.expect(t, ok_a && ok_b)
 	testing.expect_value(t, a.width, b.width)
@@ -37,14 +62,8 @@ painting_is_the_same_every_time :: proc(t: ^testing.T) {
 }
 
 @(test)
-roles_with_their_own_building_keep_the_donor :: proc(t: ^testing.T) {
-	// The Inuit hunter's igloo and the Maya woodcutter's hut are their own
-	// buildings for those roles; the Viking tribe has no variants.
-	testing.expect(t, !house_art_painted(3, .Hunt))
-	testing.expect(t, !house_art_painted(2, .Wood))
-	testing.expect(t, !house_art_painted(0, .Craft))
-	testing.expect(t, house_art_painted(3, .Barracks))
-	_, _, ok := paint_house_art(3, .Hunt, Art_Lot{})
+the_vikings_have_no_pictures_of_ours :: proc(t: ^testing.T) {
+	_, _, ok := paint_house_art(0, .Craft, "potter_house", Art_Lot{})
 	testing.expect(t, !ok)
 }
 

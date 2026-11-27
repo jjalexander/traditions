@@ -152,12 +152,21 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
 - rules keyed on a house name (the school, the rabbit tent, the economy
   config's per-type store totals) compare a variant's Viking source
   (`house_logic_name`).
-- where the donor is the tribe's building for another role, the variant is drawn
-  with a picture of our own instead (`src/cultures/house_art.odin`, the user's
-  request; `HOUSE_ART_ROLES`): the Maya workshop, well and school; the Inuit
-  woodcutter, farm, mine, workshop, metal workshop, well, school and the Ice
-  barracks (three joined ice domes between two towers); the Native American mine,
-  workshop, metal workshop, well and school. No game art is used: each is a small
+- every variant whose donor is not the building it stands for is drawn with a
+  picture of our own (`src/cultures/house_art.odin`, the user's request:
+  `house_art_painted`). Only the variant a placed tribal building joins the tree
+  as (the Inuit hunter's igloo as their hunter's tent) and the temple keep the
+  donor's sprite, so no two buildings of a tribe look alike [O: the user saw
+  buildings sharing one]: 26 Maya, 33 Inuit and 30 Native American pictures. A
+  workplace is the tribe's building for its role (an igloo, a stone igloo with a
+  chimney for metal; a sandstone hut with a thatched roof; a tipi, or a reed
+  lodge for crafts, metal and stores) with the props of its own trade in the yard,
+  drawn 1.6 times life size to read at the game's scale (logs and a chopping
+  block, planks and a sawhorse, bows and a target, a sheep pen, a mine mouth and
+  cart, a kiln, an oven, barrels, a loom, an anvil, a furnace, a shield rack, a
+  market stall ...). Homes are the tribe's dwelling by size; the well, the school
+  and the Ice barracks (three joined ice domes between two towers) are whole
+  designs. No game art is used: each is a small
   scene of shapes (domes, cones, boxes, poles, panels) on the donor's base area,
   with the door at its entry, painted when the type is first drawn. The painter
   shades with one light from the left, casts the shadow to the right, outlines
