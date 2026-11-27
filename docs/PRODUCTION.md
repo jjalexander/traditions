@@ -313,7 +313,9 @@ Research: wells_growth_planting.md §3 and §7.
   >= 10 is a supply of Water to anyone. A bakery's or brewery's carrier walks
   there, works `wells.draw_seconds` (10 s [A]) at its door and carries one
   bucket away. One draws at a well at a time; anyone else waits at the door
-  for his turn. Research: [well_drawing.md](research/production/well_drawing.md).
+  for his turn. A draw brings up two buckets: one is carried away, the other
+  stays in the well (up to its 5) and the next who comes takes it without
+  drawing. Research: [well_drawing.md](research/production/well_drawing.md).
 
 ## Growth and spreading (resources.odin)
 

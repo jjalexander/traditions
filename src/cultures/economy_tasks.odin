@@ -732,22 +732,37 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			return
 		}
 		source := &economy.stocks[task.source]
-		// At a well he draws the bucket himself, which takes longer, and one
-		// at a time: while another draws he waits his turn at the door.
+		// At a well (the user's rule, economy_wells.odin): a bucket left there
+		// is taken like any good; otherwise he draws himself, which takes
+		// longer, one at a time (while another draws he waits his turn at the
+		// door), and brings up two: one he carries, one he leaves in the well.
 		if source.well {
-			if task.action != TASK_ACTION_DOOR && well_busy(economy, task.source, index) { return }
-			source.drawer = index + 1
-			if !task_at_door(task, seconds, economy.config.trades.well_draw_seconds) { return }
-			source.drawer = 0
-			source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
-			if !well_supplies(economy, session, task.source, task.good) {
-				economy.stocks[task.delivery].promised_in[task.good] = max(economy.stocks[task.delivery].promised_in[task.good] - 1, 0)
-				task.good = -1
-				task_send_home(economy, session, index)
-				return
+			if task.action != TASK_ACTION_DOOR && stock_units(source, task.good) == 0 {
+				if well_busy(economy, task.source, index) { return }
+				source.drawer = index + 1
 			}
-			economy.counts.well_water += 1
-			economy.counts.produced[task.good] += 10
+			drawing := source.drawer == index + 1
+			if !task_at_door(task, seconds, drawing ? economy.config.trades.well_draw_seconds : TASK_TAKE_OUT_SECONDS) { return }
+			if !drawing {
+				// Someone took the bucket first: he draws after all.
+				if stock_take(source, task.good, 1) != 1 { task.action, task.timer = 0, 0; return }
+			} else {
+				source.drawer = 0
+				if !well_supplies(economy, session, task.source, task.good) {
+					source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
+					economy.stocks[task.delivery].promised_in[task.good] = max(economy.stocks[task.delivery].promised_in[task.good] - 1, 0)
+					task.good = -1
+					task_send_home(economy, session, index)
+					return
+				}
+				economy.counts.well_water += 1
+				economy.counts.produced[task.good] += 10
+				// The second bucket stays, while the well has room for it.
+				if stock_units(source, task.good) < source.capacity[task.good] && stock_add(source, task.good, 1) == 1 {
+					economy.counts.produced[task.good] += 10
+				}
+			}
+			source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
 			task.carry = task.good
 			task.source = -1
 			task_send_to_house(economy, index, task.delivery, .To_Delivery)
@@ -980,7 +995,8 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		for &place, i in session.workplaces {
 			if place.player != player || i == workplace { continue }
 			other := &economy.stocks[i]
-			if other.storage || other.outgoing == {} { continue }
+			// A well's buckets stay at the well for whoever needs water.
+			if other.storage || other.well || other.outgoing == {} { continue }
 			other_door := economy.doors[i]
 			if cell_steps(door[0], door[1], other_door[0], other_door[1]) > timing.search_steps { continue }
 			distance := cell_distance(door[0], door[1], other_door[0], other_door[1])

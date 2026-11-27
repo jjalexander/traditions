@@ -597,6 +597,50 @@ a_well_serves_one_drawer_at_a_time :: proc(t: ^testing.T) {
 	testing.expect(t, !well_busy(economy, 0, 1))
 }
 
+// Drawing at a well brings up two buckets: the drawer carries one, the other
+// stays in the well, and the next who comes takes it without drawing (the
+// user's rule).
+@(test)
+a_draw_leaves_a_second_bucket_in_the_well :: proc(t: ^testing.T) {
+	// A farmer (a walker with a trade) fetches for his tent from a finished
+	// well beside it.
+	lines := trades_mission("farmer_tent", 58)
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	if !testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 40, water = 10, food = 4})) { return }
+	economy := &f.economy
+	if !testing.expect(t, len(economy.pool.walkers) >= 1) { return }
+	well_type, found := find_house(&f.jobs.houses, "fountain_tent")
+	if !testing.expect(t, found) { return }
+	well := economy_add_house(economy, &f.session, &f.jobs.houses, 0, well_type, 30, 28, false)
+	fetch :: proc(f: ^Trades_Fixture, well: int) -> f64 {
+		economy := &f.economy
+		walker := &economy.pool.walkers[0]
+		walker.motion, walker.arrived = .Standing, true
+		task := &walker.task
+		task.role, task.workplace = walker_role(economy, &f.session, &f.jobs.houses, walker.settler)
+		task.phase, task.source, task.delivery, task.good, task.carry, task.action, task.timer = .To_Source, well, 0, GOOD_WATER, -1, 0, 0
+		economy.stocks[well].promised_out[GOOD_WATER] += 1
+		for step in 0 ..< 60 * 30 {
+			update_walker_task(economy, &f.session, &f.jobs.houses, &f.landscape, 0, SIM_STEP)
+			if task.carry == GOOD_WATER { return f64(step + 1) * SIM_STEP }
+		}
+		return -1
+	}
+	draw := economy.config.trades.well_draw_seconds
+	took := fetch(&f, well)
+	testing.expectf(t, took >= draw - 0.1 && took < draw + 1, "drew in %.2f s", took)
+	testing.expect_value(t, economy.counts.well_water, 1)
+	testing.expect_value(t, stock_units(&economy.stocks[well], GOOD_WATER), 1)
+	testing.expect_value(t, economy.stocks[well].drawer, 0)
+	// The next takes the waiting bucket, quickly, and draws nothing.
+	took = fetch(&f, well)
+	testing.expectf(t, took > 0 && took < draw - 1, "took in %.2f s", took)
+	testing.expect_value(t, economy.counts.well_water, 1)
+	testing.expect_value(t, stock_units(&economy.stocks[well], GOOD_WATER), 0)
+	testing.expect_value(t, economy.stocks[well].promised_out[GOOD_WATER], 0)
+}
+
 // A well may stand on dry ground (the user's rule in place of the water
 // orders): its site takes one BuildRiver a water hole on top of its
 // BuildTime, and the holes are dug when it is finished. Snow (water 0) needs

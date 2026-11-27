@@ -16,7 +16,9 @@ package cultures
 // walks to a well whose ground is wet, works there `well_draw_seconds` and
 // leaves with one bucket (well_supplies; the To_Source phase in
 // economy_tasks.odin). One draws at a well at a time; another who comes
-// waits his turn at the door (well_busy).
+// waits his turn at the door (well_busy). A draw brings up two buckets: one
+// is carried away, the other stays in the well's Water row (up to its
+// capacity) for the next who comes, who takes it without drawing.
 // docs/research/production/well_drawing.md.
 //
 // The well's placement test (the same ring test, 0x436880) is part of
