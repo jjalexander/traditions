@@ -83,7 +83,7 @@ elif flags&8 and !(flags&0x30):                     // adult woman: 2 draws
     head = pick(1, rng()); cap = pick(6, rng())
 elif flags&16:                                      // child: 1 draw
     head = pick((flags&0x3c)==0x14 ? 2 : 3, rng()); cap = 0xff
-else: nothing                                       // baby: 0 draws, head stays 0xff
+else: nothing                                       // baby: 0 draws, head stays 0xff (the body art has the head drawn in: the user saw babies with heads in this engine, 2026-11-27 [I])
 pick(cat, r) (0x4081b1): if max[cat]==0xff -> 0xff else min[cat] + r % (max-min+1)
 ```
 
@@ -246,6 +246,15 @@ Both are options in civilian's `RemapRandom 4` and `RemapRandom 1` lines. The sc
 - Whether mission-placed masters and soldiers show their hat at start is unresolved (§1.5 caveat).
 - The exact RNG stream order versus the colour draws is not reproduced.
 - Heads 22–26, cap slots 10–15 and categories 4 and 12 are unused by any tribe range.
+- **Warriors of one tribe owned by a player of another have no head art (2026-11-27).** Head records exist only for the bodies of the head's own tribe [D, probe over every warrior animation's bobs with `bmd_bob`]:
+  - Viking soldier/spearman/archer bodies (`Base_Charakter_packed`, bobs 5390–6682): frames in heads 00 and 13, none in 09 or 11.
+  - `indian soldier/spearman/archer` (`Base_Charakter_2_packed`): frames in head 11 only (not 00, 09, 13).
+  - `escimo spearman`: head 09 only; `escimo archer`: 09 complete, 00/11/13 lack 6 of 23 animations.
+  - Since the range comes from the owner's tribe (0x412d14), a mismatch draws no head. The missions do this for enemies only (mission creature ids are MasterJob numbers): Indian players (tribe 4) own Viking `soldier_*`/`spearman_*`/`archer_*` in c1_04–c1_09, c1_12, f_002–f_005, m_001 and m_014; Eskimo players (tribe 3) own `spearman_a` in c1_01, `soldier_a`/`spearman_*` in c1_02, f_005 and m_013 [D]. Maya players (tribe 2) own Viking types too, but head 13 has their frames. No player 0 owns a foreign warrior.
+  - **Settled: the original never creates them.** Every creation goes through 0x41102b (callers 0x41555f, 0x418159, 0x42d15b, 0x435ba3), which for a player slot below 6 reads the tribe (word at 0x4bce17 + 0x33·player) and swaps the job before 0x4114fd builds the person [V, 0x411057–0x4110b7]: jobs 79–81 → Inuit 43 / Native Americans 40, 82–84 → 43 / 41, 85–87 → 43 / 42; other tribes and jobs unchanged. It is fixed code, not `AllowedJobs`, though it agrees with those lists (the Maya allow 79–87 and head 13 has the Viking frames).
+  - [O] original probe, campaign mission 2 (c1_02): the script's player 1 `soldier_a` ×2 at (71,143), (70,144) and `spearman_a` ×3 at (62,119), (72,146), (96,170), and player 2's `spearman_c` ×4 at (102,61), (103,62), (90,49), (123,19), are all `escimo spearman`, job 43, at exactly those cells.
+  - Engine: `mission_apply_tribe_jobs` (tribe_warriors.odin) swaps the scripted jobs at load, so these warriors get their tribe's body and their tribe's heads fit.
+  - Coverage checked [D]: heads 00–04, 09, 11–14 against every warrior type's walk, wait, work and attack bobs (Viking warriors: complete in 00–04, 13, 14; Indian warriors: 11, 12; `escimo spearman`: 09). Then every non-baby human placed by any installed mission, after the swap, against every head of his tribe's range for his age and sex, over his walk style's walk and wait animations: 419 of 420 (type, head) pairs complete. The one gap: `druid_master` of the Inuit (3 placed) with head 09 lacks frames in 8 animations; whether the original shows him headless there is [U].
 
 ### 4. Scratch files
 
