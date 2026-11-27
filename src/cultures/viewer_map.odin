@@ -16,17 +16,14 @@ MAP_LANDSCAPE_PATH :: "data_v/ve_graphics/landscape/landscapedefs.cif"
 MAP_HALF_WIDTH :: f32(TERRAIN_HALF_WIDTH)
 MAP_HALF_HEIGHT :: f32(TERRAIN_HALF_HEIGHT)
 
-// Texture cache key: one GPU texture per element/creature, frame, shadow variant and
-// person layer.
+// Texture cache key: one sprite per element, frame and shadow variant. Creature
+// frames take CREATURE_TEXTURE_BASE plus their library's index as the element:
+// every person and animal shares them, and the draw's colours come from its
+// palette (creature_sprites.odin).
 Map_Texture_Key :: struct {
 	element: int,
 	frame:   int,
 	shadow:  bool,
-	layer:   u8,
-	// A person's body frames are also keyed by animation: carry animations share
-	// bobs and differ only in the goods they paint into rows 14 and 15 (Walk_Stone
-	// and Walk_Clay both start at bob 344).
-	animation: int,
 }
 
 // A person's layers (person_overlays.odin): the body (and its shadow), the head
@@ -47,6 +44,12 @@ Map_Texture :: struct {
 	packed: bool,
 	page: int,
 	rect: rl.Rectangle,
+	// A creature frame in an index page (creature_sprites.odin): drawn through the
+	// world shader's palette lookup; `page` then indexes the creature pages.
+	// uses_palette: some texel takes the draw's palette, so the frame cannot be
+	// drawn for a draw whose palette did not resolve.
+	indexed:      bool,
+	uses_palette: bool,
 }
 
 // Sprite pages group many sprites into one texture so consecutive world draws keep the
@@ -54,10 +57,42 @@ Map_Texture :: struct {
 MAP_SPRITE_PAGE_SIZE :: 2048
 MAP_SPRITE_PAGE_PAD :: 1
 
-Map_Sprite_Page :: struct {
-	texture: rl.Texture,
+// Sprite_Shelf places sprites on a page in rows (shelves), left to right, with
+// a transparent pad around each.
+Sprite_Shelf :: struct {
 	width, height: int,
 	cursor_x, cursor_y, shelf_height: int,
+}
+
+sprite_shelf_new :: proc(width, height: int) -> Sprite_Shelf {
+	return Sprite_Shelf{width = width, height = height, cursor_x = MAP_SPRITE_PAGE_PAD, cursor_y = MAP_SPRITE_PAGE_PAD}
+}
+
+// sprite_shelf_page_size is the side of the page a sprite goes to: the common
+// size, or a page of its own for a sprite larger than that.
+sprite_shelf_page_size :: proc(width, height: int) -> int {
+	return max(max(width, height) + 2 * MAP_SPRITE_PAGE_PAD, MAP_SPRITE_PAGE_SIZE)
+}
+
+// sprite_shelf_place takes the next spot for a width x height sprite, opening a
+// new shelf when the current one is full; false when the page is full.
+sprite_shelf_place :: proc(shelf: ^Sprite_Shelf, width, height: int) -> (x, y: int, ok: bool) {
+	pad := MAP_SPRITE_PAGE_PAD
+	if shelf.cursor_x + width + pad > shelf.width {
+		shelf.cursor_x = pad
+		shelf.cursor_y += shelf.shelf_height + pad
+		shelf.shelf_height = 0
+	}
+	if shelf.cursor_y + height + pad > shelf.height { return 0, 0, false }
+	x, y = shelf.cursor_x, shelf.cursor_y
+	shelf.cursor_x += width + pad
+	shelf.shelf_height = max(shelf.shelf_height, height)
+	return x, y, true
+}
+
+Map_Sprite_Page :: struct {
+	texture: rl.Texture,
+	using shelf: Sprite_Shelf,
 	pixels: []rl.Color,
 	dirty: bool,
 	// Sealed pages have their CPU copy freed after upload: the load pass fills them, and
@@ -67,67 +102,38 @@ Map_Sprite_Page :: struct {
 
 map_sprite_page_new :: proc(view: ^Map_View, width, height: int) -> int {
 	pixels := make([]rl.Color, width * height)
-	page := Map_Sprite_Page{
-		width = width,
-		height = height,
-		cursor_x = MAP_SPRITE_PAGE_PAD,
-		cursor_y = MAP_SPRITE_PAGE_PAD,
-		pixels = pixels,
-	}
+	page := Map_Sprite_Page{shelf = sprite_shelf_new(width, height), pixels = pixels}
 	page.texture = upload_rgba(width, height, pixels)
 	rl.SetTextureFilter(page.texture, .POINT)
-	// A page opened after the load pass lives on the GPU only, like the sealed ones.
-	if view.sprite_pages_sealed {
-		delete(page.pixels)
-		page.pixels = nil
-		page.sealed = true
-	}
 	append(&view.sprite_pages, page)
 	return len(view.sprite_pages) - 1
 }
 
 // map_sprite_pack copies one decoded sprite into a page and returns its rect. Sprites
-// larger than a page get pages of their own instead of being rejected. While the load
-// pass fills the pages the sprite goes into their CPU copy, uploaded once at the seal;
-// after it, into the page texture's rect alone (a few hundred bytes, not the page), so
-// sprites first drawn in play share the pages too instead of a texture each.
+// larger than a page get pages of their own instead of being rejected.
 map_sprite_pack :: proc(view: ^Map_View, width, height: int, pixels: []rl.Color) -> (page: int, rect: rl.Rectangle, ok: bool) {
 	if width <= 0 || height <= 0 || len(pixels) != width * height { return 0, {}, false }
-	pad := MAP_SPRITE_PAGE_PAD
-	needed := max(max(width, height) + 2 * pad, MAP_SPRITE_PAGE_SIZE)
+	needed := sprite_shelf_page_size(width, height)
 	page = -1
+	x, y: int
 	for &candidate, index in view.sprite_pages {
-		if candidate.width != needed { continue }
-		if candidate.cursor_x + width + pad > candidate.width {
-			candidate.cursor_x = pad
-			candidate.cursor_y += candidate.shelf_height + pad
-			candidate.shelf_height = 0
-		}
-		if candidate.cursor_y + height + pad > candidate.height { continue }
-		page = index
-		break
+		if candidate.sealed || candidate.width != needed { continue }
+		placed: bool
+		x, y, placed = sprite_shelf_place(&candidate.shelf, width, height)
+		if placed { page = index; break }
 	}
-	if page < 0 { page = map_sprite_page_new(view, needed, needed) }
+	if page < 0 {
+		page = map_sprite_page_new(view, needed, needed)
+		x, y, _ = sprite_shelf_place(&view.sprite_pages[page].shelf, width, height)
+	}
 	target := &view.sprite_pages[page]
-	x, y := target.cursor_x, target.cursor_y
-	rect = rl.Rectangle{f32(x), f32(y), f32(width), f32(height)}
-	target.cursor_x += width + pad
-	target.shelf_height = max(target.shelf_height, height)
-	if target.pixels == nil {
-		if target.texture.id == 0 { return page, rect, false }
-		// Draws already queued must use the page as it was: flush them first, as
-		// upload_rgba does.
-		rlgl.DrawRenderBatchActive()
-		rl.UpdateTextureRec(target.texture, rect, raw_data(pixels))
-		return page, rect, true
-	}
 	for row in 0 ..< height {
 		source := pixels[row * width:(row + 1) * width]
 		destination := (y + row) * target.width + x
 		copy(target.pixels[destination:destination + width], source)
 	}
 	target.dirty = true
-	return page, rect, true
+	return page, rl.Rectangle{f32(x), f32(y), f32(width), f32(height)}, true
 }
 
 map_sprite_pages_flush :: proc(view: ^Map_View) {
@@ -198,6 +204,8 @@ Map_View :: struct {
 	textures: [dynamic]Map_Texture,
 	sprite_pages: [dynamic]Map_Sprite_Page,
 	sprite_pages_sealed: bool,
+	// People's and animals' frames as palette indices, and their palettes.
+	creature_sprites: Creature_Sprites,
 	batch_vertices: int,
 	// Sprite draws and the texture switches among them: a switch is what makes raylib
 	// flush its batch, so this is the honest draw-call count for the world pass.
@@ -602,6 +610,7 @@ destroy_map_view :: proc(view: ^Map_View) {
 	}
 	delete(view.textures)
 	map_sprite_pages_destroy(view)
+	destroy_creature_sprites(&view.creature_sprites)
 	delete(view.texture_index)
 	for &atlas in view.atlases {
 		unload_texture(&atlas.texture)
@@ -675,8 +684,17 @@ Mission_Creature_Draw :: struct {
 	interpolate:    bool,
 }
 
-// Mission_Move is one creature's straight-line walk order (Viewer.moves). It keeps the
-// stand animation so the creature returns to it on arrival.
+// Move_Waypoint is one corner of a routed walk order: a cell and its world point.
+Move_Waypoint :: struct {
+	x, y:           f32,
+	cell_x, cell_y: int,
+}
+
+// Mission_Move is one creature's walk order (Viewer.moves). A settler's order follows a
+// path over the economy's walk grid (waypoints: his start, then every cell of the path),
+// so he walks round houses, water and landscape objects; a creature with no walk grid
+// (an animal, a map without an economy) walks a straight line from its start to the
+// target. It keeps the stand animation so the creature returns to it on arrival.
 Mission_Move :: struct {
 	active:          bool,
 	draw_index:      int,
@@ -704,12 +722,65 @@ Mission_Move :: struct {
 	// (Mission_Creature_Draw.prev_x/interpolate, set by viewer_sim_step); clear
 	// after a new order or a load, so a jump is not drawn as a walk.
 	interpolate:      bool,
+	// The routed walk (empty for a straight one): owned by the move, freed by
+	// mission_move_destroy. to_x/to_y and to_cell are its last waypoint.
+	waypoints:        [dynamic]Move_Waypoint,
+	// The waypoint he walks from now, for the walk direction and the re-route.
+	segment:          int,
+	// The walk grid the route was found on (the economy's), borrowed; nil for a
+	// straight walk. Moves are cleared with the economy on a map change.
+	grid:             ^Walk_Grid,
+	// The cell the order named; a blocked one is reached beside it (to_cell).
+	target_cell_x:    int,
+	target_cell_y:    int,
+}
+
+// mission_move_destroy frees a move's route.
+mission_move_destroy :: proc(move: ^Mission_Move) {
+	delete(move.waypoints)
+	move.waypoints = nil
+}
+
+// mission_move_segment is the waypoint he walks from and how far along the segment
+// to the next one he is (0..1); for a straight walk, segment 0 and the whole fraction.
+mission_move_segment :: proc(move: ^Mission_Move) -> (segment: int, along: f32) {
+	fraction: f32 = 1
+	if move.duration > 0 { fraction = clamp(move.elapsed / move.duration, 0, 1) }
+	if len(move.waypoints) < 2 { return 0, fraction }
+	distance := fraction * move.duration * move.speed
+	last := len(move.waypoints) - 2
+	for i in 0 ..= last {
+		a, b := move.waypoints[i], move.waypoints[i + 1]
+		length := math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y))
+		if distance <= length || i == last {
+			if length <= 0 { return i, 1 }
+			return i, clamp(distance / length, 0, 1)
+		}
+		distance -= length
+	}
+	return last, 1
+}
+
+// mission_move_route_length is the routed walk's length in world pixels.
+mission_move_route_length :: proc(waypoints: []Move_Waypoint) -> f32 {
+	total: f32 = 0
+	for i in 1 ..< len(waypoints) {
+		a, b := waypoints[i - 1], waypoints[i]
+		total += math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y))
+	}
+	return total
 }
 
 // mission_move_cell is the cell nearest the walker's progress, interpolated in cell space
 // (row, and column in half-cell steps, which runs straight across the odd-row shift), so
 // it starts on the from cell and ends on the target without reading terrain height.
 mission_move_cell :: proc(move: ^Mission_Move) -> (x, y: int) {
+	if len(move.waypoints) >= 2 {
+		// A routed walk: the nearer end of the segment he is on.
+		segment, along := mission_move_segment(move)
+		point := move.waypoints[along >= 0.5 ? segment + 1 : segment]
+		return point.cell_x, point.cell_y
+	}
 	fraction: f32 = 1
 	if move.duration > 0 { fraction = clamp(move.elapsed / move.duration, 0, 1) }
 	from_u := f32(map_cell_half_steps(move.from_cell_x, move.from_cell_y))
@@ -743,6 +814,11 @@ creature_draw_position :: proc(view: ^Map_View, index: int) -> (x, y: f32) {
 // mission_move_position is the straight-line position at the move's current progress.
 mission_move_position :: proc(move: ^Mission_Move) -> (x, y: f32) {
 	if move.duration <= 0 { return move.to_x, move.to_y }
+	if len(move.waypoints) >= 2 {
+		segment, along := mission_move_segment(move)
+		a, b := move.waypoints[segment], move.waypoints[segment + 1]
+		return a.x + (b.x - a.x) * along, a.y + (b.y - a.y) * along
+	}
 	fraction := clamp(move.elapsed / move.duration, 0, 1)
 	return move.from_x + (move.to_x - move.from_x) * fraction, move.from_y + (move.to_y - move.from_y) * fraction
 }
@@ -949,6 +1025,8 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 		tribe_error: Definition_Error
 		tribe_set, tribe_error = parse_tribes(tribe_bytes)
 		if tribe_error == .None {
+			// The draws below and the job session read the swapped jobs.
+			mission_apply_tribe_jobs(&view.mission, &tribe_set)
 			tribe_colors = mission_tribe_colors(&view.mission, &tribe_set)
 			view.player_overlay_ranges, view.player_has_tribe = mission_overlay_ranges(&view.mission, &tribe_set)
 		} else {
@@ -1046,16 +1124,6 @@ load_map_creatures :: proc(view: ^Map_View, assets: ^Render_Assets, allocator :=
 map_player_overlay_ranges :: proc(view: ^Map_View, player: int) -> ^[OVERLAY_CATEGORIES]Overlay_Range {
 	if player < 0 || player >= MAX_JOB_PLAYERS || !view.player_has_tribe[player] { return nil }
 	return &view.player_overlay_ranges[player]
-}
-
-// map_forget_creature_textures drops every frame cached for one creature draw,
-// overlays included: the cache is keyed by draw and frame, not by look.
-map_forget_creature_textures :: proc(view: ^Map_View, draw_index: int) {
-	stale := make([dynamic]Map_Texture_Key, context.temp_allocator)
-	for key in view.texture_index {
-		if key.element == CREATURE_TEXTURE_BASE + draw_index { append(&stale, key) }
-	}
-	for key in stale { delete_key(&view.texture_index, key) }
 }
 
 // map_cell_world mirrors landscape_position for a single cell coordinate, so
@@ -1403,14 +1471,10 @@ mission_creature_at :: proc(view: ^Map_View, layer: rl.Vector2, camera: ^Map_Cam
 			world_y * camera.zoom + camera.y + MAP_VIEW_OFFSET_Y,
 		}
 		// Body, then head, then cap, at the same point and bob (0x408fb7-0x408fe9).
-		// Only cached textures are tested: a layer never drawn cannot be clicked.
+		// Only cached frames are tested: a frame never drawn cannot be clicked.
 		for layer_index in ([3]u8{MAP_LAYER_BODY, MAP_LAYER_HEAD, MAP_LAYER_CAP}) {
-			key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = draw.frame, layer = layer_index}
-			if layer_index == MAP_LAYER_BODY { key.animation = draw.animation }
-			texture_index, cached := view.texture_index[key]
-			if !cached || texture_index < 0 || texture_index >= len(view.textures) { continue }
-			entry := &view.textures[texture_index]
-			if entry.width <= 0 || entry.height <= 0 { continue }
+			entry, cached := creature_cached_layer(view, &draw, layer_index)
+			if !cached || entry.width <= 0 || entry.height <= 0 { continue }
 			if rl.CheckCollisionPointRec(layer, mission_creature_rect(entry, position, camera.zoom)) {
 				return draw_index, true
 			}
@@ -1891,6 +1955,19 @@ landscape_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index
 		return len(view.textures) - 1, false
 	}
 	defer delete(pixels, context.temp_allocator)
+	// Once the load pass has sealed the pages, a sprite that was not predicted there
+	// gets its own texture: extending a page would re-upload megabytes every frame.
+	if view.sprite_pages_sealed {
+		texture := upload_rgba(sprite.width, sprite.height, pixels)
+		entry := Map_Texture{
+			element = element_index, frame = frame, shadow = shadow, texture = texture,
+			hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
+			width = sprite.width, height = sprite.height,
+		}
+		append(&view.textures, entry)
+		view.texture_index[key] = len(view.textures) - 1
+		return len(view.textures) - 1, texture.id != 0
+	}
 	page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
 	texture := view.sprite_pages[page].texture
 	entry := Map_Texture{
@@ -2081,6 +2158,9 @@ draw_map_world :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 			if !view.mission_creature_draws[draw.index].hidden { draw_map_creature_item(view, assets, camera, draw.index) }
 		}
 	}
+	// Outside the game layer's filter shader, creatures begin the palette shader;
+	// whatever is drawn after the world goes back to raylib's.
+	indexed_sprites_end()
 }
 
 // visible_column_band converts the camera view into a map-column range.
@@ -2174,12 +2254,17 @@ fence_rail_texture :: proc(view: ^Map_View) -> (int, bool) {
 	pixels: [9]rl.Color
 	for &pixel in pixels { pixel = rl.WHITE }
 	entry := Map_Texture{element = -1, width = 3, height = 3}
-	page, rect, packed := map_sprite_pack(view, 3, 3, pixels[:])
-	if !packed { return -1, false }
-	entry.texture = view.sprite_pages[page].texture
-	entry.packed = true
-	entry.page = page
-	entry.rect = rl.Rectangle{rect.x + 1, rect.y + 1, 1, 1}
+	if view.sprite_pages_sealed {
+		entry.texture = upload_rgba(3, 3, pixels[:])
+		entry.rect = rl.Rectangle{1, 1, 1, 1}
+	} else {
+		page, rect, packed := map_sprite_pack(view, 3, 3, pixels[:])
+		if !packed { return -1, false }
+		entry.texture = view.sprite_pages[page].texture
+		entry.packed = true
+		entry.page = page
+		entry.rect = rl.Rectangle{rect.x + 1, rect.y + 1, 1, 1}
+	}
 	append(&view.textures, entry)
 	view.fence_rail_texel = len(view.textures) - 1
 	return view.fence_rail_texel, entry.texture.id != 0
@@ -2361,9 +2446,10 @@ draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: 
 	   position.y < cull_top - 200 * camera.zoom || position.y > cull_bottom + 200 * camera.zoom {
 		return
 	}
+	palette, _ := creature_palette(view, assets, index)
 	if creature_shadow_available(view, assets, index) {
 		if shadow_index, shadow_ok := creature_texture(view, assets, index, draw.frame, true); shadow_ok {
-			draw_sprite_entry(view, &view.textures[shadow_index], position, camera.zoom, rl.WHITE)
+			draw_sprite_entry(view, &view.textures[shadow_index], position, camera.zoom, rl.WHITE, palette)
 		}
 	}
 	// A selected creature's body, head and cap share the pulsing light level
@@ -2371,22 +2457,25 @@ draw_map_creature_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: 
 	selected := view.selection_heart.active && view.selection_heart.creature == index
 	brightness := selected ? selection_body_brightness(view) : 1
 	if packed_index, packed_ok := creature_texture(view, assets, index, draw.frame, false); packed_ok {
-		draw_lit_sprite(view, &view.textures[packed_index], position, camera.zoom, brightness)
+		draw_lit_sprite(view, &view.textures[packed_index], position, camera.zoom, brightness, palette)
 	}
 	// Head, then cap, at the body's position and bob, each from its own hotspot
 	// (0x41357d-0x413b95). The original's extra head offset [0x4bcb3c] is a debug
 	// value, zero in play.
 	if draw.head != OVERLAY_NONE || draw.cap != OVERLAY_NONE || draw.job_hat != OVERLAY_NONE {
 		if head_index, head_ok := creature_overlay_texture(view, assets, index, draw.frame, MAP_LAYER_HEAD); head_ok {
-			draw_lit_sprite(view, &view.textures[head_index], position, camera.zoom, brightness)
+			draw_lit_sprite(view, &view.textures[head_index], position, camera.zoom, brightness, palette)
 		}
 		if cap_index, cap_ok := creature_overlay_texture(view, assets, index, draw.frame, MAP_LAYER_CAP); cap_ok {
-			draw_lit_sprite(view, &view.textures[cap_index], position, camera.zoom, brightness)
+			draw_lit_sprite(view, &view.textures[cap_index], position, camera.zoom, brightness, palette)
 		}
 	}
 	// The heart follows the layers inside the creature's own draw, so whatever is
 	// sorted in front of him covers it as well (0x413aa5).
-	if selected { draw_selection_heart(view, position, camera.zoom) }
+	if selected {
+		indexed_sprites_end()
+		draw_selection_heart(view, position, camera.zoom)
+	}
 }
 
 // creature_overlay_index is the Overlay_Head or Overlay_Cap number a draw wears
@@ -2402,54 +2491,6 @@ creature_overlay_index :: proc(draw: ^Mission_Creature_Draw, layer: u8) -> (inde
 		return int(cap), false, true
 	}
 	return 0, false, false
-}
-
-// creature_overlay_texture is a draw's head or cap sprite for one bob, coloured
-// with the same table as its body. The original skips an overlay silently when
-// its library is absent, the bob lies outside it or its record is empty
-// (0x484760): many are by authoring (bobs past 7947 have no head_00 record), so
-// none of these is counted or reported.
-creature_overlay_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, frame: int, layer: u8) -> (int, bool) {
-	cache_key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = frame, layer = layer}
-	if cached, found := view.texture_index[cache_key]; found {
-		return cached, view.textures[cached].texture.id != 0
-	}
-	absent :: proc(view: ^Map_View, cache_key: Map_Texture_Key) -> (int, bool) {
-		append(&view.textures, Map_Texture{element = cache_key.element, frame = cache_key.frame})
-		view.texture_index[cache_key] = len(view.textures) - 1
-		return len(view.textures) - 1, false
-	}
-	draw := &view.mission_creature_draws[draw_index]
-	overlay, head, overlay_ok := creature_overlay_index(draw, layer)
-	if !overlay_ok { return absent(view, cache_key) }
-	library_index, found, decode_error := map_find_animation_library(view, assets, overlay_library_name(head, overlay))
-	if decode_error != .None || !found { return absent(view, cache_key) }
-	sprite, sprite_ok := bmd_bob(&assets.animation_libraries[library_index].library, frame)
-	if !sprite_ok { return absent(view, cache_key) }
-	person: ^[256]Rgb
-	colors: [256]Rgb
-	if draw.has_colors && draw.colors < len(view.person_colors) {
-		animation := &view.animations.animations[draw.animation]
-		colors = view.person_colors[draw.colors]
-		apply_person_carry_rows(&colors, &assets.remaps, animation.carry_good_remap_tables[:])
-		person = &colors
-	}
-	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, draw.remap, false, context.temp_allocator, person)
-	if !pixels_ok { return absent(view, cache_key) }
-	defer delete(pixels, context.temp_allocator)
-	entry := Map_Texture{
-		element = cache_key.element,
-		frame = frame,
-		hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
-		width = sprite.width,
-		height = sprite.height,
-	}
-	page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
-	entry.texture = view.sprite_pages[page].texture
-	entry.packed, entry.page, entry.rect = packed, page, rect
-	append(&view.textures, entry)
-	view.texture_index[cache_key] = len(view.textures) - 1
-	return len(view.textures) - 1, entry.texture.id != 0
 }
 
 // Mission creatures are drawn as one static frame of their declared walk
@@ -2524,96 +2565,16 @@ creature_shadow_available :: proc(view: ^Map_View, assets: ^Render_Assets, draw_
 	return available
 }
 
-creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, frame: int, shadow: bool) -> (int, bool) {
-	draw := &view.mission_creature_draws[draw_index]
-	cache_key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + draw_index, frame = frame, shadow = shadow, animation = draw.animation}
-	if cached, found := view.texture_index[cache_key]; found {
-		return cached, view.textures[cached].texture.id != 0
-	}
-	animation := &view.animations.animations[draw.animation]
-	library_name := animation.bob_library
-	if shadow { library_name = animation.shadow_bob_library }
-	library_index, found, decode_error := map_find_animation_library(view, assets, library_name)
-	if decode_error != .None || !found {
-		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
-		view.texture_index[cache_key] = len(view.textures) - 1
-		view.unresolved_frames += 1
-		return len(view.textures) - 1, false
-	}
-	library := &assets.animation_libraries[library_index].library
-	if !bmd_bob_in_range(library, frame) {
-		// The declaration is valid but this installation does not ship the sprite: the
-		// authored frame lies outside the library's own directory. That is absent art,
-		// counted separately from a reference we failed to resolve.
-		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
-		view.texture_index[cache_key] = len(view.textures) - 1
-		view.unsupported_frames += 1
-		if view.report_absent_art {
-			fmt.eprintfln(
-				"ABSENT ART animation=%s frame=%d library=%s first_bob=%d sprites=%d shadow=%v",
-				animation.name, frame, library_name, library.first_bob, len(library.sprites), shadow,
-			)
-		}
-		return len(view.textures) - 1, false
-	}
-	sprite, sprite_ok := bmd_bob(library, frame)
-	if !sprite_ok {
-		// An encoding-0 placeholder: the original draws nothing there (0x484760).
-		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
-		view.texture_index[cache_key] = len(view.textures) - 1
-		return len(view.textures) - 1, false
-	}
-	// A person wears their own table, with rows 14 and 15 showing what this
-	// animation carries.
-	person: ^[256]Rgb
-	colors: [256]Rgb
-	if draw.has_colors && draw.colors < len(view.person_colors) {
-		colors = view.person_colors[draw.colors]
-		apply_person_carry_rows(&colors, &assets.remaps, animation.carry_good_remap_tables[:])
-		person = &colors
-	}
-	if view.sprite_pages_sealed {
-		texture := upload_sprite(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator, person)
-		append(&view.textures, Map_Texture{
-			element = cache_key.element,
-			frame = frame,
-			shadow = shadow,
-			texture = texture,
-			hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
-			width = sprite.width,
-			height = sprite.height,
-		})
-		view.texture_index[cache_key] = len(view.textures) - 1
-		return len(view.textures) - 1, texture.id != 0
-	}
-	pixels, pixels_ok := sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator, person)
-	if !pixels_ok {
-		append(&view.textures, Map_Texture{element = cache_key.element, frame = frame, shadow = shadow})
-		view.texture_index[cache_key] = len(view.textures) - 1
-		view.unresolved_frames += 1
-		return len(view.textures) - 1, false
-	}
-	defer delete(pixels, context.temp_allocator)
-	page, rect, packed := map_sprite_pack(view, sprite.width, sprite.height, pixels)
-	texture := view.sprite_pages[page].texture
-	append(&view.textures, Map_Texture{
-		element = cache_key.element,
-		frame = frame,
-		shadow = shadow,
-		texture = texture,
-		hotspot = Terrain_Point{int(sprite.hotspot_x), int(sprite.hotspot_y)},
-		width = sprite.width,
-		height = sprite.height,
-		packed = packed,
-		page = page,
-		rect = rect,
-	})
-	view.texture_index[cache_key] = len(view.textures) - 1
-	return len(view.textures) - 1, texture.id != 0
-}
-
-draw_sprite_entry :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vector2, zoom: f32, tint: rl.Color) {
+// draw_sprite_entry draws a cached sprite from its hotspot. An indexed creature
+// frame takes the draw's palette, and only the tint's red channel, as its
+// brightness (render_sharp.odin); creature tints are grey and opaque.
+draw_sprite_entry :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vector2, zoom: f32, tint: rl.Color, palette := Sprite_Palette{}) {
 	if entry.texture.id == 0 { return }
+	if entry.indexed {
+		if !indexed_sprites_begin(view.creature_sprites.palettes.texture.id) { return }
+	} else {
+		indexed_sprites_end()
+	}
 	view.sprite_draws += 1
 	if view.last_sprite_texture != entry.texture.id {
 		view.sprite_texture_switches += 1
@@ -2625,6 +2586,14 @@ draw_sprite_entry :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vec
 	// Whole target pixels: a sprite at a fractional position is sampled between
 	// texels, so it shimmers as the camera or the walker moves (engine presentation).
 	p := rl.Vector2{math.round(position.x + f32(entry.hotspot.x) * zoom), math.round(position.y + f32(entry.hotspot.y) * zoom)}
+	if entry.indexed {
+		source := entry.rect
+		source.x += f32(INDEXED_SPRITE_U_OFFSET * int(entry.texture.width))
+		destination := rl.Rectangle{p.x, p.y, f32(entry.width) * zoom, f32(entry.height) * zoom}
+		colour := rl.Color{tint.r, u8(palette.palette & 0xff), u8(palette.palette >> 8), u8(palette.carry)}
+		rl.DrawTexturePro(entry.texture, source, destination, rl.Vector2{}, 0, colour)
+		return
+	}
 	if entry.packed {
 		destination := rl.Rectangle{p.x, p.y, f32(entry.width) * zoom, f32(entry.height) * zoom}
 		rl.DrawTexturePro(entry.texture, entry.rect, destination, rl.Vector2{}, 0, tint)

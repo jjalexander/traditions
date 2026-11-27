@@ -227,17 +227,22 @@ sprites at all (`fishes_masked.bmd` is a 32-byte stub) are skipped, so absent sh
 reported as an unresolved frame. `--check` still names animation libraries whose declared frame
 ranges fall outside their packed data; those declarations are never substituted.
 
-A move order is a straight line: `viewer_order_move` reads the travel direction, resolves the
-matching animation through the walk table's authored order (East, South-East, South-West,
-West, North-West, North-East; vertical is north then south), and takes the speed from the
-same table's `WalkSpeed`. `walk_speed_pixels_per_second` converts that value at the
+A settler's move order follows a path: `order_route` runs the economy's A* over its walk grid
+(pathfinding.odin) from the cell he is sorted at, and the walk visits the path's cells
+(`Mission_Move.waypoints`), round houses, water and landscape objects; a blocked target sends
+him to the open cell nearest it, and no way there refuses the order. A site placed on the next
+cell of his route makes him take a new path from where he is. A creature without a walk grid
+(an animal, a map without an economy) walks a straight line. Each leg resolves the
+matching animation for its travel direction through the walk table's authored order (East,
+South-East, South-West, West, North-West, North-East; vertical is north then south), and the
+speed comes from the same table's `WalkSpeed` (docs/research/movement/pathing.md). `walk_speed_pixels_per_second` converts that value at the
 installation's 71 ms animation frame clock, with `WALK_SPEED_UNITS_PER_PIXEL` (eighth-pixel
 units) kept as a single named conversion because the unit itself is our reading of the
 authored number. Positions interpolate in world space with a sub-cell offset on the draw, so
 framing and the selection heart follow the creature while it walks; arrival snaps it into the
 target cell and restores the stand animation. Depth order follows too: each time the walker
-crosses into another cell (`mission_move_cell`, interpolated in cell space so terrain height
-does not shift it), `map_view_move_world_creature` re-sorts him into the world order after
+crosses into another cell (`mission_move_cell`: the nearer end of the route's leg, or for a
+straight walk interpolated in cell space so terrain height does not shift it), `map_view_move_world_creature` re-sorts him into the world order after
 whatever stands on that cell and rebuilds the row offsets, which cover every map row. Order
 targets are clamped to the map.
 
@@ -304,6 +309,37 @@ rect is uploaded (`UpdateTextureRec`, after flushing the queued draws), and a ne
 page opens when the pages are full. Before, each such sprite got a texture of its own: a
 game reached thousands, and closing it froze for over a second while raylib unloaded and
 logged each one [O: the user].
+
+People and animals do not use those pages (`creature_sprites.odin`). Every person wears
+a colour table of his own, so baking colours into the sprites gave each person a texture
+per frame and carry animation, made when he was first drawn in it and kept until the
+window closed: a long game reached about 167,000 textures. Instead each frame is stored
+once, as palette indices, in index pages shared by every draw (keyed by library and
+bob, written rect by rect so they stay open for the whole game). The colours live in one
+palette texture: the system palette, a carry palette per distinct CarryGoodRemapTables
+list (rows 14 and 15, transparent where the list paints nothing), and one palette per
+person's table and per remap name. The world shader (`render_sharp.odin`) looks every
+texel up before it filters. Indexed quads are told apart by a
+texture-coordinate offset, so the world pass keeps a single shader and batch; the palette
+texture sits on its own texture unit, which raylib's batch never rebinds. With
+`--texture-probe 30` (Bone Valley, a computer player on every faction, the mission layer
+drawn twice a game second with the camera on each settler in turn) the map view held
+38,266 textures after 30 game minutes before, rising by about 600 a minute, and 718
+after: 8 sprite pages, 4 index pages, the palette texture (141 palettes) and 705
+landscape and sign frames first drawn after loading, which the art set bounds. The probe
+then draws every creature's current shadow, body, head and cap both ways (palette, and the
+former RGBA decode with the person's table and carry rows) through the sharp and smooth
+world filters at zoom 1 and 2 and through raylib's point sampling at 0.5, 1, 1.5 and 2.
+After 10 game minutes that is 1,020 layers: 203 with a carry palette, 620 animals' remap
+palettes, 300 shadows (no creature frame used encoding three and no carry palette left a
+row to the person; those paths have only the unit test). Point sampling matches the RGBA
+frame placed in a page of the same size exactly, and both filters do too except a few
+pixels by at most 2/255, under the dimmed selection light and at smooth's edge blends
+(likely because the offset coordinates sample a hair off the texel centre). Against a
+frame in a texture of its own, point sampling at fractional zooms and the smooth filter
+pick or blend other texels at some edges, as the old code already did between its pages
+and its per-sprite textures; the game smoke test's captures differ from the old build's
+only there (the house window's figures, the zoom-0.5 capture) and in a timed notice.
 
 Zoomed out, the frame used to be dominated by the terrain pass (about 12 fps on c1_01
 and under 2 on m_009 at zoom 0.2 in a 1920x1080 window, default build). Four changes

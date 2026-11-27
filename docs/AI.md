@@ -1527,8 +1527,10 @@ player can take them:
   bar is not drawn.
 - **Soldier Stop.** `combat_stop` exists in the combat code, but no UI control issues it, so it is
   not a command.
-- **Pathed Go to.** Go to is now one walk order per settler, but each is still a straight-line
-  presentation walk, not a path through the economy's walker.
+- **Go to through the economy's walker.** Go to is one walk order per settler and follows an A*
+  path round houses, water and objects (docs/research/movement/pathing.md), but it is still a
+  presentation walk at the walk type's pixel speed, not the economy's walker with its step
+  timing, road speed and per-step needs cost.
 - **Own-house right-click.** Order 0x1e (send the selection into a home, workplace or shelter) is
   not built.
 - **Trading and diplomacy.** There are no trade agreements, no foreign store offers, no diplomacy

@@ -641,14 +641,18 @@ draw_house_figure :: proc(viewer: ^Viewer, settler: int, point: rl.Vector2, scal
 	if !ok { return }
 	zoom := f32(scale)
 	brightness := hovered ? selection_body_brightness(view) : 1
-	draw_lit_sprite(view, &view.textures[body], point, zoom, brightness)
+	palette, _ := creature_palette(view, &viewer.assets, draw_index)
+	// The figures are indexed sprites drawn in the GUI layer, outside the world
+	// pass: the palette shader ends with them.
+	defer indexed_sprites_end()
+	draw_lit_sprite(view, &view.textures[body], point, zoom, brightness, palette)
 	draw := view.mission_creature_draws[draw_index]
 	if draw.head == OVERLAY_NONE && draw.cap == OVERLAY_NONE && draw.job_hat == OVERLAY_NONE { return }
 	if head, head_ok := creature_overlay_texture(view, &viewer.assets, draw_index, draw.frame, MAP_LAYER_HEAD); head_ok {
-		draw_lit_sprite(view, &view.textures[head], point, zoom, brightness)
+		draw_lit_sprite(view, &view.textures[head], point, zoom, brightness, palette)
 	}
 	if cap, cap_ok := creature_overlay_texture(view, &viewer.assets, draw_index, draw.frame, MAP_LAYER_CAP); cap_ok {
-		draw_lit_sprite(view, &view.textures[cap], point, zoom, brightness)
+		draw_lit_sprite(view, &view.textures[cap], point, zoom, brightness, palette)
 	}
 }
 

@@ -234,12 +234,30 @@ with no animation [measured]; an idle walker looks again after 2 s [A].
 
 ## Walking (pathfinding.odin, walkers.odin)
 
+Research: [movement/pathing.md](research/movement/pathing.md).
+
 A* on the placement grid (odd rows offset half a cell), blocked by water (map
-`sfgm` bit 1 clear), houses' and landscape objects' BaseArea; a felled tree
-frees its cells. Searches are resumable with a node budget per sim step
-(`PATH_BUDGET_PER_STEP`). Every economy walker moves every step and is drawn
-interpolated between steps; a player's right-click order owns its creature
-until it ends, then the walker continues from there.
+`sfgm` bit 1 clear), houses' and landscape objects' BaseArea (a site's from
+the moment it is placed); a felled tree frees its cells. Searches are
+resumable with a node budget per sim step (`PATH_BUDGET_PER_STEP`). Every
+walk the economy, the needs, the family orders and combat make goes through
+this search, and each next cell is checked again as the walker steps onto it
+(a site placed on his way makes him search again). Every economy walker moves
+every step and is drawn interpolated between steps.
+
+- A walker standing on blocked ground (a door on the BaseArea, a site placed
+  over him) walks off it by the fewest blocked cells (`PATH_COST_ESCAPE`), never
+  more than the nearest open cell needs, and once on open ground never steps
+  back onto it, the target aside [A]. Before this, people a site was placed on
+  stood inside it for good.
+- A player's Go to (right-click) owns its creature until it ends, then the
+  walker continues from there. It runs the same A* at once on its own arrays
+  and the drawn walk follows the path at the walk type's speed; a blocked
+  target sends him to the open cell nearest it, and no way refuses the order
+  [A]. Animals ordered by the player still walk straight.
+- Not modelled: terrain step costs and roads in the search (the original's
+  road-to-road step costs 1, other steps 1..4, cost 1000 blocks), blocked
+  terrain other than water, `WalkRange` as a search limit.
 
 ## Ground water, nutrition and regions (economy_ground.odin)
 

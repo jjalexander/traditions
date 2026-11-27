@@ -160,17 +160,17 @@ prepare_selection_heart :: proc(viewer: ^Viewer, time: f64) {
 // level, 0x41394b, 0x413976, 0x4139ab) or a house's body. raylib tints stop at
 // 1, so a brighter sprite is drawn again additively with the excess:
 // src * 1 + src * (m - 1) = src * m.
-draw_lit_sprite :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vector2, zoom: f32, brightness: f32) {
+draw_lit_sprite :: proc(view: ^Map_View, entry: ^Map_Texture, position: rl.Vector2, zoom: f32, brightness: f32, palette := Sprite_Palette{}) {
 	if brightness == 1 {
-		draw_sprite_entry(view, entry, position, zoom, rl.WHITE)
+		draw_sprite_entry(view, entry, position, zoom, rl.WHITE, palette)
 		return
 	}
 	base := min(brightness, 1)
-	draw_sprite_entry(view, entry, position, zoom, rl.ColorFromNormalized(rl.Vector4{base, base, base, 1}))
+	draw_sprite_entry(view, entry, position, zoom, rl.ColorFromNormalized(rl.Vector4{base, base, base, 1}), palette)
 	if brightness > 1 {
 		extra := min(brightness - 1, 1)
 		rl.BeginBlendMode(.ADDITIVE)
-		draw_sprite_entry(view, entry, position, zoom, rl.ColorFromNormalized(rl.Vector4{extra, extra, extra, 1}))
+		draw_sprite_entry(view, entry, position, zoom, rl.ColorFromNormalized(rl.Vector4{extra, extra, extra, 1}), palette)
 		rl.EndBlendMode()
 	}
 }

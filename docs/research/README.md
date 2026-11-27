@@ -54,6 +54,12 @@ This folder holds the research into the original Cultures (2000): how its mechan
 | production/construction.md | Construction as player commands: build menu and house unlocks, placement rules (lattice, Base/ExtendedArea flags, slope, well water, fog, 40-cell vicinity) and who checks them, site material counters, BuildTime steps and the 1 s step clock, the builder work loop and auto-assignment, completion, demolition refund, road/fence/water orders and their caps, repair, with corrections |
 | production/house_stock_display.md | How a workshop shows its stock: the `StockGFX` piles drawn on the house (frame by units, stores excepted) and the house window's goods rows (icon, name, units/capacity, in/out mark) |
 
+## movement/
+
+| File | Summary |
+|---|---|
+| movement/pathing.md | What is known of the original's path finder (blocked BaseArea and water, WalkOn flags, road and terrain step costs, unknown search and blocked-start rules), an audit of which engine walks went straight (Go to; people trapped on a new site), a capture check, and the engine's [A] choices |
+
 ## timing/
 
 | File | Summary |
