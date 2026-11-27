@@ -1442,8 +1442,9 @@ its nearest mill, from the end of the run:
 | f_010 seed 6 | 19.5 → 11.1 | 32.6 → 19.3 | 207 → 271 | 3790 → 4181 |
 | f_005 seed 1 | 28.5 → 10.5 | 35.8 → 7.3 | 37 → 105 | 3394 → 3566 |
 
-The bakery still stands about 30 cells from its well. The well is placed by the ground water, not by
-its partners.
+The bakery still stands about 30 cells from its well. The well is usually built before the bakery,
+so it has no partner to stand by yet. Then the bakery's search tries round the mill first and finds
+a site there [I].
 
 ## Player actions the engine does not have yet
 
