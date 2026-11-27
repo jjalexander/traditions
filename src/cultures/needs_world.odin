@@ -78,6 +78,10 @@ Needs_World :: struct {
 	// Food spent since the start, by cause, and the cell steps charged.
 	food_spent:    [Food_Spend]int,
 	steps_charged: int,
+	// The same steps by what he walked for: a need errand by its kind, any
+	// other walk by his role (economy_step attributes them).
+	steps_by_errand: [Need_Errand]int,
+	steps_by_role:   [Walker_Role]int,
 }
 
 Food_Spend :: enum u8 {

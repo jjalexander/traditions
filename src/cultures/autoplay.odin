@@ -66,6 +66,11 @@ autoplay_trace_needs :: proc(session: ^Job_Session, economy: ^Economy, minute: i
 	}
 	if alive == 0 { lowest = 0 }
 	fmt.printfln("AUTOPLAY minute %d needs ticks=%d food_spent tick=%d walk=%d work=%d steps=%d meals=%d alive=%d food avg=%d min=%d", minute, world.needs_ticks, world.food_spent[.Tick], world.food_spent[.Walk], world.food_spent[.Work], world.steps_charged, world.meals, alive, alive > 0 ? total / alive : 0, lowest)
+	line := strings.builder_make(context.temp_allocator)
+	for steps, errand in world.steps_by_errand { if steps > 0 { fmt.sbprintf(&line, " %v=%d", errand, steps) } }
+	fmt.sbprint(&line, " |")
+	for steps, role in world.steps_by_role { if steps > 0 { fmt.sbprintf(&line, " %v=%d", role, steps) } }
+	fmt.printfln("AUTOPLAY minute %d steps by errand:%s", minute, strings.to_string(line))
 }
 
 // autoplay_trace_sites prints, per player, each standing site (steps, goods

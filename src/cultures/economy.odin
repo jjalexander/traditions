@@ -730,7 +730,17 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	if economy.needs.active {
 		// Every completed cell step costs food and sleep (0x4122e6), then the
 		// periodic needs, gear and house ticks run (needs_world.odin).
-		for &walker in economy.pool.walkers { needs_charge_walk(&economy.needs, session, walker.settler, walker.steps_done, walker.road_steps_done) }
+		for &walker in economy.pool.walkers {
+			before := economy.needs.steps_charged
+			needs_charge_walk(&economy.needs, session, walker.settler, walker.steps_done, walker.road_steps_done)
+			if walked := economy.needs.steps_charged - before; walked > 0 {
+				if walker.task.phase == .Need_Walk || walker.task.phase == .Need_Act {
+					economy.needs.steps_by_errand[walker.task.need] += walked
+				} else {
+					economy.needs.steps_by_role[walker.task.role] += walked
+				}
+			}
+		}
 		needs_step(&economy.needs, session, economy.stocks[:], SIM_STEP)
 		// A settler starved (job_session_kill ran): his walker stops for good and
 		// what he carried or had claimed is lost (combat, when it runs, also
