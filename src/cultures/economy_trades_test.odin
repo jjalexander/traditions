@@ -856,6 +856,23 @@ the_farmer_sows_grain_where_the_ground_suits_it :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_farmer_sows_while_his_grain_has_nowhere_to_go :: proc(t: ^testing.T) {
+	// His tent full of grain and no store to take it (the fixture has none):
+	// he sows instead of waiting.
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("farmer_tent", 58)
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4}))
+	economy := &f.economy
+	stock := &economy.stocks[0]
+	stock_add(stock, GOOD_GRAIN, stock.capacity[GOOD_GRAIN])
+	testing.expect(t, stock_full(stock, GOOD_GRAIN))
+	run_trades(&f, 60, proc(f: ^Trades_Fixture) -> bool { return f.economy.counts.sown >= 1 })
+	testing.expect(t, economy.counts.sown >= 1)
+	testing.expect(t, stock_full(stock, GOOD_GRAIN))
+}
+
+@(test)
 trades_config_reads_its_sections_and_keeps_defaults :: proc(t: ^testing.T) {
 	text := `storage:
   total_capacity_per_level: 150

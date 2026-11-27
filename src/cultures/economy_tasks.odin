@@ -912,6 +912,10 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 				task_begin_delivery(economy, index, good, target)
 				return
 			}
+			// Nowhere to put his grain: a farmer sows instead of standing idle,
+			// so the fields are grown when the stores take grain again (the
+			// user's rule; the original's farmer waits like every gatherer [I]).
+			if job_is_farmer(session.settlers[walker.settler].jobs.job) && task_sow_begin(economy, economy.landscape, index, timing) { return }
 			task_wait_inside(walker, TASK_RETRY_SECONDS)
 			return
 		}

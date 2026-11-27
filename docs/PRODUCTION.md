@@ -334,7 +334,10 @@ Research: wells_growth_planting.md §4.
 - **Farmer**: with no ripe grain in reach he sows: a random `grain` Seedling
   on the nearest cell within JobWalkRange of his door that fits its ranges and
   holds nothing but a replaceable element; ThrowOut plays and the seedling
-  appears at its event [V]. Sowing earns experience.
+  appears at its event [V]. Sowing earns experience. When his tent's grain
+  row is full and no store has room for grain, he sows instead of waiting, so
+  the fields are grown when grain is taken again (the user's rule; the
+  original's farmer presumably waits like every gatherer [I]).
 
 ## Construction (economy_construction.odin, viewer_build_gui.odin, viewer_construction.odin)
 
