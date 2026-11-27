@@ -241,6 +241,10 @@ Map_View :: struct {
 	has_mission: bool,
 	house_set: House_Set,
 	has_house_set: bool,
+	// Our own pictures of tribe variants (house_art.odin), and per house type
+	// which one draws it (-1 none), filled as types are first drawn.
+	house_art:    [dynamic]House_Art,
+	house_art_of: map[int]int,
 	mission_houses: [dynamic]Mission_House_Draw,
 	// House signs (house_signs.odin): the sign01-05 and signresident01-03
 	// elements, -1 when missing, one sign per occupant and the dwellings' family
@@ -591,6 +595,7 @@ destroy_map_view :: proc(view: ^Map_View) {
 	delete(view.mission_houses)
 	delete(view.house_signs)
 	delete(view.house_banners)
+	destroy_house_art(view)
 	for &entry in view.textures {
 		// Packed entries share a page texture, which is unloaded once with the page.
 		if !entry.packed { unload_texture(&entry.texture) }
@@ -1439,6 +1444,16 @@ mission_house_at_layer :: proc(view: ^Map_View, assets: ^Render_Assets, layer: r
 		if draw.kind != .House || draw.index < 0 || draw.index >= len(view.mission_houses) { continue }
 		house := view.mission_houses[draw.index]
 		if house.destroyed || house.element < 0 || house.element >= len(view.landscape.elements) { continue }
+		if art, has_art := house_art_entry(view, house.house); has_art {
+			cell := Landscape_Placement{x = u16(house.x), y = u16(house.y)}
+			position := landscape_position(view, &cell, camera)
+			entry := &view.textures[art.texture]
+			if camera.zoom <= 0 || !rl.CheckCollisionPointRec(layer, mission_creature_rect(entry, position, camera.zoom)) { continue }
+			px := int(math.floor((layer.x - position.x) / camera.zoom)) - entry.hotspot.x
+			py := int(math.floor((layer.y - position.y) / camera.zoom)) - entry.hotspot.y
+			if house_art_covers(art, px, py) { return draw.index, true }
+			continue
+		}
 		element := &view.landscape.elements[house.element]
 		if !element.has_graphics { continue }
 		key := Map_Texture_Key{element = house.element, frame = element.first_bob}
@@ -2221,14 +2236,28 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	   position.y < cull_top - 500 * camera.zoom || position.y > cull_bottom + 500 * camera.zoom {
 		return
 	}
+	// A tribe variant we painted a picture for draws it in place of the donor's
+	// body and shadow (house_art.odin); its piles, fire and signs follow as for
+	// any house.
+	art, has_art := house_art_entry(view, house.house)
 	if house.site {
 		// A building site: the original reveals the type's BuildLayer entries
 		// by steps (0x418af2, construction.md §5.3); those are not read yet, so
 		// the body is drawn faint and grows solid with the steps [A].
-		site_index, site_ok := landscape_texture(view, assets, house.element, element.first_bob, false)
+		site_index, site_ok := 0, has_art
+		if has_art { site_index = art.texture } else { site_index, site_ok = landscape_texture(view, assets, house.element, element.first_bob, false) }
 		if !site_ok { return }
 		alpha := u8(60 + 195 * clamp(house.progress, 0, 1))
 		draw_sprite_entry(view, &view.textures[site_index], position, camera.zoom, rl.Color{200, 190, 170, alpha})
+		return
+	}
+	if has_art {
+		selected := view.selection_heart.house_active && view.selection_heart.house == index
+		brightness := selected ? selection_house_brightness(view) : 1
+		draw_lit_sprite(view, &view.textures[art.texture], position, camera.zoom, brightness)
+		draw_house_stock(view, assets, camera, house, position, brightness)
+		draw_house_fire(view, assets, camera, house, position, frame_clock)
+		draw_house_signs(view, assets, camera, index, position, frame_clock)
 		return
 	}
 	// The shadow is the element's own first shadow frame. Several houses share one masked

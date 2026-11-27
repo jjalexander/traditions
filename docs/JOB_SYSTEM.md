@@ -152,6 +152,18 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
 - rules keyed on a house name (the school, the rabbit tent, the economy
   config's per-type store totals) compare a variant's Viking source
   (`house_logic_name`).
+- where the donor is the tribe's building for another role, the variant is drawn
+  with a picture of our own instead (`src/cultures/house_art.odin`, the user's
+  request; `HOUSE_ART_ROLES`): the Maya workshop, well and school; the Inuit
+  woodcutter, farm, mine, workshop, metal workshop, well, school and the Ice
+  barracks (three joined ice domes between two towers); the Native American mine,
+  workshop, metal workshop, well and school. No game art is used: each is a small
+  scene of shapes (domes, cones, boxes, poles, panels) on the donor's base area,
+  with the door at its entry, painted when the type is first drawn. The painter
+  shades with one light from the left, casts the shadow to the right, outlines
+  the shapes and steps the colours with a dither, so the pictures sit among the
+  game's. The donor's door, sign, fire overlays and ruin stay. Building sites show
+  the picture faint, and clicks pick its solid pixels.
 
 The build menu (`construction_menu`) and the computer players' view
 (`player_view_build`) list a tribe's houses by the Viking house each stands for,
