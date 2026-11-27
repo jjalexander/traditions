@@ -217,6 +217,43 @@ a_worker_fetches_a_missing_input_nobody_is_bringing :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_hungry_food_maker_with_no_food_in_reach_makes_food_instead_of_waiting :: proc(t: ^testing.T) {
+	// Below the eat line with no food anywhere and his inputs in stock: a
+	// worker whose house makes Food (the joiner's house made a bakery here)
+	// makes it instead of waiting, then eats what he made (the user's rule;
+	// the original waits). A worker whose house makes anything else waits.
+	for makes_food in ([]bool{true, false}) {
+		fixture: Economy_World_Fixture
+		defer destroy_economy_world_fixture(&fixture)
+		lines := worker_errand_lines()
+		testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+		economy, session := &fixture.base.economy, &fixture.base.session
+		economy.needs.active = true
+		wood :: 1
+		stock := &economy.stocks[0]
+		if makes_food {
+			stock.outgoing = {GOOD_FOOD}
+			stock.capacity[GOOD_FOOD] = 10
+		}
+		stock_add(stock, wood, 3)
+		settler := &session.settlers[0]
+		settler.needs.food = 900
+		settler.needs.sleep = 9000
+		for &s in settler.needs.social { s = 250 }
+		run_economy(&fixture, 60)
+		if makes_food {
+			testing.expect(t, economy.counts.cycles >= 1)
+			testing.expect(t, economy.needs.meals >= 1)
+			testing.expect(t, settler.needs.food > 900)
+		} else {
+			testing.expect_value(t, economy.counts.cycles, 0)
+			testing.expect_value(t, economy.needs.meals, 0)
+			testing.expect(t, settler.needs.hungry_noted)
+		}
+	}
+}
+
+@(test)
 a_store_carrier_brings_in_a_fallen_log :: proc(t: ^testing.T) {
 	// Nothing to collect from houses: the headquarters' carrier picks up the
 	// wood lying near his store; a log within a staffed woodcutter's reach he

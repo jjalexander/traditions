@@ -118,10 +118,13 @@ autoplay_trace_chain :: proc(session: ^Job_Session, economy: ^Economy, minute: i
 			for good in stock.outgoing { fmt.sbprintf(&line, " out%d=%d made=%d", good, stock_units(stock, good), stock.made[good] / 10) }
 			for &walker in economy.pool.walkers {
 				if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) || session.settlers[walker.settler].workplace != w { continue }
-				fmt.sbprintf(&line, " [%d %v carry=%d good=%d src=%d", walker.settler, walker.task.phase, walker.task.carry, walker.task.good, walker.task.source)
+				entry := &session.settlers[walker.settler]
+				fmt.sbprintf(&line, " [%d %v %v carry=%d good=%d src=%d", walker.settler, walker.task.role, walker.task.phase, walker.task.carry, walker.task.good, walker.task.source)
 				if walker.task.phase == .Need_Walk || walker.task.phase == .Need_Act {
 					fmt.sbprintf(&line, " need=%v/%v house=%d timer=%.0f", walker.task.need, walker.task.need_stage, walker.task.need_house, walker.task.timer)
 				}
+				p := needs_profile(session, walker.settler)
+				fmt.sbprintf(&line, " f=%d s=%d conv=%d/%d rel=%d/%d", entry.needs.food, entry.needs.sleep, entry.needs.social[.Conversation], social_threshold(&economy.needs.config, p, .Conversation), entry.needs.social[.Religion], social_threshold(&economy.needs.config, p, .Religion))
 				fmt.sbprint(&line, "]")
 			}
 			fmt.sbprint(&line, ")")

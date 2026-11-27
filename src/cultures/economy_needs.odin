@@ -94,7 +94,23 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	if d.hungry { needs_note_hungry(needs, settler, &entry.needs) }
 	if d.wants_marry { needs_note(needs, .Wants_Marry, settler, entry.needs.acquaintances[0].settler) }
 	#partial switch d.errand {
-	case .Eat, .Sleep, .Talk, .Pray:
+	case .Eat:
+		// A worker whose house makes food and who can make some now (every
+		// input in stock, room for it) bakes instead of waiting when no food is
+		// in reach, and tries to eat again at his next boundary: his own bread
+		// is then food in reach (the user's rule; the original waits, 0x45a52e,
+		// and a hungry baker stands beside his flour and water). Anyone else
+		// keeps the original's Waiting: working hungry walks him to death sooner.
+		if task_can_make_food_now(economy, walker) {
+			task_need_release(economy, index)
+			task_need_clear(&walker.task)
+			if task_eat_start(economy, session, index) { return true }
+			if entry.needs.food < needs.config.hungry_below { needs_note_hungry(needs, settler, &entry.needs) }
+			return false
+		}
+		task_need_start(economy, session, index, d.errand)
+		return true
+	case .Sleep, .Talk, .Pray:
 		task_need_start(economy, session, index, d.errand)
 		return true
 	case .Equip:
@@ -192,16 +208,7 @@ task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, er
 	task_need_clear(task)
 	switch errand {
 	case .Eat:
-		// A closed home (fallen, or below the forced exit) takes nobody in: the
-		// search for food instead, as when the way home fails.
-		if pantry, ok := needs_home_pantry(session, economy.stocks[:], settler); ok && entry.home < len(economy.doors) && stock_units(pantry, GOOD_FOOD) > 0 && !economy_house_closed(economy, entry.home) {
-			task.need_home = true
-			task.need_house = entry.home
-			door := economy.doors[entry.home]
-			task_need_begin_walk(economy, index, .Eat, Path_Goal{x = door[0], y = door[1]})
-			return
-		}
-		task_eat_away(economy, session, index)
+		if !task_eat_start(economy, session, index) { task_need_fail(economy, session, index, .Eat) }
 	case .Sleep:
 		p := needs_profile(session, settler)
 		// A closed home: the nap, as when the way home fails.
@@ -253,6 +260,41 @@ task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, er
 		task_need_wait(economy, session, index)
 	case .None, .Housekeep, .Work, .Search_Partner, .Birth, .Barracks, .Frozen:
 	}
+}
+
+// task_can_make_food_now: a workshop worker whose house's product is Food,
+// with every input in stock and room for the product (task_decide's producer
+// test).
+@(private = "file")
+task_can_make_food_now :: proc(economy: ^Economy, walker: ^Walker) -> bool {
+	if walker.task.role != .Producer { return false }
+	workplace := walker.task.workplace
+	if workplace < 0 || workplace >= len(economy.stocks) { return false }
+	stock := &economy.stocks[workplace]
+	if house_product(stock) != GOOD_FOOD || stock_full(stock, GOOD_FOOD) { return false }
+	for good in 0 ..< GOOD_TYPES {
+		if good in stock.incoming && stock_units(stock, good) < 1 { return false }
+	}
+	return true
+}
+
+// task_eat_start sends him to eat: home when his pantry has a unit, else to
+// the nearest food from where he stands; false when there is none.
+task_eat_start :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> bool {
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	settler := walker.settler
+	entry := &session.settlers[settler]
+	// A closed home (fallen, or below the forced exit) takes nobody in: the
+	// search for food instead, as when the way home fails.
+	if pantry, ok := needs_home_pantry(session, economy.stocks[:], settler); ok && entry.home < len(economy.doors) && stock_units(pantry, GOOD_FOOD) > 0 && !economy_house_closed(economy, entry.home) {
+		task.need_home = true
+		task.need_house = entry.home
+		door := economy.doors[entry.home]
+		task_need_begin_walk(economy, index, .Eat, Path_Goal{x = door[0], y = door[1]})
+		return true
+	}
+	return task_eat_search(economy, session, index)
 }
 
 // task_eat_away is task 21's search (0x453da6, good 2): the nearest house
