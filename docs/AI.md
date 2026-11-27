@@ -1172,7 +1172,11 @@ path, school, barracks, defence and births.
 **Building materials.** In the build pass, a tribe without a woodcutter's hut builds one first,
 then a stone collector's hut if it has none (`default.per`). Brains and script alike had relied on
 the mission starting each tribe with them; the Inuit on Heirs of Vinland start with neither and with
-no wood, and never set up a lumber trade [O: the user].
+no wood, and never set up a lumber trade [O: the user]. A tribe with no woodcutter's hut or site
+places that site even before it can pay for it (`ai_first_wood_hut`): its builder brings fallen logs
+from within 50 cells. On Heirs of Vinland their carriers' 40-cell reach holds one fallen tree (about
+2 wood); the three trunks lie 41-47 cells from their store, and in a 30-minute run without this rule
+the Inuit placed no site at all [O: autoplay, seed 1].
 
 **Builders.** The script keeps a builder crew of up to `builders` (sn, 2) men, as the user played
 the original: a few men reserved for building carry at a store while nothing is being built [O: the

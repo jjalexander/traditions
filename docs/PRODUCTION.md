@@ -206,7 +206,7 @@ experience or tools [M 11.10.3.1.1].
   elements, felled trees, wood piles: Mode 11) is picked up without a hut. A store carrier brings
   one in from within his range when his store holds no wood (before the houses' goods), or when he
   has nothing to collect from houses; a builder whose wood no house
-  holds takes one from within 30 cells of his site (`construction.pickup_cells` [A]) to the site.
+  holds takes one from within 50 cells of his site (`construction.pickup_cells` [A]) to the site.
   The woodcutter already takes lying wood as well as felling. Both leave alone any log within reach
   of one of the player's staffed woodcutters' huts (`nearest_lying`), which take their own felled
   logs. On Heirs of Vinland this lets the Inuit, who start with no wood, build a first hut.

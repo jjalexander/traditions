@@ -124,4 +124,4 @@ construction:
   surplus_to_ground: 1
   # DEVIATION (the user's rule): a builder whose good no house holds picks it up where it lies (a
   # fallen log) within this many cells of the site. Guessed.
-  pickup_cells: 30
+  pickup_cells: 50

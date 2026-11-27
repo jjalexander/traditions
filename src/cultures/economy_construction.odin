@@ -102,7 +102,7 @@ construction_default_config :: proc() -> Construction_Config {
 		completion_extra_steps = 2,
 		ground_delta_default = 20,
 		surplus_to_ground = true,
-		pickup_cells = 30,
+		pickup_cells = 50,
 	}
 	sets := [CONSTRUCTION_SETS][]int{
 		{1, 1, 1, 4},

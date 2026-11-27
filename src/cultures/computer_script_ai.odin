@@ -1050,6 +1050,25 @@ ai_affordable :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	return true
 }
 
+// ai_first_wood_hut: the row gathers wood and he has no house or site that
+// does. Its site is placed though he cannot pay for it yet: its builders
+// bring fallen logs to it, so a tribe that starts without wood (the Inuit on
+// Heirs of Vinland) gets its lumber going [O: the user].
+ai_first_wood_hut :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	if good, gathers := player_view_land_good(view, row); !gathers || good != GOOD_WOOD { return false }
+	for &h in view.houses {
+		if other := ai_menu_row(view, h.house); other != nil {
+			if good, gathers := player_view_land_good(view, other); gathers && good == GOOD_WOOD { return false }
+		}
+	}
+	for &s in view.sites {
+		if other := ai_menu_row(view, s.house); other != nil {
+			if good, gathers := player_view_land_good(view, other); gathers && good == GOOD_WOOD { return false }
+		}
+	}
+	return true
+}
+
 // ai_supplied: every good the row takes is in his stock or made by a house.
 ai_supplied :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	made: Good_Mask
@@ -1278,7 +1297,8 @@ ai_may_place :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 // wider ones after), within the site limits; a failed search is not tried
 // again for site-retry seconds.
 ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil) -> bool {
-	if row == nil || !ai_may_place(a, view) || ai_retrying(a, view, row.house) || !ai_affordable(view, row) { return false }
+	if row == nil || !ai_may_place(a, view) || ai_retrying(a, view, row.house) { return false }
+	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) { return false }
 	// Round the store's door, or the door `at` names; the anchor when the
 	// store has no door.
 	cx, cy, ok := ai_centre(view)

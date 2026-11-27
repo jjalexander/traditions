@@ -141,4 +141,4 @@ Probe recipes P0-P16 are in `research/needs/spec_needs.md` section 6 (more in `r
 | Lobby name of a player the mission gives no NameChief | "Player N" | `lobby_default_name`, lobby.odin | The original's lobby row code |
 | Lobby chat back (sprite 54) drawn from (190,325) as its top-left corner | top-left, not centred by its hotspot | `LOBBY_CHAT_BACK`, viewer_gui.odin | A capture of the original's lobby |
 | Lobby colour dot palette order = engine colour index | declaration order of the ten `Player Color` sets | `LOBBY_COLOUR_PALETTES`, lobby.odin | The lobby's colour button code in Cultures.exe |
-| How far a builder looks round his site for a fallen log (the user's rule, not the original's) | 30 cells | `construction.pickup_cells`, config/economy.yaml | Play feel; the original's builders fetch only from houses |
+| How far a builder looks round his site for a fallen log (the user's rule, not the original's) | 50 cells | `construction.pickup_cells`, config/economy.yaml | Play feel; the original's builders fetch only from houses |
