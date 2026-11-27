@@ -73,6 +73,15 @@ gives every store `Level` x 100 of EACH good (0x45d625), so a warehouse holds
 used for anything else. traditions gives each store ONE room for all goods
 together, and lets the player cap single goods:
 
+- **Unlimited by default (`storage.unlimited: true`, the user's choice).** Every
+  store then takes any amount of every good: no shared total and no 0xffff
+  tenths ceiling per good (`House_Stock.unlimited`, `STORE_UNLIMITED_ROOM`). The
+  per-good limits still work: the window's first - caps a good at what the store
+  holds, later presses lower it by the step, and + to 1000 or above clears the
+  cap (`STORE_UNLIMITED_LIMIT_CLEAR`, our rule). The capacity line shows the
+  goods held without a total. `unlimited: false` brings back the totals below,
+  which the economy tests still measure.
+
 - Total room = `Level` x `storage.total_capacity_per_level` (config
   `config/economy.yaml`, **200**, a design value, not [A]); a house type may have
   its own total (`storage.house_types: { <houses.cif Name>: <total> }`). Supply

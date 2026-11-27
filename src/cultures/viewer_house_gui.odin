@@ -2,6 +2,7 @@ package cultures
 
 import "core:fmt"
 import "core:math"
+import "core:strings"
 import rl "vendor:raylib"
 
 // The original's window for a selected house, drawn with its own art at the
@@ -349,15 +350,18 @@ house_store :: proc(viewer: ^Viewer, index: int) -> ^House_Stock {
 }
 
 // storage_capacity_text is the window's capacity line: text 329 with the goods
-// held, then "/" and the shared total; without a running economy, the total the
-// config gives the house type.
+// held, then "/" and the shared total (an unlimited store: the goods held
+// alone); without a running economy, the total the config gives the house type.
 storage_capacity_text :: proc(viewer: ^Viewer, index: int) -> string {
 	gui := &viewer.jobs.gui
 	if stock := house_store(viewer, index); stock != nil {
-		return fmt.tprintf("%s/%d", fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), store_used(stock)), stock.total)
+		held := fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), store_used(stock))
+		if stock.unlimited { return held }
+		return fmt.tprintf("%s/%d", held, stock.total)
 	}
 	config := viewer.jobs.economy.economy.config
 	if !config.loaded { config = economy_default_config() }
+	if config.unlimited_storage { return fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), 0) }
 	return fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), storage_total(&config, &viewer.map_view.house_set, viewer.map_view.mission_houses[index].house))
 }
 
@@ -1318,6 +1322,7 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 			good := jobs.house.good
 			selected := row_taken && good == goods[1]
 			dx, dy := centre(.Limit_Down)
+			held := stock_units(stock, good)
 			press(viewer, origin, scale, dx, dy, false, width, height)
 			limit_one := store_limit(stock, good)
 			press(viewer, origin, scale, dx, dy, true, width, height)
@@ -1338,7 +1343,19 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 			total_before := stock.total
 			jobs.economy.config_time = {}
 			reloaded := viewer_economy_reload_if_changed(viewer)
-			storage_ok = selected && limit_one == stock.total - 1 && limit_ten == stock.total - 11 && cleared && required == 10 && len(text) > len(used_shown) && text[len(text) - len(used_shown):] == used_shown && reloaded && stock.total == total_before
+			// A store with a total: - takes 1 off it, Shift - 10 more, two Shift +
+			// clear the limit, and the line ends in "/total". An unlimited store:
+			// - caps the good at what it holds, the limit stays after +20 (under
+			// STORE_UNLIMITED_LIMIT_CLEAR), and the line shows no total.
+			limits_ok, line_ok: bool
+			if stock.unlimited {
+				limits_ok = limit_one == held && limit_ten == max(held - 10, 0) && !cleared
+				line_ok = !strings.contains(text, "/")
+			} else {
+				limits_ok = limit_one == stock.total - 1 && limit_ten == stock.total - 11 && cleared
+				line_ok = len(text) > len(used_shown) && text[len(text) - len(used_shown):] == used_shown
+			}
+			storage_ok = selected && limits_ok && required == 10 && line_ok && reloaded && stock.total == total_before
 			storage_check = fmt.tprintf("line=%q selected=%v good=%d limit -1=%d -10=%d +20 clears=%v required +10=%d config reload=%v reloads=%d total %d", text, selected, good, limit_one, limit_ten, cleared, required, reloaded, jobs.economy.config_reloads, stock.total)
 		}
 	}

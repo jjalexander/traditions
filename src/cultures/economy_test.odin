@@ -91,6 +91,10 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 	if mission_error != .None { return fixture, false }
 	error = begin_job_session(&fixture.session, &fixture.mission, &fixture.jobs.creatures, &fixture.jobs.houses, fixture.jobs.level_data[:], fixture.jobs.tribe_data[:])
 	if error != .None { return fixture, false }
+	// The stores' shared room, which these tests measure (the game's default is
+	// unlimited, storage_unlimited_store_takes_any_amount).
+	fixture.economy.config = economy_default_config()
+	fixture.economy.config.unlimited_storage = false
 	begin_economy(&fixture.economy, &fixture.session, &fixture.mission, &fixture.jobs.houses, &fixture.goods)
 	return fixture, true
 }

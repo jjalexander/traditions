@@ -9,6 +9,10 @@ storage:
   # goods share, Level x total_capacity_per_level (supply tent and the tribal stores Level 1,
   # warehouse and headquarters Level 2). The original gives Level x 100 of EACH good (0x45d625).
   # The player may cap any good below the total in the store's window (default: no cap of its own).
+  # unlimited: true (the user's choice) gives every store unlimited room instead: the totals below
+  # are not used, and the window's first - caps a good at what the store holds (+ to 1000 or above
+  # clears the cap). false brings the totals back.
+  unlimited: true
   total_capacity_per_level: 200
   # Optional: a house type (houses.cif Name) with a total of its own, in goods, used instead of
   # Level x total_capacity_per_level. For example:

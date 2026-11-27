@@ -68,8 +68,10 @@ House_Stock :: struct {
 	// good not in `limited` has no cap of its own (the default). required,
 	// minimum (0..255) and demand (0..20) are the original's store policy
 	// (0x45d5c7 record +0x3c, +0x57, +0x72), read only by merchants and the
-	// window.
+	// window. unlimited: the store takes any amount (storage.unlimited, the
+	// user's design); total is then STORE_UNLIMITED_ROOM.
 	total:    int,
+	unlimited: bool,
 	limited:  Good_Mask,
 	limit:    [STORAGE_GOOD_TYPES]int,
 	required: [STORAGE_GOOD_TYPES]int,
@@ -110,7 +112,8 @@ house_stock_for :: proc(houses: ^House_Set, house: int, config: ^Economy_Config 
 	if house < 0 || house >= len(houses.houses) { return stock }
 	if house_is_storage(houses, house) {
 		defaults := economy_default_config()
-		store_set_total(&stock, storage_total(config != nil ? config : &defaults, houses, house))
+		used := config != nil ? config : &defaults
+		store_set_total(&stock, storage_total(used, houses, house), used.unlimited_storage)
 		return stock
 	}
 	definition := &houses.houses[house]
@@ -153,13 +156,13 @@ stock_available :: proc(stock: ^House_Stock, good: int) -> int {
 // stock_add puts whole goods in and returns how many went in: a store up to its
 // room (store_room: shared total and the good's limit; the original clamps at
 // its per-good capacity, 0x41a1b9), any other house as long as it has a row for
-// the good, saturating at 0xffff tenths. What does not go in is not destroyed:
-// the caller keeps it.
+// the good, saturating at 0xffff tenths (an unlimited store does not saturate).
+// What does not go in is not destroyed: the caller keeps it.
 stock_add :: proc(stock: ^House_Stock, good, count: int) -> int {
 	if good < 0 || good >= GOOD_TYPES || count <= 0 || stock.capacity[good] <= 0 { return 0 }
 	added := count
 	if stock.storage { added = min(count, store_room(stock, good, false)) }
-	added = min(added, (STOCK_TENTHS_MAX - stock.tenths[good]) / 10)
+	if !stock.unlimited { added = min(added, (STOCK_TENTHS_MAX - stock.tenths[good]) / 10) }
 	stock.tenths[good] += added * 10
 	return added
 }

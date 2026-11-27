@@ -29,6 +29,11 @@ import "core:slice"
 //   take from it as they always do.
 // - A config reload changes every store's total at once (economy_apply_config);
 //   a store left over its new total keeps its goods and takes no more.
+// - **Unlimited (storage.unlimited, on by default, the user's choice).** A store
+//   then takes any amount: no shared total, no 0xffff tenths ceiling per good.
+//   The player's per-good limits still work; the first - caps the good at what
+//   the store holds, and + to STORE_UNLIMITED_LIMIT_CLEAR or above clears it
+//   [our rule, there being no total to reach].
 //
 // The original's policy is kept as researched (§3, §4): required and minimum
 // per good (0..255, -/+ by 1, 10 with Shift; commands 37-40), demand (0..20),
@@ -41,6 +46,12 @@ ECONOMY_CONFIG_PATH :: "config/economy.yaml"
 ECONOMY_CONFIG_CHECK_SECONDS :: 1.0
 // The user's design value (config storage.total_capacity_per_level).
 STORAGE_TOTAL_PER_LEVEL_DEFAULT :: 200
+// The user's choice (config storage.unlimited): stores take any amount.
+STORAGE_UNLIMITED_DEFAULT :: true
+// An unlimited store's room, for the arithmetic: more than any game holds.
+STORE_UNLIMITED_ROOM :: 1 << 40
+// An unlimited store's limit raised with + to this or above is cleared [our rule].
+STORE_UNLIMITED_LIMIT_CLEAR :: 1000
 STORAGE_OVERRIDES_MAX :: 16
 STORAGE_OVERRIDE_NAME_MAX :: 48
 // required and minimum are bytes (0x45d6ce, 0x45d704); demand stops at 20
@@ -64,6 +75,8 @@ Storage_Override :: struct {
 Economy_Config :: struct {
 	loaded:                   bool,
 	total_capacity_per_level: int,
+	// Stores take any amount; the totals below are then not used.
+	unlimited_storage:        bool,
 	// House types (houses.cif Name) with a total of their own.
 	overrides:      [STORAGE_OVERRIDES_MAX]Storage_Override,
 	override_count: int,
@@ -75,7 +88,7 @@ Economy_Config :: struct {
 }
 
 economy_default_config :: proc() -> Economy_Config {
-	return Economy_Config{loaded = true, total_capacity_per_level = STORAGE_TOTAL_PER_LEVEL_DEFAULT, trades = trades_default_config(), construction = construction_default_config()}
+	return Economy_Config{loaded = true, total_capacity_per_level = STORAGE_TOTAL_PER_LEVEL_DEFAULT, unlimited_storage = STORAGE_UNLIMITED_DEFAULT, trades = trades_default_config(), construction = construction_default_config()}
 }
 
 storage_override_name :: proc(entry: ^Storage_Override) -> string {
@@ -94,11 +107,13 @@ storage_total :: proc(config: ^Economy_Config, houses: ^House_Set, house: int) -
 	return definition.level * config.total_capacity_per_level
 }
 
-// store_set_total makes a stock a store with this shared room. Its goods and
-// policy stay; each good it takes is marked in capacity.
-store_set_total :: proc(stock: ^House_Stock, total: int) {
+// store_set_total makes a stock a store with this shared room, or with no
+// limit at all when `unlimited`. Its goods and policy stay; each good it takes
+// is marked in capacity.
+store_set_total :: proc(stock: ^House_Stock, total: int, unlimited := false) {
 	stock.storage = true
-	stock.total = max(total, 0)
+	stock.unlimited = unlimited
+	stock.total = unlimited ? STORE_UNLIMITED_ROOM : max(total, 0)
 	for good in 0 ..< STORAGE_GOOD_TYPES { stock.capacity[good] = max(stock.total, 1) }
 }
 
@@ -200,8 +215,16 @@ store_command :: proc(stock: ^House_Stock, command: Store_Command, good, step: i
 	limit_before, limited_before := stock.limit[good], good in stock.limited
 	required_before, minimum_before := stock.required[good], stock.minimum[good]
 	switch command {
-	case .Limit_Up: if good in stock.limited { store_set_limit(stock, good, stock.limit[good] + step) }
-	case .Limit_Down: store_set_limit(stock, good, store_limit(stock, good) - step)
+	case .Limit_Up:
+		if good in stock.limited {
+			// An unlimited store: + to STORE_UNLIMITED_LIMIT_CLEAR or above clears the limit.
+			value := stock.limit[good] + step
+			store_set_limit(stock, good, stock.unlimited && value >= STORE_UNLIMITED_LIMIT_CLEAR ? stock.total : value)
+		}
+	case .Limit_Down:
+		// An unlimited store's first - caps the good at what it holds.
+		if stock.unlimited && good not_in stock.limited { store_set_limit(stock, good, stock_units(stock, good)) }
+		else { store_set_limit(stock, good, store_limit(stock, good) - step) }
 	case .Required_Up: stock.required[good] = clamp(stock.required[good] + step, 0, STORE_POLICY_MAX)
 	case .Required_Down: stock.required[good] = clamp(stock.required[good] - step, 0, STORE_POLICY_MAX)
 	case .Minimum_Up: stock.minimum[good] = clamp(stock.minimum[good] + step, 0, STORE_POLICY_MAX)
@@ -254,7 +277,7 @@ economy_apply_config :: proc(economy: ^Economy, session: ^Job_Session, houses: ^
 	economy.config.loaded = true
 	for &place, i in session.workplaces {
 		if i >= len(economy.stocks) || !economy.stocks[i].storage { continue }
-		store_set_total(&economy.stocks[i], storage_total(&economy.config, houses, place.house))
+		store_set_total(&economy.stocks[i], storage_total(&economy.config, houses, place.house), economy.config.unlimited_storage)
 	}
 }
 
@@ -275,7 +298,8 @@ load_economy_config :: proc(text: string, reader: ^Config_Reader) -> Economy_Con
 	storage, found := yaml_get(doc, "storage")
 	if !found { return config }
 	if storage.kind != .Map { config_warn(reader, storage.line, "`storage` must be a block of keys"); return config }
-	config_keys(reader, storage, {"total_capacity_per_level", "house_types"})
+	config_keys(reader, storage, {"unlimited", "total_capacity_per_level", "house_types"})
+	config_bool(reader, storage, "unlimited", &config.unlimited_storage)
 	config_int(reader, storage, "total_capacity_per_level", &config.total_capacity_per_level, 0, 1 << 20)
 	types, types_found := yaml_get(storage, "house_types")
 	if !types_found { return config }
@@ -314,6 +338,10 @@ read_economy_config_file :: proc(path := ECONOMY_CONFIG_PATH) -> Economy_Config 
 		source = path
 	}
 	for warning in reader.warnings { fmt.eprintfln("ECONOMY warning: %s", warning) }
-	fmt.printfln("ECONOMY config from %s: %d warnings; store total %d per level, %d house type totals", source, len(reader.warnings), config.total_capacity_per_level, config.override_count)
+	if config.unlimited_storage {
+		fmt.printfln("ECONOMY config from %s: %d warnings; stores unlimited", source, len(reader.warnings))
+	} else {
+		fmt.printfln("ECONOMY config from %s: %d warnings; store total %d per level, %d house type totals", source, len(reader.warnings), config.total_capacity_per_level, config.override_count)
+	}
 	return config
 }

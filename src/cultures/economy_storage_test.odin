@@ -11,6 +11,42 @@ test_store :: proc(total: int) -> House_Stock {
 	return stock
 }
 
+// The game's default: a store takes any amount, past the old total and past
+// the 0xffff tenths a workshop row saturates at; the player's limits still
+// hold, the first - caps a good at what is there, and a limit raised to 1000
+// clears.
+@(test)
+storage_unlimited_store_takes_any_amount :: proc(t: ^testing.T) {
+	wood :: 1
+	food :: 2
+	testing.expect(t, economy_default_config().unlimited_storage)
+	s: House_Stock
+	store_set_total(&s, 200, true)
+	testing.expect(t, s.unlimited)
+	testing.expect_value(t, stock_add(&s, wood, 10000), 10000)
+	testing.expect_value(t, stock_add(&s, food, 5000), 5000)
+	testing.expect_value(t, stock_units(&s, wood), 10000)
+	testing.expect(t, !stock_full(&s, wood))
+	testing.expect(t, store_has_room(&s, food, 1_000_000))
+	testing.expect(t, store_command(&s, .Limit_Down, food, 1))
+	testing.expect_value(t, store_limit(&s, food), 5000)
+	testing.expect(t, stock_full(&s, food))
+	store_command(&s, .Limit_Down, food, 10)
+	testing.expect_value(t, store_limit(&s, food), 4990)
+	store_set_limit(&s, food, 995)
+	store_command(&s, .Limit_Up, food, 1)
+	testing.expect_value(t, store_limit(&s, food), 996)
+	store_command(&s, .Limit_Up, food, 10)
+	testing.expect(t, food not_in s.limited)
+	testing.expect(t, !stock_full(&s, food))
+	// The config key switches it off again.
+	reader := Config_Reader{file = ECONOMY_CONFIG_PATH}
+	defer destroy_config_reader(&reader)
+	config := load_economy_config("storage:\n  unlimited: false\n", &reader)
+	testing.expect_value(t, len(reader.warnings), 0)
+	testing.expect(t, !config.unlimited_storage)
+}
+
 @(test)
 storage_shares_one_room_between_all_goods :: proc(t: ^testing.T) {
 	stone :: 0
@@ -303,6 +339,7 @@ storage_config_keys_and_reload :: proc(t: ^testing.T) {
 		testing.expect_value(t, config.total_capacity_per_level, 200)
 	}
 	text := `storage:
+  unlimited: false
   total_capacity_per_level: 150
   colour: red
   house_types:
@@ -336,6 +373,7 @@ storage_config_keys_and_reload :: proc(t: ^testing.T) {
 	// A smaller total leaves the store over it: nothing is destroyed, nothing
 	// more comes in.
 	small := economy_default_config()
+	small.unlimited_storage = false
 	small.total_capacity_per_level = 50
 	economy_apply_config(economy, &fixture.session, houses, small)
 	testing.expect_value(t, economy.stocks[0].total, 50)
