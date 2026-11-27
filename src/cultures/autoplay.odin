@@ -52,6 +52,22 @@ Autoplay_Summary :: struct {
 	seconds: f64,
 }
 
+// autoplay_trace_needs prints the food spent since the start by cause (the
+// needs tick, walking, work cycles), the cell steps charged, the meals eaten,
+// and the living humans' average and lowest food.
+autoplay_trace_needs :: proc(session: ^Job_Session, economy: ^Economy, minute: int) {
+	world := &economy.needs
+	alive, total, lowest := 0, 0, 1 << 30
+	for &settler in session.settlers {
+		if settler.dead || !settler.needs.tracked { continue }
+		alive += 1
+		total += settler.needs.food
+		lowest = min(lowest, settler.needs.food)
+	}
+	if alive == 0 { lowest = 0 }
+	fmt.printfln("AUTOPLAY minute %d needs ticks=%d food_spent tick=%d walk=%d work=%d steps=%d meals=%d alive=%d food avg=%d min=%d", minute, world.needs_ticks, world.food_spent[.Tick], world.food_spent[.Walk], world.food_spent[.Work], world.steps_charged, world.meals, alive, alive > 0 ? total / alive : 0, lowest)
+}
+
 // autoplay_trace_sites prints, per player, each standing site (steps, goods
 // used) and each of its builders: his task phase, the good in his hands and
 // the good he fetches.
@@ -538,6 +554,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 		if step % AUTOPLAY_STEPS_PER_MINUTE == 0 {
 			write_rows(&csv, &hashed, step / AUTOPLAY_STEPS_PER_MINUTE, session, economy, present, players[:], &summary)
 			if options.trace_sites {
+				autoplay_trace_needs(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				autoplay_trace_sites(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				autoplay_trace_chain(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				for p in 0 ..< MAX_JOB_PLAYERS {

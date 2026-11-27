@@ -75,6 +75,15 @@ Needs_World :: struct {
 	needs_ticks: int,
 	meals:       int,
 	talk_events: int,
+	// Food spent since the start, by cause, and the cell steps charged.
+	food_spent:    [Food_Spend]int,
+	steps_charged: int,
+}
+
+Food_Spend :: enum u8 {
+	Tick,
+	Walk,
+	Work,
 }
 
 destroy_needs_world :: proc(world: ^Needs_World) {
@@ -263,7 +272,10 @@ needs_step :: proc(world: ^Needs_World, session: ^Job_Session, stocks: []House_S
 			if settler.dead || !settler.needs.tracked { continue }
 			p := needs_profile(session, i)
 			n := &settler.needs
-			if needs_tick(config, n, p, &settler.life) {
+			food_before := n.food
+			died := needs_tick(config, n, p, &settler.life)
+			world.food_spent[.Tick] += food_before - n.food
+			if died {
 				// The death counter counts starvation only (0x45c136).
 				if settler.player >= 0 && settler.player < MAX_JOB_PLAYERS { world.starved[settler.player] += 1 }
 				needs_note(world, .Starved, i, 0)
@@ -355,8 +367,11 @@ needs_charge_walk :: proc(world: ^Needs_World, session: ^Job_Session, settler, s
 	if steps <= 0 || !world.active || entry.dead || !entry.needs.tracked { return }
 	road = clamp(road, 0, steps)
 	p := needs_profile(session, settler)
+	food_before := entry.needs.food
 	for _ in 0 ..< steps - road { needs_walk_cost(&world.config, &entry.needs, p, false) }
 	for _ in 0 ..< road { needs_walk_cost(&world.config, &entry.needs, p, true) }
+	world.food_spent[.Walk] += food_before - entry.needs.food
+	world.steps_charged += steps
 	needs_check_hungry(world, settler, &entry.needs)
 }
 
@@ -366,7 +381,9 @@ needs_charge_work :: proc(world: ^Needs_World, session: ^Job_Session, settler: i
 	if settler < 0 || settler >= len(session.settlers) { return }
 	entry := &session.settlers[settler]
 	if !world.active || entry.dead || !entry.needs.tracked { return }
+	food_before := entry.needs.food
 	needs_work_cost(&world.config, &entry.needs, needs_profile(session, settler), entry.jobs.characteristics)
+	world.food_spent[.Work] += food_before - entry.needs.food
 	needs_check_hungry(world, settler, &entry.needs)
 }
 
