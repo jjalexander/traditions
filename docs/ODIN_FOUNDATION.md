@@ -227,17 +227,22 @@ sprites at all (`fishes_masked.bmd` is a 32-byte stub) are skipped, so absent sh
 reported as an unresolved frame. `--check` still names animation libraries whose declared frame
 ranges fall outside their packed data; those declarations are never substituted.
 
-A move order is a straight line: `viewer_order_move` reads the travel direction, resolves the
-matching animation through the walk table's authored order (East, South-East, South-West,
-West, North-West, North-East; vertical is north then south), and takes the speed from the
-same table's `WalkSpeed`. `walk_speed_pixels_per_second` converts that value at the
+A settler's move order follows a path: `order_route` runs the economy's A* over its walk grid
+(pathfinding.odin) from the cell he is sorted at, and the walk visits the path's cells
+(`Mission_Move.waypoints`), round houses, water and landscape objects; a blocked target sends
+him to the open cell nearest it, and no way there refuses the order. A site placed on the next
+cell of his route makes him take a new path from where he is. A creature without a walk grid
+(an animal, a map without an economy) walks a straight line. Each leg resolves the
+matching animation for its travel direction through the walk table's authored order (East,
+South-East, South-West, West, North-West, North-East; vertical is north then south), and the
+speed comes from the same table's `WalkSpeed` (docs/research/movement/pathing.md). `walk_speed_pixels_per_second` converts that value at the
 installation's 71 ms animation frame clock, with `WALK_SPEED_UNITS_PER_PIXEL` (eighth-pixel
 units) kept as a single named conversion because the unit itself is our reading of the
 authored number. Positions interpolate in world space with a sub-cell offset on the draw, so
 framing and the selection heart follow the creature while it walks; arrival snaps it into the
 target cell and restores the stand animation. Depth order follows too: each time the walker
-crosses into another cell (`mission_move_cell`, interpolated in cell space so terrain height
-does not shift it), `map_view_move_world_creature` re-sorts him into the world order after
+crosses into another cell (`mission_move_cell`: the nearer end of the route's leg, or for a
+straight walk interpolated in cell space so terrain height does not shift it), `map_view_move_world_creature` re-sorts him into the world order after
 whatever stands on that cell and rebuilds the row offsets, which cover every map row. Order
 targets are clamped to the map.
 

@@ -12,6 +12,15 @@ package cultures
 // stand inside houses and next to trees), and a goal may accept the cells next to
 // a blocked target, which is how a woodcutter reaches his tree.
 //
+// A walker who stands on blocked ground (a door on the BaseArea, a site placed
+// over him, a tree grown on his cell) may step from blocked cell to blocked
+// cell on his way off it, each such step costing PATH_COST_ESCAPE on top and no
+// more of them than the nearest open cell needs, so the search takes the way
+// out with the fewest blocked cells and never cuts through a house, or the
+// water or forest joined to it, when open ground leads round. Once on open
+// ground he never steps back onto blocked ground, the target cell aside [A: how
+// the original treats a blocked start is not known, docs/research/movement/].
+//
 // The search is A* with integer costs in world pixels at the in-game projection:
 // 32 along a row and 21 to a neighbouring row (16 across, 14 down) [A: the
 // original's own walk timing per direction is not known]. One shared search runs
@@ -21,6 +30,9 @@ package cultures
 
 PATH_COST_ROW :: 32
 PATH_COST_DIAGONAL :: 21
+// Added to a step from blocked ground onto blocked ground (the way out for a
+// walker who stands on it): more than any detour over open ground costs.
+PATH_COST_ESCAPE :: 1 << 16
 // Nodes one search may expand in all before it gives up.
 PATH_SEARCH_LIMIT :: 120_000
 
@@ -120,6 +132,35 @@ walk_grid_cover :: proc(grid: ^Walk_Grid, x, y: int, cover: bool) {
 	}
 }
 
+// WALK_NEAREST_OPEN_LIMIT bounds walk_grid_nearest_open: cells it may visit.
+WALK_NEAREST_OPEN_LIMIT :: 4096
+
+// walk_grid_nearest_open is the open cell fewest steps from x, y over the
+// blocked ground round it (x, y itself when open, 0 steps), the first in
+// neighbour order on a tie; false when none is within WALK_NEAREST_OPEN_LIMIT
+// cells.
+walk_grid_nearest_open :: proc(grid: ^Walk_Grid, x, y: int) -> (open_x, open_y, steps: int, ok: bool) {
+	if !walk_grid_inside(grid, x, y) { return }
+	if !walk_grid_blocked(grid, x, y) { return x, y, 0, true }
+	seen := make(map[int]bool, 64, context.temp_allocator)
+	// Each entry: x, y and its steps from the start.
+	queue := make([dynamic][3]int, 0, 64, context.temp_allocator)
+	append(&queue, [3]int{x, y, 0})
+	seen[y * grid.width + x] = true
+	for head := 0; head < len(queue) && head < WALK_NEAREST_OPEN_LIMIT; head += 1 {
+		cell := queue[head]
+		for n in cell_neighbours(cell[0], cell[1]) {
+			if !walk_grid_inside(grid, n[0], n[1]) { continue }
+			i := n[1] * grid.width + n[0]
+			if i in seen { continue }
+			seen[i] = true
+			if !walk_grid_blocked(grid, n[0], n[1]) { return n[0], n[1], cell[2] + 1, true }
+			append(&queue, [3]int{n[0], n[1], cell[2] + 1})
+		}
+	}
+	return
+}
+
 // cell_neighbours lists a cell's six neighbours: right, left, the two on the row
 // below, the two on the row above.
 cell_neighbours :: proc(x, y: int) -> [6][2]int {
@@ -195,6 +236,10 @@ Path_Search :: struct {
 	goal:       Path_Goal,
 	expanded:   int,
 	found_cell: i32,
+	// Blocked-to-blocked steps a start on blocked ground may take on its way
+	// off it (the nearest open cell's steps less one); -1 until the start is
+	// expanded.
+	escape_steps: int,
 }
 
 make_path_search :: proc(width, height: int, allocator := context.allocator) -> Path_Search {
@@ -276,6 +321,7 @@ path_search_begin :: proc(search: ^Path_Search, from_x, from_y: int, goal: Path_
 	search.goal = goal
 	search.expanded = 0
 	search.found_cell = -1
+	search.escape_steps = -1
 	if from_x < 0 || from_y < 0 || from_x >= search.width || from_y >= search.height {
 		search.state = .No_Path
 		return
@@ -312,14 +358,29 @@ path_search_run :: proc(search: ^Path_Search, grid: ^Walk_Grid, budget: int) -> 
 		}
 		if search.expanded >= PATH_SEARCH_LIMIT { search.state = .No_Path; return }
 		g := search.g[cell]
+		// Only the start's own blocked ground is ever expanded (open ground
+		// never steps onto blocked ground), so this is the way out of it: no
+		// more blocked steps than the nearest open cell needs, so it cannot
+		// run on through water or a forest joined to the house.
+		on_blocked := walk_grid_blocked(grid, x, y)
+		if on_blocked && search.escape_steps < 0 {
+			_, _, steps, open := walk_grid_nearest_open(grid, x, y)
+			search.escape_steps = open ? steps - 1 : 0
+		}
+		blocked_steps := int(g / PATH_COST_ESCAPE)
 		for n in cell_neighbours(x, y) {
 			nx, ny := n[0], n[1]
 			if !walk_grid_inside(grid, nx, ny) { continue }
 			is_target := nx == search.goal.x && ny == search.goal.y
-			if !is_target && walk_grid_blocked(grid, nx, ny) { continue }
+			escape := false
+			if !is_target && walk_grid_blocked(grid, nx, ny) {
+				if !on_blocked || blocked_steps >= search.escape_steps { continue }
+				escape = true
+			}
 			next := ny * width + nx
 			if search.closed[next] == gen { continue }
 			cost := g + i32(cell_step_cost(y, ny))
+			if escape { cost += PATH_COST_ESCAPE }
 			if search.seen[next] == gen && search.g[next] <= cost { continue }
 			search.seen[next] = gen
 			search.g[next] = cost

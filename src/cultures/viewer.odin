@@ -554,7 +554,7 @@ viewer_reload_map :: proc(viewer: ^Viewer) {
 	end_viewer_jobs(viewer)
 	// A walk order and a half-made right-click name draws of the old mission; left
 	// alive, they would move a creature of the next one.
-	clear(&viewer.moves)
+	viewer_clear_moves(viewer)
 	viewer.order_pending = false
 	// House indices belong to the old mission's house list.
 	viewer.selected_house = -1
@@ -1025,10 +1025,10 @@ viewer_select_house :: proc(viewer: ^Viewer, index: int) {
 	if index >= 0 { viewer.selected_creature = -1 }
 }
 
-// viewer_order_move sends the selected creature to a cell in a straight line, using the
-// declared walk speed and the declared animation for the travel direction.
-// A settler of the session takes it as a player's Go to (Command_Go_To,
-// viewer_order_walk); other creatures walk at once.
+// viewer_order_move sends the selected creature to a cell, using the declared walk speed
+// and the declared animation for the travel direction. A settler of the session takes
+// it as a player's Go to (Command_Go_To, viewer_walk_settler) and walks a path round
+// what blocks the walk grid; other creatures walk at once, in a straight line.
 viewer_order_move :: proc(viewer: ^Viewer, cell_x, cell_y: int) -> bool {
 	if settler := viewer_selected_settler(viewer); settler >= 0 {
 		ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Go_To{settler = settler, x = cell_x, y = cell_y})
@@ -1052,10 +1052,38 @@ viewer_walking :: proc(viewer: ^Viewer, index: int) -> bool {
 	return move != nil && move.active
 }
 
+// viewer_order_grid is the walk grid a walk order of creature draw `index` paths
+// over: the economy's, for a settler of the session; nil (a straight walk) for
+// any other creature or without a running economy.
+viewer_order_grid :: proc(viewer: ^Viewer, index: int) -> ^Walk_Grid {
+	if !viewer.jobs.economy.active || !viewer.jobs.economy.economy.has_world { return nil }
+	if viewer_draw_settler(viewer, index) < 0 { return nil }
+	return &viewer.jobs.economy.economy.grid
+}
+
 // viewer_order_move_draw sends creature draw `index` to a cell. Every creature
 // has his own walk order (viewer.moves): a new one halts only his own last
 // one, so several settlers, of one player or of several, walk at once.
 viewer_order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int) -> bool {
+	return order_move_draw(viewer, index, cell_x, cell_y, viewer_order_grid(viewer, index))
+}
+
+// order_route finds a walk order's path over `grid` from the cell he stands on
+// to the target, or, when the target itself is blocked (a house, a tree, water),
+// to the open cell nearest it [A]. The search is the economy's A*
+// (pathfinding.odin) run whole, on its own arrays so a walker's resumable search
+// is left alone.
+order_route :: proc(grid: ^Walk_Grid, from_x, from_y, to_x, to_y: int, path: ^[dynamic]Path_Cell) -> bool {
+	goal_x, goal_y, _, open := walk_grid_nearest_open(grid, to_x, to_y)
+	if !open { return false }
+	search := make_path_search(grid.width, grid.height, context.temp_allocator)
+	return find_path(&search, grid, from_x, from_y, Path_Goal{x = goal_x, y = goal_y}, path)
+}
+
+// order_move_draw is viewer_order_move_draw over a given walk grid: with one,
+// the walk follows its path (refused when there is none); with nil, a straight
+// line.
+order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int, grid: ^Walk_Grid) -> bool {
 	if index < 0 || index >= len(viewer.map_view.mission_creature_draws) { return false }
 	draw := &viewer.map_view.mission_creature_draws[index]
 	// The target stays on the map, where the world order has a row for it.
@@ -1064,11 +1092,38 @@ viewer_order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int)
 	from_x, from_y := creature_world_position(&viewer.map_view, draw^)
 	target := map_cell_world(&viewer.map_view, cell_x, cell_y)
 	to_x, to_y := f32(target.x), f32(target.y)
-	distance := math.sqrt((to_x - from_x) * (to_x - from_x) + (to_y - from_y) * (to_y - from_y))
-	if distance < 1 { return false }
+	land_x, land_y := cell_x, cell_y
+	waypoints: [dynamic]Move_Waypoint
+	distance: f32
+	if grid != nil {
+		// He starts from the cell he is sorted at (a running order's, else his own).
+		start_x, start_y := draw.x, draw.y
+		if running := viewer_move_of(viewer, index); running != nil && running.active {
+			start_x, start_y = running.world_cell_x, running.world_cell_y
+		}
+		path := make([dynamic]Path_Cell, context.temp_allocator)
+		if !order_route(grid, start_x, start_y, cell_x, cell_y, &path) { return false }
+		// Already on the cell (an order onto his own cell mid-walk): back to its
+		// middle, as a straight order does.
+		if len(path) == 0 { append(&path, Path_Cell{i32(start_x), i32(start_y)}) }
+		waypoints = make([dynamic]Move_Waypoint, 0, len(path) + 1)
+		append(&waypoints, Move_Waypoint{x = from_x, y = from_y, cell_x = start_x, cell_y = start_y})
+		for cell in path {
+			point := map_cell_world(&viewer.map_view, int(cell.x), int(cell.y))
+			append(&waypoints, Move_Waypoint{x = f32(point.x), y = f32(point.y), cell_x = int(cell.x), cell_y = int(cell.y)})
+		}
+		last := waypoints[len(waypoints) - 1]
+		to_x, to_y, land_x, land_y = last.x, last.y, last.cell_x, last.cell_y
+		distance = mission_move_route_length(waypoints[:])
+	} else {
+		distance = math.sqrt((to_x - from_x) * (to_x - from_x) + (to_y - from_y) * (to_y - from_y))
+	}
 	walk, has_walk := find_walk_type(&viewer.map_view.walks, draw.walk_type)
 	speed := walk_speed_pixels_per_second(has_walk ? walk : nil)
-	if speed <= 0 { return false }
+	if distance < 1 || speed <= 0 {
+		delete(waypoints)
+		return false
+	}
 	// A new order replaces his running one. He stops where he is and takes back
 	// his stand pose, which keeps the stand pose below from being a walk frame. His
 	// anchor moves to the cell he is sorted at, keeping his position, so a creature
@@ -1076,7 +1131,10 @@ viewer_order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int)
 	viewer_halt_move(viewer, index)
 	// A walk order replaces his attack (0x455208 clears the task stack).
 	if settler := viewer_draw_settler(viewer, index); settler >= 0 { viewer_combat_cancel(viewer, settler) }
-	animation_index, animation_ok := creature_walk_animation(&viewer.map_view.animations, &viewer.map_view.walks, draw.walk_type, to_x - from_x, to_y - from_y)
+	// The walk faces his first leg: the whole line, or the route's first segment.
+	head_x, head_y := to_x - from_x, to_y - from_y
+	if len(waypoints) >= 2 { head_x, head_y = waypoints[1].x - waypoints[0].x, waypoints[1].y - waypoints[0].y }
+	animation_index, animation_ok := creature_walk_animation(&viewer.map_view.animations, &viewer.map_view.walks, draw.walk_type, head_x, head_y)
 	move := Mission_Move{
 		active = true,
 		draw_index = index,
@@ -1087,9 +1145,12 @@ viewer_order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int)
 		ticks = mission_move_ticks(distance, speed),
 		stand_animation = draw.animation,
 		stand_frame = draw.frame,
-		to_cell_x = cell_x, to_cell_y = cell_y,
+		to_cell_x = land_x, to_cell_y = land_y,
 		from_cell_x = draw.x, from_cell_y = draw.y,
 		world_cell_x = draw.x, world_cell_y = draw.y,
+		waypoints = waypoints,
+		grid = grid,
+		target_cell_x = cell_x, target_cell_y = cell_y,
 	}
 	if animation_ok {
 		animation := &viewer.map_view.animations.animations[animation_index]
@@ -1101,8 +1162,60 @@ viewer_order_move_draw :: proc(viewer: ^Viewer, index: int, cell_x, cell_y: int)
 	}
 	// The order starts from where he stands: no step to draw from yet.
 	draw.interpolate = false
-	if slot := viewer_move_of(viewer, index); slot != nil { slot^ = move } else { append(&viewer.moves, move) }
+	if slot := viewer_move_of(viewer, index); slot != nil {
+		mission_move_destroy(slot)
+		slot^ = move
+	} else {
+		append(&viewer.moves, move)
+	}
 	return true
+}
+
+// smoke_order_onto_house orders the selected settler onto the anchor cell of the
+// house nearest him and steps the walk: every cell he is drawn on must be open on
+// the economy's walk grid, and he must stop on the open cell nearest the anchor.
+smoke_order_onto_house :: proc(viewer: ^Viewer) -> bool {
+	index := viewer.selected_creature
+	grid := viewer_order_grid(viewer, index)
+	if grid == nil { fmt.eprintln("SMOKE GAME house walk: no walk grid for the settler"); return false }
+	draw := &viewer.map_view.mission_creature_draws[index]
+	house, best := -1, max(int)
+	for place, w in viewer.jobs.session.workplaces {
+		if place.destroyed || !walk_grid_blocked(grid, place.x, place.y) { continue }
+		if d := cell_steps(draw.x, draw.y, place.x, place.y); d < best { house, best = w, d }
+	}
+	if house < 0 { fmt.eprintln("SMOKE GAME house walk: no house on blocked ground"); return false }
+	place := viewer.jobs.session.workplaces[house]
+	if !viewer_order_move(viewer, place.x, place.y) { fmt.eprintfln("SMOKE GAME house walk: the order onto %d,%d was refused", place.x, place.y); return false }
+	move := viewer_move_of(viewer, index)
+	near_x, near_y, _, _ := walk_grid_nearest_open(grid, place.x, place.y)
+	frames, blocked := 0, 0
+	for move.active && frames < 20000 {
+		viewer_update_moves(viewer, f32(ANIMATION_FRAME_SECONDS))
+		frames += 1
+		cx, cy := mission_move_cell(move)
+		if walk_grid_blocked(grid, cx, cy) { blocked += 1 }
+	}
+	landed := move.arrived && draw.x == near_x && draw.y == near_y
+	fmt.printfln("SMOKE GAME house walk house=%s at=%d,%d from_steps=%d waypoints=%d frames=%d blocked_frames=%d landed=%d,%d near=%d,%d",
+		place.name, place.x, place.y, best, len(move.waypoints), frames, blocked, draw.x, draw.y, near_x, near_y)
+	if blocked > 0 || !landed {
+		fmt.eprintln("SMOKE GAME house walk: the walk crossed blocked ground or did not stop beside the house")
+		return false
+	}
+	return true
+}
+
+// viewer_clear_moves drops every walk order and frees their routes.
+viewer_clear_moves :: proc(viewer: ^Viewer) {
+	for &move in viewer.moves { mission_move_destroy(&move) }
+	clear(&viewer.moves)
+}
+
+// viewer_destroy_moves frees the walk orders.
+viewer_destroy_moves :: proc(viewer: ^Viewer) {
+	viewer_clear_moves(viewer)
+	delete(viewer.moves)
 }
 
 // viewer_halt_move ends the running walk order where it is: the creature takes
@@ -1128,8 +1241,8 @@ viewer_update_moves :: proc(viewer: ^Viewer, delta: f32) {
 	for &move in viewer.moves { viewer_update_move(viewer, &move, delta) }
 }
 
-// viewer_update_move advances the straight-line order and lands the creature in its target
-// cell, restoring the stand animation on arrival.
+// viewer_update_move advances the order along its route (or its straight line) and lands
+// the creature in its target cell, restoring the stand animation on arrival.
 viewer_update_move :: proc(viewer: ^Viewer, move: ^Mission_Move, delta: f32) {
 	if !move.active { return }
 	index := move.draw_index
@@ -1139,6 +1252,32 @@ viewer_update_move :: proc(viewer: ^Viewer, move: ^Mission_Move, delta: f32) {
 	}
 	move.elapsed += delta
 	draw := &viewer.map_view.mission_creature_draws[index]
+	if len(move.waypoints) >= 2 && move.elapsed < move.duration {
+		if segment, _ := mission_move_segment(move); segment != move.segment {
+			move.segment = segment
+			from, next := move.waypoints[segment], move.waypoints[segment + 1]
+			// The ground may have closed on his way (a site placed on it): a new
+			// path to the same target from the cell he has reached.
+			if grid := move.grid; grid != nil {
+				is_target := next.cell_x == move.target_cell_x && next.cell_y == move.target_cell_y
+				if !is_target && walk_grid_blocked(grid, next.cell_x, next.cell_y) && !walk_grid_blocked(grid, from.cell_x, from.cell_y) {
+					target_x, target_y := move.target_cell_x, move.target_cell_y
+					viewer_halt_move(viewer, index)
+					// The order may find no way now: he stands where he is.
+					_ = order_move_draw(viewer, index, target_x, target_y, grid)
+					return
+				}
+			}
+			// He turns to face the new leg.
+			if animation_index, ok := creature_walk_animation(&viewer.map_view.animations, &viewer.map_view.walks, draw.walk_type, next.x - from.x, next.y - from.y); ok {
+				animation := &viewer.map_view.animations.animations[animation_index]
+				move.walk_animation = animation_index
+				move.walk_bob_offset = animation.bob_offset
+				move.walk_frames = len(animation.bobs)
+				draw.animation = animation_index
+			}
+		}
+	}
 	world_x, world_y := mission_move_position(move)
 	anchor := map_cell_world(&viewer.map_view, draw.x, draw.y)
 	draw.offset_x = world_x - f32(anchor.x)
@@ -1524,7 +1663,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 
 	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus, selected_creature = -1, selected_house = -1}
 	defer delete(viewer.maps)
-	defer delete(viewer.moves)
+	defer viewer_destroy_moves(&viewer)
 	defer if viewer.sprites_loaded { destroy_sprite_view(&viewer.sprites) }
 	defer if viewer.gui_loaded { destroy_gui_view(&viewer.gui) }
 	defer if viewer.map_loaded { destroy_map_view(&viewer.map_view) }
@@ -1887,11 +2026,18 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 								// His own order; a second order on him reuses the same entry.
 								move := viewer_move_of(&viewer, viewer.selected_creature)
 								fmt.printfln(
-									"SMOKE GAME order creature=%d from=%d,%d target=%d,%d speed=%.1f ticks=%d frames=%d animation=%s",
+									"SMOKE GAME order creature=%d from=%d,%d target=%d,%d speed=%.1f ticks=%d frames=%d animation=%s waypoints=%d",
 									viewer.selected_creature, ordered.x, ordered.y, target_x, target_y,
 									move.speed, move.ticks, move.walk_frames,
 									viewer.map_view.animations.animations[move.walk_animation].name,
+									len(move.waypoints),
 								)
+								// A settler's order follows a path over the economy's walk grid.
+								if viewer_order_grid(&viewer, viewer.selected_creature) == nil || len(move.waypoints) < 2 {
+									fmt.eprintln("SMOKE GAME the settler's walk order is not routed over the walk grid")
+									rl.CloseWindow()
+									os.exit(2)
+								}
 								step := f32(ANIMATION_FRAME_SECONDS)
 								walk_captured := false
 								reordered := false
@@ -1944,6 +2090,12 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 									rl.CloseWindow()
 									os.exit(2)
 								}
+								// Sent onto the nearest house's own cell, he walks to the open
+								// cell beside it, never onto blocked ground on the way.
+								if !smoke_order_onto_house(&viewer) {
+									rl.CloseWindow()
+									os.exit(2)
+								}
 								// A right-click goes where it is aimed on raised ground too: click
 								// the highest visible empty cell through the window pointer and
 								// the order must name that cell.
@@ -1974,8 +2126,9 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 										pointer := rl.Vector2{fit.x + layer.x * scale, fit.y + layer.y * scale}
 										viewer_right_click(&viewer, pointer, i32(window_width), i32(window_height))
 										if aim := viewer_move_of(&viewer, viewer.selected_creature); aim != nil {
-											ordered_x, ordered_y = aim.to_cell_x, aim.to_cell_y
-											aimed = aim.active && aim.to_cell_x == best_x && aim.to_cell_y == best_y
+											// The cell the order names (a blocked one is reached beside it).
+											ordered_x, ordered_y = aim.target_cell_x, aim.target_cell_y
+											aimed = aim.active && aim.target_cell_x == best_x && aim.target_cell_y == best_y
 										}
 									}
 									fmt.printfln("SMOKE GAME right-click aim cell=%d,%d height=%d ordered=%d,%d aimed=%v", best_x, best_y, best_height, ordered_x, ordered_y, aimed)
