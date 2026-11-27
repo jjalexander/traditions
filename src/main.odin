@@ -156,6 +156,8 @@ main :: proc() {
 				os.exit(2)
 			}
 			autoplay.expect = args[index]
+		case "--trace-sites":
+			autoplay.trace_sites = true
 		case "--expect-hash":
 			index += 1
 			hash, hash_ok := u64(0), false

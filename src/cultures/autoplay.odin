@@ -37,6 +37,8 @@ Autoplay_Options :: struct {
 	// A reference csv_hash for a run of the same length.
 	expect_hash: u64,
 	has_hash:    bool,
+	// Each game minute, every building site and what its builders are doing.
+	trace_sites: bool,
 }
 
 AUTOPLAY_STEPS_PER_MINUTE :: 60 * 60
@@ -47,6 +49,114 @@ Autoplay_Summary :: struct {
 	score:   int,
 	minutes: int,
 	seconds: f64,
+}
+
+// autoplay_trace_sites prints, per player, each standing site (steps, goods
+// used) and each of its builders: his task phase, the good in his hands and
+// the good he fetches.
+autoplay_trace_sites :: proc(session: ^Job_Session, economy: ^Economy, minute: int) {
+	for p in 0 ..< MAX_JOB_PLAYERS {
+		line := strings.builder_make(context.temp_allocator)
+		any := false
+		for &place, w in session.workplaces {
+			if place.player != p || place.destroyed || w >= len(economy.builds) || !economy.builds[w].building { continue }
+			build := &economy.builds[w]
+			any = true
+			fmt.sbprintf(&line, " %s(%d,%d steps=%d/%d used=%v delivered=%v", place.name, place.x, place.y, build.steps, build.build_time, build.used, build.delivered)
+			for &walker in economy.pool.walkers {
+				if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) { continue }
+				entry := &session.settlers[walker.settler]
+				if entry.workplace != w || entry.slot != .Builder { continue }
+				fmt.sbprintf(&line, " [%d %v carry=%d good=%d src=%d]", walker.settler, walker.task.phase, walker.task.carry, walker.task.good, walker.task.source)
+			}
+			fmt.sbprint(&line, ")")
+		}
+		if any { fmt.printfln("AUTOPLAY minute %d sites %d:%s", minute, p, strings.to_string(line)) }
+	}
+}
+
+// autoplay_trace_menu prints a player's building materials (held/fetchable),
+// the placement refusals so far, and each build-window row that fails a
+// test: unaffordable (the slots short), unsupplied or unstaffed.
+autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: int) {
+	line := strings.builder_make(context.temp_allocator)
+	for slot in 0 ..< CONSTRUCTION_SLOTS {
+		good := CONSTRUCTION_SLOT_GOODS[slot]
+		fetchable := 0
+		for &h in view.houses {
+			if h.stock.storage || good in h.stock.outgoing { fetchable += stock_available(&h.stock, good) }
+		}
+		fmt.sbprintf(&line, " %d:%d/%d", good, view.goods[good], fetchable)
+	}
+	free := 0
+	for &s in view.settlers { if ai_free(&s) { free += 1 } }
+	fmt.sbprintf(&line, " free=%d |", free)
+	if ai.name == "script" && ai.memory != nil {
+		sa := (^Script_Ai)(ai.memory)
+		for &row in view.menu {
+			short := ""
+			if !ai_affordable(view, &row) { short = "unaffordable" }
+			else if row.kind == .Workshop && !ai_supplied(view, &row) { short = "unsupplied" }
+			else if row.kind == .Workshop && !ai_can_staff(sa, view, &row) { short = "unstaffed" }
+			else if ai_retrying(sa, view, row.house) { short = "retrying" }
+			if short != "" { fmt.sbprintf(&line, " %s:%s", row.name, short) }
+			// Any row waiting after a failed search: what the preview says
+			// on the lattice anchors within the far reach.
+			if short == "retrying" {
+				cx, cy, _ := ai_centre(view)
+				if x, y, ok := ai_store_door(view); ok { cx, cy = x, y }
+				counts: [Command_Refusal]int
+				for dy in -SCRIPT_FAR_REACH ..= SCRIPT_FAR_REACH {
+					for dx in -SCRIPT_FAR_REACH ..= SCRIPT_FAR_REACH {
+						if _, _, sx, sy := ground_cell_point(cx + dx, cy + dy); sx != 0 || sy != 0 { continue }
+						counts[player_view_check_place(view, row.house, cx + dx, cy + dy)] += 1
+					}
+				}
+				fmt.sbprint(&line, "[")
+				for n, r in counts { if n > 0 { fmt.sbprintf(&line, "%v=%d ", r, n) } }
+				// The nearest anchor the preview accepts, out to twice the reach.
+				nearest := -1
+				for r in SCRIPT_FAR_REACH + 1 ..= 2 * SCRIPT_FAR_REACH {
+					for dy in -r ..= r {
+						for dx in -r ..= r {
+							if max(abs(dx), abs(dy)) != r { continue }
+							if player_view_check_place(view, row.house, cx + dx, cy + dy) == .None { nearest = r; break }
+						}
+						if nearest >= 0 { break }
+					}
+					if nearest >= 0 { break }
+				}
+				fmt.sbprintf(&line, "beyond=%d]", nearest)
+			}
+			// A land gatherer waiting after a failed search: its good's spots
+			// within the far reach, the free sites in the near and far rings,
+			// and those with SCRIPT_LAND_ENOUGH of the good in reach.
+			if good, gathers := player_view_land_good(view, &row); short == "retrying" && gathers {
+				cx, cy, _ := ai_centre(view)
+				if x, y, ok := ai_store_door(view); ok { cx, cy = x, y }
+				spots := make([dynamic][2]int, context.temp_allocator)
+				player_view_land_spots(view, good, cx, cy, SCRIPT_FAR_REACH + SCRIPT_LAND_RANGE, &spots)
+				free, fed, nearest := 0, 0, max(int)
+				for dy in -SCRIPT_FAR_REACH ..= SCRIPT_FAR_REACH {
+					for dx in -SCRIPT_FAR_REACH ..= SCRIPT_FAR_REACH {
+						if player_view_check_place(view, row.house, cx + dx, cy + dy) != .None { continue }
+						free += 1
+						n := 0
+						for p in spots {
+							d := cell_steps(cx + dx, cy + dy, p[0], p[1])
+							nearest = min(nearest, d)
+							if d <= SCRIPT_LAND_RANGE { n += 1 }
+						}
+						if n >= SCRIPT_LAND_ENOUGH { fed += 1 }
+					}
+				}
+				fmt.sbprintf(&line, "(spots=%d free=%d fed=%d nearest=%d", len(spots), free, fed, nearest)
+				fmt.sbprint(&line, ")")
+			}
+		}
+		fmt.sbprintf(&line, " | refused=%v path=%v food_wanted=%v", sa.refused, sa.path_refused, ai_food_wanted(sa, view))
+	}
+	fmt.printfln("AUTOPLAY minute %d menu %d:%s", minute, view.player, strings.to_string(line))
 }
 
 // computer_player_make makes the named computer player: noop (the baseline),
@@ -205,6 +315,14 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 		}
 		if step % AUTOPLAY_STEPS_PER_MINUTE == 0 {
 			write_rows(&csv, &hashed, step / AUTOPLAY_STEPS_PER_MINUTE, session, economy, present, players[:], &summary)
+			if options.trace_sites {
+				autoplay_trace_sites(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
+				for p in 0 ..< MAX_JOB_PLAYERS {
+					if !present[p] { continue }
+					player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
+					autoplay_trace_menu(&view, &players[p], step / AUTOPLAY_STEPS_PER_MINUTE)
+				}
+			}
 		}
 	}
 	summary.seconds = time.duration_seconds(time.tick_since(run_start))
@@ -441,8 +559,20 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		}
 		fmt.printfln("AUTOPLAY end women %d:%s", view.player, strings.to_string(women))
 		sites := strings.builder_make(context.temp_allocator)
-		for &s in view.sites { fmt.sbprintf(&sites, " %s(%d,%d builders=%d needed=%v delivered=%v)", s.name, s.x, s.y, s.builders, s.needed, s.delivered) }
+		for &s in view.sites { fmt.sbprintf(&sites, " %s(%d,%d builders=%d steps=%d/%d needed=%v delivered=%v used=%v)", s.name, s.x, s.y, s.builders, s.steps, s.build_time, s.needed, s.delivered, s.used) }
 		fmt.printfln("AUTOPLAY end sites %d:%s", view.player, strings.to_string(sites))
+		// Each building material: all he holds (the view's count) and what a
+		// builder can fetch (in stores or offered by a workshop, not promised).
+		materials := strings.builder_make(context.temp_allocator)
+		for slot in 0 ..< CONSTRUCTION_SLOTS {
+			good := CONSTRUCTION_SLOT_GOODS[slot]
+			fetchable := 0
+			for &h in view.houses {
+				if h.stock.storage || good in h.stock.outgoing { fetchable += stock_available(&h.stock, good) }
+			}
+			fmt.sbprintf(&materials, " %d:%d/%d", good, view.goods[good], fetchable)
+		}
+		fmt.printfln("AUTOPLAY end materials %d (good:held/fetchable):%s refused=%v path_refused=%v", view.player, strings.to_string(materials), sa.refused, sa.path_refused)
 		// Each well: its product, stock and the ground water round it.
 		wells := strings.builder_make(context.temp_allocator)
 		if economy, houses := view.place_world.economy, view.place_world.houses; economy != nil && houses != nil {

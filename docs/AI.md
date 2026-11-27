@@ -305,9 +305,14 @@ The harness works as follows:
     of the dwellings' capacity, homed adults, married couples, the session's marriage and birth
     counters, living children and babies, barracks-kind houses and the beer in them, all beer).
     These are summary lines only: the CSV columns, and so `csv_hash`, are unchanged;
+  - for the script, each faction's sites with steps and goods used, and `end materials`: each
+    building material held and fetchable by builders, and why placements were refused;
   - `csv_hash=`.
 
-`--minutes` defaults to 30.
+`--minutes` defaults to 30. `--trace-sites` also prints, each game minute, every site with what
+its builders are doing, and each player's materials and the build rows that fail a test, with the
+reason, and for a row whose site search failed what the preview says on the anchors within 40
+cells (see Why the Mayans on Heirs of Vinland stop building).
 
 **Regression checks.** `csv_hash` is FNV-1a 64 over the CSV with the two order-count columns at 0.
 A run whose orders are all refused therefore hashes the same as a no-op run.
@@ -1279,6 +1284,56 @@ hand; the last two have the huntsman's pelt row too):
 | mean | 3607 | 3103 | 3651 |
 
 The swings are mostly player 0, killed by soldiers on seeds 1 and 4 (score about -800).
+
+### Why the Mayans on Heirs of Vinland stop building
+
+The user saw the Mayans on Heirs of Vinland (f_005, player 3) build nothing new [O: the user].
+Traced with `--trace-sites` (seed 1) [O: autoplay]:
+- **Minutes 0-30.** Their first two sites, a hunter's tent and a joiner's tent, were done by
+  minute 6. Then no site stood until minute 24. The site limit was not the cause: no site stood at
+  all.
+- **Men.** They have 7 men and 19 soldiers, and every man is placed from minute 1. Every workshop
+  row was unstaffable. The only house with more than one man is a fisher's tent with 3.
+- **Clay.** They start with no clay and no clay pit. Every house in their window that needs clay
+  (mill, sheep farm, berry hut, herb hut, the big store) stayed unaffordable. Their clay lies in a
+  forest inside the base. The nearest free site is 17 steps from it, under their farm's outer
+  fields, so the clay pit's site search (3 placements within 10 steps) finds nothing.
+- **After minute 30: food.** By minute 60 their hunters and fishers have used up the game and fish
+  in reach (`food_wanted` true, hunter and fisher searches failing). No anchor within 80 cells of
+  their store has the ground water a well needs (`No_Water`), so the bread chain can never start.
+  The school finds no site within 40 cells either (`Ground_Blocked`). In the old build they stay at
+  45-46 people and 19 houses from minute 30 to 180, on seeds 1 and 2.
+
+Tried and taken out (none of them adds an action the human doesn't have, except the first):
+- **Releasing soldiers** at the barracks to get more men. Taken out at the user's request. The
+  barracks window's Release row (`barracks_offers`) stays for the human.
+- **`build-material`**: build the cheapest workshop for a building material that a window row needs
+  more of than he holds and that nobody of his makes. Alone it changed nothing: the clay pit found
+  no site.
+- **Farther land**: a gatherer with no site near its good takes one with 3 placements within 20
+  steps, keeping only the farms' cores free. With it the Mayans got a clay pit.
+- **Pioneer for material workshops**: an empty material workshop takes a man from a food house
+  that keeps another worker, while food is not short.
+
+Measured (180 minutes, totals; old build against the change):
+
+| Run | Old | All three | Material and farther land |
+|---|---|---|---|
+| f_005 seed 1 | 3338 | 2083 | 3469 |
+| f_005 seed 2 | 3655 | 3006 | 3175 |
+| f_010 seed 1 | 4536 | 3024 | 3248 |
+| f_010 seed 2 | 3643 | 5074 | 3692 |
+
+With all three the Mayans built 22 houses instead of 19 and then stopped. On f_005 seed 1 their
+food fell from 142 to 16 and 5 starved, and players 0, 1 and 4 also lost. Without the pioneer change
+the Mayans kept less food than before (80 against 142 on seed 1, 28 against 63 on seed 2) and
+gained nothing. Their ceiling on this map is food, not buildings.
+
+The diagnostics used here stay in the harness:
+- **`end materials`**: per player, each material held and fetchable, and why placements were
+  refused (`Script_Ai.refused`, `path_refused`).
+- **`--trace-sites`**: each game minute, every site with its builders' task phase, and every build
+  row that fails a test, with the reason.
 
 ### Important workers marry and live near their work
 

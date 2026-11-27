@@ -157,6 +157,10 @@ Script_Ai :: struct {
 	fired:    int,
 	staffed, births, searches, homes, recruits, kitted: int,
 	courted, rehoused: int,
+	// Why placing a site failed, by reason (ai_place), and why a build-path
+	// goal was passed over (ai_next_path_row).
+	refused:      [Place_Refusal]int,
+	path_refused: [Place_Refusal]int,
 	// The walking distances from a door (ai_walk_steps), by cell, which door,
 	// and when they are flooded again.
 	walk:       [dynamic]i32,
@@ -1359,6 +1363,17 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 	return best_x, best_y, best_d < max(int)
 }
 
+// Place_Refusal: why a site was not placed (the counters in Script_Ai).
+Place_Refusal :: enum {
+	No_Row,       // no menu row to place
+	Site_Limit,   // sites-per-turn or max-sites reached
+	Retrying,     // a failed search waits site-retry seconds
+	Unaffordable, // the stock lacks its materials beyond the standing sites' needs
+	Unsupplied,   // nothing feeds its workshop
+	Unstaffed,    // no man can work it
+	No_Site,      // no free place found
+}
+
 ai_may_place :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 	if len(view.menu) == 0 || a.sites_this_turn >= a.sn[.Sites_Per_Turn] { return false }
 	n := len(view.sites)
@@ -1370,8 +1385,10 @@ ai_may_place :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 // wider ones after), within the site limits; a failed search is not tried
 // again for site-retry seconds.
 ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil) -> bool {
-	if row == nil || !ai_may_place(a, view) || ai_retrying(a, view, row.house) { return false }
-	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) { return false }
+	if row == nil { a.refused[.No_Row] += 1; return false }
+	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
+	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
+	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) { a.refused[.Unaffordable] += 1; return false }
 	// Round the store's door, or the door `at` names; the anchor when the
 	// store has no door.
 	cx, cy, ok := ai_centre(view)
@@ -1417,6 +1434,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 			}
 			if !found {
 				append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
+				a.refused[.No_Site] += 1
 				return false
 			}
 		}
@@ -1434,6 +1452,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width) }
 	if !found {
 		append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
+		a.refused[.No_Site] += 1
 		return false
 	}
 	append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
@@ -1454,7 +1473,10 @@ ai_sows :: proc(row: ^Player_Menu_House) -> bool {
 ai_next_path_row :: proc(a: ^Script_Ai, view: ^Player_View, goal: string) -> ^Player_Menu_House {
 	if ai_count_name(view, goal) > 0 { return nil }
 	if r := ai_menu_named(view, goal); r != nil {
-		if ai_retrying(a, view, r.house) || !ai_affordable(view, r) || !ai_supplied(view, r) || !ai_can_staff(a, view, r) { return nil }
+		if ai_retrying(a, view, r.house) { a.path_refused[.Retrying] += 1; return nil }
+		if !ai_affordable(view, r) { a.path_refused[.Unaffordable] += 1; return nil }
+		if !ai_supplied(view, r) { a.path_refused[.Unsupplied] += 1; return nil }
+		if !ai_can_staff(a, view, r) { a.path_refused[.Unstaffed] += 1; return nil }
 		return r
 	}
 	master := ai_unlock_job(view, goal)
