@@ -105,8 +105,7 @@ Command_Attack_House :: struct {
 	settler, workplace: int,
 }
 
-// A storage window button: the per-good limit, required or minimum, by 1 or
-// 10 (Shift).
+// A storage window button: required or minimum, by 1 or 10 (Shift).
 Command_Store_Policy :: struct {
 	workplace, good: int,
 	command:         Store_Command,

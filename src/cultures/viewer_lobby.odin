@@ -415,7 +415,7 @@ smoke_lobby_start :: proc(viewer: ^Viewer) -> bool {
 	if house >= 0 {
 		viewer_select_house(viewer, house)
 		smoke_capture_jobs(viewer, "test-tmp/game-lobby-spectator-house.png", width, height, false, false)
-		policy_ok, _ = viewer_player_command(viewer, viewer_local_player(viewer), Command_Store_Policy{workplace = house_workplace(viewer, house), good = 0, command = .Limit_Down, step = 1})
+		policy_ok, _ = viewer_player_command(viewer, viewer_local_player(viewer), Command_Store_Policy{workplace = house_workplace(viewer, house), good = 0, command = .Minimum_Up, step = 1})
 		viewer_select_house(viewer, -1)
 	}
 	fmt.printfln("SMOKE LOBBY spectator walk=%v right_click=%v takes_walk=%v build_menu=%d storage=%d kind=%v policy=%v (expected false Nothing false 0 Storage false)", moved, click, takes, built, house, owned_kind, policy_ok)

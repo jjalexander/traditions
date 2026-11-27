@@ -611,7 +611,7 @@ needs_housekeeper_equips_the_home_and_brings_food :: proc(t: ^testing.T) {
 	defer destroy_needs_world(&economy.needs)
 	economy.stocks[0].capacity[GOOD_FOOD] = 5
 	store := &economy.stocks[1]
-	store_set_total(store, 100)
+	store_make(store)
 	stock_add(store, GOOD_OIL, 1)
 	stock_add(store, GOOD_FOOD, 3)
 	economy.doors[1] = {22, 20}

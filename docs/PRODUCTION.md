@@ -56,65 +56,34 @@ neither is modelled.
     and `<` for incoming or `>` for outgoing. Names come from `goods.cif` rather
     than the original's count-dependent goods text [A].
 - A storage building has `State` flag 8 and takes goods 0-26; Cadaver (27) is
-  never stored (0x41a2d9) [V]. Its room is the user's design, not the
+  never stored (0x41a2d9) [V]. It has no limit, by the user's design, not the
   original's (next section).
 - Workshops add whole goods unclamped and production tenths unclamped up to
   0xffff (0x41a27f); a row is full at stock >= capacity (0x419b44) [V].
 - `AddHouseStock x y good n` (StartUp): good by name (any case) or Type number;
-  a store clamps to the room left, so the script's order decides which good
-  fills it first; a house with no row for the good drops the command; the
+  a store takes the whole amount; a house with no row for the good drops the command; the
   misspelt `AddHousStock` is not a command (0x428599, 0x4abe18) [V].
 
-## Storage: shared room and per-good limits (economy_storage.odin)
+## Storage: no limit (economy_storage.odin)
 
 **A deliberate departure from the original, by the user's design.** The original
-gives every store `Level` x 100 of EACH good (0x45d625), so a warehouse holds
-200 wood and 200 stone and 200 of everything else at once: room that cannot be
-used for anything else. traditions gives each store ONE room for all goods
-together, and lets the player cap single goods:
+gives every store `Level` x 100 of EACH good (0x45d625) and destroys what passes
+that clamp (merchants_and_stores.md §5.1). traditions gives storage buildings
+no limit at all: no total, no per-good limit, and no 0xffff tenths ceiling per
+good (that ceiling stays for workshop rows).
 
-- **Unlimited by default (`storage.unlimited: true`, the user's choice).** Every
-  store then takes any amount of every good: no shared total and no 0xffff
-  tenths ceiling per good (`House_Stock.unlimited`, `STORE_UNLIMITED_ROOM`). The
-  per-good limits still work: the window's first - caps a good at what the store
-  holds, later presses lower it by the step, and + to 1000 or above clears the
-  cap (`STORE_UNLIMITED_LIMIT_CLEAR`, our rule). The capacity line shows the
-  goods held without a total. `unlimited: false` brings back the totals below,
-  which the economy tests still measure.
-
-- Total room = `Level` x `storage.total_capacity_per_level` (config
-  `config/economy.yaml`, **200**, a design value, not [A]); a house type may have
-  its own total (`storage.house_types: { <houses.cif Name>: <total> }`). Supply
-  tent and tribal stores (Level 1) 200, warehouse and headquarters (Level 2) 400.
-  With 200, `--check` reports 56 of the installed scripts' 932 `AddHouseStock`
-  commands clamped by a store's room (the script's order decides which goods
-  fit); the original's per-good room loses fewer (its count under the old rule
-  was not recorded).
-- Per store and per good the player sets a limit, 0..total. **Default: no
-  limit of its own** (the good may use any free room).
-- `has_room(g, n)` = total stock + n <= total AND count[g] + n <= limit[g]. It
-  replaces the original's three capacity reads
-  (`research/production/merchants_and_stores.md` §5.1): R1 `has_room` (the
-  carrier and worker delivery choice, `stock_full` / `stock_room`, and the
-  merchant), R2 the store-add clamp (`stock_add`: deposits, `AddHouseStock`,
-  the merchant's unload) and R3 the window's capacity line. Room promised to a
-  carrier on his way counts against every good's shared room [A, as all our
-  promises].
-- **A limit lowered below the stock destroys nothing**: no more of that good
-  comes in until the stock is below the limit. No flow is added to move the
-  excess out: carriers never take from stores; consumers (meals, tools, shoes,
-  housekeeping) and merchants (above the minimum) take from it as always.
-  A carrier whose store stops taking the good he brings (limit or total lowered
-  while he walks) keeps it and tries every 2 s [A, `TASK_RETRY_SECONDS`] to put
-  it away at his house or another store with room, rather than dropping it for
-  a new errand.
-- Live reload: the running game checks the file once a second; a change gives
-  every store its new total at once. A store left over a smaller total keeps
-  its goods and takes no more.
-- The window (`viewer_house_gui.odin`): "Capacity used/total" (text 329 with
-  the goods held, then "/total"), the goods list, and for the selected good its
-  count, limit and the - / + buttons (1, 10 with Shift). The `-` sets a limit of
-  total - step the first time; a `+` that reaches the total clears it again.
+- Every store takes any amount of every good 0-26 (`store_make`,
+  `STORE_ROOM`): `stock_full` is never true and `stock_room` is never short for
+  a store, so the original's three capacity reads (R1 the carrier, worker and
+  merchant delivery choice, R2 the store-add clamp, R3 the window's capacity
+  line) never turn a good away. Deposits, `AddHouseStock` and the merchant's
+  unload put in the whole amount; nothing is clamped or destroyed.
+- There is nothing to configure: `config/economy.yaml` has no storage section
+  (an old file's `storage:` block is warned about as an unknown key and
+  ignored).
+- The window (`viewer_house_gui.odin`): "Capacity n" (text 329 with the goods
+  held, no total), the goods list, and for the selected good its count; the
+  only buttons are the store policy's below.
 
 The original's store policy is kept as researched (§3, §4 there):
 
@@ -149,27 +118,20 @@ The original's store policy is kept as researched (§3, §4 there):
   then a walk into the current post (walk style slot 1002 "Walk_Merchant_Full"
   with goods in the cart, 1000 "Walk_Merchant_Empty" without), then at once,
   with no animation:
-  1. unload the cart slots tagged for this post into its store, under
-     `has_room`; **what does not fit stays in the cart** and is tried again on
-     the next visit (the original destroys it at its per-good clamp, which the
-     shared room rules out);
+  1. unload every cart slot tagged for this post into its store, which takes
+     all of it (the original destroys what passes its per-good clamp);
   2. fill the empty slots (10, **mixed goods**) one unit at a time with the good
      of largest shortfall at the other post, `need - count` (ties to the lowest
      good id), while this store holds more than its minimum (and the goods
      promised to carriers); ours: the shortfall counts what the cart already
-     holds for that post and stops at the other store's room (limit and shared
-     room), so nothing is loaded that could not be unloaded (the original loads
-     blind);
+     holds for that post (the original does not);
   3. one `JobEducationValue` of experience (0x45b6f8; no work-cycle needs
      cost), the other post becomes current, the next trip starts at once.
 - Nothing wanted: he walks back and forth with an empty cart. A failed walk or a
   closed post: he waits 2 s and tries again [A, `TASK_RETRY_SECONDS`]. A post
   that falls is cleared (0x45c382); with a post missing he idles (needs only).
-- Consequences of keeping what does not fit: goods for a post that stops taking
-  them (limit lowered, total shrunk) stay in the cart until it has room, and a
-  cart full of them leaves him shuttling without moving anything; a merchant who
-  changes profession keeps his record, cart included, untouched (nothing empties
-  it). The original has neither case, since it destroys at unload.
+- A merchant who changes profession keeps his record, cart included, untouched
+  (nothing empties it).
 - He keeps the walk speed his creature had at session start; whether the two
   merchant walk styles differ in WalkSpeed was not checked.
 - **Left out: trading with other tribes** (agreements, store offers, foreign
@@ -497,11 +459,11 @@ for carriers is ours [A].
   slots, sweep period, cycle durations and drift), economy_test.odin,
   economy_world_test.odin (felling, delivery tenths, certificate after five,
   conservation of goods), pathfinding_test.odin, walkers_test.odin,
-  economy_storage_test.odin (shared room, per-good limits, a limit lowered below
-  the stock or under a carrier on his way, script stock, window buttons and
-  Shift, demand from searches and its decay, config keys and reload) and
-  economy_merchant_test.odin (fill by shortfall, minimum, mixed cart, unload
-  under the shared room, posts and ring, the shuttle in a world) and
+  economy_storage_test.odin (a store takes any amount, script stock goes in
+  whole, window buttons and Shift, demand from searches and its decay, no
+  storage config keys, reload) and economy_merchant_test.odin (fill by
+  shortfall, minimum, mixed cart, a full cart and a whole unload at a store
+  with no limit, posts and ring, the shuttle in a world) and
   economy_trades_test.odin (ground formula and water holes, hex rings,
   regions, animal wander bounds and deletion, fish step-down, the fisher's
   shore test and empty water, the hunt and its pieces, the four retries,
@@ -513,9 +475,9 @@ for carriers is ours [A].
   frame by units).
 - Game smoke: f_010's woodcutter trainee earns his certificate after exactly
   5 deliveries; later his wood reaches the main store. The main stock house's
-  window reads "Capacity 130/400", a click selects a good, its limit steps by 1
-  and 10 (Shift) and clears at the total, required steps by 10, and a forced
-  config/economy.yaml reload keeps the total. `SMOKE GAME animals` lines give
+  window's capacity line shows the goods held with no total, a click selects a
+  good, its required amount steps by 10 (Shift), and a forced
+  config/economy.yaml reload keeps the store's goods. `SMOKE GAME animals` lines give
   f_010's and f_001's animals and regions and the ground layer's match with
   `oibm`; f_001's shepherd must shear a sheep and bring the Wool home, and on
   tutorial i_003 the huntsman must kill and bring Pelt home and the well must

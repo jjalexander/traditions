@@ -132,7 +132,7 @@ refused_orders_change_nothing :: proc(t: ^testing.T) {
 	defer delete(economy.stocks)
 	defer delete(economy.merchants)
 	for _ in f.session.workplaces { append(&economy.stocks, House_Stock{}) }
-	store_set_total(&economy.stocks[3], 200)
+	store_make(&economy.stocks[3])
 	f.world.economy = &economy
 	walks := 0
 	f.world.walk_user = &walks

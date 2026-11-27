@@ -1,24 +1,8 @@
-# Economy values for traditions (docs/PRODUCTION.md, Storage). Our own data, not game data.
+# Economy values for traditions (docs/PRODUCTION.md). Our own data, not game data.
 #
 # A missing file or key keeps the built-in value; a bad value logs a warning and keeps it. The
-# running game re-reads this file when it changes (checked once a second) and gives every store its
-# new total at once; a store left over its new total keeps its goods and takes no more.
-
-storage:
-  # DESIGN CHOICE (the user's), not the original's: every storage building has ONE room that all
-  # goods share, Level x total_capacity_per_level (supply tent and the tribal stores Level 1,
-  # warehouse and headquarters Level 2). The original gives Level x 100 of EACH good (0x45d625).
-  # The player may cap any good below the total in the store's window (default: no cap of its own).
-  # unlimited: true (the user's choice) gives every store unlimited room instead: the totals below
-  # are not used, and the window's first - caps a good at what the store holds (+ to 1000 or above
-  # clears the cap). false brings the totals back.
-  unlimited: true
-  total_capacity_per_level: 200
-  # Optional: a house type (houses.cif Name) with a total of its own, in goods, used instead of
-  # Level x total_capacity_per_level. For example:
-  # house_types:
-  #   stock_tent: 300
-  #   headquarter_house: 500
+# running game re-reads this file when it changes (checked once a second). Storage buildings have
+# no limit at all (the user's design), so there is nothing to set for them here.
 
 # The sections below are the original's values (docs/research/production/animal_trades.md and
 # wells_growth_planting.md); times are in original ticks of 0.083 s (12 a second). They are here to

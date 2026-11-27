@@ -272,8 +272,8 @@ Cultures.exe Build 227.
     12-pixel row. On the player's own storage, the line after it reads
     "Capacity %d" (text 329, 0x44f782). The number is the store's size,
     `Level` × 100 from `houses.cif` (set at 0x45d625, read back by 0x41a419).
-    The engine writes the shared room instead, as text 329 with the goods held
-    followed by "/total" ("Capacity 130/400"; docs/PRODUCTION.md, Storage).
+    The engine's stores have no limit, so it writes text 329 with the goods
+    held ("Capacity 130"; docs/PRODUCTION.md, Storage).
   - The player's storage also lists, by the original's code
     (`docs/research/production/merchants_and_stores.md` §3): up to 5 goods by
     descending demand with max(1, demand/4) "!" (0x44f7cd), the goods with their
@@ -283,10 +283,9 @@ Cultures.exe Build 227.
     input bit 0x02, taken as Shift). Their positions were not read. The engine
     places them itself [A]: the items required right of the live view from y
     46, the goods list at (22, 152, 256x144) with the selected row outlined
-    white, the selected good's count and limit at y 300 with - / + at x 236 /
-    252, required and minimum at y 316 with - / + at x 106 / 122 and 236 / 252
-    (sprites 141 and 117, the settler window's bonus buttons). The limit row is
-    the engine's own (the user's per-good limit).
+    white, the selected good's count at y 300, required and minimum at y 316
+    with - / + at x 106 / 122 and 236 / 252 (sprites 141 and 117, the settler
+    window's bonus buttons).
   - The close box is sprite 122 at (w − 29, 10, 19, 19). The function bar
     holds 20x20 small buttons at (15 + 20i, h − 30), from the command list at
     0x44c910 and the house button table 0x4b36b0. The player's own house lists

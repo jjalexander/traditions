@@ -7,19 +7,15 @@ package cultures
 // - He walks into the current post (Walk_Merchant_Full, slot 1002, with goods in
 //   the cart, else Walk_Merchant_Empty, 1000). On arrival the exchange is
 //   instant, with no pick-up or put-down animation (merchant_visit).
-// - Unload: every cart slot tagged for this post goes into the store. Under the
-//   user's shared room (economy_storage.odin) a good that does not fit STAYS in
-//   the cart and is tried again on the next visit here; the original destroys it
-//   at its per-good clamp (0x45c9ab, 0x41a1b9), which the user's design rules
-//   out.
+// - Unload: every cart slot tagged for this post goes into the store, which has
+//   no limit (economy_storage.odin, the user's design); the original destroys
+//   what passes its per-good clamp (0x45c9ab, 0x41a1b9).
 // - Load for the other post: each empty slot in turn takes the good with the
 //   largest shortfall there, need - count (need = max(demand, required),
 //   0x45d784; ties to the lowest good id), of which this store holds more than
 //   its minimum (0x45d7a2). The cart (10 slots) mixes goods. Ours, by the user's
 //   design: the shortfall also counts what the cart already holds for that post
-//   and stops at the room the other store has (its limit and its shared room),
-//   so he never loads what could not be unloaded; the original loads blind
-//   (0x45c7f4 reads no capacity) and loses the excess.
+//   (the original, 0x45c7f4, does not).
 // - Then experience (one JobEducationValue, 0x45b6f8), the other post becomes
 //   current, and the next trip starts at once (no wait traced). With nothing
 //   wanted he walks back and forth with an empty cart.
@@ -125,8 +121,8 @@ economy_merchants_forget_post :: proc(economy: ^Economy, workplace: int) {
 	}
 }
 
-// merchant_unload puts every slot tagged for the post into its store; what does
-// not fit stays in the cart. Returns how many went in.
+// merchant_unload puts every slot tagged for the post into its store (which
+// takes all of it). Returns how many went in.
 merchant_unload :: proc(m: ^Merchant, here: ^House_Stock, post: int, counts: ^Economy_Counts = nil) -> int {
 	moved := 0
 	for &good, slot in m.cart {
@@ -141,30 +137,21 @@ merchant_unload :: proc(m: ^Merchant, here: ^House_Stock, post: int, counts: ^Ec
 
 // merchant_load fills the empty slots for the other post, one unit at a time,
 // by the largest shortfall there (lowest good id on ties), from goods this
-// store holds above its minimum, up to the other store's room. Returns how
+// store holds above its minimum (the other store has no limit). Returns how
 // many it loaded.
 merchant_load :: proc(m: ^Merchant, here, there: ^House_Stock, other: int) -> int {
 	short: [STORAGE_GOOD_TYPES]int
-	room: [STORAGE_GOOD_TYPES]int
-	shared := there.total - store_used(there)
-	for g in 0 ..< STORAGE_GOOD_TYPES { shared -= there.promised_in[g] }
-	for g in 0 ..< STORAGE_GOOD_TYPES {
-		short[g] = store_need(there, g) - stock_units(there, g)
-		room[g] = store_limit(there, g) - stock_units(there, g) - there.promised_in[g]
-	}
+	for g in 0 ..< STORAGE_GOOD_TYPES { short[g] = store_need(there, g) - stock_units(there, g) }
 	for good, slot in m.cart {
 		if good < 0 || m.tag[slot] != other { continue }
 		short[good] -= 1
-		room[good] -= 1
-		shared -= 1
 	}
 	loaded := 0
 	for &good, slot in m.cart {
 		if good >= 0 { continue }
-		if shared <= 0 { break }
 		best, best_short := -1, 0
 		for g in 0 ..< STORAGE_GOOD_TYPES {
-			if short[g] <= best_short || room[g] <= 0 || store_takeable(here, g) <= 0 { continue }
+			if short[g] <= best_short || store_takeable(here, g) <= 0 { continue }
 			best, best_short = g, short[g]
 		}
 		if best < 0 { break }
@@ -172,8 +159,6 @@ merchant_load :: proc(m: ^Merchant, here, there: ^House_Stock, other: int) -> in
 		good = best
 		m.tag[slot] = other
 		short[best] -= 1
-		room[best] -= 1
-		shared -= 1
 		loaded += 1
 	}
 	return loaded

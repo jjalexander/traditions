@@ -76,7 +76,7 @@ computer_refuse_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Co
 		Command_Clear_Post{settler = foreign_settler, slot = 0},
 		Command_Attack{settler = foreign_settler, target = nobody},
 		Command_Attack_House{settler = foreign_settler, workplace = foreign_house},
-		Command_Store_Policy{workplace = foreign_house, good = GOOD_FOOD, command = .Limit_Down, step = 1},
+		Command_Store_Policy{workplace = foreign_house, good = GOOD_FOOD, command = .Minimum_Up, step = 1},
 		Command_Change_Trade{settler = nobody, job = CIVILIAN_JOB},
 		Command_Eat{settler = foreign_settler, x = 1, y = 1},
 		Command_Sleep{settler = foreign_settler},
@@ -140,7 +140,7 @@ computer_refuse_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Co
 		}
 	}
 	for &h in view.houses {
-		if h.kind == .Storage { append(&orders, Command_Store_Policy{workplace = h.workplace, good = GOOD_FOOD, command = .Limit_Down, step = 3}) }
+		if h.kind == .Storage { append(&orders, Command_Store_Policy{workplace = h.workplace, good = GOOD_FOOD, command = .Minimum_Up, step = 3}) }
 	}
 	return orders[:]
 }

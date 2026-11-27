@@ -15,14 +15,11 @@ import "core:slice"
 // - A storage building (`State` flag 8) takes every good but Cadaver (Types 0 to
 //   26, 0x41a2d9). The original gives it Level x 100 of EACH good (0x45d625).
 //   Here, by the user's design (economy_storage.odin, docs/PRODUCTION.md), it has
-//   one total room shared by all goods, Level x storage.total_capacity_per_level
-//   (config/economy.yaml, 200), and the player may cap any good below that
-//   (House_Stock.limit). Its additions clamp at the room left (store_room).
+//   no limit: any amount of every good it takes.
 // - `AddHouseStock <x> <y> <good> <amount>` (handler 0x428599) adds whole goods
 //   to the house placed on that cell. The good is a name, matched without case,
-//   or a Type number (0x4285cf). A store clamps the amount to its room (the
-//   script's order decides which good fills it first); a command for a good the
-//   house has no row for is dropped, as is Cadaver at a store. The misspelt
+//   or a Type number (0x4285cf). A store takes the whole amount; a command for a
+//   good the house has no row for is dropped, as is Cadaver at a store. The misspelt
 //   `AddHousStock` is not one of the original's commands (table 0x4abe18) and is
 //   ignored.
 //
@@ -33,7 +30,7 @@ import "core:slice"
 // The economy keeps one stock per job-session workplace, in the same order.
 
 // The original's per-good room per Level (0x45d625); kept for reference only:
-// the engine uses the shared total (Economy_Config.total_capacity_per_level).
+// the engine's stores have no limit.
 ORIGINAL_STORAGE_CAPACITY_PER_LEVEL :: 100
 // Storage buildings take goods below this Type (0x41a2d9 rejects 0x1b).
 STORAGE_GOOD_TYPES :: 27
@@ -45,8 +42,7 @@ House_Stock :: struct {
 	// Tenths of a good; a store only ever holds whole goods.
 	tenths:   [GOOD_TYPES]int,
 	// The most the house stores of each good, in goods; 0 means it takes none.
-	// A store sets every good it takes to its total (a marker: its real room is
-	// store_room).
+	// A store marks every good it takes with STORE_ROOM (it has no limit).
 	capacity: [GOOD_TYPES]int,
 	incoming: Good_Mask,
 	outgoing: Good_Mask,
@@ -63,17 +59,9 @@ House_Stock :: struct {
 	// Goods a carrier is on his way to fetch, and room one is on his way to fill.
 	promised_out: [GOOD_TYPES]int,
 	promised_in:  [GOOD_TYPES]int,
-	// A store only (economy_storage.odin). total: the room all goods share (the
-	// user's design). limited / limit: the player's cap per good, 0..total; a
-	// good not in `limited` has no cap of its own (the default). required,
-	// minimum (0..255) and demand (0..20) are the original's store policy
-	// (0x45d5c7 record +0x3c, +0x57, +0x72), read only by merchants and the
-	// window. unlimited: the store takes any amount (storage.unlimited, the
-	// user's design); total is then STORE_UNLIMITED_ROOM.
-	total:    int,
-	unlimited: bool,
-	limited:  Good_Mask,
-	limit:    [STORAGE_GOOD_TYPES]int,
+	// A store only (economy_storage.odin): required, minimum (0..255) and demand
+	// (0..20) are the original's store policy (0x45d5c7 record +0x3c, +0x57,
+	// +0x72), read only by merchants and the window.
 	required: [STORAGE_GOOD_TYPES]int,
 	minimum:  [STORAGE_GOOD_TYPES]int,
 	demand:   [STORAGE_GOOD_TYPES]int,
@@ -87,7 +75,7 @@ Economy_Report :: struct {
 	// Commands for a good the house has no row for (or Cadaver at a store):
 	// dropped, as the original drops them.
 	dropped_goods:   int,
-	// Commands a store clamped to its capacity.
+	// Commands that did not fit (a workshop row at 0xffff tenths; stores take all).
 	clamped:         int,
 	// Commands with the wrong arity, or the misspelt AddHousStock.
 	ignored:         int,
@@ -106,14 +94,12 @@ house_is_storage :: proc(houses: ^House_Set, house: int) -> bool {
 }
 
 // house_stock_for builds an empty stock with a house type's stores; a store
-// gets its shared total from the config (storage_total).
+// takes every good, without limit.
 house_stock_for :: proc(houses: ^House_Set, house: int, config: ^Economy_Config = nil) -> House_Stock {
 	stock: House_Stock
 	if house < 0 || house >= len(houses.houses) { return stock }
 	if house_is_storage(houses, house) {
-		defaults := economy_default_config()
-		used := config != nil ? config : &defaults
-		store_set_total(&stock, storage_total(used, houses, house), used.unlimited_storage)
+		store_make(&stock)
 		return stock
 	}
 	definition := &houses.houses[house]
@@ -132,18 +118,17 @@ stock_units :: proc(stock: ^House_Stock, good: int) -> int {
 	return stock.tenths[good] / 10
 }
 
-// stock_full: the row holds its capacity or more (0x419b44); a store is full
-// for a good when not even one more fits (!store_has_room(good, 1): the shared
-// total or the good's limit is reached).
+// stock_full: the row holds its capacity or more (0x419b44); a store is never
+// full for a good it takes.
 stock_full :: proc(stock: ^House_Stock, good: int) -> bool {
-	if stock.storage { return !store_has_room(stock, good, 1) }
+	if stock.storage { return good < 0 || good >= STORAGE_GOOD_TYPES }
 	return stock_units(stock, good) >= stock.capacity[good]
 }
 
 // stock_room is how many more goods the house takes, after the room already
-// promised to carriers on their way (a store: store_room with promises).
+// promised to carriers on their way (a store: STORE_ROOM, it has no limit).
 stock_room :: proc(stock: ^House_Stock, good: int) -> int {
-	if stock.storage { return store_room(stock, good, true) }
+	if stock.storage { return good >= 0 && good < STORAGE_GOOD_TYPES ? STORE_ROOM : 0 }
 	return max(stock.capacity[good] - stock_units(stock, good) - stock.promised_in[good], 0)
 }
 
@@ -153,16 +138,14 @@ stock_available :: proc(stock: ^House_Stock, good: int) -> int {
 	return max(stock_units(stock, good) - stock.promised_out[good], 0)
 }
 
-// stock_add puts whole goods in and returns how many went in: a store up to its
-// room (store_room: shared total and the good's limit; the original clamps at
-// its per-good capacity, 0x41a1b9), any other house as long as it has a row for
-// the good, saturating at 0xffff tenths (an unlimited store does not saturate).
-// What does not go in is not destroyed: the caller keeps it.
+// stock_add puts whole goods in and returns how many went in: a store all of
+// them (it has no limit; the original clamps at its per-good capacity,
+// 0x41a1b9), any other house as long as it has a row for the good, saturating
+// at 0xffff tenths. What does not go in is not destroyed: the caller keeps it.
 stock_add :: proc(stock: ^House_Stock, good, count: int) -> int {
 	if good < 0 || good >= GOOD_TYPES || count <= 0 || stock.capacity[good] <= 0 { return 0 }
 	added := count
-	if stock.storage { added = min(count, store_room(stock, good, false)) }
-	if !stock.unlimited { added = min(added, (STOCK_TENTHS_MAX - stock.tenths[good]) / 10) }
+	if !stock.storage { added = min(added, (STOCK_TENTHS_MAX - stock.tenths[good]) / 10) }
 	stock.tenths[good] += added * 10
 	return added
 }

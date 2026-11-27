@@ -3,9 +3,9 @@ package cultures
 import "core:testing"
 
 @(private = "file")
-merchant_store :: proc(total: int) -> House_Stock {
+merchant_store :: proc() -> House_Stock {
 	stock: House_Stock
-	store_set_total(&stock, total)
+	store_make(&stock)
 	return stock
 }
 
@@ -15,8 +15,8 @@ merchant_fills_the_cart_by_the_largest_shortfall :: proc(t: ^testing.T) {
 	wood :: 1
 	food :: 2
 	clay :: 3
-	here := merchant_store(200)
-	there := merchant_store(200)
+	here := merchant_store()
+	there := merchant_store()
 	stock_add(&here, stone, 20)
 	stock_add(&here, wood, 20)
 	stock_add(&here, food, 20)
@@ -46,8 +46,8 @@ merchant_fills_the_cart_by_the_largest_shortfall :: proc(t: ^testing.T) {
 @(test)
 merchant_leaves_the_minimum_behind :: proc(t: ^testing.T) {
 	wood :: 1
-	here := merchant_store(200)
-	there := merchant_store(200)
+	here := merchant_store()
+	there := merchant_store()
 	stock_add(&here, wood, 10)
 	here.minimum[wood] = 7
 	there.required[wood] = 50
@@ -63,37 +63,26 @@ merchant_leaves_the_minimum_behind :: proc(t: ^testing.T) {
 }
 
 @(test)
-merchant_respects_the_destinations_shared_room_and_limit :: proc(t: ^testing.T) {
+merchant_fills_the_whole_cart_for_a_store_with_no_limit :: proc(t: ^testing.T) {
 	stone :: 0
 	wood :: 1
 	food :: 2
-	here := merchant_store(200)
-	there := merchant_store(20)
+	here := merchant_store()
+	there := merchant_store()
 	stock_add(&here, wood, 50)
 	stock_add(&here, food, 50)
-	stock_add(&there, stone, 15)
+	stock_add(&there, stone, 5000)
 	there.required[wood] = 30
 	there.required[food] = 30
 	m := merchant_empty()
 	m.posts = {0, 1}
-	// Only 5 fit at the other post, all goods together: never 10.
-	testing.expect_value(t, merchant_load(&m, &here, &there, 1), 5)
-	testing.expect_value(t, merchant_cart_used(&m), 5)
-	// A per-good limit caps that good.
-	m2 := merchant_empty()
-	m2.posts = {0, 1}
-	there2 := merchant_store(200)
-	there2.required[wood] = 30
-	store_set_limit(&there2, wood, 2)
-	there2.required[food] = 1
-	testing.expect_value(t, merchant_load(&m2, &here, &there2, 1), 3)
-	wood_slots := 0
-	for good in m2.cart { if good == wood { wood_slots += 1 } }
-	testing.expect_value(t, wood_slots, 2)
+	// The other post holds 5000 stone, yet all 10 slots load.
+	testing.expect_value(t, merchant_load(&m, &here, &there, 1), 10)
+	testing.expect_value(t, merchant_cart_used(&m), 10)
 }
 
 @(test)
-merchant_unload_keeps_what_does_not_fit :: proc(t: ^testing.T) {
+merchant_unloads_everything_for_the_post :: proc(t: ^testing.T) {
 	stone :: 0
 	wood :: 1
 	m := merchant_empty()
@@ -101,19 +90,13 @@ merchant_unload_keeps_what_does_not_fit :: proc(t: ^testing.T) {
 	for slot in 0 ..< 6 { m.cart[slot] = wood; m.tag[slot] = 1 }
 	m.cart[6] = stone
 	m.tag[6] = 0
-	there := merchant_store(10)
-	stock_add(&there, stone, 6)
-	// 4 fit; 2 wood stay in the cart, and the stone for the other post too.
-	testing.expect_value(t, merchant_unload(&m, &there, 1), 4)
-	testing.expect_value(t, stock_units(&there, wood), 4)
-	testing.expect_value(t, merchant_cart_used(&m), 3)
-	kept := 0
-	for good, slot in m.cart { if good == wood && m.tag[slot] == 1 { kept += 1 } }
-	testing.expect_value(t, kept, 2)
-	// Room again: they go in on the next visit.
-	stock_take(&there, stone, 6)
-	testing.expect_value(t, merchant_unload(&m, &there, 1), 2)
+	there := merchant_store()
+	stock_add(&there, stone, 6000)
+	// All 6 wood go in; the stone for the other post stays in the cart.
+	testing.expect_value(t, merchant_unload(&m, &there, 1), 6)
+	testing.expect_value(t, stock_units(&there, wood), 6)
 	testing.expect_value(t, merchant_cart_used(&m), 1)
+	testing.expect_value(t, m.cart[6], stone)
 }
 
 @(test)
@@ -186,9 +169,9 @@ merchant_shuttles_between_his_posts :: proc(t: ^testing.T) {
 	run_economy(&fixture, 1)
 	testing.expect_value(t, economy.pool.walkers[walker].task.role, Walker_Role.Merchant)
 	run_economy(&fixture, 300)
-	// Wood: 10 there + 20 above the tent's minimum = 30 >= 25, so he stops at 25.
+	// Wood: 10 there + 70 above the tent's minimum = 80 >= 25, so he stops at 25.
 	testing.expect_value(t, stock_units(hq, wood), 25)
-	testing.expect_value(t, stock_units(tent, wood), 35)
+	testing.expect_value(t, stock_units(tent, wood), 85)
 	// Food: the demand decays while he works, so he brought what was wanted
 	// then, at most 3.
 	testing.expect(t, stock_units(hq, food) >= 1 && stock_units(hq, food) <= 3)

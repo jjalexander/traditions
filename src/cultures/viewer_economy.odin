@@ -127,7 +127,7 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		if error != .None { destroy_good_set(&goods); fmt.eprintfln("ECONOMY: goods table rejected (%v)", error); return }
 		ve.goods, ve.has_goods = goods, true
 	}
-	// The stores' shared room (config/economy.yaml, the user's design).
+	// The economy's values (config/economy.yaml over the built-in ones).
 	ve.economy.config = viewer_economy_read_config(ve)
 	begin_economy(&ve.economy, session, &view.mission, &view.house_set, &ve.goods)
 	ground, ground_error := map_decode_layer(view, "sfgm")

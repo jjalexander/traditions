@@ -30,13 +30,13 @@ import rl "vendor:raylib"
 // pupil's slot chooses him, and a click on a course has him study that trade.
 //
 // The player's storage (mode 7, 0x44f6f2; merchants_and_stores.md §3) shows
-// "Capacity" as used/total of its shared room (the user's design,
+// "Capacity" as the goods held, since a store has no limit (the user's design,
 // economy_storage.odin; the original prints its per-good Level x 100), up to
 // five goods by descending demand with max(1, demand/4) "!" (0x44f7cd), the
 // goods list with each good's count, a green marker when required > 0 and a
 // red one when minimum > 0 (icons 0x89/0x8a, 0x449c4c), and for the selected
-// good its count and limit and its required and minimum, each with - / + (step
-// 1, 10 with Shift; commands 37-40 and the user's limit). Where these sit is
+// good its count and its required and minimum, each with - / + (step 1, 10
+// with Shift; commands 37-40). Where these sit is
 // ours [A]: the original's positions for 50004-50007 and the list were not
 // read, and goods are named by goods.cif names (the goods icon is GUI sprite
 // 40 + Type, 0x435be9, but where this list would draw it was not read).
@@ -288,8 +288,6 @@ Storage_Button :: struct {
 
 // The - (141) and + (117) buttons, the settler window's bonus art.
 STORAGE_BUTTONS := [Store_Command]Storage_Button{
-	.Limit_Down    = {141, 236, STORAGE_GOOD_ROW_Y - 1, 14, 14},
-	.Limit_Up      = {117, 252, STORAGE_GOOD_ROW_Y - 1, 14, 14},
 	.Required_Down = {141, 106, STORAGE_POLICY_ROW_Y - 1, 14, 14},
 	.Required_Up   = {117, 122, STORAGE_POLICY_ROW_Y - 1, 14, 14},
 	.Minimum_Down  = {141, 236, STORAGE_POLICY_ROW_Y - 1, 14, 14},
@@ -302,7 +300,7 @@ storage_button_at :: proc(origin: rl.Vector2, scale: i32, pointer: rl.Vector2) -
 	for button, command in STORAGE_BUTTONS {
 		if panel_hit(origin, scale, button.x, button.y, button.w, button.h, pointer) { return command, true }
 	}
-	return .Limit_Up, false
+	return .Required_Up, false
 }
 
 // storage_list_goods lists the goods a store takes, by Type, that have a name
@@ -332,12 +330,12 @@ storage_window_hit :: proc(window: ^House_Window, rows: []int, origin: rl.Vector
 	window.offset = ingame_list_clamp_offset(list, window.offset, len(rows))
 	if row, on_row := ingame_list_row_at_offset(list, origin, scale, window.offset, len(rows), pointer.position); on_row {
 		window.good = rows[row]
-		return true, .Limit_Up, false
+		return true, .Required_Up, false
 	}
 	if button, on_button := storage_button_at(origin, scale, pointer.position); on_button {
 		return true, button, true
 	}
-	return panel_hit(origin, scale, list.x, list.y, list.w, list.h, pointer.position), .Limit_Up, false
+	return panel_hit(origin, scale, list.x, list.y, list.w, list.h, pointer.position), .Required_Up, false
 }
 
 // house_store is the running economy's stock of a storage house, nil without
@@ -350,26 +348,12 @@ house_store :: proc(viewer: ^Viewer, index: int) -> ^House_Stock {
 }
 
 // storage_capacity_text is the window's capacity line: text 329 with the goods
-// held, then "/" and the shared total (an unlimited store: the goods held
-// alone); without a running economy, the total the config gives the house type.
+// held (a store has no limit to show); 0 without a running economy.
 storage_capacity_text :: proc(viewer: ^Viewer, index: int) -> string {
 	gui := &viewer.jobs.gui
-	if stock := house_store(viewer, index); stock != nil {
-		held := fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), store_used(stock))
-		if stock.unlimited { return held }
-		return fmt.tprintf("%s/%d", held, stock.total)
-	}
-	config := viewer.jobs.economy.economy.config
-	if !config.loaded { config = economy_default_config() }
-	if config.unlimited_storage { return fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), 0) }
-	return fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), storage_total(&config, &viewer.map_view.house_set, viewer.map_view.mission_houses[index].house))
-}
-
-// storage_limit_text is a good's limit as the window writes it: the number,
-// or "-" without a limit of its own.
-storage_limit_text :: proc(stock: ^House_Stock, good: int) -> string {
-	if good in stock.limited { return fmt.tprintf("%d", store_limit(stock, good)) }
-	return "-"
+	held := 0
+	if stock := house_store(viewer, index); stock != nil { held = store_used(stock) }
+	return fmt.tprintf(ingame_text(gui, .Misc, TEXT_HOUSE_CAPACITY), held)
 }
 
 // house_person_rank orders the figures (0x448995): workers before carriers,
@@ -758,8 +742,9 @@ house_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 		storage_list_goods(&jobs.economy.goods, jobs.economy.has_goods, &rows)
 		if ingame_list_scroll_offset(STORAGE_LIST, &jobs.house.offset, len(rows), origin, scale, pointer) { return true }
 		if pointer.left_pressed {
+			store := house_store(viewer, index)
 			hit, command, pressed := storage_window_hit(&jobs.house, rows[:], origin, scale, pointer)
-			if pressed && house_store(viewer, index) != nil {
+			if pressed && store != nil {
 				_, _ = viewer_player_command(viewer, viewer_local_player(viewer), Command_Store_Policy{workplace = house_workplace(viewer, index), good = jobs.house.good, command = command, step = store_step(pointer.shift)})
 			}
 			if hit { return true }
@@ -896,8 +881,8 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 		lines := Ingame_Lines{left = panel.name_x, right = panel.width - 20, y = panel.name_y}
 		draw_ingame_line(gui, origin, scale, &lines, name)
 		// The player's storage goes on below the condition bar's row (left out,
-		// 0x451fc1) with "Capacity": used/total of the shared room (0x44f77d
-		// prints the original's per-good capacity).
+		// 0x451fc1) with "Capacity": the goods held, since a store has no limit
+		// (0x44f77d prints the original's per-good capacity).
 		if kind == .Storage {
 			lines.y += INGAME_ROW
 			draw_ingame_line(gui, origin, scale, &lines, storage_capacity_text(viewer, index))
@@ -1153,7 +1138,7 @@ draw_storage_stock :: proc(viewer: ^Viewer, index: int, origin: rl.Vector2, scal
 		units := stock_units(stock, good)
 		ramp := units > 0 ? Ingame_Ramp.White : Ingame_Ramp.Dim
 		_ = draw_ingame_text(gui, .Small, ramp, origin, list.x + 15, y + 1, good_name(&ve.goods, good), scale)
-		amount := good in stock.limited ? fmt.tprintf("%d/%d", units, store_limit(stock, good)) : fmt.tprintf("%d", units)
+		amount := fmt.tprintf("%d", units)
 		_ = draw_ingame_text(gui, .Small, ramp, origin, list.x + width - 4 - ingame_text_width(gui, .Small, amount), y + 1, amount, scale)
 		if on_row && row == hovered { draw_ingame_outline(origin, list.x, y, width, INGAME_ROW, scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX]) }
 		if good == jobs.house.good { draw_ingame_outline(origin, list.x, y, width, INGAME_ROW, scale, gui.palette[INGAME_SELECTED_OUTLINE_INDEX]) }
@@ -1169,10 +1154,10 @@ draw_storage_stock :: proc(viewer: ^Viewer, index: int, origin: rl.Vector2, scal
 		}
 	}
 
-	// The selected good: its count and limit, then its required (green marker)
-	// and minimum (red marker).
+	// The selected good: its count (a store has no limit), then its required
+	// (green marker) and minimum (red marker).
 	good := jobs.house.good
-	line := fmt.tprintf("%s: %d   Limit %s", good_name(&ve.goods, good), stock_units(stock, good), storage_limit_text(stock, good))
+	line := fmt.tprintf("%s: %d", good_name(&ve.goods, good), stock_units(stock, good))
 	_ = draw_ingame_text(gui, .Small, .White, origin, list.x, STORAGE_GOOD_ROW_Y + 1, line, scale)
 	draw_ingame_sprite(gui, assets, STORAGE_MARK_REQUIRED, origin, list.x + 2, STORAGE_POLICY_ROW_Y + 4, scale)
 	_ = draw_ingame_text(gui, .Small, .White, origin, list.x + 9, STORAGE_POLICY_ROW_Y + 1, fmt.tprintf("Required %d", stock.required[good]), scale)
@@ -1321,42 +1306,19 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 			row_taken := press(viewer, origin, scale, list.x + 20, list.y + INGAME_ROW + 6, false, width, height)
 			good := jobs.house.good
 			selected := row_taken && good == goods[1]
-			dx, dy := centre(.Limit_Down)
-			held := stock_units(stock, good)
-			press(viewer, origin, scale, dx, dy, false, width, height)
-			limit_one := store_limit(stock, good)
-			press(viewer, origin, scale, dx, dy, true, width, height)
-			limit_ten := store_limit(stock, good)
-			ux, uy := centre(.Limit_Up)
-			press(viewer, origin, scale, ux, uy, true, width, height)
-			press(viewer, origin, scale, ux, uy, true, width, height)
-			cleared := good not_in stock.limited
 			rx, ry := centre(.Required_Up)
 			press(viewer, origin, scale, rx, ry, true, width, height)
 			required := stock.required[good]
+			// The capacity line: the goods held, no total (a store has no limit).
 			text := storage_capacity_text(viewer, index)
-			used_shown := fmt.tprintf("/%d", stock.total)
+			line_ok := !strings.contains(text, "/") && strings.contains(text, fmt.tprintf("%d", store_used(stock)))
 			stock^ = saved
 			// The reload path of config/economy.yaml, as when the file changes on
-			// disk: a forgotten time reads as a change, and the stores keep the
-			// total the file gives.
-			total_before := stock.total
+			// disk: a forgotten time reads as a change.
 			jobs.economy.config_time = {}
 			reloaded := viewer_economy_reload_if_changed(viewer)
-			// A store with a total: - takes 1 off it, Shift - 10 more, two Shift +
-			// clear the limit, and the line ends in "/total". An unlimited store:
-			// - caps the good at what it holds, the limit stays after +20 (under
-			// STORE_UNLIMITED_LIMIT_CLEAR), and the line shows no total.
-			limits_ok, line_ok: bool
-			if stock.unlimited {
-				limits_ok = limit_one == held && limit_ten == max(held - 10, 0) && !cleared
-				line_ok = !strings.contains(text, "/")
-			} else {
-				limits_ok = limit_one == stock.total - 1 && limit_ten == stock.total - 11 && cleared
-				line_ok = len(text) > len(used_shown) && text[len(text) - len(used_shown):] == used_shown
-			}
-			storage_ok = selected && limits_ok && required == 10 && line_ok && reloaded && stock.total == total_before
-			storage_check = fmt.tprintf("line=%q selected=%v good=%d limit -1=%d -10=%d +20 clears=%v required +10=%d config reload=%v reloads=%d total %d", text, selected, good, limit_one, limit_ten, cleared, required, reloaded, jobs.economy.config_reloads, stock.total)
+			storage_ok = selected && required == 10 && line_ok && reloaded
+			storage_check = fmt.tprintf("line=%q selected=%v good=%d required +10=%d config reload=%v reloads=%d", text, selected, good, required, reloaded, jobs.economy.config_reloads)
 		}
 	}
 	fmt.printfln("SMOKE GAME house window %s house=%d cell=%d,%d player=%d kind=%v name=%q info=%q frame=%d size=%dx%d shown=%v people=%d [%s] school rows=%d body click taken=%v selection kept=%v close taken=%v deselects=%v escape closes=%v second pupil click %s figure %s storage %s",

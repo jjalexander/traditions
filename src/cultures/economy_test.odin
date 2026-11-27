@@ -91,10 +91,6 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 	if mission_error != .None { return fixture, false }
 	error = begin_job_session(&fixture.session, &fixture.mission, &fixture.jobs.creatures, &fixture.jobs.houses, fixture.jobs.level_data[:], fixture.jobs.tribe_data[:])
 	if error != .None { return fixture, false }
-	// The stores' shared room, which these tests measure (the game's default is
-	// unlimited, storage_unlimited_store_takes_any_amount).
-	fixture.economy.config = economy_default_config()
-	fixture.economy.config.unlimited_storage = false
 	begin_economy(&fixture.economy, &fixture.session, &fixture.mission, &fixture.jobs.houses, &fixture.goods)
 	return fixture, true
 }
@@ -225,22 +221,19 @@ economy_gives_each_house_its_stores_and_the_script_stock :: proc(t: ^testing.T) 
 	testing.expect_value(t, joiner.capacity[wood], 10)
 	testing.expect_value(t, joiner.capacity[tools], 20)
 	testing.expect_value(t, joiner.incoming, Good_Mask{wood})
-	// Stores take every good but Cadaver, all in one room of Level x 200 (the
-	// user's design; capacity only marks the goods taken).
+	// Stores take every good but Cadaver, with no limit (the user's design;
+	// capacity only marks the goods taken).
 	testing.expect(t, economy.stocks[2].storage)
-	testing.expect_value(t, economy.stocks[2].total, 200)
 	testing.expect(t, economy.stocks[2].capacity[0] > 0)
 	testing.expect(t, economy.stocks[2].capacity[26] > 0)
 	testing.expect_value(t, economy.stocks[2].capacity[27], 0)
 	testing.expect(t, economy.stocks[3].storage)
-	testing.expect_value(t, economy.stocks[3].total, 400)
 	testing.expect(t, !economy.stocks[4].storage)
 	testing.expect_value(t, economy.stocks[4].capacity[20], 100)
 	testing.expect_value(t, economy.report.storages, 2)
 	testing.expect_value(t, economy.report.workshops, 2)
 
-	// A store takes script stock up to its shared room (400 here, so 250 food
-	// fits); a house without a row for the good drops the command; names match
+	// A store takes all the script stock; a house without a row for the good drops the command; names match
 	// without case and a number is a Type.
 	food :: 2
 	headquarters := &economy.stocks[3]
@@ -258,13 +251,13 @@ economy_gives_each_house_its_stores_and_the_script_stock :: proc(t: ^testing.T) 
 	testing.expect_value(t, economy.report.unknown_goods, 1)
 	testing.expect_value(t, economy.report.ignored, 2)
 
-	// Stores clamp every addition at the shared room; workshops take whole goods
+	// Stores take every addition and are never full; workshops take whole goods
 	// past their row's capacity and production tenths unclamped (0x41a27f), and
 	// are full at it.
-	testing.expect_value(t, stock_add(headquarters, food, 200), 130)
-	testing.expect(t, stock_full(headquarters, 0))
+	testing.expect_value(t, stock_add(headquarters, food, 200), 200)
+	testing.expect(t, !stock_full(headquarters, 0))
 	testing.expect_value(t, stock_take(headquarters, food, 10), 10)
-	testing.expect_value(t, stock_add(headquarters, food, 15), 10)
+	testing.expect_value(t, stock_units(headquarters, food), 440)
 	testing.expect_value(t, stock_add(woodcutter, wood, 19), 19)
 	testing.expect(t, !stock_full(woodcutter, wood))
 	stock_add_tenths(woodcutter, wood, 11)

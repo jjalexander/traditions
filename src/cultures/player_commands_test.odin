@@ -145,24 +145,24 @@ player_command_store_and_merchant_posts :: proc(t: ^testing.T) {
 	command_fixture(t, &f)
 	defer command_fixture_destroy(&f)
 	w := &f.world
-	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 1, good = 2, command = .Limit_Down, step = 1}, .No_Economy)
+	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 1, good = 2, command = .Minimum_Up, step = 1}, .No_Economy)
 	expect_refusal(t, w, 0, Command_Assign_Post{settler = 1, slot = 0, workplace = 1}, .No_Economy)
 	economy: Economy
 	defer delete(economy.stocks)
 	defer delete(economy.merchants)
 	for _ in f.session.workplaces { append(&economy.stocks, House_Stock{}) }
-	store_set_total(&economy.stocks[1], 200)
-	store_set_total(&economy.stocks[3], 200)
+	store_make(&economy.stocks[1])
+	store_make(&economy.stocks[3])
 	w.economy = &economy
 	// The storage window: his own store, a button's step of 1 or 10.
-	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 1, good = 2, command = .Limit_Down, step = 1}, .None)
-	testing.expect_value(t, store_limit(&economy.stocks[1], 2), 199)
-	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 1, good = 2, command = .Limit_Down, step = 3}, .Bad_Step)
-	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 0, good = 2, command = .Limit_Down, step = 1}, .Not_A_Store)
-	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 3, good = 2, command = .Limit_Down, step = 1}, .Not_Yours)
+	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 1, good = 2, command = .Minimum_Up, step = 1}, .None)
+	testing.expect_value(t, economy.stocks[1].minimum[2], 1)
+	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 1, good = 2, command = .Minimum_Down, step = 3}, .Bad_Step)
+	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 0, good = 2, command = .Minimum_Up, step = 1}, .Not_A_Store)
+	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 3, good = 2, command = .Minimum_Up, step = 1}, .Not_Yours)
 	expect_refusal(t, w, 1, Command_Store_Policy{workplace = 3, good = 2, command = .Required_Up, step = 10}, .None)
 	testing.expect_value(t, economy.stocks[3].required[2], 10)
-	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 1, good = 2, command = .Minimum_Down, step = 1}, .No_Change)
+	expect_refusal(t, w, 0, Command_Store_Policy{workplace = 1, good = 3, command = .Minimum_Down, step = 1}, .No_Change)
 	// The merchant's posts: Assign for an empty post, Clear for a set one.
 	expect_refusal(t, w, 0, Command_Assign_Post{settler = 1, slot = 0, workplace = 1}, .Not_A_Merchant)
 	f.session.settlers[1].jobs.job = JOB_MERCHANT

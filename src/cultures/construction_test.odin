@@ -566,7 +566,7 @@ construction_assign_and_site_room :: proc(t: ^testing.T) {
 	construction_expect(t, &f.world, 0, Command_Assign_Workplace{settler = 0, workplace = w}, .None)
 	construction_expect(t, &f.world, 0, Command_Assign_Workplace{settler = 1, workplace = w}, .Full)
 	// No home, store or barracks order reaches a site.
-	construction_expect(t, &f.world, 0, Command_Store_Policy{workplace = w, good = 1, command = .Limit_Down, step = 1}, .Under_Construction)
+	construction_expect(t, &f.world, 0, Command_Store_Policy{workplace = w, good = 1, command = .Minimum_Up, step = 1}, .Under_Construction)
 	construction_expect(t, &f.world, 0, Command_Assign_Home{settler = 1, home = w}, .Under_Construction)
 	// A full site is not taken by an idle builder either.
 	construction_run(&f, 1)

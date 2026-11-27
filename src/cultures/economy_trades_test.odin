@@ -894,9 +894,7 @@ the_farmer_sows_while_his_grain_has_nowhere_to_go :: proc(t: ^testing.T) {
 
 @(test)
 trades_config_reads_its_sections_and_keeps_defaults :: proc(t: ^testing.T) {
-	text := `storage:
-  total_capacity_per_level: 150
-hunting:
+	text := `hunting:
   retries: 2
   freeze_ticks: 120
   rabbit_respawn_near: 6
@@ -912,7 +910,6 @@ fishing:
 	reader := Config_Reader{file = "economy.yaml"}
 	defer destroy_config_reader(&reader)
 	config := load_economy_config(text, &reader)
-	testing.expect_value(t, config.total_capacity_per_level, 150)
 	testing.expect_value(t, config.trades.hunt_retries, 2)
 	testing.expect_value(t, config.trades.hunt_freeze_ticks, 120)
 	testing.expect_value(t, config.trades.well_water_needed, 9)
