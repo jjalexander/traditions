@@ -120,6 +120,14 @@ Script_Kit :: struct {
 	since:             f64,
 }
 
+// Script_Walk: one store door's walking distances (ai_walk_from).
+Script_Walk :: struct {
+	from:  [2]int,
+	at:    f64,
+	width: int,
+	steps: [dynamic]i32,
+}
+
 Script_Timer :: struct {
 	on: bool,
 	at: f64,
@@ -168,6 +176,7 @@ Script_Ai :: struct {
 	walk_from:  [2]int,
 	walk_at:    f64,
 	walk_width: int,
+	walks:      [dynamic]Script_Walk,
 }
 
 // computer_player_script loads config/ai/default.per (or `path`) and makes the
@@ -211,6 +220,8 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.disabled)
 	delete(a.walk)
 	delete(a.walk_queue)
+	for &w in a.walks { delete(w.steps) }
+	delete(a.walks)
 	free(a)
 }
 
@@ -1201,6 +1212,29 @@ ai_walk_steps :: proc(a: ^Script_Ai, view: ^Player_View, ox, oy: int) -> []i32 {
 	return a.walk_width > 0 ? a.walk[:] : nil
 }
 
+// ai_walk_from: the walking distances from the door (ox, oy) and the grid's
+// width. The first door asked for keeps ai_walk_steps' cache; every other
+// store's door has its own (a.walks), flooded again every SCRIPT_REACH_PERIOD,
+// so several stores do not flood each other's away.
+ai_walk_from :: proc(a: ^Script_Ai, view: ^Player_View, ox, oy: int) -> (steps: []i32, width: int) {
+	if a.walk_at == 0 || a.walk_from == {ox, oy} {
+		steps = ai_walk_steps(a, view, ox, oy)
+		return steps, a.walk_width
+	}
+	for &w in a.walks {
+		if w.from != {ox, oy} { continue }
+		if view.seconds >= w.at {
+			w.at = view.seconds + SCRIPT_REACH_PERIOD
+			w.width = player_view_walk_flood(view, ox, oy, &w.steps, &a.walk_queue)
+		}
+		return w.width > 0 ? w.steps[:] : nil, w.width
+	}
+	append(&a.walks, Script_Walk{from = {ox, oy}, at = view.seconds + SCRIPT_REACH_PERIOD})
+	w := &a.walks[len(a.walks) - 1]
+	w.width = player_view_walk_flood(view, ox, oy, &w.steps, &a.walk_queue)
+	return w.width > 0 ? w.steps[:] : nil, w.width
+}
+
 // ai_site_steps: the walking distance to the door a house of this type would
 // have at (x, y), -1 where nobody can walk.
 ai_site_steps :: proc(view: ^Player_View, steps: []i32, width, house, x, y: int) -> int {
@@ -1389,12 +1423,37 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) { a.refused[.Unaffordable] += 1; return false }
-	// Round the store's door, or the door `at` names; the anchor when the
-	// store has no door.
-	cx, cy, ok := ai_centre(view)
-	if !ok { return false }
-	if x, y, has_door := ai_store_door(view); has_door { cx, cy = x, y }
-	if p, has := at.?; has { cx, cy = p[0], p[1] }
+	// Round the door `at` names; else round each of his stores' doors in turn
+	// (the first store first), the first that has a site winning; the anchor
+	// when the store has no door, or his first house when he has no store.
+	centres := make([dynamic][2]int, context.temp_allocator)
+	if p, has := at.?; has {
+		append(&centres, p)
+	} else {
+		for &h in view.houses {
+			if h.kind != .Storage { continue }
+			if x, y, has_door := player_view_door(view, h.workplace); has_door { append(&centres, [2]int{x, y}) } else { append(&centres, [2]int{h.x, h.y}) }
+		}
+		if len(centres) == 0 {
+			cx, cy, ok := ai_centre(view)
+			if !ok { return false }
+			append(&centres, [2]int{cx, cy})
+		}
+	}
+	for c in centres {
+		x, y, found := ai_search_from(a, view, row, c[0], c[1], far)
+		if !found { continue }
+		append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
+		a.sites_this_turn += 1
+		return true
+	}
+	append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
+	a.refused[.No_Site] += 1
+	return false
+}
+
+// ai_search_from is ai_place's search round one door (cx, cy).
+ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, far: bool) -> (x, y: int, found: bool) {
 	needs := ai_food_resource(row)
 	// A house that gathers from the land goes where its good lies (trees for
 	// the woodcutter, ore for the miner, gold for the gold miner), in the
@@ -1403,8 +1462,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
 	// By the walk there, not the straight line: never where nobody can walk
 	// (across water, inside a forest), nor the long way round a mountain.
-	steps := ai_walk_steps(a, view, cx, cy)
-	width := a.walk_width
+	steps, width := ai_walk_from(a, view, cx, cy)
 	// Off the enemy: every site keeps its distance from hostile houses and
 	// soldiers, a gatherer's counting how far its men walk out.
 	keep := ai_site_keep(view, row)
@@ -1421,7 +1479,6 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// not built: on the plain ground (mud, snow) round it nothing grows [O:
 	// the user saw the Inuit put their farm on the mud by a lake, beside a few
 	// fertile cells of its shore].
-	x, y, found := 0, 0, false
 	if ai_green_scarce(a, view, cx, cy) {
 		if !ai_sows(row) {
 			x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:])
@@ -1432,11 +1489,8 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 				x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need)
 				if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, nil, far_keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need) }
 			}
-			if !found {
-				append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
-				a.refused[.No_Site] += 1
-				return false
-			}
+			// No farm without green land in reach: none of the plain searches below.
+			return x, y, found
 		}
 	}
 	if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:]) }
@@ -1450,14 +1504,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// Any other gatherer (berries, wood, stone, ore) is not built without its
 	// resource; the row waits site-retry seconds.
 	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width) }
-	if !found {
-		append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
-		a.refused[.No_Site] += 1
-		return false
-	}
-	append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
-	a.sites_this_turn += 1
-	return true
+	return x, y, found
 }
 
 // ai_sows: the row employs a farmer, who sows where no grain stands.

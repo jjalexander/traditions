@@ -90,7 +90,29 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 	}
 	free := 0
 	for &s in view.settlers { if ai_free(&s) { free += 1 } }
-	fmt.sbprintf(&line, " free=%d |", free)
+	merchants, could, stores := 0, 0, 0
+	for &s in view.settlers {
+		if s.job == JOB_MERCHANT { merchants += 1 } else if job_set_has(s.trades, JOB_MERCHANT) { could += 1 }
+	}
+	for &h in view.houses { if h.kind == .Storage { stores += 1 } }
+	fmt.sbprintf(&line, " free=%d stores=%d merchants=%d/%d", free, stores, merchants, could)
+	// Huntable animals by walking-free distance from his store: within 20,
+	// 21-40, 41-80 and beyond, and how many of them stand near an enemy.
+	if economy := view.place_world.economy; economy != nil && economy.has_world {
+		if cx, cy, ok := ai_centre(view); ok {
+			bands: [4]int
+			unsafe := 0
+			for &animal in economy.animals.animals {
+				if animal.state == .Gone || !animal_huntable(&economy.animals, &animal) { continue }
+				x, y := animal_cell(&animal)
+				d := cell_steps(cx, cy, x, y)
+				bands[d <= 20 ? 0 : d <= 40 ? 1 : d <= 80 ? 2 : 3] += 1
+				if economy_near_enemy(economy, view.player, x, y) { unsafe += 1 }
+			}
+			fmt.sbprintf(&line, " game=%v near_enemy=%d", bands, unsafe)
+		}
+	}
+	fmt.sbprint(&line, " |")
 	if ai.name == "script" && ai.memory != nil {
 		sa := (^Script_Ai)(ai.memory)
 		for &row in view.menu {
