@@ -167,7 +167,7 @@ script_test_ladder :: proc(view: ^Player_View, master_in_mill: bool) {
 
 @(test)
 script_keep_staffed_climbs_the_ladder_and_never_falls_back :: proc(t: ^testing.T) {
-	text := "(defrule (true) => (keep-staffed farmer_tent) (keep-staffed miller_house))"
+	text := "(defrule (true) => (keep-staffed farmer_tent 3) (keep-staffed miller_house 1))"
 	{
 		// The farm keeps its trainee: the master goes to the mill as a miller.
 		script, _, _ := script_parse(text)
@@ -201,6 +201,36 @@ script_keep_staffed_climbs_the_ladder_and_never_falls_back :: proc(t: ^testing.T
 		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
 		orders := script_think(a, &view)
 		testing.expect_value(t, len(orders), 0)
+	}
+}
+
+// The lone farmer master leaves for the mill only when keep-staffed could
+// refill the farm: a store-keeper doesn't count, a second shoemaker does.
+@(test)
+script_keep_staffed_leaves_no_farm_empty :: proc(t: ^testing.T) {
+	text := "(defrule (true) => (keep-staffed farmer_tent 3) (keep-staffed miller_house 1))"
+	for workshop in ([?]bool{false, true}) {
+		script, _, _ := script_parse(text)
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		script_test_ladder(&view, false)
+		// The farm holds only its master: the trainee works elsewhere.
+		view.houses[0].workers = 1
+		other := Player_House_View{workplace = 2, house = 3, kind = workshop ? .Workshop : .Storage, places = 3, workers = 2, x = 30}
+		if workshop { other.stock.outgoing = {16} }
+		append(&view.houses, other)
+		view.settlers[1].workplace = 2
+		view.seconds = 100
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		orders := script_think(a, &view)
+		moved := false
+		for o in orders {
+			if w, ok := o.(Command_Assign_Workplace); ok && w.settler == 1 && w.workplace == 1 { moved = true }
+		}
+		testing.expectf(t, moved == workshop, "replacement in a workshop %v: master moved %v", workshop, moved)
 	}
 }
 

@@ -187,6 +187,7 @@ Script_Action_Kind :: enum u8 {
 Script_Action_Shape :: enum u8 {
 	None,      // (name)
 	Arg,       // (name arg)
+	Arg_Num,   // (name arg value)
 	Index_Num, // (name n value)
 	Index,     // (name n)
 }
@@ -216,7 +217,7 @@ SCRIPT_ACTIONS := [?]Script_Action_Info{
 	{"release-for-food", .Release_For_Food, .None},
 	{"staff-empty-food", .Staff_Empty_Food, .None},
 	{"staff-chain-carriers", .Staff_Chain_Carriers, .None},
-	{"keep-staffed", .Keep_Staffed, .Arg},
+	{"keep-staffed", .Keep_Staffed, .Arg_Num},
 	{"feed", .Feed, .None},
 	{"pioneer", .Pioneer, .None},
 	{"enroll-certificate", .Enroll_Certificate, .None},
@@ -242,7 +243,8 @@ Script_Sn :: enum u8 {
 	Food_Reserve,      // men with a food trade fill-places leaves free while food is not wanted
 	Food_Stock_Per_Head, // the stock under which food-stock-low and food-short hold
 	Fed_Per_Producer,  // settlers a staffed food house feeds (food-wanted, birth-capacity)
-	Fed_Per_Worker,    // settlers a food worker on live ground feeds (food-short)
+	Fed_Per_Extra_Worker, // settlers each food worker after a house's first adds (birth-capacity)
+	Fed_Per_Worker,   // settlers a food worker on live ground feeds (food-short)
 	Food_Margin,       // food-wanted's margin over the population
 	Surplus,           // goods of each output that let a workshop give a man to food
 	Birth_Food_Bar,    // food-healthy's average food bar, percent
@@ -256,6 +258,10 @@ Script_Sn :: enum u8 {
 	Ground_Memory,     // seconds a food house's game or fish stays seen
 	Defend_Range,      // cells round his houses defend watches
 	Outposts,          // 1: found stores by wanted resources beyond every store's reach
+	Fish_Teardown,     // 1: release-dead-ground tears down a fisher's tent whose water is fished out
+	Feed_Before_Build, // 1: build-food sends a free man to an own food house's free place before building another
+	Land_Growing,      // 1: a gatherer's ground counts its good still growing (young trees)
+	Clay_Ladder,       // (script rules) 1: build a clay-worker's tent and staff clay and stone as a ladder
 }
 
 SCRIPT_SN_NAMES := [Script_Sn]string{
@@ -268,6 +274,7 @@ SCRIPT_SN_NAMES := [Script_Sn]string{
 	.Food_Reserve = "food-reserve",
 	.Food_Stock_Per_Head = "food-stock-per-head",
 	.Fed_Per_Producer = "fed-per-producer",
+	.Fed_Per_Extra_Worker = "fed-per-extra-worker",
 	.Fed_Per_Worker = "fed-per-worker",
 	.Food_Margin = "food-margin",
 	.Surplus = "surplus",
@@ -282,6 +289,10 @@ SCRIPT_SN_NAMES := [Script_Sn]string{
 	.Ground_Memory = "ground-memory",
 	.Defend_Range = "defend-range",
 	.Outposts = "outposts",
+	.Fish_Teardown = "fish-teardown",
+	.Feed_Before_Build = "feed-before-build",
+	.Land_Growing = "land-growing",
+	.Clay_Ladder = "clay-ladder",
 }
 
 // The engine side's defaults: the values brains v0-v4 measured (docs/AI.md).
@@ -296,6 +307,7 @@ SCRIPT_SN_DEFAULTS := [Script_Sn]int{
 	.Food_Reserve = 2,
 	.Food_Stock_Per_Head = 3,
 	.Fed_Per_Producer = 15,
+	.Fed_Per_Extra_Worker = 5,
 	.Fed_Per_Worker = 10,
 	.Food_Margin = 2,
 	.Surplus = 15,
@@ -310,6 +322,10 @@ SCRIPT_SN_DEFAULTS := [Script_Sn]int{
 	.Ground_Memory = 180,
 	.Defend_Range = 20,
 	.Outposts = 0,
+	.Fish_Teardown = 1,
+	.Feed_Before_Build = 1,
+	.Land_Growing = 1,
+	.Clay_Ladder = 1,
 }
 
 // Good names a script may use in (goods name op value).
@@ -545,11 +561,14 @@ script_read_action :: proc(r: ^Script_Reader, n: ^Script_Node) -> (action: Scrip
 	if info == nil { return {}, script_fail(r, n.line, "unknown action `%s`", name) }
 	action.kind = info.kind
 	args := n.list[1:]
-	want := [Script_Action_Shape]int{.None = 0, .Arg = 1, .Index = 1, .Index_Num = 2}
+	want := [Script_Action_Shape]int{.None = 0, .Arg = 1, .Arg_Num = 2, .Index = 1, .Index_Num = 2}
 	if len(args) != want[info.shape] { return {}, script_fail(r, n.line, "`%s` takes %d values, found %d", name, want[info.shape], len(args)) }
 	switch info.shape {
 	case .None:
 	case .Arg: action.arg = script_atom(r, &args[0]) or_return
+	case .Arg_Num:
+		action.arg = script_atom(r, &args[0]) or_return
+		action.value = script_value(r, &args[1]) or_return
 	case .Index: action.index = script_value(r, &args[0]) or_return
 	case .Index_Num:
 		if info.kind == .Set_Sn {

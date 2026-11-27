@@ -1446,6 +1446,71 @@ The bakery still stands about 30 cells from its well. The well is usually built 
 so it has no partner to stand by yet. Then the bakery's search tries round the mill first and finds
 a site there [I].
 
+### Fished-out water, growing trees, a second food tent, clay and wood
+
+Five things the user saw, each with its strategic number (all default 1) so it can be switched off
+for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay harness):
+
+- **Fished-out water (`fish-teardown`).** Every faction kept fishers in a tent with no fish left
+  [O: the user]. The ground check now looks for fish within the fisher's own reach, 13 steps from
+  the door (`SCRIPT_FISH_REACH`, JobWalkRange 100/3 × 0.4 [A]), not 6 from the tent. Fish never come
+  back ([animal trades](research/production/animal_trades.md)), so when it fails
+  `release-dead-ground` sends the fishers away at once, one a call, and tears the empty tent down
+  once its food is carried out, or after three ground-memories with food left. On Bone Valley seed 1
+  a tent had kept 3 fishers 140 minutes at dead water while it waited for its last food to be
+  fetched [O]. No staffing pass (`staff-empty-food`, `fill-places`, the always-on staffing) sends a
+  man into a food house whose ground is dead. The `bread` trace line prints each fisher's tent with
+  fish seen from the tent and from the door; on f_005 seed 1 the fish really ran out at minutes
+  89-131 [O].
+- **Young trees (`land-growing`).** A woodcutter's ground counts as live while a tree in any stage of
+  growth stands in reach, not only a full-grown one [O: the user]. `player_view_land_growing` follows
+  each landscape's `next_grow` chain.
+- **A second huntsman's tent (`feed-before-build`).** On Heirs of Vinland the Mayans built a second
+  huntsman's tent while the first had game round it and empty places [O: the user]; on Bone Valley
+  the Native Americans stood four at 1 man of 3 [O]. No site of a food row is placed while an own
+  house of that row with live ground has a free place (`ai_food_room`, checked in `ai_place`, so
+  `build-food`, `build-workshop` and `build` all keep it). `build-food` first sends to the free
+  place the man who would have staffed the new house: a free man with the trade, else the only
+  worker of a workshop that makes neither food nor building material and is not kept. It builds
+  only gatherers (no house that takes goods in): with the tents held back it had put up three
+  bakeries a player beside one mill [O]. A debug print at every food site on Bone Valley seeds 1-2
+  showed the other houses of the row full or dead each time [O]; two houses with room seen later
+  come from a man leaving a full one.
+  - **Births count men.** `birth-capacity` (and `food-covers-population`) counted 15 per staffed
+    food house. With the tents held back that deadlocked the Mayans on f_005 seed 1: a fisher's
+    tent with 2 and a hunter's with 1 counted 30 against 31 people (19 of them soldiers), and no
+    child was born all game (31 people at minute 180 against 57 before). Each worker after a
+    house's first now adds `fed-per-extra-worker` (5) [A].
+  - **Dropped:** running `feed` first, which also takes workshop men, cost bread.
+- **Clay and wood (`clay-ladder`, script rules).** The Native Americans had no stone, because a
+  stonemason must be a clay-worker master. The Mayans had no clay, then lost their only woodcutter
+  to the joiner's tent, and built no mill [O: autoplay traces]. The script now builds a clay-worker's
+  tent after the woodcutter's. It keeps 2 woodcutters and 1 joiner, and 1 clay worker and 1
+  stonemason while clay or stone is under 10. Filling both houses to 3 halved bread.
+- **The empty farm.** The Mayans' only farmer climbed to the mill and left the farm empty the rest
+  of the game. `ai_may_leave` had counted a store-keeper as his replacement, and keep-staffed only
+  takes workshop men [O: f_005 seed 1]. The replacement must now be a man keep-staffed would send: a
+  workshop's worker, not named this turn, and not from a kept house unless it holds more men than
+  kept there (`ai_kept_spare`) or stands lower on the same ladder (the farmer master in a full farm
+  still follows the miller master to the bakery). A man already sent to his house this turn counts
+  as staying, so the farm's new trainee frees the master for the mill. An empty kept house may also take the only
+  worker of a workshop that makes neither food nor building material, as `staff-empty-food` does.
+
+The land search also has a far fallback: a gatherer that is not a farm, with no site near its good,
+tries 30 steps out (`SCRIPT_LAND_RANGE_FAR`). The Mayans' nearest clay lay 21 steps from any free
+site.
+
+**The well by the bakery.** The user saw the Inuit's well stand far from their bakery [O: the user].
+The script built the well before the bakery, so the well had no chain partner yet and its search
+went round the store. Now the bakery comes first (it stands by the mill) and the well after it, by
+the bakery. On Bone Valley seeds 1-2 the mean bakery-to-well distance fell from 35-38 cells to 13-15
+[O].
+
+The changes are judged by whether the computer players do what the user asked, traced with
+`--trace-sites` (the `ground` line: each gatherer house's workers and seconds since its ground was
+seen live), not by the score: over 8 games the scores fell (32724 to 26190) before the last fixes
+above, and were not measured again.
+
 ## Player actions the engine does not have yet
 
 These actions exist in the original but not in the engine, so neither the human nor a computer

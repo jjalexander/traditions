@@ -512,6 +512,27 @@ player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: 
 	}
 }
 
+// player_view_land_growing: within `range` steps of (x, y) lies a placement
+// that gives the good now or will once it has grown (a seedling or young tree
+// on its way to a tree, a bush on its way to berries): what the human sees
+// growing there. Reads the map only.
+player_view_land_growing :: proc(view: ^Player_View, good, x, y, range: int) -> bool {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return false }
+	field := &economy.resources
+	for i in economy.resource_list {
+		px, py := int(field.x[i]), int(field.y[i])
+		if cell_steps(x, y, px, py) > range { continue }
+		element := field.element[i]
+		for _ in 0 ..< MAX_RESOURCE_CHAIN {
+			if element < 0 { break }
+			if int(field.lies_as[element]) == good || int(field.yields[element]) == good { return true }
+			element = field.next_grow[element]
+		}
+	}
+	return false
+}
+
 // player_view_game_spots appends the cells of the huntable animals on the
 // whole map: the game the human sees grazing there. Reads the map only.
 player_view_game_spots :: proc(view: ^Player_View, out: ^[dynamic][2]int) {

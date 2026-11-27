@@ -71,11 +71,17 @@ SCRIPT_FIELD_CORE :: 6
 SCRIPT_GATHER_ROAM :: 15
 SCRIPT_FISH_RANGE :: 6
 SCRIPT_GAME_RANGE :: 15
+// A fisher's tent is alive while water with fish lies within the fisher's own
+// search round its door: JobWalkRange 100 / 3 x 0.4 = 13 steps (fish_find).
+SCRIPT_FISH_REACH :: 13
 // A gatherer's site (woodcutter, stone, clay, miner, gold miner, berries):
 // SCRIPT_LAND_ENOUGH placements of its good within SCRIPT_LAND_RANGE steps.
 // Policy.
 SCRIPT_LAND_RANGE :: 10
 SCRIPT_LAND_ENOUGH :: 3
+// When no site has its good that near: within this many steps, inside the
+// gatherer's reach (SCRIPT_GATHER_SEARCH). Policy.
+SCRIPT_LAND_RANGE_FAR :: 30
 // Sites go by the walk to their door from the store's door (or the door a
 // build rule names), flooded again every SCRIPT_REACH_PERIOD seconds: the
 // shortest walk wins, and none longer than SCRIPT_DETOUR_FACTOR x its ring +
@@ -167,10 +173,11 @@ Script_Ai :: struct {
 	// The builder crew: up to `builders` men kept for building, who carry at a
 	// store while nothing is being built (ai_builders).
 	crew:     [dynamic]int,
-	// The houses keep-staffed names, bottom of the ladder first: the other
-	// staffing rules leave their men there, and a man leaves one only for a
-	// kept house named after it (ai_keep_staffed).
-	kept:     [dynamic]string,
+	// The houses keep-staffed names, each with the rule that names it, bottom
+	// of each ladder first: the other staffing rules leave their men there,
+	// and a man leaves one only for a house the same rule names after it
+	// (ai_keep_staffed).
+	kept:     [dynamic]Script_Kept,
 	disabled: [dynamic]bool,
 	goals:    [SCRIPT_GOALS]int,
 	timers:   [SCRIPT_TIMERS]Script_Timer,
@@ -551,6 +558,8 @@ ai_staff :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for pass in 0 ..< 2 {
 		for &h in view.houses {
 			if ai_makes_food(&h) != (pass == 0) { continue }
+			// Nobody into a food house whose game or fish is gone (release-dead-ground empties a fished-out tent).
+			if ai_makes_food(&h) && ai_ground_dead(a, view, h.workplace) { continue }
 			wanted := ai_wanted(a, &h)
 			// An outpost store keeps one worker: someone of his near the
 			// ground for the gatherers' sites (the vicinity rule).
@@ -1384,8 +1393,13 @@ ai_update_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 			append(&a.ground, Script_Ground{workplace = h.workplace, seen = view.seconds})
 			continue
 		}
-		range := resource == .Fish ? SCRIPT_FISH_RANGE : SCRIPT_GAME_RANGE
-		if player_view_resource_near(view, resource, h.x, h.y, range) { a.ground[index].seen = view.seconds }
+		x, y := h.x, h.y
+		range := SCRIPT_GAME_RANGE
+		if resource == .Fish {
+			range = SCRIPT_FISH_REACH
+			if dx, dy, ok := player_view_door(view, h.workplace); ok { x, y = dx, dy }
+		}
+		if player_view_resource_near(view, resource, x, y, range) { a.ground[index].seen = view.seconds }
 	}
 }
 
@@ -1409,11 +1423,18 @@ ai_live_capacity :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	return n * a.sn[.Fed_Per_Producer]
 }
 
-// ai_staffed_capacity: settlers the staffed food houses feed.
+// ai_staffed_capacity: settlers the staffed food houses feed, fed-per-producer
+// for a house's first worker and fed-per-extra-worker for each one after him:
+// since build-food fills a house's free places before it builds another, the
+// men must count, not only the houses [O: f_005 seed 1, the Mayans' fisher's
+// tent with 2 and hunter's tent with 1 counted 30 against 31 people, and no
+// child was born all game].
 ai_staffed_capacity :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	n := 0
-	for &h in view.houses { if ai_makes_food(&h) && h.workers > 0 { n += 1 } }
-	return n * a.sn[.Fed_Per_Producer]
+	for &h in view.houses {
+		if ai_makes_food(&h) && h.workers > 0 { n += a.sn[.Fed_Per_Producer] + (h.workers - 1) * a.sn[.Fed_Per_Extra_Worker] }
+	}
+	return n
 }
 
 ai_food_target :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
@@ -1480,7 +1501,7 @@ ai_food_men :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 // ai_surplus_house: a non-food workshop that makes something and whose every
 // output the store holds `surplus` of.
 ai_surplus_house :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	if h.kind != .Workshop || ai_makes_food(h) || card(h.stock.outgoing) == 0 || ai_kept_rank(a, h) >= 0 { return false }
+	if h.kind != .Workshop || ai_makes_food(h) || card(h.stock.outgoing) == 0 || ai_kept(a, h) { return false }
 	for good in h.stock.outgoing {
 		if view.goods[good] < a.sn[.Surplus] { return false }
 	}
@@ -1553,57 +1574,100 @@ ai_unlock_job :: proc(view: ^Player_View, name: string) -> int {
 // house that keeps another worker and makes no food (the farmer master who
 // follows the miller master up the ladder) [O: autoplay f_010 seed 1, a lone
 // miller never left for the bakery while the farm held a farmer master].
+// The replacement must be a man keep-staffed would send: not named this turn,
+// a workshop's worker, and not from a kept house unless it holds more men than
+// kept there [O: autoplay f_005 seed 1, the Mayans' only farmer climbed to the
+// mill on the strength of a store-keeper, whom keep-staffed then would not
+// take, and the farm stood empty the rest of the game].
 ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View, leaver: int) -> bool {
-	if from.workers >= 2 { return true }
+	if from.workers + ai_queued(a, from.workplace) >= 2 { return true }
 	for &s in view.settlers {
-		if s.settler == leaver || !s.takes_workplace || s.studying || ai_reserved(a, s.settler) { continue }
+		if s.settler == leaver || !s.takes_workplace || s.studying || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		if job, _ := ai_trade_for(&s, from.jobs); job < 0 { continue }
 		if ai_free(&s) { return true }
 		if s.workplace < 0 || s.workplace == from.workplace || s.slot != .Worker { continue }
-		if other := ai_house(view, s.workplace); other != nil && other.workers >= 2 && !ai_makes_food(other) { return true }
+		other := ai_house(view, s.workplace)
+		if other == nil || other.kind != .Workshop || other.workers < 2 || ai_makes_food(other) { continue }
+		if !ai_kept(a, other) || ai_kept_spare(a, other) { return true }
+		// Up the same ladder: the farmer master in a full farm follows the
+		// miller master to the bakery.
+		rank, rule := ai_kept_rank(a, from)
+		if other_rank, other_rule := ai_kept_rank(a, other); rank >= 0 && other_rule == rule && other_rank < rank { return true }
 	}
 	return false
 }
 
-// ai_kept_rank: where keep-staffed named the house (0 first), -1 when it is
-// not kept.
-ai_kept_rank :: proc(a: ^Script_Ai, h: ^Player_House_View) -> int {
-	for name, i in a.kept { if name == h.name { return i } }
-	return -1
+Script_Kept :: struct {
+	name: string,
+	rule: int,
+	want: int,
 }
 
-// keep-staffed: each finished workshop of this name takes men up to its
-// places, one man per call, and from then on the other staffing rules leave
+// ai_kept_spare: a kept house holds more men than keep-staffed wants there, so
+// one may go.
+ai_kept_spare :: proc(a: ^Script_Ai, h: ^Player_House_View) -> bool {
+	for k in a.kept { if k.name == h.name { return h.workers > k.want } }
+	return false
+}
+
+// ai_kept_rank: where keep-staffed named the house (0 first), -1 when it is
+// not kept, and the rule that named it.
+ai_kept_rank :: proc(a: ^Script_Ai, h: ^Player_House_View) -> (rank, rule: int) {
+	for k, i in a.kept { if k.name == h.name { return i, k.rule } }
+	return -1, -1
+}
+
+ai_kept :: proc(a: ^Script_Ai, h: ^Player_House_View) -> bool {
+	rank, _ := ai_kept_rank(a, h)
+	return rank >= 0
+}
+
+// keep-staffed: each finished workshop of this name takes men up to `want`
+// (at most its places), one man per call, and from then on the other staffing rules leave
 // its men where they are. The man is the nearest free man with one of its
 // trades on his list, else the nearest worker of a house he may leave that
-// makes no food; out of a kept house only into one named after it, so men
-// climb the ladder (farm, mill, bakery: a miller must be a farmer master, a
-// baker a miller master) and never fall back down it. [O: autoplay f_010
-// seed 1: farms finished and stood empty for 40 minutes, a mill stood empty
-// 45 minutes beside a farm whose only farmer was a master, and the berry
-// collectors (also farmer masters' trade) took the millers.]
+// makes no food; out of a kept house only into one the same rule names after
+// it, so men climb the ladder (farm, mill, bakery: a miller must be a farmer
+// master, a baker a miller master) and never fall back down it or across to
+// another ladder. [O: autoplay f_010 seed 1: farms finished and stood empty
+// for 40 minutes, a mill stood empty 45 minutes beside a farm whose only
+// farmer was a master, and the berry collectors (also farmer masters' trade)
+// took the millers.]
 @(private = "file")
-ai_keep_staffed :: proc(a: ^Script_Ai, view: ^Player_View, name: string) {
+ai_keep_staffed :: proc(a: ^Script_Ai, view: ^Player_View, name: string, want, rule: int) {
 	known := false
-	for k in a.kept { if k == name { known = true } }
-	if !known { append(&a.kept, name) }
+	for &k in a.kept { if k.name == name { known, k.want = true, want } }
+	if !known { append(&a.kept, Script_Kept{name = name, rule = rule, want = want}) }
 	for &h in view.houses {
 		if h.name != name || h.kind != .Workshop || h.places <= 0 { continue }
-		if h.workers + ai_queued(a, h.workplace) >= h.places { continue }
-		rank := ai_kept_rank(a, &h)
-		for pass in 0 ..< 2 {
+		if h.workers + ai_queued(a, h.workplace) >= min(want, h.places) { continue }
+		rank, ladder := ai_kept_rank(a, &h)
+		// An empty kept house may also take the only worker of a workshop that
+		// makes neither food nor a building material (a goldsmith, a
+		// shoemaker), as staff-empty-food does [O: autoplay f_005 seed 1, the
+		// Mayans' clay-worker's and woodcutter's tents stood empty all game
+		// while every man worked alone in such a workshop].
+		passes := h.workers + ai_queued(a, h.workplace) == 0 ? 3 : 2
+		for pass in 0 ..< passes {
 			best: ^Player_Settler_View
 			best_d := max(int)
 			for &s in view.settlers {
 				if !s.takes_workplace || s.studying || s.workplace == h.workplace || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 				if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
 				if pass == 0 && !ai_free(&s) { continue }
-				if pass == 1 {
+				if pass >= 1 {
 					if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
 					from := ai_house(view, s.workplace)
 					if from == nil || ai_makes_food(from) || from.kind != .Workshop { continue }
-					if r := ai_kept_rank(a, from); r >= 0 && r >= rank { continue }
-					if !ai_may_leave(a, view, from, s.settler) { continue }
+					spare := ai_kept_spare(a, from)
+					if r, from_ladder := ai_kept_rank(a, from); r >= 0 && (from_ladder != ladder || r >= rank) && !spare { continue }
+					if pass == 1 && !ai_may_leave(a, view, from, s.settler) { continue }
+					if pass == 2 {
+						if ai_kept(a, from) && !spare { continue }
+						material := false
+						for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
+						if material { continue }
+					}
 				}
 				if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &s, d }
 			}
@@ -1803,12 +1867,12 @@ ai_green_scarce :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool 
 	return a.green_scarce
 }
 
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil) -> (x, y: int, found: bool) {
+ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE) -> (x, y: int, found: bool) {
 	// A gatherer's site needs SCRIPT_LAND_ENOUGH of its good within
-	// SCRIPT_LAND_RANGE: those within the search's reach are listed once.
+	// `land_range`: those within the search's reach are listed once.
 	spots := make([dynamic][2]int, context.temp_allocator)
 	if land >= 0 {
-		player_view_land_spots(view, land, cx, cy, reach + SCRIPT_LAND_RANGE, &spots)
+		player_view_land_spots(view, land, cx, cy, reach + land_range, &spots)
 		if len(spots) < SCRIPT_LAND_ENOUGH { return 0, 0, false }
 	}
 	walking := steps != nil && width > 0
@@ -1863,7 +1927,7 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				if land >= 0 {
 					n := 0
 					for p in spots {
-						if cell_steps(ax, ay, p[0], p[1]) <= SCRIPT_LAND_RANGE { n += 1; if n >= SCRIPT_LAND_ENOUGH { break } }
+						if cell_steps(ax, ay, p[0], p[1]) <= land_range { n += 1; if n >= SCRIPT_LAND_ENOUGH { break } }
 					}
 					if n < SCRIPT_LAND_ENOUGH { continue }
 				}
@@ -1884,6 +1948,17 @@ Place_Refusal :: enum {
 	Unsupplied,   // nothing feeds its workshop
 	Unstaffed,    // no man can work it
 	No_Site,      // no free place found
+	Room_Left,    // a food house of the row with live ground has a free place
+}
+
+// ai_food_room: an own food house of the row, with live ground, has a free
+// place, so (with feed-before-build) no other of that row is built.
+ai_food_room :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	if a.sn[.Feed_Before_Build] == 0 || GOOD_FOOD not_in row.outgoing { return false }
+	for &h in view.houses {
+		if h.house == row.house && !ai_ground_dead(a, view, h.workplace) && h.workers + ai_queued(a, h.workplace) < h.places { return true }
+	}
+	return false
 }
 
 ai_may_place :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
@@ -1901,6 +1976,10 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) { a.refused[.Unaffordable] += 1; return false }
+	// Every rule that builds (build-food, build-workshop, build) fills a food
+	// house's free places before a second of its row [O: Bone Valley seed 1,
+	// build-workshop put a fourth huntsman's tent beside one with 1 man of 3].
+	if ai_food_room(a, view, row) { a.refused[.Room_Left] += 1; return false }
 	// Round the door `at` names; else round each of his stores' doors in turn
 	// (the first store first), the first that has a site winning; the anchor
 	// when the store has no door, or his first house when he has no store.
@@ -2009,6 +2088,12 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 	// Any other gatherer (berries, wood, stone, ore) is not built without its
 	// resource; the row waits site-retry seconds.
 	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width) }
+	// Its good lies only farther off (clay in the hills round the Mayans on
+	// Heirs of Vinland, 21 steps from every free site): a near site with the
+	// good within SCRIPT_LAND_RANGE_FAR, still inside the gatherer's own reach,
+	// rather than none [O: autoplay f_005 seed 1, their clay-worker's tent
+	// failed every search for 180 minutes, so they never built a mill].
+	if !found && land >= 0 && !ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR) }
 	return x, y, found
 }
 
@@ -2311,7 +2396,7 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	case .Release_For_Food: ai_release_for_food(a, view)
 	case .Staff_Empty_Food: ai_staff_empty_food(a, view)
 	case .Staff_Chain_Carriers: ai_staff_chain_carriers(a, view)
-	case .Keep_Staffed: ai_keep_staffed(a, view, act.arg)
+	case .Keep_Staffed: ai_keep_staffed(a, view, act.arg, act.value, rule)
 	case .Feed: ai_feed(a, view)
 	case .Pioneer: ai_pioneer(a, view)
 	case .Enroll_Certificate: ai_enroll_certificate(a, view)
@@ -2328,16 +2413,56 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	if len(a.orders) > before { a.acted[act.kind] += 1 }
 }
 
-// build-food: the food row with the fewest live houses that a man can staff,
-// where the map shows its game or fish (brain v2's rings only: tents in the
-// wider rings were measured and lost men killed, docs/AI.md).
+// build-food: a food house of a row is built only when every own house of
+// that row with live ground is full [O: the user saw the Mayans on Heirs of
+// Vinland build a second huntsman's tent beside their first, which had game
+// round it and empty places; on Bone Valley the Native Americans stood four
+// huntsman's tents at 1 man of 3]. A free place first takes the man who would
+// have staffed the new house: a free man with its trade, else the only kind of
+// worker staff-empty-food takes (a workshop's that makes neither food nor
+// building material, not kept). Then the food row with the fewest live houses
+// that a man can staff, where the map shows its game or fish (brain v2's rings
+// only: tents in the wider rings were measured and lost men killed,
+// docs/AI.md). Births count each food worker (ai_staffed_capacity), so a full
+// house counts as much as the houses it saves.
 @(private = "file")
 ai_build_food :: proc(a: ^Script_Ai, view: ^Player_View) {
+	fill_first := a.sn[.Feed_Before_Build] != 0
+	if fill_first {
+		for &h in view.houses {
+			if !ai_makes_food(&h) || h.kind != .Workshop || ai_ground_dead(a, view, h.workplace) { continue }
+			if h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+			best: ^Player_Settler_View
+			best_d := max(int)
+			for pass in 0 ..< 2 {
+				for &s in view.settlers {
+					if !s.takes_workplace || s.studying || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+					if pass == 0 && !ai_free(&s) { continue }
+					if pass == 1 {
+						if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
+						from := ai_house(view, s.workplace)
+						if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept(a, from) { continue }
+						material := false
+						for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
+						if material { continue }
+					}
+					if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
+					if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &s, d }
+				}
+				if best != nil { break }
+			}
+			if best != nil && ai_send(a, view, best, h.workplace, h.jobs) { return }
+		}
+	}
 	best: ^Player_Menu_House
 	best_n := max(int)
-	for &row in view.menu {
-		if GOOD_FOOD not_in row.outgoing || row.kind != .Workshop || ai_retrying(a, view, row.house) { continue }
+	rows: for &row in view.menu {
+		// Gatherers only: the bread chain's houses have their own rules [O:
+		// Bone Valley, with the tents held back build-food put up three
+		// bakeries a player beside one mill].
+		if GOOD_FOOD not_in row.outgoing || row.incoming != {} || row.kind != .Workshop || ai_retrying(a, view, row.house) { continue }
 		if !ai_affordable(view, &row) || !(ai_can_staff(a, view, &row) || ai_detachable_for(a, view, row.jobs)) { continue }
+		if ai_food_room(a, view, &row) { continue rows }
 		n := 0
 		for &h in view.houses { if h.house == row.house && !ai_ground_dead(a, view, h.workplace) { n += 1 } }
 		for &s in view.sites { if s.house == row.house { n += 1 } }
@@ -2354,7 +2479,7 @@ ai_build_workshop :: proc(a: ^Script_Ai, view: ^Player_View) {
 	best_n := max(int)
 	for &row in view.menu {
 		if row.kind != .Workshop || row.places <= 0 { continue }
-		if ai_retrying(a, view, row.house) || !ai_affordable(view, &row) || !ai_supplied(view, &row) || !ai_can_staff(a, view, &row) { continue }
+		if ai_retrying(a, view, row.house) || !ai_affordable(view, &row) || !ai_supplied(view, &row) || !ai_can_staff(a, view, &row) || ai_food_room(a, view, &row) { continue }
 		if n := ai_count_type(view, row.house); n < best_n { best, best_n = &row, n }
 	}
 	ai_place(a, view, best)
@@ -2396,7 +2521,7 @@ ai_release_for_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if !s.takes_workplace || s.studying || s.workplace < 0 || s.slot == .Builder || s.slot == .Visitor { continue }
 		if ai_reserved(a, s.settler) || ai_named(a, s.settler) || !ai_food_trade(view, &s) { continue }
 		from := ai_house(view, s.workplace)
-		if from == nil || from.kind != .Workshop || from.workers < 2 || ai_makes_food(from) || ai_kept_rank(a, from) >= 0 { continue }
+		if from == nil || from.kind != .Workshop || from.workers < 2 || ai_makes_food(from) || ai_kept(a, from) { continue }
 		append(&a.orders, Command_Detach_Workplace{settler = s.settler})
 		return
 	}
@@ -2409,7 +2534,7 @@ ai_release_for_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 @(private = "file")
 ai_staff_empty_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
-		if !ai_makes_food(&h) || h.workers > 0 || h.places <= 0 || ai_queued(a, h.workplace) > 0 { continue }
+		if !ai_makes_food(&h) || h.workers > 0 || h.places <= 0 || ai_queued(a, h.workplace) > 0 || ai_ground_dead(a, view, h.workplace) { continue }
 		free_man := false
 		for &s in view.settlers {
 			if !ai_free(&s) || ai_reserved(a, s.settler) { continue }
@@ -2419,7 +2544,7 @@ ai_staff_empty_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 		for &s in view.settlers {
 			if !s.takes_workplace || s.workplace < 0 || s.slot != .Worker || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 			from := ai_house(view, s.workplace)
-			if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept_rank(a, from) >= 0 { continue }
+			if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept(a, from) { continue }
 			material := false
 			for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
 			if material { continue }
@@ -2520,7 +2645,7 @@ ai_pioneer :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if !s.takes_workplace || s.studying || s.workplace < 0 || s.slot == .Builder || s.slot == .Visitor { continue }
 			if ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 			from := ai_house(view, s.workplace)
-			if from == nil || ai_kept_rank(a, from) >= 0 || !ai_may_leave(a, view, from, s.settler) { continue }
+			if from == nil || ai_kept(a, from) || !ai_may_leave(a, view, from, s.settler) { continue }
 			if a.sn[.Keep_Food_Men] != 0 && ai_makes_food(from) { continue }
 			if job, now := ai_trade_for(&s, h.jobs); job < 0 || now { continue }
 			if ai_send(a, view, &s, h.workplace, h.jobs) { return }
@@ -2547,12 +2672,44 @@ ai_enroll_certificate :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
-// release-dead-ground: a food house whose ground is dead keeps one worker and
-// gives the others back, one per call.
+// release-dead-ground: a fisher's tent whose water has held no fish for
+// ground-memory seconds gives its men back at once, one per call, and is torn
+// down once its food is carried out: fish never come back (only rabbits
+// respawn, research/production/animal_trades.md), so its men go to other work
+// and build-food puts a new tent by water that still has fish [O: the user saw
+// every tribe keep fishers at fished-out water; on Bone Valley seed 1 a tent
+// kept 3 fishers 140 minutes at dead water, its last food never carried out].
+// A hunter's house whose game is gone keeps one worker, since animals walk
+// back in, and gives the others back, one per call.
 @(private = "file")
 ai_release_dead_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
-		if !ai_makes_food(&h) || h.workers < 2 || !ai_ground_dead(a, view, h.workplace) { continue }
+		if !ai_makes_food(&h) || !ai_ground_dead(a, view, h.workplace) { continue }
+		if resource, has := ai_food_resource(ai_menu_row(view, h.house)).?; has && resource == .Fish && a.sn[.Fish_Teardown] != 0 {
+			released := false
+			for &s in view.settlers {
+				if s.workplace != h.workplace || s.slot != .Worker || ai_named(a, s.settler) { continue }
+				append(&a.orders, Command_Detach_Workplace{settler = s.settler})
+				released = true
+				break
+			}
+			if released { return }
+			// Empty: down once its food is out, or after three ground-memories
+			// even with food left [O: Bone Valley seed 1, an empty tent's last
+			// food was never fetched].
+			if h.workers > 0 { continue }
+			long_dead := false
+			for g in a.ground {
+				if g.workplace == h.workplace { long_dead = view.seconds - g.seen > 3 * f64(a.sn[.Ground_Memory]) }
+			}
+			if h.stock.tenths[GOOD_FOOD] >= 10 && !long_dead { continue }
+			append(&a.orders, Command_Demolish{workplace = h.workplace})
+			for g, i in a.ground {
+				if g.workplace == h.workplace { unordered_remove(&a.ground, i); break }
+			}
+			return
+		}
+		if h.workers < 2 { continue }
 		for &s in view.settlers {
 			if s.workplace != h.workplace || s.slot != .Worker || ai_named(a, s.settler) { continue }
 			append(&a.orders, Command_Detach_Workplace{settler = s.settler})
@@ -2567,11 +2724,10 @@ ai_release_dead_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 SCRIPT_GATHER_SEARCH :: 40
 
 // ai_update_land: a house that gathers from the land (not a farm, whose farmer
-// sows) and still has its good within SCRIPT_GATHER_SEARCH of its door is seen
-// now; a new one starts as seen.
+// sows) and still has its good, ripe or growing, within SCRIPT_GATHER_SEARCH
+// of its door is seen now; a new one starts as seen.
 @(private = "file")
 ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
-	spots := make([dynamic][2]int, context.temp_allocator)
 	for &h in view.houses {
 		row := ai_menu_row(view, h.house)
 		good, gathers := player_view_land_good(view, row)
@@ -2587,9 +2743,16 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 		x, y, has_door := player_view_door(view, h.workplace)
 		if !has_door { x, y = h.x, h.y }
-		clear(&spots)
-		player_view_land_spots(view, good, x, y, SCRIPT_GATHER_SEARCH, &spots)
-		if len(spots) > 0 { a.land[index].seen = view.seconds }
+		// Alive while anything in reach gives the good or will once grown: a
+		// woodcutter's area is spent only when no tree stands there in any
+		// stage of growth [O: the user].
+		if a.sn[.Land_Growing] != 0 {
+			if player_view_land_growing(view, good, x, y, SCRIPT_GATHER_SEARCH) { a.land[index].seen = view.seconds }
+		} else {
+			spots := make([dynamic][2]int, context.temp_allocator)
+			player_view_land_spots(view, good, x, y, SCRIPT_GATHER_SEARCH, &spots)
+			if len(spots) > 0 { a.land[index].seen = view.seconds }
+		}
 	}
 }
 
@@ -2640,7 +2803,7 @@ ai_quarry :: proc(a: ^Script_Ai, view: ^Player_View) {
 				if pass == 1 {
 					if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
 					from := ai_house(view, s.workplace)
-					if from == nil || ai_makes_food(from) || from.workplace == h.workplace || ai_kept_rank(a, from) >= 0 || !ai_may_leave(a, view, from, s.settler) { continue }
+					if from == nil || ai_makes_food(from) || from.workplace == h.workplace || ai_kept(a, from) || !ai_may_leave(a, view, from, s.settler) { continue }
 				}
 				if ai_send(a, view, &s, h.workplace, h.jobs) { return }
 			}

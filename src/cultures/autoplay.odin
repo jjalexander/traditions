@@ -2,6 +2,7 @@ package cultures
 
 import "core:fmt"
 import "core:os"
+import "core:strconv"
 import "core:strings"
 import "core:time"
 import rl "vendor:raylib"
@@ -67,7 +68,11 @@ autoplay_trace_sites :: proc(session: ^Job_Session, economy: ^Economy, minute: i
 				if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) { continue }
 				entry := &session.settlers[walker.settler]
 				if entry.workplace != w || entry.slot != .Builder { continue }
-				fmt.sbprintf(&line, " [%d %v carry=%d good=%d src=%d]", walker.settler, walker.task.phase, walker.task.carry, walker.task.good, walker.task.source)
+				fmt.sbprintf(&line, " [%d %v carry=%d good=%d src=%d", walker.settler, walker.task.phase, walker.task.carry, walker.task.good, walker.task.source)
+				if walker.task.phase == .Need_Walk || walker.task.phase == .Need_Act {
+					fmt.sbprintf(&line, " need=%v/%v house=%d timer=%.0f", walker.task.need, walker.task.need_stage, walker.task.need_house, walker.task.timer)
+				}
+				fmt.sbprint(&line, "]")
 			}
 			fmt.sbprint(&line, ")")
 		}
@@ -92,7 +97,11 @@ autoplay_trace_chain :: proc(session: ^Job_Session, economy: ^Economy, minute: i
 			for good in stock.outgoing { fmt.sbprintf(&line, " out%d=%d made=%d", good, stock_units(stock, good), stock.made[good] / 10) }
 			for &walker in economy.pool.walkers {
 				if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) || session.settlers[walker.settler].workplace != w { continue }
-				fmt.sbprintf(&line, " [%d %v carry=%d good=%d src=%d]", walker.settler, walker.task.phase, walker.task.carry, walker.task.good, walker.task.source)
+				fmt.sbprintf(&line, " [%d %v carry=%d good=%d src=%d", walker.settler, walker.task.phase, walker.task.carry, walker.task.good, walker.task.source)
+				if walker.task.phase == .Need_Walk || walker.task.phase == .Need_Act {
+					fmt.sbprintf(&line, " need=%v/%v house=%d timer=%.0f", walker.task.need, walker.task.need_stage, walker.task.need_house, walker.task.timer)
+				}
+				fmt.sbprint(&line, "]")
 			}
 			fmt.sbprint(&line, ")")
 		}
@@ -126,7 +135,24 @@ autoplay_trace_bread :: proc(view: ^Player_View, minute: int) {
 	names := [?]string{"farmer_tent", "miller_house", "fountain_tent", "baker_house"}
 	for name in names {
 		fmt.sbprintf(&line, " %s=", name)
-		for &h in view.houses { if h.name == name { fmt.sbprintf(&line, "%d/%d,", h.workers, h.places) } }
+		for &h in view.houses {
+			if h.name != name { continue }
+			fmt.sbprintf(&line, "%d/%d,", h.workers, h.places)
+			// An empty house: where the men who could take it are.
+			if h.workers > 0 { continue }
+			fmt.sbprint(&line, "who[")
+			for &s in view.settlers {
+				if !s.takes_workplace { continue }
+				if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
+				place := "free"
+				if s.studying { place = "study" } else if s.workplace >= 0 {
+					if w := ai_house(view, s.workplace); w != nil { place = w.name }
+					if s.slot != .Worker { place = fmt.tprintf("%s:%v", place, s.slot) }
+				}
+				fmt.sbprintf(&line, "%s,", place)
+			}
+			fmt.sbprint(&line, "]")
+		}
 		for &s in view.sites { if s.name == name { fmt.sbprint(&line, "site,") } }
 	}
 	ground, bread, ground_men := 0, 0, 0
@@ -135,7 +161,34 @@ autoplay_trace_bread :: proc(view: ^Player_View, minute: int) {
 		if h.stock.incoming == {} { ground += h.stock.made[GOOD_FOOD] / 10; ground_men += h.workers } else { bread += h.stock.made[GOOD_FOOD] / 10 }
 	}
 	fmt.sbprintf(&line, " ground_food=%d ground_men=%d bread=%d", ground, ground_men, bread)
+	// Each fisher's tent: fish seen from the tent (6 steps) and from the door
+	// (the fisher's own reach), what it has made, and its workers.
+	for &h in view.houses {
+		if resource, has := ai_food_resource(ai_menu_row(view, h.house)).?; !has || resource != .Fish { continue }
+		dx, dy, _ := player_view_door(view, h.workplace)
+		fmt.sbprintf(&line, " fish@%d,%d(near6=%v door13=%v made=%d w=%d)", h.x, h.y,
+			player_view_resource_near(view, .Fish, h.x, h.y, SCRIPT_FISH_RANGE),
+			player_view_resource_near(view, .Fish, dx, dy, SCRIPT_FISH_REACH), h.stock.made[GOOD_FOOD] / 10, h.workers)
+	}
 	fmt.printfln("AUTOPLAY minute %d bread %d:%s", minute, view.player, strings.to_string(line))
+}
+
+// autoplay_trace_ground prints each gatherer house of a script player (food
+// from animals, or a good from the land): workers/places, and the seconds since
+// its ground was last seen live (dead past ground-memory).
+autoplay_trace_ground :: proc(view: ^Player_View, ai: ^Computer_Player, minute: int) {
+	if ai.name != "script" || ai.memory == nil { return }
+	a := (^Script_Ai)(ai.memory)
+	line := strings.builder_make(context.temp_allocator)
+	for &h in view.houses {
+		since := -1.0
+		for g in a.ground { if g.workplace == h.workplace { since = view.seconds - g.seen } }
+		for g in a.land { if g.workplace == h.workplace { since = view.seconds - g.seen } }
+		if since < 0 { continue }
+		dead := since > f64(a.sn[.Ground_Memory])
+		fmt.sbprintf(&line, " %s@%d,%d(%d/%d %s%.0f)", h.name, h.x, h.y, h.workers, h.places, dead ? "DEAD " : "", since)
+	}
+	fmt.printfln("AUTOPLAY minute %d ground %d:%s", minute, view.player, strings.to_string(line))
 }
 
 // autoplay_trace_menu prints a player's building materials (held/fetchable),
@@ -325,6 +378,24 @@ computer_player_make :: proc(name: string, player: int, seed: u32) -> (Computer_
 	}
 	// script:PATH plays another script file.
 	if strings.has_prefix(name, "script:") { return computer_player_script(player, seed, name[len("script:"):]) }
+	// script+NAME=VALUE+... plays the default script with those strategic
+	// numbers set at the start (ablations: script+fish-teardown=0).
+	if strings.has_prefix(name, "script+") {
+		ai, ok := computer_player_script(player, seed)
+		if !ok { return ai, false }
+		a := (^Script_Ai)(ai.memory)
+		for part in strings.split(name[len("script+"):], "+", context.temp_allocator) {
+			eq := strings.index_byte(part, '=')
+			if eq < 0 { destroy_computer_player(&ai); return {}, false }
+			value, value_ok := strconv.parse_int(part[eq + 1:])
+			known := false
+			for sn in Script_Sn {
+				if SCRIPT_SN_NAMES[sn] == part[:eq] && value_ok { a.sn[sn] = value; known = true }
+			}
+			if !known { destroy_computer_player(&ai); return {}, false }
+		}
+		return ai, true
+	}
 	// brain4-s4 is brain v4 without S4 (docs/AI.md).
 	if strings.has_prefix(name, "brain4-") {
 		off: bit_set[Brain4_Rule]
@@ -474,6 +545,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 					player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 					autoplay_trace_menu(&view, &players[p], step / AUTOPLAY_STEPS_PER_MINUTE)
 					autoplay_trace_bread(&view, step / AUTOPLAY_STEPS_PER_MINUTE)
+					autoplay_trace_ground(&view, &players[p], step / AUTOPLAY_STEPS_PER_MINUTE)
 				}
 			}
 		}

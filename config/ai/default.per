@@ -81,9 +81,34 @@
 	(or (goal bread-goal == 1)
 	    (house-count miller_house > 0))
 =>
-	(keep-staffed farmer_tent)
-	(keep-staffed miller_house)
-	(keep-staffed baker_house))
+	(keep-staffed farmer_tent 3)
+	(keep-staffed miller_house 1)
+	(keep-staffed baker_house 1))
+
+; The wood ladder: two woodcutters, so a woodcutter master can become the
+; joiner while the other keeps the wood coming [O: the Mayans lost their only
+; woodcutter and built nothing more].
+(defrule
+	(timer-triggered staff-timer)
+	(sn clay-ladder == 1)
+=>
+	(keep-staffed woodworker_tent 2)
+	(keep-staffed joiner_tent 1))
+
+; The clay and stone ladder, one man each while clay or stone is short: a
+; stonemason must be a clay-worker master, and a mill needs clay, a bakery
+; stone. Without it the Native Americans and the Mayans never had stone or
+; clay, and stopped at the farm or the mill. (Filling both houses from the
+; start took men from the bread chain: bread fell by half.)
+(defrule
+	(timer-triggered staff-timer)
+	(sn clay-ladder == 1)
+	(house-count clayworker_tent > 0)
+	(or (goods stone < 10)
+	    (goods clay < 10))
+=>
+	(keep-staffed clayworker_tent 1)
+	(keep-staffed stonecollector_tent 1))
 
 ; A bakery or mill with a worker gets a carrier, so the worker bakes or
 ; grinds instead of fetching flour, water and grain himself.
@@ -193,6 +218,16 @@
 =>
 	(build stonecollector_tent))
 
+; Clay for the mill and the houses, and the clay-worker masters a stone
+; collector must be.
+(defrule
+	(timer-triggered build-timer)
+	(sn clay-ladder == 1)
+	(house-count woodworker_tent > 0)
+	(house-count clayworker_tent == 0)
+=>
+	(build clayworker_tent))
+
 (defrule
 	(timer-triggered build-timer)
 	(makes-kit)
@@ -231,21 +266,24 @@
 =>
 	(build miller_house))
 
+; The bakery before the well: the bakery stands by the mill, then the well by
+; the bakery. Built the other way round the well had no partner yet and stood
+; by the store, far from the bakery [O: the user saw it with the Inuit].
 (defrule
 	(timer-triggered build-timer)
 	(goal bread-goal == 1)
 	(house-count miller_house > 0)
-	(house-count fountain_tent == 0)
+	(house-count baker_house == 0)
 =>
-	(build fountain_tent))
+	(build baker_house))
 
 (defrule
 	(timer-triggered build-timer)
 	(goal bread-goal == 1)
-	(house-count fountain_tent > 0)
-	(house-count baker_house == 0)
+	(house-count baker_house > 0)
+	(house-count fountain_tent == 0)
 =>
-	(build baker_house))
+	(build fountain_tent))
 
 (defrule
 	(timer-triggered build-timer)

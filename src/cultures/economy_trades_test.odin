@@ -777,6 +777,26 @@ growth_applies_the_event_one_step_with_its_chance :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_young_plant_counts_as_its_good_still_growing :: proc(t: ^testing.T) {
+	// A sapling grows into grain: no ripe grain lies there, but the area is
+	// not spent (a woodcutter's young trees, the same way).
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("residence_tent", 0)
+	placements := []Trades_Placement{{5, 5, "sapling"}}
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 40, water = 6, food = 4, placements = placements}))
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.place_world = Player_Place_World{economy = &f.economy}
+	ripe := make([dynamic][2]int, context.temp_allocator)
+	player_view_land_spots(&view, GOOD_GRAIN, 5, 5, 10, &ripe)
+	testing.expect_value(t, len(ripe), 0)
+	testing.expect(t, player_view_land_growing(&view, GOOD_GRAIN, 5, 5, 10))
+	testing.expect(t, !player_view_land_growing(&view, GOOD_GRAIN, 30, 30, 10))
+	testing.expect(t, !player_view_land_growing(&view, GOOD_WOOD, 5, 5, 10))
+}
+
+@(test)
 growth_with_chance_four_takes_one_residue_class_of_x_per_run :: proc(t: ^testing.T) {
 	f: Trades_Fixture
 	defer destroy_trades_fixture(&f)
