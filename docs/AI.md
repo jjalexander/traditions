@@ -1224,8 +1224,16 @@ their men before the first site, so they never built [O: the user].
   worked out once a game), a house other than a farm first looks for a site off any green land,
   near rings, then far ones for a gatherer or a far build. Off means no cell of the house's
   outline (its ground and the ring it keeps clear, `player_view_footprint_green`) nor a cell next
-  to one is green. A farm first looks for a site off the green land with its door within 6 cells
-  of it, so the farmer has all of it to sow. Only when none exists do the rules above apply. The
+  to one is green; its anchor also keeps 8 cells off it (`SCRIPT_GREEN_KEEP`), leaving the ground
+  beside it to the farms. A farm stands off the green land with at least 10 green cells within 10
+  cells of its door (`SCRIPT_FARM_GREEN`), so the farmer has it all to sow; with no such site it is
+  not built (the row waits site-retry seconds). The user saw the Inuit on Heirs of Vinland put
+  their farm on the mud by a lake 30 cells south of their store [O: the user]: its shore holds 4
+  cells grain fits, which the first version (one green cell within 6 cells of the door) accepted.
+  The ground there is as the map stores it (the computed water and nutrition match its `oibm`
+  layer on all 40000 points): the wide green-looking patch and the mud beside it have no
+  nutrition, and only the strip beside the store suits grain. Only when no site exists do the
+  rules above apply (except to farms). The
   user saw houses built on the little green land of winter maps, which left the farms no room
   [O: the user]. The first version tested only the anchor and the cells next to it, and the Inuit
   on Heirs of Vinland still built on the strip of green beside their store (1% of the walkable

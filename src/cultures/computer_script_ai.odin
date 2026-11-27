@@ -1250,6 +1250,10 @@ ai_on_field :: proc(view: ^Player_View, farms: [][2]int, x, y: int, range := SCR
 // steps of the base suit grain (a winter map). Guessed (docs/TO_MEASURE.md).
 SCRIPT_GREEN_RANGE :: 30
 SCRIPT_GREEN_SCARCE :: 25
+// Where it is scarce: how far other houses keep their anchors from it, and
+// how much of it a farm needs within SCRIPT_FIELD_RANGE of its door. Guessed.
+SCRIPT_GREEN_KEEP :: 8
+SCRIPT_FARM_GREEN :: 10
 
 // ai_green_scarce: the base stands where green land is scarce, so that every
 // patch of it is kept for the farms, not only the ground round a farm
@@ -1283,7 +1287,7 @@ ai_green_scarce :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool 
 	return a.green_scarce
 }
 
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil) -> (x, y: int, found: bool) {
+ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil) -> (x, y: int, found: bool) {
 	// A gatherer's site needs SCRIPT_LAND_ENOUGH of its good within
 	// SCRIPT_LAND_RANGE: those within the search's reach are listed once.
 	spots := make([dynamic][2]int, context.temp_allocator)
@@ -1313,12 +1317,22 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				// house 5 cells wide stood on a green strip 3 cells from its
 				// anchor [O: the user, Heirs of Vinland].
 				if off_green && player_view_footprint_green(view, house, ax, ay, margin = true) { continue }
-				// A farm beside the green land, its door within the core of it.
-				if len(near_green) > 0 {
-					door_x, door_y := player_view_site_door(view, house, ax, ay)
+				// Any other house keeps its anchor off the ground beside the
+				// green land, where the farms go.
+				if len(keep_green) > 0 {
 					beside := false
-					for g in near_green { if cell_steps(door_x, door_y, g[0], g[1]) <= SCRIPT_FIELD_CORE { beside = true; break } }
-					if !beside { continue }
+					for g in keep_green { if cell_steps(ax, ay, g[0], g[1]) <= SCRIPT_GREEN_KEEP { beside = true; break } }
+					if beside { continue }
+				}
+				// A farm beside the green land: `near_count` green cells within
+				// its fields' reach of its door.
+				if near_count > 0 {
+					door_x, door_y := player_view_site_door(view, house, ax, ay)
+					n := 0
+					for g in near_green {
+						if cell_steps(door_x, door_y, g[0], g[1]) <= SCRIPT_FIELD_RANGE { n += 1; if n >= near_count { break } }
+					}
+					if n < near_count { continue }
 				}
 				walk := 0
 				if walking {
@@ -1384,16 +1398,27 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if !ai_sows(row) { ai_farm_spots(view, &farms) }
 	// Where green land is scarce, every patch of it is kept for farms, near and
 	// far, before the rules below allow any.
-	// A farm there stands just off the green land, its door near it, so that
-	// the farmer has all of it to sow.
+	// Other houses also keep their anchors SCRIPT_GREEN_KEEP off it, leaving
+	// the ground beside it to the farms. A farm there stands just off the
+	// green land with SCRIPT_FARM_GREEN of it within its fields' reach, or is
+	// not built: on the plain ground (mud, snow) round it nothing grows [O:
+	// the user saw the Inuit put their farm on the mud by a lake, beside a few
+	// fertile cells of its shore].
 	x, y, found := 0, 0, false
 	if ai_green_scarce(a, view, cx, cy) {
 		if !ai_sows(row) {
-			x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], off_green = true)
-			if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], off_green = true) }
-		} else if len(a.green_spots) > 0 {
-			x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:])
-			if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, nil, far_keep, -1, steps, width, off_green = true, near_green = a.green_spots[:]) }
+			x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:])
+			if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:]) }
+		} else {
+			need := min(SCRIPT_FARM_GREEN, len(a.green_spots))
+			if need > 0 {
+				x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need)
+				if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, nil, far_keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need) }
+			}
+			if !found {
+				append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
+				return false
+			}
 		}
 	}
 	if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:]) }
