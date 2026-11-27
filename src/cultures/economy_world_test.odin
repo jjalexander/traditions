@@ -242,6 +242,37 @@ a_store_carrier_brings_in_a_fallen_log :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_store_without_wood_takes_a_fallen_log_before_house_goods :: proc(t: ^testing.T) {
+	// The joiner's tools wait to be collected, but the store has no wood:
+	// the carrier's first trip is the log.
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := [8]Cif_Line{
+		{kind = 1, text = "Control"},
+		{kind = 2, text = "MapFile \"x.map\""},
+		{kind = 1, text = "StartUp"},
+		{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+		{kind = 2, text = "SetHouse 0 \"joiner_tent\" 36 40 1"},
+		{kind = 2, text = "AddHouseStock 36 40 \"Tools\" 5"},
+		{kind = 2, text = "SetCreature 0 60 40 42 1"},
+		{kind = 2, text = "SetCreatureWork 40 42 40 40"},
+	}
+	testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+	economy := &fixture.base.economy
+	wood :: 1
+	testing.expect_value(t, construction_drop_goods(economy, 46, 44, wood, 1), 1)
+	tools :: 12
+	// Until the first good reaches the store, it must be the log.
+	for _ in 0 ..< 120 {
+		run_economy(&fixture, 1)
+		if stock_units(&economy.stocks[0], wood) + stock_units(&economy.stocks[0], tools) > 0 { break }
+	}
+	testing.expect_value(t, economy.pool.walkers[0].task.role, Walker_Role.Storage_Carrier)
+	testing.expect_value(t, stock_units(&economy.stocks[0], wood), 1)
+	testing.expect_value(t, stock_units(&economy.stocks[0], tools), 0)
+}
+
+@(test)
 gathered_wood_reaches_the_store_and_becomes_tools :: proc(t: ^testing.T) {
 	fixture: Economy_World_Fixture
 	defer destroy_economy_world_fixture(&fixture)

@@ -158,6 +158,22 @@
 ; ------------------------------------------------------------------ building
 ; Every 15 seconds.
 
+; Building materials first: a tribe without a woodcutter or a stone collector
+; (the Inuit on Heirs of Vinland start with neither, and with no wood) builds
+; one, as soon as it can afford it.
+(defrule
+	(timer-triggered build-timer)
+	(house-count woodworker_tent == 0)
+=>
+	(build woodworker_tent))
+
+(defrule
+	(timer-triggered build-timer)
+	(house-count woodworker_tent > 0)
+	(house-count stonecollector_tent == 0)
+=>
+	(build stonecollector_tent))
+
 (defrule
 	(timer-triggered build-timer)
 	(makes-kit)

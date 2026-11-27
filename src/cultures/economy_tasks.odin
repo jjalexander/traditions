@@ -961,6 +961,15 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		}
 		task_wait_inside(walker, TASK_RETRY_SECONDS)
 	case .Storage_Carrier:
+		// A store without wood: a fallen log first, before the houses' goods,
+		// or a tribe that starts with none never gets its first hut built
+		// (the user's rule).
+		if stock_units(stock, GOOD_WOOD) == 0 && stock_room(stock, GOOD_WOOD) > 0 {
+			if placement := nearest_lying(economy, session, task, GOOD_WOOD, door[0], door[1], timing.search_steps, player); placement >= 0 {
+				task_begin_pickup(economy, index, placement)
+				return
+			}
+		}
 		best, best_good, best_distance := -1, -1, max(int)
 		for &place, i in session.workplaces {
 			if place.player != player || i == workplace { continue }

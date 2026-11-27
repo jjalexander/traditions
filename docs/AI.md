@@ -1169,6 +1169,11 @@ soldiers' meals and sleep, beer, bonus points, merchant posts. It also gives eac
 turn. The rules port brains v0-v4: food first, two build passes, the bread chain, the technology
 path, school, barracks, defence and births.
 
+**Building materials.** In the build pass, a tribe without a woodcutter's hut builds one first,
+then a stone collector's hut if it has none (`default.per`). Brains and script alike had relied on
+the mission starting each tribe with them; the Inuit on Heirs of Vinland start with neither and with
+no wood, and never set up a lumber trade [O: the user].
+
 **Builders.** The script keeps a builder crew of up to `builders` (sn, 2) men, as the user played
 the original: a few men reserved for building carry at a store while nothing is being built [O: the
 user]. With no site, an idle crew builder changes trade to carrier (the master's job when he holds
