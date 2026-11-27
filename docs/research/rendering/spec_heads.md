@@ -229,7 +229,7 @@ Both are options in civilian's `RemapRandom 4` and `RemapRandom 1` lines. The sc
 5. **`src/cultures/viewer_jobs.odin` around line 216 (job change)**
    - Recompute only `draw.job_hat = job_hat_overlay(new type flags, master_job, ranges of player)`, as 0x45a8fb/0x415fd9 → 0x45c09d does.
    - Keep `head` and `cap`.
-   - Re-roll head and cap only on age transitions (0x45a6dc, 0x45a7ea), which the engine does not model yet.
+   - Re-roll head and cap only on age transitions (0x45a6dc, 0x45a7ea). Done in `regrow_person_overlays` (person_overlays.odin) since growth (NEEDS R12) exists: without it a baby born in the session stayed headless after growing up, and a scripted child kept a child head on an adult body. The re-roll's random stream is per person and age, not the original's global generator [I].
 
 6. **Verification**
    - Unit tests: as in step 3, plus a `bmd_bob` test on a synthetic BMD with `first_bob = 2800`.

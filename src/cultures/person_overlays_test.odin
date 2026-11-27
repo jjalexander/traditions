@@ -138,6 +138,28 @@ women_children_and_babies_roll_their_own_overlays :: proc(t: ^testing.T) {
 }
 
 @(test)
+growing_up_rolls_head_and_cap_again :: proc(t: ^testing.T) {
+	vikings := overlay_test_ranges(0)
+	baby :: 38
+	boy :: 22
+	man :: MASTER_TYPE_HUMAN | MASTER_TYPE_MALE
+	for source in 0 ..< 50 {
+		// A baby has no head; as a boy he gets the boy head.
+		head, cap := regrow_person_overlays(baby, boy, source, &vikings, OVERLAY_NONE, OVERLAY_NONE)
+		testing.expect_value(t, head, u8(7))
+		testing.expect_value(t, cap, u8(OVERLAY_NONE))
+		// The boy's head gives way to a man's.
+		head, cap = regrow_person_overlays(boy, man, source, &vikings, head, cap)
+		testing.expect(t, head <= 4)
+		testing.expect(t, cap == 0 || cap == OVERLAY_NONE)
+		// A new trade at the same age keeps both.
+		kept_head, kept_cap := regrow_person_overlays(man, man | MASTER_TYPE_MASTER, source, &vikings, head, cap)
+		testing.expect_value(t, kept_head, head)
+		testing.expect_value(t, kept_cap, cap)
+	}
+}
+
+@(test)
 job_hats_follow_the_creature_type :: proc(t: ^testing.T) {
 	vikings := overlay_test_ranges(0)
 	soldier :: MASTER_TYPE_HUMAN | MASTER_TYPE_MALE | MASTER_TYPE_SOLDIER
