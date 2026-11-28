@@ -65,6 +65,9 @@ Trades_Config :: struct {
 	// its door. A woodcutter fells a tree there, within his reach, before any
 	// other (the user's rule; the original has none [A]).
 	farm_field_radius: int,
+	// A store carrier takes a good lying on the ground over a house's goods
+	// when it lies at most this many steps farther (the user's rule [A]).
+	carrier_ground_bonus_steps: int,
 }
 
 trades_default_config :: proc() -> Trades_Config {
@@ -102,6 +105,7 @@ trades_default_config :: proc() -> Trades_Config {
 		shear_freeze_ticks = 240,
 		sow_search_divisor = 1,
 		farm_field_radius = 6,
+		carrier_ground_bonus_steps = 3,
 	}
 }
 
@@ -171,5 +175,9 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 		config_keys(reader, node, {"sow_search_divisor", "field_radius"})
 		config_int(reader, node, "sow_search_divisor", &config.sow_search_divisor, 1, 255)
 		config_int(reader, node, "field_radius", &config.farm_field_radius, 0, 64)
+	}
+	if node, found := yaml_get(doc, "carriers"); found && node.kind == .Map {
+		config_keys(reader, node, {"ground_bonus_steps"})
+		config_int(reader, node, "ground_bonus_steps", &config.carrier_ground_bonus_steps, 0, 255)
 	}
 }

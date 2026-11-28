@@ -513,6 +513,45 @@ farm_field_doors :: proc(economy: ^Economy, session: ^Job_Session, player: int) 
 	return doors[:]
 }
 
+// nearest_ground_good is, for a store carrier, the nearest unclaimed good
+// lying on the ground within `range` steps that his store has room for: a
+// felled log (any wood lying) or a goods pile (a refund, a surplus), not a
+// ripe bush or a cracked stone, which are gatherers' work. Like nearest_lying
+// it leaves alone what lies within reach of one of the player's staffed huts
+// that gathers that good, and anything near an enemy he knows of. Returns the
+// placement and its cell_distance, -1 for none.
+nearest_ground_good :: proc(economy: ^Economy, session: ^Job_Session, task: ^Walker_Task, stock: ^House_Stock, centre_x, centre_y, range, player: int) -> (best, best_distance: int) {
+	Hut :: struct { door: [2]int, good: int }
+	huts := make([dynamic]Hut, context.temp_allocator)
+	for &place, w in session.workplaces {
+		if place.player != player || place.building || place.destroyed || place.workers == 0 || w >= len(economy.doors) { continue }
+		if gathered, gathers := house_gathers_from_land(economy, w); gathers { append(&huts, Hut{economy.doors[w], gathered}) }
+	}
+	field := &economy.resources
+	best, best_distance = -1, max(int)
+	search: for i in economy.resource_list {
+		if field.claimed[i] >= 0 || field.timer[i] > 0 { continue }
+		element := field.element[i]
+		if element < 0 { continue }
+		good := int(field.lies_as[element])
+		if good < 0 || good >= GOOD_TYPES || stock_room(stock, good) <= 0 { continue }
+		if good != GOOD_WOOD {
+			pile := false
+			for k in 0 ..< economy.pile_counts[good] { if int(economy.pile_elements[good][k]) == int(element) { pile = true; break } }
+			if !pile { continue }
+		}
+		x, y := int(field.x[i]), int(field.y[i])
+		if cell_steps(centre_x, centre_y, x, y) > range { continue }
+		distance := cell_distance(centre_x, centre_y, x, y)
+		if distance >= best_distance { continue }
+		for hut in huts { if hut.good == good && cell_steps(hut.door[0], hut.door[1], x, y) <= range { continue search } }
+		for u in task.unreachable { if u == i { continue search } }
+		if economy_near_enemy(economy, player, x, y) { continue }
+		best, best_distance = i, distance
+	}
+	return
+}
+
 // nearest_lying is the nearest unclaimed placement within `range` cell steps
 // of the centre where the good lies ready to pick up (a fallen log, a pile),
 // -1 for none. It leaves alone what a gatherer of the player's will fetch
@@ -1093,17 +1132,19 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 				break
 			}
 		}
+		// A good lying on the ground (a felled log, a goods pile) goes before a
+		// house's goods unless it lies more than carrier_ground_bonus_steps
+		// farther, and when nothing is to be collected (the user's rules; the
+		// original's carriers take only from houses [I]).
+		ground, ground_distance := nearest_ground_good(economy, session, task, stock, door[0], door[1], timing.search_steps, player)
+		bonus := economy.config.trades.carrier_ground_bonus_steps * PATH_COST_ROW
+		if ground >= 0 && (best < 0 || ground_distance <= best_distance + bonus) {
+			task_begin_pickup(economy, index, ground)
+			return
+		}
 		if best >= 0 {
 			task_begin_fetch(economy, index, best_good, best, workplace)
 			return
-		}
-		// Nothing to collect: he brings in a fallen log lying within his range
-		// (the user's rule; the original's carriers take only from houses [I]).
-		if stock_room(stock, GOOD_WOOD) > 0 {
-			if placement := nearest_lying(economy, session, task, GOOD_WOOD, door[0], door[1], timing.search_steps, player); placement >= 0 {
-				task_begin_pickup(economy, index, placement)
-				return
-			}
 		}
 		task_wait_inside(walker, TASK_RETRY_SECONDS)
 	}
