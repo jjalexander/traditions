@@ -1,0 +1,137 @@
+package cultures
+
+import "core:testing"
+
+// The script AI's site search (computer_script_ai.odin, ai_place) on a small
+// world: an 80 x 80 flat map whose northern half (cells y < 40) suits grain
+// and whose southern half is dry. Player 0 has a store at (40, 60) on the dry
+// half and a farm at (40, 26) on the green half; every house has a tent's
+// 5-cell-wide footprint with its door at row +2.
+
+@(private = "file")
+place_creature_lines := []Cif_Line{
+	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"civilian\""}, {kind = 2, text = "MasterJob 0"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"},
+	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"miller_trainee\""}, {kind = 2, text = "MasterJob 52"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"},
+	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"farmer_trainee\""}, {kind = 2, text = "MasterJob 58"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 30"},
+}
+
+@(private = "file")
+place_house_lines := []Cif_Line{
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"stock_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4 8"}, {kind = 2, text = "Level 1"},
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"farmer_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
+	{kind = 2, text = "Inhabitant 58"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 6 20 1 0 0"},
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"mill_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
+	{kind = 2, text = "Inhabitant 52"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 0 6 20 1 0 0"}, {kind = 2, text = "Stock 1 4 20 1 0 0"},
+}
+
+@(private = "file")
+place_tribe_lines := []Cif_Line{
+	{kind = 1, text = "TribeDescription"}, {kind = 2, text = "TribeId 0"},
+	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\""},
+	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\""},
+	{kind = 2, text = "AllowedJobs 0 99"},
+}
+
+@(private = "file")
+place_level_lines := []Cif_Line{
+	{kind = 1, text = "JobDescription"}, {kind = 2, text = "Job 0"}, {kind = 2, text = "Motivate 0 0"}, {kind = 2, text = "Energy 20"}, {kind = 2, text = "Condition 20"}, {kind = 2, text = "JobEducationValue 20"},
+}
+
+@(private = "file")
+place_landscape_lines := []Cif_Line{
+	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"tent_ls\""}, {kind = 2, text = "Mode 0"},
+	{kind = 2, text = "BaseArea -1 0 3"}, {kind = 2, text = "BaseArea -1 1 2"},
+	{kind = 2, text = "ExtendedArea -2 -1 5"}, {kind = 2, text = "ExtendedArea -2 0 5"}, {kind = 2, text = "ExtendedArea -2 1 4"}, {kind = 2, text = "ExtendedArea -1 2 3"},
+	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"grain 01a\""}, {kind = 2, text = "GroupName \"grain\""}, {kind = 2, text = "Mode 0"}, {kind = 2, text = "Seedling"},
+	{kind = 2, text = "WaterNecessity 5"}, {kind = 2, text = "WaterLimit 8"}, {kind = 2, text = "NutritionalNecessity 2"}, {kind = 2, text = "NutritionalLimit 6"}, {kind = 2, text = "AddNextLandscape 1 \"grain 01d\" 1"},
+	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"grain 01d\""}, {kind = 2, text = "GroupName \"grain\""}, {kind = 2, text = "Mode 22"},
+	{kind = 2, text = "WaterNecessity 5"}, {kind = 2, text = "WaterLimit 8"}, {kind = 2, text = "NutritionalNecessity 2"}, {kind = 2, text = "NutritionalLimit 6"}, {kind = 2, text = "AddNextLandscape 4 \"good_grain_01\" 1"},
+	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"good_grain_01\""}, {kind = 2, text = "GroupName \"goods\""}, {kind = 2, text = "Mode 33"}, {kind = 2, text = "AddNextLandscape 2 \"remove\" 0"},
+}
+
+@(private = "file")
+place_mission_lines := []Cif_Line{
+	{kind = 1, text = "Control"}, {kind = 2, text = "MapFile \"x.map\""}, {kind = 1, text = "StartUp"},
+	{kind = 2, text = "SetHouse 0 \"stock_tent\" 40 60 1"},
+	{kind = 2, text = "SetHouse 0 \"farmer_tent\" 40 26 1"},
+	{kind = 2, text = "SetCreature 0 0 40 64 1"},
+	{kind = 2, text = "SetCreature 0 58 40 30 1"},
+}
+
+PLACE_SIZE :: 80
+// Terrain point rows above this one suit grain (cells y < 40).
+PLACE_GREEN_ROWS :: 20
+
+@(private = "file")
+place_fixture :: proc(f: ^Trades_Fixture) -> bool {
+	error: Definition_Error
+	f.jobs, error = build_job_fixture(place_creature_lines, place_house_lines, place_level_lines, place_tribe_lines)
+	if error != .None { return false }
+	f.goods_data = make_cif_text_fixture(trades_good_lines())
+	f.goods, error = parse_goods(f.goods_data[:])
+	if error != .None { return false }
+	f.mission_data = make_cif_text_fixture(place_mission_lines)
+	mission_error: Mission_Error
+	f.mission, mission_error = parse_mission(f.mission_data[:])
+	if mission_error != .None { return false }
+	if begin_job_session(&f.session, &f.mission, &f.jobs.creatures, &f.jobs.houses, f.jobs.level_data[:], f.jobs.tribe_data[:]) != .None { return false }
+	begin_economy(&f.economy, &f.session, &f.mission, &f.jobs.houses, &f.goods)
+	f.land_data = make_cif_text_fixture(place_landscape_lines)
+	land_error: Landscape_Error
+	f.landscape, land_error = parse_landscape(f.land_data[:])
+	if land_error != .None { return false }
+	size := PLACE_SIZE
+	f.size = size
+	ground := make([]u8, size * size, context.temp_allocator)
+	for &g in ground { g = GROUND_LAND }
+	side := size / 2
+	patterns := Ground_Patterns{
+		water_a = make([]u8, side * side, context.temp_allocator), water_b = make([]u8, side * side, context.temp_allocator),
+		nutrition_a = make([]u8, side * side, context.temp_allocator), nutrition_b = make([]u8, side * side, context.temp_allocator),
+	}
+	for i in 0 ..< side * side {
+		water: u8 = i / side < PLACE_GREEN_ROWS ? 6 : 2
+		patterns.water_a[i], patterns.water_b[i] = water, water
+		patterns.nutrition_a[i], patterns.nutrition_b[i] = 4, 4
+	}
+	cells := make([][2]int, len(f.session.settlers), context.temp_allocator)
+	speeds := make([]f32, len(f.session.settlers), context.temp_allocator)
+	for settler, i in f.session.settlers { cells[i] = {settler.x, settler.y}; speeds[i] = 0.5 }
+	timings := build_job_timings(&f.jobs.creatures, &f.animations, context.temp_allocator)
+	begin_economy_world(&f.economy, &f.session, &f.jobs.houses, &f.goods, Economy_World{
+		width = size, height = size, ground = ground, landscape = &f.landscape,
+		cells = cells, speeds = speeds, timings = timings, ground_patterns = patterns,
+	})
+	return true
+}
+
+// A mill searches round its farm's door first (the chain rule). Every cell
+// round the farm within 13 rings is green, so the old search took a site on
+// the field just past SCRIPT_FIELD_RANGE, or in its outer band, before it
+// tried the store [O: the user saw two mills on the Native Americans' fields,
+// Heirs of Vinland]. Now no cell of the mill's outline stands on green land.
+@(test)
+a_mill_is_not_placed_on_its_farm_s_green_land :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	testing.expect(t, place_fixture(&f))
+	view: Player_View
+	defer destroy_player_view(&view)
+	player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+	testing.expect(t, player_view_field_ground(&view, 40, 20))
+	testing.expect(t, !player_view_field_ground(&view, 40, 60))
+	row: ^Player_Menu_House
+	for &r in view.menu { if r.name == "mill_tent" { row = &r } }
+	if !testing.expect(t, row != nil) { return }
+	// The materials are not what this test is about.
+	row.needed = {}
+	script, _, _ := script_parse("(defrule (false) => (feed))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	testing.expect(t, ai_place(a, &view, row))
+	if !testing.expect_value(t, len(a.orders), 1) { return }
+	order, ok := a.orders[0].(Command_Place_Site)
+	if !testing.expect(t, ok) { return }
+	testing.expectf(t, !player_view_footprint_green(&view, row.house, order.x, order.y), "mill at (%d, %d) stands on green land", order.x, order.y)
+}

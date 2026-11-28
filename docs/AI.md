@@ -1224,6 +1224,19 @@ their men before the first site, so they never built [O: the user].
   measured from the farm's anchor and the whole reserve gave way when no other near site existed.) As a hard rule it stopped player
   1, whose base is ringed by green land, at about 35 people on three of four seeds (score 232-527
   against about 1250).
+- **Off all green land first, round every centre.** The user saw two mills on the Native
+  Americans' fields on Heirs of Vinland [O: the user]. A mill's first centre is its farm's door (a
+  production chain stands together), and the search round it accepted green land just past 10
+  cells, where the field-range test no longer applies, or fell back to the 6-10 band, before the
+  store's centre was tried at all. The test also looked only at the anchor and the cells next to
+  it, while a mill's outline reaches 2-3 cells past its anchor. Now, while he has a farm and green
+  land is not scarce, a house other than a farm first takes a near site with no cell of its
+  outline, nor a cell next to one, on green land, trying each centre in turn
+  (`ai_search_off_green`). Only when no centre has one do the rules above apply, and those now test
+  the outline too (`ai_on_field`). In the unit test (`a_mill_is_not_placed_on_its_farm_s_green_land`:
+  farm on green land, store on dry ground) the old search put the mill on the field 10 cells from
+  the farm's door [O: unit test]. Not yet measured in a game: this may slow player 1 again, whose
+  base is ringed by green land, if near sites off green are few.
 - **Where green land is scarce, off all of it.** When under 25% of the walkable terrain points within
   30 steps of the base suit grain (`SCRIPT_GREEN_SCARCE`, `SCRIPT_GREEN_RANGE`, `ai_green_scarce`,
   worked out once a game), a house other than a farm first looks for a site off any green land,

@@ -63,9 +63,11 @@ SCRIPT_HOSTILE_KEEP :: 25
 // one whose men go out to gather (they walk that far from the door). Policy.
 SCRIPT_SITE_KEEP :: 15
 // The green land round his farms' doors is kept for their grain, where the
-// farmer sows first: within SCRIPT_FIELD_CORE cells no other house ever stands
-// on it; out to SCRIPT_FIELD_RANGE it is avoided while another near site
-// exists. Policy.
+// farmer sows first. While he has a farm, a house first takes a near site
+// with no cell of its outline on green land, round every centre in turn
+// (ai_place); failing that, within SCRIPT_FIELD_CORE cells of a farm door no
+// other house ever covers it, and out to SCRIPT_FIELD_RANGE it is avoided
+// while another near site exists. Policy.
 SCRIPT_FIELD_RANGE :: 10
 SCRIPT_FIELD_CORE :: 6
 SCRIPT_GATHER_ROAM :: 15
@@ -1812,17 +1814,16 @@ ai_farm_spots :: proc(view: ^Player_View, out: ^[dynamic][2]int) {
 	}
 }
 
-// ai_on_field: a house at (x, y) would stand on the green land within
-// `range` cells of one of `farms` (its anchor or a cell next to it).
-ai_on_field :: proc(view: ^Player_View, farms: [][2]int, x, y: int, range := SCRIPT_FIELD_RANGE) -> bool {
+// ai_on_field: a house of this type anchored at (x, y), within `range` cells
+// of one of `farms`, would cover green land with any cell of its outline (its
+// ground and the ring it keeps clear), not only its anchor: a mill's outline
+// reaches 2-3 cells past its anchor [O: the user saw two mills on the Native
+// Americans' fields, Heirs of Vinland].
+ai_on_field :: proc(view: ^Player_View, house: int, farms: [][2]int, x, y: int, range := SCRIPT_FIELD_RANGE) -> bool {
 	near := false
 	for f in farms { if cell_steps(x, y, f[0], f[1]) <= range { near = true; break } }
 	if !near { return false }
-	if player_view_field_ground(view, x, y) { return true }
-	for nb in cell_neighbours(x, y) {
-		if player_view_field_ground(view, nb[0], nb[1]) { return true }
-	}
-	return false
+	return player_view_footprint_green(view, house, x, y)
 }
 
 // SCRIPT_GREEN_RANGE, SCRIPT_GREEN_SCARCE: green land is scarce when under
@@ -1891,7 +1892,7 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				d := dx * dx + dy * dy
 				if !walking && d >= best_d { continue }
 				if keep > 0 && ai_near_hostile(view, ax, ay, keep) { continue }
-				if len(farms) > 0 && ai_on_field(view, farms, ax, ay, field_range) { continue }
+				if len(farms) > 0 && ai_on_field(view, house, farms, ax, ay, field_range) { continue }
 				if player_view_check_place(view, house, ax, ay) != .None { continue }
 				// Every cell of the house's outline, not only its anchor: a
 				// house 5 cells wide stood on a green strip 3 cells from its
@@ -2010,15 +2011,34 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 			append(&centres, [2]int{cx, cy})
 		}
 	}
-	for c in centres {
-		x, y, found := ai_search_from(a, view, row, c[0], c[1], far)
-		if !found { continue }
-		// With outposts, a gatherer keeps its distance from every tribe's
-		// houses, as the far ones do.
-		if a.sn[.Outposts] > 0 && ai_gatherer_row(view, row) && ai_near_foreign(view, x, y, ai_site_keep(view, row)) { continue }
-		append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
-		a.sites_this_turn += 1
-		return true
+	// Off the green land first, round every centre in turn: the first centre
+	// is a chain partner's door (a mill searches round its farm), and the
+	// search round it fell back to the field's outer band, or to green land
+	// just past SCRIPT_FIELD_RANGE, before the store's centre was tried [O: the
+	// user saw two mills on the Native Americans' fields, Heirs of Vinland].
+	// Only while he has a farm (the green land is then his farming area), and
+	// not where green land is scarce (ai_search_from keeps it all there).
+	farms := make([dynamic][2]int, context.temp_allocator)
+	if !ai_sows(row) { ai_farm_spots(view, &farms) }
+	off_first := len(farms) > 0 && !ai_green_scarce(a, view, centres[0][0], centres[0][1])
+	for pass in 0 ..< 2 {
+		if pass == 0 && !off_first { continue }
+		for c in centres {
+			x, y: int
+			found: bool
+			if pass == 0 {
+				x, y, found = ai_search_off_green(a, view, row, c[0], c[1])
+			} else {
+				x, y, found = ai_search_from(a, view, row, c[0], c[1], far)
+			}
+			if !found { continue }
+			// With outposts, a gatherer keeps its distance from every tribe's
+			// houses, as the far ones do.
+			if a.sn[.Outposts] > 0 && ai_gatherer_row(view, row) && ai_near_foreign(view, x, y, ai_site_keep(view, row)) { continue }
+			append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
+			a.sites_this_turn += 1
+			return true
+		}
 	}
 	append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
 	a.refused[.No_Site] += 1
@@ -2043,6 +2063,17 @@ ai_chain_anchors :: proc(view: ^Player_View, row: ^Player_Menu_House, centres: ^
 		if row.incoming & r.outgoing == {} && row.outgoing & r.incoming == {} { continue }
 		if x, y := player_view_site_door(view, s.house, s.x, s.y); x >= 0 && y >= 0 { append(centres, [2]int{x, y}) }
 	}
+}
+
+// ai_search_off_green is ai_place's first search round one door (cx, cy):
+// the near rings, with no cell of the house's outline, nor one next to it, on
+// green land.
+ai_search_off_green :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int) -> (x, y: int, found: bool) {
+	needs := ai_food_resource(row)
+	land := -1
+	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
+	steps, width := ai_walk_from(a, view, cx, cy)
+	return ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, ai_site_keep(view, row), land, steps, width, off_green = true)
 }
 
 // ai_search_from is ai_place's search round one door (cx, cy).
