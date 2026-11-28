@@ -36,6 +36,36 @@ viewer_economy_ground_patterns :: proc(view: ^Map_View, allocator := context.tem
 	return patterns
 }
 
+// viewer_economy_ground_kind is, per cell, what its terrain is. A cell on
+// buildable ground (`sfgm` bit 1) is land; off it, the border when either
+// triangle of the cell's point is the border pattern (GroundFlagSet 1), water
+// when either is a water pattern (GroundFlagSet 2), else land (a cliff).
+viewer_economy_ground_kind :: proc(view: ^Map_View, ground: []u8, allocator := context.temp_allocator) -> []u8 {
+	width, height := int(view.parsed.width), int(view.parsed.depth)
+	columns, rows := width / 2, height / 2
+	if len(ground) != width * height || columns <= 0 { return nil }
+	kinds := make([]u8, width * height, allocator)
+	for y in 0 ..< height {
+		for x in 0 ..< width {
+			hx, hy, _, _ := ground_cell_point(x, y)
+			if hx < 0 || hy < 0 || hx >= columns || hy >= rows { continue }
+			flags := 0
+			for layer in ([][]u8{view.patterns_a, view.patterns_b}) {
+				if pattern, ok := map_pattern(view, layer, hy * columns + hx); ok {
+					for f in pattern.ground_flags { flags |= f }
+				}
+			}
+			i := y * width + x
+			if ground[i] & GROUND_LAND != 0 { continue }
+			switch {
+			case flags & PATTERN_FLAG_BORDER != 0: kinds[i] = GROUND_KIND_BORDER
+			case flags & PATTERN_FLAG_WATER != 0: kinds[i] = GROUND_KIND_WATER
+			}
+		}
+	}
+	return kinds
+}
+
 // viewer_economy_animal_inputs builds the animals' types by MasterJob and the
 // script's animal placements with their counts.
 viewer_economy_animal_inputs :: proc(view: ^Map_View, allocator := context.temp_allocator) -> (types: []Animal_Type, spawns: []Animal_Spawn) {

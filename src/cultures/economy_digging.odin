@@ -98,7 +98,7 @@ well_hole_fits :: proc(economy: ^Economy, element, ax, ay, x, y: int, target: [2
 	grid := &economy.grid
 	if !walk_grid_inside(grid, x, y) || !economy_can_dig(economy, x, y) { return false }
 	i := y * grid.width + x
-	if grid.covers[i] > 0 || grid.flags[i] & WALK_WATER != 0 { return false }
+	if grid.covers[i] > 0 || grid.flags[i] & WALK_UNBUILDABLE != 0 { return false }
 	if element >= 0 && economy.landscape != nil {
 		for run in landscape_area(economy.landscape, economy.landscape.elements[element].base_area) {
 			for offset_x in run.x ..< run.x + run.count {

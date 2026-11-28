@@ -638,6 +638,17 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	session := &jobs.session
 	economy := &jobs.economy.economy
 	fmt.printfln("AUTOPLAY map=%s loaded in %.1f s, %d settlers, %d houses", viewer.game_map, time.duration_seconds(time.tick_since(load_start)), len(session.settlers), len(session.workplaces))
+	if options.trace_fish != "" {
+		// The ground the fishermen see: water cells, cells off buildable ground
+		// that are not water (the border, cliffs), and the water bodies.
+		grid := &economy.grid
+		water, unbuildable, bodies := 0, 0, 0
+		for flags in grid.flags {
+			if flags & WALK_WATER != 0 { water += 1 } else if flags & WALK_UNBUILDABLE != 0 { unbuildable += 1 }
+		}
+		for kind in economy.regions.kind { if kind == REGION_WATER { bodies += 1 } }
+		fmt.printfln("AUTOPLAY fish ground: %d water cells in %d bodies, %d cells off buildable ground that are not water", water, bodies, unbuildable)
+	}
 
 	// Every player with people gets a computer player.
 	summary: Autoplay_Summary

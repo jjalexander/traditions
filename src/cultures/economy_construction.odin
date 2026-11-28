@@ -397,14 +397,14 @@ construction_area_ok :: proc(economy: ^Economy, area: Area_Range, x, y: int, tes
 
 // construction_extended_free: every ExtendedArea cell is buildable ground
 // (cell bit 0x02: all six triangles GroundFlagSet 8; the map's `sfgm` bit 1
-// stores it [I], and the walk grid marks the rest WALK_WATER) and in no
+// stores it [I], and the walk grid marks the rest WALK_UNBUILDABLE) and in no
 // object's BaseArea (bit 0x01) (0x41fc91).
 construction_extended_free :: proc(economy: ^Economy, element, x, y: int) -> bool {
 	return construction_area_ok(economy, economy.landscape.elements[element].extended_area, x, y, proc(economy: ^Economy, cx, cy: int, data: rawptr) -> bool {
 		grid := &economy.grid
 		if !walk_grid_inside(grid, cx, cy) { return false }
 		i := cy * grid.width + cx
-		return grid.flags[i] & WALK_WATER == 0 && grid.covers[i] == 0
+		return grid.flags[i] & WALK_UNBUILDABLE == 0 && grid.covers[i] == 0
 	}, nil)
 }
 
@@ -726,7 +726,7 @@ construction_free_cell :: proc(economy: ^Economy, x, y, reach: int) -> (int, int
 		for i in 0 ..< count {
 			cx, cy := hex_ring_cell(x, y, r, i)
 			if !walk_grid_inside(grid, cx, cy) || walk_grid_blocked(grid, cx, cy) { continue }
-			if grid.flags[cy * grid.width + cx] & (WALK_HOUSE | WALK_WATER) != 0 { continue }
+			if grid.flags[cy * grid.width + cx] & (WALK_HOUSE | WALK_UNBUILDABLE) != 0 { continue }
 			if live, _ := resource_at(&economy.resources, cx, cy); live >= 0 { continue }
 			return cx, cy, true
 		}

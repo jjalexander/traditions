@@ -251,7 +251,7 @@ construction_placement_checks_each_rule :: proc(t: ^testing.T) {
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 52, 40), Command_Refusal.Ground_Blocked)
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 70, 40), Command_Refusal.Area_Blocked)
 	// Off buildable ground (water: the map's sfgm bit 1 clear).
-	economy.grid.flags[39 * 80 + 12] |= WALK_WATER | WALK_BLOCKED
+	economy.grid.flags[39 * 80 + 12] |= WALK_WATER | WALK_BLOCKED | WALK_UNBUILDABLE
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 12, 40), Command_Refusal.Ground_Blocked)
 	// A BaseArea cell more than BuildGroundDeltaHeight from the anchor:
 	// (21, 40) lies between points (10, 20) and (11, 20).

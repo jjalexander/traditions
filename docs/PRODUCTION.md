@@ -218,8 +218,8 @@ with no animation [measured]; an idle walker looks again after 2 s [A].
 
 Research: [movement/pathing.md](research/movement/pathing.md).
 
-A* on the placement grid (odd rows offset half a cell), blocked by water (map
-`sfgm` bit 1 clear), houses' and landscape objects' BaseArea (a site's from
+A* on the placement grid (odd rows offset half a cell), blocked off buildable
+ground (map `sfgm` bit 1 clear: water, the map's border, cliffs), houses' and landscape objects' BaseArea (a site's from
 the moment it is placed); a felled tree frees its cells. Searches are
 resumable with a node budget per sim step (`PATH_BUDGET_PER_STEP`). Every
 walk the economy, the needs, the family orders and combat make goes through
@@ -252,9 +252,14 @@ Research: [wells_growth_planting.md](research/production/wells_growth_planting.m
   dug water hole (road layer bit 0 with `& 0x30 == 0x10`), kept to 4 bits [V].
   The result equals the map's stored `oibm` layer on f_010 at all 25600 points
   (the smoke prints `ground_match`). A cell between two points reads their mean.
-- Land and water are flooded into regions from `sfgm` bit 1; a region under 10
-  cells is dropped, at most 0xfa [I]. Every region counts its huntable animals
-  (a water region's count is its fish).
+- Land and water are flooded into regions; a region under 10 cells is dropped,
+  at most 0xfa [I]. Every region counts its huntable animals (a water region's
+  count is its fish). A cell is water when it is off buildable ground and its
+  point's terrain is a water pattern (GroundFlagSet 2); the black border round
+  every map (`Border 1`, flag 1) is in no region, and cliffs are land [D; the
+  user: there is no water round the map]. Before, every cell off buildable
+  ground was water, the border joined the sea, and fishermen fished it
+  ([map_border_water.md](research/production/map_border_water.md)).
 
 ## Animals (economy_animals.odin, viewer_animals.odin)
 

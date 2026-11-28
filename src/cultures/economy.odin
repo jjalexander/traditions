@@ -494,6 +494,11 @@ Economy_World :: struct {
 	// [D: the running game's flag layer 0x4bd044, CULTURES_HOUSE_FORMAT.md; in
 	// the file it is clear exactly on water]. Empty means all land.
 	ground:           []u8,
+	// Per cell what its terrain is (GROUND_KIND_*), from the patterns of the
+	// cell's point: water only where they are water patterns, so the map's
+	// black border and cliffs off buildable ground are not water. Empty: every
+	// cell off buildable ground is water.
+	ground_kind:      []u8,
 	// Per cell the map's `rtsm` layer as stored (u16 little-endian per cell):
 	// roads (map_road_cell). Empty means no roads.
 	roads:            []u8,
@@ -520,6 +525,16 @@ Economy_World :: struct {
 }
 
 GROUND_LAND :: u8(2)
+
+// Economy_World.ground_kind values. The terrain patterns' GroundFlagSet [D
+// patterndefs_normal.cif]: 1 on the map's border pattern (`Border 1`, drawn
+// black round every map), 2 on water and underwater (`unterwasser`, `sand
+// trans`), 4 8 16 on land (research/production/construction.md 3.1).
+GROUND_KIND_LAND :: u8(0)
+GROUND_KIND_WATER :: u8(1)
+GROUND_KIND_BORDER :: u8(2)
+PATTERN_FLAG_BORDER :: 1
+PATTERN_FLAG_WATER :: 2
 
 destroy_economy :: proc(economy: ^Economy) {
 	if economy == nil { return }
@@ -581,13 +596,18 @@ stamp_element :: proc(grid: ^Walk_Grid, set: ^Landscape_Set, element, x, y: int,
 }
 
 // begin_economy_world builds the walk grid, the resources and a walker for every
-// settler. Water blocks, and so does the ground every house and landscape
-// object covers (its BaseArea, ground flag bit 0).
+// settler. Ground off buildable ground blocks (water among it), and so does the
+// ground every house and landscape object covers (its BaseArea, ground flag
+// bit 0).
 begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, goods: ^Good_Set, world: Economy_World, allocator := context.allocator) {
 	economy.grid = make_walk_grid(world.width, world.height, allocator)
-	if len(world.ground) == world.width * world.height {
+	n := world.width * world.height
+	kinds := len(world.ground_kind) == n ? world.ground_kind : nil
+	if len(world.ground) == n {
 		for flags, i in world.ground {
-			if flags & GROUND_LAND == 0 { economy.grid.flags[i] = WALK_BLOCKED | WALK_WATER }
+			if flags & GROUND_LAND != 0 { continue }
+			economy.grid.flags[i] = WALK_BLOCKED | WALK_UNBUILDABLE
+			if kinds == nil || kinds[i] == GROUND_KIND_WATER { economy.grid.flags[i] |= WALK_WATER }
 		}
 	}
 	economy.landscape = world.landscape
@@ -604,7 +624,7 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		nutrition_b = slice.clone(world.ground_patterns.nutrition_b, allocator),
 	}
 	build_ground_layer(&economy.ground, world.width, world.height, world.ground_patterns, economy.roads, allocator)
-	build_region_map(&economy.regions, world.width, world.height, world.ground, allocator)
+	build_region_map(&economy.regions, world.width, world.height, world.ground, allocator, kinds)
 	economy.idle_gates = make([dynamic]int, len(session.workplaces), allocator)
 	economy.events = make([dynamic]Economy_Event, allocator)
 	economy.grain_seeds = make([dynamic]i32, allocator)

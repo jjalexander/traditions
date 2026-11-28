@@ -164,6 +164,7 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		width = int(view.parsed.width),
 		height = int(view.parsed.depth),
 		ground = ground,
+		ground_kind = viewer_economy_ground_kind(view, ground),
 		roads = roads,
 		landscape = &view.landscape,
 		placements = view.placements.placements[:],

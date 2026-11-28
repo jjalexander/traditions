@@ -24,9 +24,14 @@ package cultures
 // the map into connected regions (byte map [0x4bd050], 0x41c911) and erases
 // those under 10 cells. Record +0 == 1 marks a water body; record +0xc counts the
 // huntable animals standing in it. Here a region is a connected run of land
-// cells or of water cells (the map's `sfgm` bit 1) [I: what the original floods
-// over beyond land and water is not read]; regions under REGION_MIN_CELLS cells
-// and those past the 250th are none (REGION_NONE).
+// cells or of water cells [I: what the original floods over beyond land and
+// water is not read]; regions under REGION_MIN_CELLS cells and those past the
+// 250th are none (REGION_NONE). A cell is water when it is off buildable
+// ground (the map's `sfgm` bit 1 clear) and its point's terrain is a water
+// pattern; the map's black border (`Border 1`, GroundFlagSet 1) is in no
+// region [D patterndefs_normal.cif; the user: there is no water round the
+// map]. Before, every cell off buildable ground was water, so the border
+// joined the sea and fishermen fished it.
 
 // The dug-water bonus per water hole (0x41f666) and the nibble mask (0x41d4b7).
 GROUND_HOLE_BONUS :: 10
@@ -231,9 +236,11 @@ ground_compare_stored :: proc(layer: ^Ground_Layer, stored: []u8) -> (same, tota
 	return
 }
 
-// build_region_map floods land and water into regions; water reads the map's
-// ground flags (bit 1 clear on water; empty: all land).
-build_region_map :: proc(regions: ^Region_Map, width, height: int, ground: []u8, allocator := context.allocator) {
+// build_region_map floods land and water into regions. With `terrain` (one
+// GROUND_KIND_* per cell) water is its water and the map's border is in no
+// region; without it water is every cell off the map's buildable ground
+// (ground flags bit 1 clear; empty: all land).
+build_region_map :: proc(regions: ^Region_Map, width, height: int, ground: []u8, allocator := context.allocator, terrain: []u8 = nil) {
 	regions.width, regions.height = width, height
 	n := width * height
 	regions.cells = make([]u8, n, allocator)
@@ -242,15 +249,19 @@ build_region_map :: proc(regions: ^Region_Map, width, height: int, ground: []u8,
 	regions.huntable = make([dynamic]int, allocator)
 	for &c in regions.cells { c = REGION_NONE }
 	if n == 0 { return }
-	is_water :: proc(ground: []u8, i: int) -> bool { return len(ground) > i && ground[i] & GROUND_LAND == 0 }
+	use_terrain := len(terrain) == n
+	is_water :: proc(ground, terrain: []u8, use_terrain: bool, i: int) -> bool {
+		if use_terrain { return terrain[i] == GROUND_KIND_WATER }
+		return len(ground) > i && ground[i] & GROUND_LAND == 0
+	}
 	label := make([]i32, n, context.temp_allocator)
 	for &l in label { l = -1 }
 	stack := make([dynamic]i32, context.temp_allocator)
 	sizes := make([dynamic]int, context.temp_allocator)
 	kinds := make([dynamic]u8, context.temp_allocator)
 	for start in 0 ..< n {
-		if label[start] >= 0 { continue }
-		water := is_water(ground, start)
+		if label[start] >= 0 || use_terrain && terrain[start] == GROUND_KIND_BORDER { continue }
+		water := is_water(ground, terrain, use_terrain, start)
 		id := i32(len(sizes))
 		append(&sizes, 0)
 		append(&kinds, water ? REGION_WATER : REGION_LAND)
@@ -264,7 +275,7 @@ build_region_map :: proc(regions: ^Region_Map, width, height: int, ground: []u8,
 				nx, ny := hex_step(x, y, d)
 				if nx < 0 || ny < 0 || nx >= width || ny >= height { continue }
 				next := ny * width + nx
-				if label[next] >= 0 || is_water(ground, next) != water { continue }
+				if label[next] >= 0 || use_terrain && terrain[next] == GROUND_KIND_BORDER || is_water(ground, terrain, use_terrain, next) != water { continue }
 				label[next] = id
 				append(&stack, i32(next))
 			}
@@ -281,7 +292,7 @@ build_region_map :: proc(regions: ^Region_Map, width, height: int, ground: []u8,
 		append(&regions.size, size)
 		append(&regions.huntable, 0)
 	}
-	for i in 0 ..< n { regions.cells[i] = remap[label[i]] }
+	for i in 0 ..< n { regions.cells[i] = label[i] >= 0 ? remap[label[i]] : REGION_NONE }
 }
 
 // region_at is a cell's region, REGION_NONE outside the map or in none.

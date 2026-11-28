@@ -12,7 +12,7 @@ disassembly was read for this note.
 |---|---|---|
 | A cell is closed to walking while an object's `BaseArea` covers it (ground flag bit 0 of the per-cell layer at 0x4bd044) | [V] | pathfinding.odin header; CULTURES_HOUSE_FORMAT.md "One map grid" |
 | The covered cells follow `footprint_cell`: bit 0 is set on every `BaseArea` cell of placed houses in the maps and in the running game (The Last Stand's headquarters 39/39, a hand-placed dwelling 17/17) | [D] [O] | CULTURES_HOUSE_FORMAT.md; tools/probes/placement_flags.odin |
-| Water (the map's `sfgm` bit 1 clear) is not walkable for people | [D] | docs/PRODUCTION.md "Walking" |
+| Ground off buildable ground (the map's `sfgm` bit 1 clear: water, the map's border, cliffs) is not walkable for people | [D] | docs/PRODUCTION.md "Walking"; research/production/map_border_water.md |
 | The path finder object lives at [0x4bcb80]; its searches are 0x4259c4 / 0x42605d (creature walks), 0x425dc3 (road and fence lines, called with 30), 0x42656b (the builder's good search) | [V] | research/needs/fork_b.md 4; research/production/construction.md 9.2, 13 |
 | A creature type's `WalkOn` mask is passed to the path finder as its flags (0x45307e-0x45309c) | [V] | research/combat/data.md (WalkOn) |
 | With `WalkOn` bit 4 (every walking human), a step between two road cells costs 1, any other step the terrain value of the region records (+0x72 at [0x4bcf70]) kept to 1..4, and 1000 means blocked | [V] structure, [I] meaning | research/needs/fork_b.md 4; research/needs/left_out_mechanics.md (roads) |

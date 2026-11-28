@@ -43,12 +43,17 @@ WALK_BLOCKED :: u8(1)
 // terrain step, and the engine models no terrain costs (pathfinding is
 // otherwise unchanged).
 WALK_ROAD :: u8(2)
-// Water (the map's `sfgm` bit 1 clear): blocked to walkers, the ground fish
-// swim in (economy_animals.odin).
+// Water (a cell off buildable ground whose terrain is a water pattern,
+// GroundFlagSet 2; Economy_World.ground_kind): blocked to walkers, the ground
+// fish swim in (economy_animals.odin).
 WALK_WATER :: u8(4)
 // A house's door or own cell (the runtime layer [0x4bd034] is not 0xffff
 // there, CULTURES_HOUSE_FORMAT.md): no seedling is placed on it.
 WALK_HOUSE :: u8(8)
+// Off buildable ground (the map's `sfgm` bit 1 clear: water, the map's black
+// border, cliffs and the cells touching them): blocked, and no building's
+// ExtendedArea or well hole goes there.
+WALK_UNBUILDABLE :: u8(16)
 
 // map_road_cell reads one `rtsm` value: a finished road (0x10 is a water
 // channel, 0x20 a snow path) [V 0x41f5b2].
