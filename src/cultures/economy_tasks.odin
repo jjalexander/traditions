@@ -473,15 +473,24 @@ task_remember_unreachable :: proc(task: ^Walker_Task, placement: int) {
 // nearest_resource is the nearest unclaimed placement within `range` cell steps
 // of the centre that gives the good, -1 for none; none near an enemy the
 // player knows of (economy_near_enemy). With `within`, only placements within
-// `within_range` steps of one of those cells.
-nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, centre_y, range: int, player := -1, within: [][2]int = nil, within_range := 0) -> int {
+// `within_range` steps of one of those cells. `pick` keeps to the good lying
+// ready (a felled log, a pile) or to what must be worked first (a standing
+// tree, a whole stone).
+Resource_Pick :: enum { Any, Lying, Standing }
+
+nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, centre_y, range: int, player := -1, within: [][2]int = nil, within_range := 0, pick := Resource_Pick.Any) -> int {
 	field := &economy.resources
 	best, best_distance := -1, max(int)
 	for i in economy.resource_list {
 		if field.claimed[i] >= 0 { continue }
 		element := field.element[i]
 		if element < 0 || field.timer[i] > 0 { continue }
-		if int(field.lies_as[element]) != good && int(field.yields[element]) != good { continue }
+		lies, yields := int(field.lies_as[element]) == good, int(field.yields[element]) == good
+		switch pick {
+		case .Any:      if !lies && !yields { continue }
+		case .Lying:    if !lies { continue }
+		case .Standing: if lies || !yields { continue }
+		}
 		x, y := int(field.x[i]), int(field.y[i])
 		if cell_steps(centre_x, centre_y, x, y) > range { continue }
 		if within != nil {
@@ -1017,15 +1026,25 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			task_wait_inside(walker, TASK_RETRY_SECONDS)
 			return
 		}
-		placement := -1
-		// A woodcutter fells the trees on his player's farm fields in his reach
-		// first, so forest does not take a field (the user's rule [A]).
+		// What still stands to be worked: a woodcutter fells the trees on his
+		// player's farm fields in his reach first, so forest does not take a
+		// field (the user's rule [A]).
+		standing := -1
 		if good == GOOD_WOOD && economy.config.trades.farm_field_radius > 0 {
 			if fields := farm_field_doors(economy, session, player); len(fields) > 0 {
-				placement = nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player, fields, economy.config.trades.farm_field_radius)
+				standing = nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player, fields, economy.config.trades.farm_field_radius, .Standing)
 			}
 		}
-		if placement < 0 { placement = nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player) }
+		if standing < 0 { standing = nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player, pick = .Standing) }
+		// What already lies on the ground (a felled log, a pile) goes first unless
+		// it lies more than ground_bonus_steps farther (the user's rule [A]).
+		placement := standing
+		if lying := nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player, pick = .Lying); lying >= 0 {
+			field := &economy.resources
+			lying_distance := cell_distance(door[0], door[1], int(field.x[lying]), int(field.y[lying]))
+			standing_distance := standing >= 0 ? cell_distance(door[0], door[1], int(field.x[standing]), int(field.y[standing])) : max(int) / 2
+			if lying_distance <= standing_distance + economy.config.trades.ground_bonus_steps * PATH_COST_ROW { placement = lying }
+		}
 		if placement < 0 {
 			// No ripe grain in reach: the farmer sows (search kind 7, 0x453c2e).
 			if job_is_farmer(session.settlers[walker.settler].jobs.job) && task_sow_begin(economy, economy.landscape, index, timing) { task.nothing_seconds = 0; return }
@@ -1077,7 +1096,10 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		// Among the inputs he always fetches the one the house has least of
 		// (in stock plus on its way; ties to the lowest good id), so a bakery
 		// with 9 flour and 1 water gets water (the user's rule; the original's
-		// order is untraced).
+		// order is untraced). The carrier of a house without inputs (a
+		// woodcutter's hut) only takes its output to a store: he never picks up
+		// goods on the ground, which are the gatherer's and the store carriers'
+		// (the user's rule).
 		for pass in 0 ..< 2 {
 			tried: Good_Mask
 			for {
@@ -1133,11 +1155,10 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			}
 		}
 		// A good lying on the ground (a felled log, a goods pile) goes before a
-		// house's goods unless it lies more than carrier_ground_bonus_steps
-		// farther, and when nothing is to be collected (the user's rules; the
+		// house's goods unless it lies more than ground_bonus_steps farther, and when nothing is to be collected (the user's rules; the
 		// original's carriers take only from houses [I]).
 		ground, ground_distance := nearest_ground_good(economy, session, task, stock, door[0], door[1], timing.search_steps, player)
-		bonus := economy.config.trades.carrier_ground_bonus_steps * PATH_COST_ROW
+		bonus := economy.config.trades.ground_bonus_steps * PATH_COST_ROW
 		if ground >= 0 && (best < 0 || ground_distance <= best_distance + bonus) {
 			task_begin_pickup(economy, index, ground)
 			return

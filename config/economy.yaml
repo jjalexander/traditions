@@ -79,11 +79,13 @@ farming:
   # the field. 0 turns it off. Guessed (docs/TO_MEASURE.md).
   field_radius: 6
 
-carriers:
-  # A store carrier takes a good lying on the ground (a felled log, a goods
-  # pile) over a house's goods when it lies at most this many steps farther.
-  # Guessed (docs/TO_MEASURE.md).
-  ground_bonus_steps: 3
+ground_goods:
+  # Goods lying on the ground go first, slightly: a gatherer takes his good
+  # lying ready (a felled log) over one still to be worked (a standing tree),
+  # and a store carrier a ground good (a log, a goods pile) over a house's
+  # goods, when it lies at most this many steps farther. Guessed
+  # (docs/TO_MEASURE.md).
+  bonus_steps: 3
 
 construction:
   # Building sites, builders, refunds and repair (docs/PRODUCTION.md, Construction;

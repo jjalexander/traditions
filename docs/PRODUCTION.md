@@ -181,13 +181,19 @@ experience or tools [M 11.10.3.1.1].
   The woodcutter already takes lying wood as well as felling. Both leave alone any log within reach
   of one of the player's staffed woodcutters' huts (`nearest_lying`), which take their own felled
   logs. On Heirs of Vinland this lets the Inuit, who start with no wood, build a first hut.
-- **Store carriers prefer goods on the ground, slightly** (the user's rule): besides the empty-store
-  wood rule above, a store carrier compares the nearest good lying on the ground that his store has
-  room for (any felled log or wood lying, or a goods pile such as a refund or surplus; not a ripe
-  bush or a cracked stone, which are gatherers' work; `nearest_ground_good`) with the nearest
-  house to collect from. He takes the ground good unless it lies more than
-  `carriers.ground_bonus_steps` (3 [A]) steps farther. With no house to collect from he takes it
-  whatever its distance within his range.
+- **Goods on the ground go first, slightly** (the user's rule), by `ground_goods.bonus_steps`
+  (3 [A]):
+  - A gatherer takes his good lying ready (a felled log, a pile) over the nearest one still to be
+    worked (a standing tree, a whole stone, a farm-field tree included) unless it lies more than
+    that many steps farther: a woodcutter gathers logs on the ground before he fells a tree.
+  - A store carrier, besides the empty-store wood rule above, compares the nearest good lying on
+    the ground that his store has room for (any felled log or wood lying, or a goods pile such as a
+    refund or surplus; not a ripe bush or a cracked stone, which are gatherers' work;
+    `nearest_ground_good`) with the nearest house to collect from, and takes the ground good unless
+    it lies more than that many steps farther. With no house to collect from he takes it whatever
+    its distance within his range.
+  - The carrier of a house without inputs (a woodcutter's hut) only takes its output to a store; he
+    never picks up goods on the ground.
 - **Woodcutters clear farm fields first** (the user's rule, not the original's): a woodcutter
   looks first for wood within `farming.field_radius` cells (6 [A]) of the door of one of his
   player's farms, standing or being built, inside his own reach, and fells the nearest such
