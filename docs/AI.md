@@ -1183,25 +1183,37 @@ from within 50 cells. On Heirs of Vinland their carriers' 40-cell reach holds on
 2 wood); the three trunks lie 41-47 cells from their store, and in a 30-minute run without this rule
 the Inuit placed no site at all [O: autoplay, seed 1].
 
-**A base overrun by trees** (`base-crowded`, `ai_base_crowded`) [O: the user: the Mayans on Heirs
-of Vinland found no place for their well among their trees, so their bakery stood idle]. The fact
-holds while a house that needs only room found no site lately (it waits out its site-retry: any
-house but a gatherer, huntsman, fisher or farm, which look for their land; a well too) and at least
-`SCRIPT_CROWD_TREES` (10 [A]) grown trees stand within `SCRIPT_SITE_REACH` (20) cells of a centre
-it searches from: its chain partner's door (the bakery's for a well) or the store's door
-(`player_view_tree_count`, a plain distance). `default.per` then keeps every woodcutter's tent at 3
-men instead of 2, and `build-clearing woodworker_tent` (`ai_build_clearing`) places a woodcutter's
-tent as near as it fits to that centre, so its men, who fell the trees nearest their door, clear
-the spot the stuck house wants. One tent per centre (none within `SCRIPT_CLEAR_NEAR`, 10, of a centre
-already given one or of a woodcutter's door) and one woodcutter site at a time.
+**Spots reserved while their trees are cleared** (`ai_room_row`, `ai_tend_plans`,
+economy_clearing.odin) [O: the user: "the bot should decide the best position for a building while
+ignoring trees and if that position is blocked by trees, woodcutter should prioritize clearing it
+before construction can begin"]. A house that needs only room (any house but a gatherer, huntsman,
+fisher or farm, which go where their land is) searches as if no trees or logs stood anywhere: the
+preview with `clear_trees` and the walk flood through cells only trees cover
+(`player_view_walk_flood`'s `through_trees`, used for the score only). When the best spot is free
+already and his men can walk to its door, the site goes down at once. Otherwise he reserves it
+(`Command_Plan_Site`): his woodcutters clear it before any other work (docs/PRODUCTION.md), seedlings
+stay off it, and every second `ai_tend_plans` places the site once the preview takes the spot with
+the trees as they stand and the normal walk reaches its door. A reserved spot counts as a site for
+max-sites and stops its row from planning a second one (`Planned` refusal); after
+`SCRIPT_PLAN_PATIENCE` (1200 s [A]) it is dropped and the row waits out its site-retry. While a spot
+waits (`clearing-waiting`) every woodcutter's tent takes 3 men instead of 2, and
+`build-clearing woodworker_tent` puts a woodcutter's tent by a spot no woodcutter of his reaches (no
+door of the row within its reach of the spot), one site of the row at a time. This is an order the
+original's human cannot give; the original clears forest with the scout's "Clear forest" instead
+(research/production/wells_growth_planting.md §6.5), which the engine does not have.
 
-Heirs of Vinland, seed 1, 80 minutes [O: autoplay `--trace-sites`]: before, the Mayans' well was
-retrying from minute 45 to the end (within 40 cells of the store 11 legal cells, all 35-55 steps
-out; 1082 refused for blocked ground) and bread stayed 0; a second woodcutter's tent placed anywhere
-did not change it. With `build-clearing` they put up one clearing tent (11,82, minute 44), the well
-site appeared at 39,62 at minute 72 and they had 3 bread at minute 80. Without the one-per-centre
-limit they put up four tents in 14 minutes, the well came at minute 58 and bread was 11 at 80: more
-men and wood in woodcutting for a well 14 minutes sooner.
+Heirs of Vinland, seed 1, 80 minutes [O: autoplay `--trace-sites`]. Before (only the staffing rule
+and a woodcutter's tent by the stuck house's search centre), the Mayans' well waited from minute 41
+or 45: within 40 cells of their store only 11-18 legal anchors, all 35-57 steps out. Counted with the
+trees gone, only 2 anchors within 20 cells of the store take a well (39,62 and 39,66): most of the
+1080 cells refused for blocked ground round their bakery are refused for the ground itself (or
+objects that are not trees), not for trees. With reserved spots the Mayans reserved their mill
+(23,18, a site 6 minutes later) and their school (39,66). Their bakery went to 12,52, so the well's
+site went straight onto free ground at 20,64 at minute 55, 8 cells from the bakery. Bread at minute
+80 was 23 (3 before), food made 68 (42), births 9 (13). The Inuit reserved their mill (334,56).
+Every tribe's placement changes; at minute 80: Vikings bread 27 (0), food 66 (42); Native Americans
+(1) bread 2 (3), food 193 (189); Native Americans (2) food 192 (199), their mill a site (none);
+Inuit bread 13 (13), food 67 (69).
 
 **Builders.** The script keeps a builder crew of up to `builders` (sn, 2) men, as the user played
 the original: a few men reserved for building carry at a store while nothing is being built [O: the

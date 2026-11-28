@@ -238,6 +238,13 @@ autoplay_trace_sites :: proc(session: ^Job_Session, economy: ^Economy, minute: i
 			fmt.sbprint(&line, ")")
 		}
 		if any { fmt.printfln("AUTOPLAY minute %d sites %d:%s", minute, p, strings.to_string(line)) }
+		// The spots reserved while their trees are cleared.
+		plans := strings.builder_make(context.temp_allocator)
+		for c in economy.clearings {
+			if c.player != p { continue }
+			fmt.sbprintf(&plans, " house%d@%d,%d(%.0fs)", c.house, c.x, c.y, economy.seconds - c.since)
+		}
+		if strings.builder_len(plans) > 0 { fmt.printfln("AUTOPLAY minute %d plans %d:%s", minute, p, strings.to_string(plans)) }
 	}
 }
 
@@ -426,9 +433,21 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 						}
 					}
 				}
+				// With the trees counted as cleared (where a reservation may go).
+				clear_n := 0
+				clear_legal := strings.builder_make(context.temp_allocator)
+				for dy in -SCRIPT_SITE_REACH ..= SCRIPT_SITE_REACH {
+					for dx in -SCRIPT_SITE_REACH ..= SCRIPT_SITE_REACH {
+						if _, _, sx, sy := ground_cell_point(cx + dx, cy + dy); sx != 0 || sy != 0 { continue }
+						if player_view_check_place(view, row.house, cx + dx, cy + dy, clear_trees = true) != .None { continue }
+						clear_n += 1
+						if clear_n <= 8 { fmt.sbprintf(&clear_legal, " %d,%d", cx + dx, cy + dy) }
+					}
+				}
 				fmt.sbprint(&line, "[")
 				for n, r in counts { if n > 0 { fmt.sbprintf(&line, "%v=%d ", r, n) } }
 				if legal_n > 0 { fmt.sbprintf(&line, "legal:%s ", strings.to_string(legal)) }
+				fmt.sbprintf(&line, "treeless(20)=%d:%s ", clear_n, strings.to_string(clear_legal))
 				// The nearest anchor the preview accepts, out to twice the reach.
 				nearest := -1
 				for r in SCRIPT_FAR_REACH + 1 ..= 2 * SCRIPT_FAR_REACH {

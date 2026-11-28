@@ -54,6 +54,9 @@ WALK_HOUSE :: u8(8)
 // border, cliffs and the cells touching them): blocked, and no building's
 // ExtendedArea or well hole goes there.
 WALK_UNBUILDABLE :: u8(16)
+// Inside a spot a computer player reserved for a house while its trees are
+// cleared (economy_clearing.odin): no seedling is placed on it.
+WALK_PLANNED :: u8(32)
 
 // map_road_cell reads one `rtsm` value: a finished road (0x10 is a water
 // channel, 0x20 a snow path) [V 0x41f5b2].

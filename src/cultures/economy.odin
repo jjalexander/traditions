@@ -230,6 +230,16 @@ Economy :: struct {
 	resource_list: [dynamic]int,
 	// Goods some landscape element gives a gatherer, besides goods' own piles.
 	gatherable: [GOOD_TYPES]bool,
+	// Per element: a woodcutter takes it away (a grown tree, a falling one, a
+	// log; not a seedling). Per cell: how many of the grid's covers and
+	// ExtendedAreas are such elements', so a computer player can plan a house
+	// where only trees stand (construction_check_place's clear_trees).
+	clearable:     []bool,
+	tree_covers:   []u8,
+	tree_extended: []u8,
+	// Spots computer players reserved for a house while woodcutters clear
+	// their trees (Command_Plan_Site, economy_clearing.odin).
+	clearings: [dynamic]Site_Clearing,
 	// Per settler: his walker, -1 for none.
 	walker_of_settler: [dynamic]int,
 	// Per workplace: its door cell (EntryPoint through footprint_cell).
@@ -562,6 +572,10 @@ destroy_economy :: proc(economy: ^Economy) {
 		destroy_walker_pool(&economy.pool)
 		destroy_resource_field(&economy.resources)
 		delete(economy.resource_list)
+		delete(economy.clearable)
+		delete(economy.tree_covers)
+		delete(economy.tree_extended)
+		delete(economy.clearings)
 		delete(economy.walker_of_settler)
 		delete(economy.doors)
 		delete(economy.owners)
@@ -591,6 +605,31 @@ stamp_element :: proc(grid: ^Walk_Grid, set: ^Landscape_Set, element, x, y: int,
 		for offset_x in run.x ..< run.x + run.count {
 			cx, cy := footprint_cell(x, y, offset_x, run.row)
 			walk_grid_extend(grid, cx, cy, cover)
+		}
+	}
+}
+
+// economy_stamp_resource stamps a resource's element (stamp_element) and, for
+// one a woodcutter takes away, counts it in the tree layers too.
+economy_stamp_resource :: proc(economy: ^Economy, set: ^Landscape_Set, element, x, y: int, cover: bool) {
+	stamp_element(&economy.grid, set, element, x, y, cover)
+	if element < 0 || element >= len(set.elements) || element >= len(economy.clearable) || !economy.clearable[element] { return }
+	entry := &set.elements[element]
+	grid := &economy.grid
+	for pass in 0 ..< 2 {
+		layer := pass == 0 ? economy.tree_covers : economy.tree_extended
+		if len(layer) != grid.width * grid.height { continue }
+		for run in landscape_area(set, pass == 0 ? entry.base_area : entry.extended_area) {
+			for offset_x in run.x ..< run.x + run.count {
+				cx, cy := footprint_cell(x, y, offset_x, run.row)
+				if !walk_grid_inside(grid, cx, cy) { continue }
+				i := cy * grid.width + cx
+				if cover {
+					if layer[i] < 255 { layer[i] += 1 }
+				} else if layer[i] > 0 {
+					layer[i] -= 1
+				}
+			}
 		}
 	}
 }
@@ -660,9 +699,26 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		if yields := economy.resources.yields[i]; yields >= 0 { economy.gatherable[yields] = true }
 		_ = element
 	}
+	economy.clearable = make([]bool, len(set.elements), allocator)
+	for &entry, e in set.elements {
+		field := &economy.resources
+		if int(field.lies_as[e]) == GOOD_WOOD || int(field.yields[e]) == GOOD_WOOD { economy.clearable[e] = true; continue }
+		// A tree falling (Mode 0) lands as a log.
+		if entry.mode != 0 { continue }
+		next := field.next_work[e]
+		for _ in 0 ..< MAX_RESOURCE_CHAIN {
+			if next < 0 { break }
+			if int(field.lies_as[next]) == GOOD_WOOD { economy.clearable[e] = true; break }
+			if set.elements[next].mode != 0 { break }
+			next = field.next_work[next]
+		}
+	}
+	economy.tree_covers = make([]u8, world.width * world.height, allocator)
+	economy.tree_extended = make([]u8, world.width * world.height, allocator)
+	economy.clearings = make([dynamic]Site_Clearing, allocator)
 	for element, i in economy.resources.element {
 		if element < 0 { continue }
-		stamp_element(&economy.grid, set, int(element), int(economy.resources.x[i]), int(economy.resources.y[i]), true)
+		economy_stamp_resource(economy, set, int(element), int(economy.resources.x[i]), int(economy.resources.y[i]), true)
 		// What gives a good now, or may once it has grown (a berry bush, grain).
 		economy_list_resource(economy, i)
 	}
@@ -774,9 +830,9 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	// ground it covers; what may give a good is listed for the searches.
 	for change in economy.resources.changes[economy.grid_changes:] {
 		x, y := int(economy.resources.x[change.placement]), int(economy.resources.y[change.placement])
-		if change.from >= 0 { stamp_element(&economy.grid, landscape, change.from, x, y, false) }
+		if change.from >= 0 { economy_stamp_resource(economy, landscape, change.from, x, y, false) }
 		if change.to >= 0 {
-			stamp_element(&economy.grid, landscape, change.to, x, y, true)
+			economy_stamp_resource(economy, landscape, change.to, x, y, true)
 			economy_list_resource(economy, change.placement)
 		}
 	}

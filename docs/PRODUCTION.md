@@ -204,6 +204,17 @@ experience or tools [M 11.10.3.1.1].
   whose logs they leave alone), and builders' log pickup. The computer player's counts of what lies
   in a site's or house's reach use it too (`player_view_work_area`). On open ground it is the
   same circle as before.
+- **Woodcutters clear reserved spots before anything** (the user's rule, not the original's): a
+  computer player reserves the spot for a house where only trees and logs stand in its way
+  (`Command_Plan_Site`, economy_clearing.odin; see docs/AI.md). A woodcutter of that player whose
+  reach takes in such a spot fells the trees and takes the logs on it first: every tree or log whose
+  BaseArea meets the house's ExtendedArea, or whose ExtendedArea meets its BaseArea (the test the
+  placement check makes), nearest his door first. While none on the spot is within his reach (deep
+  in a forest), he fells the reachable one nearest the spot, so he cuts his way in. Seedlings do not
+  take root on a reserved spot (`WALK_PLANNED`). The walk grid counts per cell how many of its
+  covers and ExtendedAreas are trees' or logs' (`tree_covers`, `tree_extended`), so the placement
+  check can leave them out (`construction_check_place`'s `clear_trees`). A grown tree, a falling one
+  and a log count; a seedling does not, since no woodcutter can fell it.
 - **Woodcutters clear farm fields first** (the user's rule, not the original's): a woodcutter
   looks first for wood within `farming.field_radius` cells (6 [A]) of the door of one of his
   player's farms, standing or being built, inside his own reach, and fells the nearest such

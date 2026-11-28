@@ -39,6 +39,19 @@ Command_Place_Site :: struct {
 	house, x, y: int,
 }
 
+// Reserve a spot for a house where only trees and logs stand in its way, so
+// his woodcutters clear it first (economy_clearing.odin); a computer player's
+// order, which the original's human cannot give [O: the user]. A
+// Command_Place_Site at the same anchor ends the reservation.
+Command_Plan_Site :: struct {
+	house, x, y: int,
+}
+
+// Drop a reservation of his (Command_Plan_Site) at that anchor.
+Command_Cancel_Plan :: struct {
+	x, y: int,
+}
+
 // Demolish ("Burn house", command 46) a house or building site of his.
 Command_Demolish :: struct {
 	workplace: int,
@@ -174,6 +187,8 @@ Player_Command :: union {
 	Command_Give_Birth,
 	Command_Barracks,
 	Command_Place_Site,
+	Command_Plan_Site,
+	Command_Cancel_Plan,
 	Command_Demolish,
 	Command_Repair,
 }
@@ -417,8 +432,13 @@ player_command_apply :: proc(world: ^Player_World, player: int, command: Player_
 	case Command_Barracks:
 		command_barracks(world, c)
 	case Command_Place_Site:
+		clearing_remove(world.economy, world.houses, player, c.x, c.y)
 		construction_place_site(world.economy, session, world.houses, player, c.house, c.x, c.y)
 		if world.houses_changed != nil { world.houses_changed(world.houses_user) }
+	case Command_Plan_Site:
+		clearing_add(world.economy, world.houses, player, c.house, c.x, c.y)
+	case Command_Cancel_Plan:
+		clearing_remove(world.economy, world.houses, player, c.x, c.y)
 	case Command_Demolish:
 		construction_demolish(world.economy, session, world.houses, c.workplace)
 		// The combat house falls with it, so the game drops its draw.
@@ -637,6 +657,12 @@ player_command_check :: proc(world: ^Player_World, player: int, command: Player_
 	case Command_Place_Site:
 		// The build window's preview and click, the same test for every player.
 		return construction_check_place(world.economy, session, world.houses, player, c.house, c.x, c.y)
+	case Command_Plan_Site:
+		if world.economy != nil && clearing_find(world.economy, player, c.x, c.y) >= 0 { return .Area_Blocked }
+		return construction_check_place(world.economy, session, world.houses, player, c.house, c.x, c.y, clear_trees = true)
+	case Command_Cancel_Plan:
+		if world.economy == nil { return .No_Economy }
+		if clearing_find(world.economy, player, c.x, c.y) < 0 { return .No_House }
 	case Command_Demolish:
 		// The house window's Burn button: any own house or site.
 		if refusal := own_house(session, player, c.workplace, true); refusal != .None { return refusal }

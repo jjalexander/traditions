@@ -1033,6 +1033,21 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			task_wait_inside(walker, TASK_RETRY_SECONDS)
 			return
 		}
+		// A spot his player reserved for a house goes before anything: the
+		// trees and logs on it, or those nearest it while he cuts his way in
+		// (the user's rule, economy_clearing.odin).
+		if good == GOOD_WOOD {
+			if target := clearing_target(economy, houses, task, player, door[0], door[1], timing.search_steps); target >= 0 {
+				task.nothing_seconds = 0
+				economy.resources.claimed[target] = i32(index)
+				task.resource = target
+				task.phase = .To_Resource
+				task.action = 0
+				walker_go_outside(walker)
+				walker_send(&economy.pool, index, Path_Goal{x = int(economy.resources.x[target]), y = int(economy.resources.y[target]), accept_adjacent = true})
+				return
+			}
+		}
 		// What still stands to be worked: a woodcutter fells the trees on his
 		// player's farm fields in his reach first, so forest does not take a
 		// field (the user's rule [A]).

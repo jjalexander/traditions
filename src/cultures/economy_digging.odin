@@ -94,11 +94,11 @@ well_holes_for :: proc(water, needed: int) -> int {
 // well_hole_fits: a hole for the well at (ax, ay) may go on (x, y), raising
 // the point on cell `target`.
 @(private = "file")
-well_hole_fits :: proc(economy: ^Economy, element, ax, ay, x, y: int, target: [2]int) -> bool {
+well_hole_fits :: proc(economy: ^Economy, element, ax, ay, x, y: int, target: [2]int, clear_trees := false) -> bool {
 	grid := &economy.grid
 	if !walk_grid_inside(grid, x, y) || !economy_can_dig(economy, x, y) { return false }
 	i := y * grid.width + x
-	if grid.covers[i] > 0 || grid.flags[i] & WALK_UNBUILDABLE != 0 { return false }
+	if construction_covers(economy, i, clear_trees) > 0 || grid.flags[i] & WALK_UNBUILDABLE != 0 { return false }
 	if element >= 0 && economy.landscape != nil {
 		for run in landscape_area(economy.landscape, economy.landscape.elements[element].base_area) {
 			for offset_x in run.x ..< run.x + run.count {
@@ -120,7 +120,7 @@ well_hole_fits :: proc(economy: ^Economy, element, ax, ay, x, y: int, target: [2
 
 // well_dig_plan: the holes a well at (x, y) of footprint `element` needs
 // (count 0 on wet ground); ok false when no holes get water there.
-well_dig_plan :: proc(economy: ^Economy, element, x, y: int) -> (plan: Well_Dig_Plan, ok: bool) {
+well_dig_plan :: proc(economy: ^Economy, element, x, y: int, clear_trees := false) -> (plan: Well_Dig_Plan, ok: bool) {
 	if well_has_water(economy, x, y) { return {}, true }
 	config := &economy.config.trades
 	best := WELL_MAX_HOLES + 1
@@ -138,7 +138,7 @@ well_dig_plan :: proc(economy: ^Economy, element, x, y: int) -> (plan: Well_Dig_
 			for d in -1 ..< 6 {
 				hole_x, hole_y := cx, cy
 				if d >= 0 { hole_x, hole_y = hex_step(cx, cy, d) }
-				if !well_hole_fits(economy, element, x, y, hole_x, hole_y, {cx, cy}) { continue }
+				if !well_hole_fits(economy, element, x, y, hole_x, hole_y, {cx, cy}, clear_trees) { continue }
 				candidate.holes[candidate.count] = {hole_x, hole_y}
 				candidate.count += 1
 				if candidate.count == k { break }

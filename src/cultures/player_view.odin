@@ -561,20 +561,14 @@ player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: 
 	}
 }
 
-// player_view_tree_count: the grown trees (placements felled for wood) within
-// `range` cell steps of (x, y), as the map shows them; a plain distance, since
-// it measures how thick they stand, not what a woodcutter reaches.
-player_view_tree_count :: proc(view: ^Player_View, x, y, range: int) -> int {
+// player_view_clearings: the spots the view's player reserved for a house
+// while its trees are cleared (Command_Plan_Site), oldest first.
+player_view_clearings :: proc(view: ^Player_View) -> []Site_Clearing {
+	out := make([dynamic]Site_Clearing, context.temp_allocator)
 	economy := view.place_world.economy
-	if economy == nil || !economy.has_world { return 0 }
-	field := &economy.resources
-	n := 0
-	for i in economy.resource_list {
-		element := field.element[i]
-		if element < 0 || int(field.yields[element]) != GOOD_WOOD || int(field.lies_as[element]) == GOOD_WOOD { continue }
-		if cell_steps(x, y, int(field.x[i]), int(field.y[i])) <= range { n += 1 }
-	}
-	return n
+	if economy == nil || !economy.has_world { return out[:] }
+	for c in economy.clearings { if c.player == view.player { append(&out, c) } }
+	return out[:]
 }
 
 // player_view_land_growing: within `range` steps of (x, y) lies a placement
@@ -702,7 +696,7 @@ player_view_site_door :: proc(view: ^Player_View, house, x, y: int) -> (dx, dy: 
 // flood over the cells the walkers' search may enter (the map shows water,
 // houses, mountains and forest), so a spot behind an obstacle counts the
 // whole way round. Returns the map width, 0 without a map.
-player_view_walk_flood :: proc(view: ^Player_View, x, y: int, steps: ^[dynamic]i32, queue: ^[dynamic][2]int) -> int {
+player_view_walk_flood :: proc(view: ^Player_View, x, y: int, steps: ^[dynamic]i32, queue: ^[dynamic][2]int, through_trees := false) -> int {
 	economy := view.place_world.economy
 	if economy == nil || !economy.has_world { return 0 }
 	grid := &economy.grid
@@ -716,7 +710,13 @@ player_view_walk_flood :: proc(view: ^Player_View, x, y: int, steps: ^[dynamic]i
 		c := queue[head]
 		next := steps[c[1] * grid.width + c[0]] + 1
 		for nb in cell_neighbours(c[0], c[1]) {
-			if walk_grid_blocked(grid, nb[0], nb[1]) { continue }
+			if walk_grid_blocked(grid, nb[0], nb[1]) {
+				// With through_trees, a cell only trees and logs cover counts as
+				// open: the walk once a woodcutter has cleared them.
+				if !through_trees || !walk_grid_inside(grid, nb[0], nb[1]) { continue }
+				j := nb[1] * grid.width + nb[0]
+				if grid.flags[j] & WALK_BLOCKED != 0 || construction_covers(economy, j, true) > 0 { continue }
+			}
 			i := nb[1] * grid.width + nb[0]
 			if steps[i] >= 0 { continue }
 			steps[i] = next
@@ -728,7 +728,7 @@ player_view_walk_flood :: proc(view: ^Player_View, x, y: int, steps: ^[dynamic]i
 
 // player_view_check_place is the build window's preview for the view's
 // player: the refusal Command_Place_Site would meet (construction_check_place).
-player_view_check_place :: proc(view: ^Player_View, house, x, y: int) -> Command_Refusal {
+player_view_check_place :: proc(view: ^Player_View, house, x, y: int, clear_trees := false) -> Command_Refusal {
 	w := &view.place_world
-	return construction_check_place(w.economy, w.session, w.houses, view.player, house, x, y)
+	return construction_check_place(w.economy, w.session, w.houses, view.player, house, x, y, clear_trees)
 }
