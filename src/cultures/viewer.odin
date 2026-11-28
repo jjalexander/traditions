@@ -1412,6 +1412,7 @@ capture_mission_layer :: proc(viewer: ^Viewer, path: string, pulse_seconds: f64 
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
 	if viewer.show_ground { draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height) }
+	draw_selected_work_area(viewer, &viewer.camera)
 	// raylib keeps its geometry queued; reading or unbinding the target first would export an
 	// empty layer and land the sprites on the window instead.
 	rlgl.DrawRenderBatchActive()

@@ -49,6 +49,68 @@ Autoplay_Options :: struct {
 	watch:     [3]int,
 	has_watch: bool,
 	watch_dir: string,
+	// Every fisherman's trips, logged, and each tent's first ones pictured
+	// into this folder (autoplay_trace_fish).
+	trace_fish: string,
+}
+
+// Fish_Trace follows the fishermen for --trace-fish: each walker's last task
+// phase, and how many trips of each tent are pictured.
+Fish_Trace :: struct {
+	last:     map[int]Task_Phase,
+	pictured: map[int]int,
+}
+
+AUTOPLAY_FISH_PICTURES :: 2
+
+// autoplay_trace_fish prints each fisherman's trip as he reaches his water: the
+// tent and its door, the shore cell he stands on, the water cell he fishes,
+// how far each lies and the fish left there; then how the trip ends. With
+// `summary`, where every fisherman is and what he does. The first trips of
+// each tent are pictured into `dir` with the tent selected, so its working
+// area shows.
+autoplay_trace_fish :: proc(viewer: ^Viewer, trace: ^Fish_Trace, dir: string, minute: int, summary: bool) {
+	session := &viewer.jobs.session
+	economy := &viewer.jobs.economy.economy
+	for &walker, i in economy.pool.walkers {
+		if walker.dead || walker.task.role != .Fisher { continue }
+		task := &walker.task
+		w := task.workplace
+		if w < 0 || w >= len(economy.doors) || w >= len(session.workplaces) { continue }
+		door := economy.doors[w]
+		player := economy_workplace_player(economy, w)
+		tribe := player >= 0 && player < MAX_JOB_PLAYERS ? tribe_display_name(session.tribes[player].tribe) : "?"
+		x, y := walker_nearest_cell(&walker)
+		before, seen := trace.last[i]
+		trace.last[i] = task.phase
+		if summary {
+			fmt.printfln("AUTOPLAY minute %d fisher p%d (%s) settler %d tent %d door %d,%d: %v at %d,%d (%d steps from the door)%s carry=%d", minute, player, tribe, walker.settler, w, door[0], door[1], task.phase, x, y, cell_steps(door[0], door[1], x, y), walker.hidden ? " inside" : "", task.carry)
+		}
+		if !seen || before == task.phase { continue }
+		switch {
+		case task.phase == .Fish_Act:
+			wx, wy := task.hunt.water_x, task.hunt.water_y
+			fmt.printfln("AUTOPLAY minute %d fish p%d (%s) settler %d tent %d door %d,%d: stands %d,%d (%d steps from the door, goal %d,%d), fishes %d,%d (%d steps from him), region %d holds %d fish", minute, player, tribe, walker.settler, w, door[0], door[1], x, y, cell_steps(door[0], door[1], x, y), task.hunt.x, task.hunt.y, wx, wy, cell_steps(x, y, wx, wy), task.hunt.region, region_huntable(&economy.regions, task.hunt.region))
+			if dir != "" && trace.pictured[w] < AUTOPLAY_FISH_PICTURES {
+				trace.pictured[w] += 1
+				selected := viewer.selected_house
+				for _, h in viewer.map_view.mission_houses {
+					if house_workplace(viewer, h) == w { viewer.selected_house = h; break }
+				}
+				rl.SetWindowSize(1280, 960)
+				view_width, view_height := game_view_size(viewer)
+				viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, x, y), 1, view_width, view_height)
+				path := fmt.tprintf("%s/p%d_tent%d_trip%d.png", dir, player, w, trace.pictured[w])
+				capture_mission_layer(viewer, path)
+				viewer.selected_house = selected
+				fmt.printfln("AUTOPLAY minute %d fish picture -> %s", minute, path)
+			}
+		case before == .Fish_Act:
+			fmt.printfln("AUTOPLAY minute %d fish p%d settler %d tent %d: trip ends, %s", minute, player, walker.settler, w, task.carry == GOOD_FOOD ? "carries 1 Food home" : "caught nothing")
+		case before == .Fish_Walk:
+			fmt.printfln("AUTOPLAY minute %d fish p%d settler %d tent %d: walk to %d,%d failed at %d,%d, goes home", minute, player, walker.settler, w, task.hunt.x, task.hunt.y, x, y)
+		}
+	}
 }
 
 // autoplay_watch prints the trees in the watched circle: grown ones (felling
@@ -623,6 +685,8 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	}
 	write_rows(&csv, &hashed, 0, session, economy, present, players[:], &summary)
 	if options.has_watch { autoplay_watch(&viewer, options, 0, true) }
+	fish_trace: Fish_Trace
+	defer { delete(fish_trace.last); delete(fish_trace.pictured) }
 
 	think_steps := int(COMPUTER_THINK_SECONDS * 60)
 	total_steps := options.minutes * AUTOPLAY_STEPS_PER_MINUTE
@@ -631,6 +695,10 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	for step in 1 ..= total_steps {
 		free_all(context.temp_allocator)
 		viewer_sim_step(&viewer)
+		if options.trace_fish != "" {
+			minute := step / AUTOPLAY_STEPS_PER_MINUTE
+			autoplay_trace_fish(&viewer, &fish_trace, options.trace_fish, minute, step % (10 * AUTOPLAY_STEPS_PER_MINUTE) == 0)
+		}
 		if step % think_steps == 0 {
 			for p in 0 ..< MAX_JOB_PLAYERS {
 				if !present[p] { continue }
