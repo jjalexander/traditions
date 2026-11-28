@@ -230,6 +230,14 @@
 =>
 	(build stonecollector_tent))
 
+; The first mill as soon as the window offers it, paid for or not: its builders
+; wait for the materials [O: the user saw the mill wait after it was unlocked].
+(defrule
+	(timer-triggered build-timer)
+	(house-count miller_house == 0)
+=>
+	(build miller_house))
+
 ; A reserved spot no woodcutter reaches gets a woodcutter's tent beside it.
 (defrule
 	(timer-triggered build-timer)

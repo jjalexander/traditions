@@ -1183,6 +1183,17 @@ from within 50 cells. On Heirs of Vinland their carriers' 40-cell reach holds on
 2 wood); the three trunks lie 41-47 cells from their store, and in a 30-minute run without this rule
 the Inuit placed no site at all [O: autoplay, seed 1].
 
+**The first mill when it is unlocked.** The user saw the computer players not queue their first mill
+when the build window offered it [O: the user]. Three things held it back: every site waited until
+the store held its materials (the Mayans on f_005 have the mill from the start and waited 31 minutes
+for clay, wood and stone), the bread rules wanted it only once `bread-goal` was set, and the
+technology path skipped it while food was wanted. Now a rule early in the build pass builds the mill
+while he has none (`default.per`), and like the first woodcutter's hut its site is placed before it
+can be paid for (`ai_first_mill`): its builders wait for the materials. Where trees stand on its best
+spot it is reserved first and the site follows once they are cleared. On f_005 (seed 1, 90 minutes)
+each tribe reserved or placed its mill within a minute of the window offering it; before, the Mayans
+waited 35 minutes and the Inuit 8 [O: autoplay]. Untested in a real game.
+
 **Spots reserved while their trees are cleared** (`ai_room_row`, `ai_tend_plans`,
 economy_clearing.odin) [O: the user: "the bot should decide the best position for a building while
 ignoring trees and if that position is blocked by trees, woodcutter should prioritize clearing it

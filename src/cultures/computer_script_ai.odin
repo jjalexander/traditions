@@ -1588,6 +1588,17 @@ ai_affordable :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	return true
 }
 
+// ai_first_mill: the row is the mill and he has no mill or mill site. Its site
+// is placed as soon as the build window offers it, though he cannot pay for
+// it yet: its builders wait for the materials [O: the user saw the computer
+// players not queue their first mill when it was unlocked].
+ai_first_mill :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	return row.name == SCRIPT_MILL && ai_count_name(view, SCRIPT_MILL) == 0
+}
+
+// SCRIPT_MILL: the mill's house name, every tribe's.
+SCRIPT_MILL :: "miller_house"
+
 // ai_first_wood_hut: the row gathers wood and he has no house or site that
 // does. Its site is placed though he cannot pay for it yet: its builders
 // bring fallen logs to it, so a tribe that starts without wood (the Inuit on
@@ -2287,7 +2298,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if ai_planned(a, view, row.house) { a.refused[.Planned] += 1; return false }
-	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) { a.refused[.Unaffordable] += 1; return false }
+	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) && !ai_first_mill(view, row) { a.refused[.Unaffordable] += 1; return false }
 	// Every rule that builds (build-food, build-workshop, build) fills a food
 	// house's free places before a second of its row [O: Bone Valley seed 1,
 	// build-workshop put a fourth huntsman's tent beside one with 1 man of 3].
