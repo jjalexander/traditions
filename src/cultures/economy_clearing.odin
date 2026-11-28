@@ -113,38 +113,50 @@ clearing_remove :: proc(economy: ^Economy, houses: ^House_Set, player, x, y: int
 
 // clearing_target is, for a woodcutter of the player working from `door`
 // within `range` steps, what to take first: the nearest tree or log on one of
-// his player's reserved spots that he can reach; where none on a spot can be
-// reached yet, the reachable one nearest to that spot, so he cuts his way in.
-// -1 when no reserved spot of his lies within his reach.
-clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Task, player, door_x, door_y, range: int) -> int {
-	if len(economy.clearings) == 0 || economy.landscape == nil || houses == nil { return -1 }
+// his player's reserved spots (or, for a well, on the cells its water holes
+// would be dug) that he can reach; where none on a spot can be reached yet,
+// or the spot is free but still waits (its door walled in by trees), the
+// reachable one nearest to that spot, so he cuts his way in. -1 when no
+// reserved spot of his lies within his reach. `on_spot` tells which.
+clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Task, player, door_x, door_y, range: int) -> (target: int, on_spot: bool) {
+	if len(economy.clearings) == 0 || economy.landscape == nil || houses == nil { return -1, false }
 	field := &economy.resources
 	set := economy.landscape
 	area: Work_Area
 	built := false
 	best, best_distance := -1, max(int)
+	best_on := false
+	cells := make([dynamic][2]int, context.temp_allocator)
 	for &c in economy.clearings {
 		if c.player != player || cell_steps(door_x, door_y, c.x, c.y) > range + CLEARING_NEAR { continue }
 		element, found := construction_footprint(economy, houses, c.house)
 		if !found { continue }
 		if !built { area = work_area_build(economy, door_x, door_y, range); built = true }
+		// A well's holes need ground no object covers (well_hole_fits).
+		holes: Well_Dig_Plan
+		if house_is_well(houses, c.house) { holes, _ = well_dig_plan(economy, element, c.x, c.y, true) }
 		// On the spot first, then the nearest to it.
-		on_spot, on_distance := -1, max(int)
+		spot, spot_distance := -1, max(int)
 		toward, toward_distance := -1, max(int)
-		blocked := false
 		for i in economy.resource_list {
 			e := int(field.element[i])
 			if e < 0 || e >= len(economy.clearable) || !economy.clearable[e] { continue }
 			x, y := int(field.x[i]), int(field.y[i])
 			if cell_steps(x, y, c.x, c.y) > CLEARING_NEAR { continue }
-			if !clearing_touch(set, e, x, y, element, c.x, c.y) { continue }
-			blocked = true
+			touches := clearing_touch(set, e, x, y, element, c.x, c.y)
+			if !touches && holes.count > 0 {
+				clear(&cells)
+				clearing_area_cells(set, e, x, y, true, &cells)
+				hit: for p in cells {
+					for h in holes.holes[:holes.count] { if p == h { touches = true; break hit } }
+				}
+			}
+			if !touches { continue }
 			if field.claimed[i] >= 0 || field.timer[i] > 0 || !work_area_has(&area, x, y) { continue }
 			if clearing_unreachable(task, i) || economy_near_enemy(economy, player, x, y) { continue }
-			if d := cell_distance(door_x, door_y, x, y); d < on_distance { on_spot, on_distance = i, d }
+			if d := cell_distance(door_x, door_y, x, y); d < spot_distance { spot, spot_distance = i, d }
 		}
-		if !blocked { continue }
-		if on_spot < 0 {
+		if spot < 0 {
 			for i in economy.resource_list {
 				e := int(field.element[i])
 				if e < 0 || e >= len(economy.clearable) || !economy.clearable[e] { continue }
@@ -154,13 +166,14 @@ clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Tas
 				if d := cell_distance(c.x, c.y, x, y); d < toward_distance { toward, toward_distance = i, d }
 			}
 			if toward >= 0 {
-				if d := cell_distance(door_x, door_y, int(field.x[toward]), int(field.y[toward])); d < best_distance { best, best_distance = toward, d }
+				if d := cell_distance(door_x, door_y, int(field.x[toward]), int(field.y[toward])); d < best_distance && !best_on { best, best_distance = toward, d }
 			}
 			continue
 		}
-		if on_distance < best_distance { best, best_distance = on_spot, on_distance }
+		// What lies on a spot beats cutting toward another.
+		if !best_on || spot_distance < best_distance { best, best_distance, best_on = spot, spot_distance, true }
 	}
-	return best
+	return best, best_on
 }
 
 @(private = "file")

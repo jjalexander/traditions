@@ -240,6 +240,9 @@ Economy :: struct {
 	// Spots computer players reserved for a house while woodcutters clear
 	// their trees (Command_Plan_Site, economy_clearing.odin).
 	clearings: [dynamic]Site_Clearing,
+	// Per player: woodcutters sent to a tree or log on a reserved spot [0],
+	// or toward one [1] (economy_tasks.odin; the autoplay summary).
+	clearing_picks: [MAX_JOB_PLAYERS][2]int,
 	// Per settler: his walker, -1 for none.
 	walker_of_settler: [dynamic]int,
 	// Per workplace: its door cell (EntryPoint through footprint_cell).

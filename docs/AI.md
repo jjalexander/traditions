@@ -1193,9 +1193,13 @@ preview with `clear_trees` and the walk flood through cells only trees cover
 already and his men can walk to its door, the site goes down at once. Otherwise he reserves it
 (`Command_Plan_Site`): his woodcutters clear it before any other work (docs/PRODUCTION.md), seedlings
 stay off it, and every second `ai_tend_plans` places the site once the preview takes the spot with
-the trees as they stand and the normal walk reaches its door. A reserved spot counts as a site for
-max-sites and stops its row from planning a second one (`Planned` refusal); after
-`SCRIPT_PLAN_PATIENCE` (1200 s [A]) it is dropped and the row waits out its site-retry. While a spot
+the trees as they stand and the normal walk reaches its door. Reserved spots have their own cap,
+`SCRIPT_MAX_PLANS` (2), not max-sites: a reservation takes no builder or material, and counted among
+the sites it held the Mayans' bakery back (Site_Limit refusals 165 → 276). A reserved spot stops its
+row from planning a second one (`Planned` refusal); after `SCRIPT_PLAN_PATIENCE` (1200 s [A]) it is
+dropped, the row waits out its site-retry and then searches without counting the trees as gone for
+another 1200 s (`no_clear`), since the same search would find the same spot. A well's reservation
+counts the trees on the cells its water holes would be dug as on the spot too. While a spot
 waits (`clearing-waiting`) every woodcutter's tent takes 3 men instead of 2, and
 `build-clearing woodworker_tent` puts a woodcutter's tent by a spot no woodcutter of his reaches (no
 door of the row within its reach of the spot), one site of the row at a time. This is an order the
@@ -1208,12 +1212,15 @@ or 45: within 40 cells of their store only 11-18 legal anchors, all 35-57 steps 
 trees gone, only 2 anchors within 20 cells of the store take a well (39,62 and 39,66): most of the
 1080 cells refused for blocked ground round their bakery are refused for the ground itself (or
 objects that are not trees), not for trees. With reserved spots the Mayans reserved their mill
-(23,18, a site 6 minutes later) and their school (39,66). Their bakery went to 12,52, so the well's
-site went straight onto free ground at 20,64 at minute 55, 8 cells from the bakery. Bread at minute
-80 was 23 (3 before), food made 68 (42), births 9 (13). The Inuit reserved their mill (334,56).
-Every tribe's placement changes; at minute 80: Vikings bread 27 (0), food 66 (42); Native Americans
-(1) bread 2 (3), food 193 (189); Native Americans (2) food 192 (199), their mill a site (none);
-Inuit bread 13 (13), food 67 (69).
+(23,18, from minute 29, a site at 36) and their school (39,66, a site at 39). Their bakery went to
+12,52 and the well's site went straight onto free ground at 20,64 (minute 57, the bakery's minute
+too), 8 cells from the bakery, without a reservation. The mill's clearing put the bakery later
+(a site at 57; at 40 before), and births fell. Their woodcutters went 14 times to a tree or log on
+a reserved spot and 4 times toward one (`AUTOPLAY end clearing`). At minute 80, against the version
+before (reservations counted as sites, then capped): Mayans bread 17 (3; 23 when counted as sites),
+food made 60 (42), births 9 (13); Vikings bread 27 (0), food 66 (42); Native Americans (1) bread 0
+(3), food 193 (189); Native Americans (2) food 192 (199); Inuit bread 17 (13), food 73 (69), their
+mill reserved at 334,56. One map, one seed.
 
 **Builders.** The script keeps a builder crew of up to `builders` (sn, 2) men, as the user played
 the original: a few men reserved for building carry at a store while nothing is being built [O: the

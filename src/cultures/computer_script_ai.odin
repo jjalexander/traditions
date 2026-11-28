@@ -176,6 +176,9 @@ Script_Ai :: struct {
 	pending:  [dynamic]Script_Pending,
 	resting:  [dynamic]Script_Rest,
 	retry:    [dynamic]Script_Retry,
+	// Rows whose reservation was given up, searching without the trees
+	// counted as gone until then (ai_tend_plans).
+	no_clear: [dynamic]Script_Retry,
 	ground:   [dynamic]Script_Ground,
 	// When each land gatherer's house last had its good in its men's reach
 	// (ai_update_land, ai_demolish_exhausted).
@@ -257,6 +260,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.pending)
 	delete(a.resting)
 	delete(a.retry)
+	delete(a.no_clear)
 	delete(a.ground)
 	delete(a.land)
 	delete(a.green_spots)
@@ -2129,16 +2133,36 @@ ai_food_room :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House)
 	return false
 }
 
-// A reserved spot (ai_plan) counts as a site.
 ai_may_place :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 	if len(view.menu) == 0 || a.sites_this_turn >= a.sn[.Sites_Per_Turn] { return false }
-	n := len(view.sites) + len(player_view_clearings(view))
-	for order in a.orders {
-		#partial switch _ in order {
-		case Command_Place_Site, Command_Plan_Site: n += 1
-		}
-	}
-	return n < a.sn[.Max_Sites]
+	return ai_site_count(a, view) < a.sn[.Max_Sites]
+}
+
+// ai_site_count: his sites, with those ordered this turn.
+ai_site_count :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
+	n := len(view.sites)
+	for order in a.orders { if _, ok := order.(Command_Place_Site); ok { n += 1 } }
+	return n
+}
+
+// SCRIPT_MAX_PLANS: spots reserved at once. A reservation takes no builder or
+// material, so it has its own cap: counted among the sites it held the
+// Mayans' bakery back 10 minutes [O: autoplay f_005 seed 1]. Policy.
+SCRIPT_MAX_PLANS :: 2
+
+// ai_may_plan: fewer than SCRIPT_MAX_PLANS spots reserved, with this turn's.
+ai_may_plan :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	n := len(player_view_clearings(view))
+	for order in a.orders { if _, ok := order.(Command_Plan_Site); ok { n += 1 } }
+	return n < SCRIPT_MAX_PLANS
+}
+
+// ai_clearing_off: the row's last reservation was given up lately, so it
+// searches without counting the trees as gone until then (the same search
+// would only find the same spot again).
+ai_clearing_off :: proc(a: ^Script_Ai, view: ^Player_View, house: int) -> bool {
+	for r in a.no_clear { if r.house == house && view.seconds < r.until { return true } }
+	return false
 }
 
 // ai_room_row: a house that needs only room (a workshop with inputs, a well,
@@ -2179,7 +2203,7 @@ SCRIPT_PLAN_PATIENCE :: 1200
 // dropped (the trees not grown yet, no woodcutter reaches it, an enemy near).
 ai_tend_plans :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for c in player_view_clearings(view) {
-		if a.sites_this_turn < a.sn[.Sites_Per_Turn] && ai_plan_ready(a, view, c.house, c.x, c.y) {
+		if ai_may_place(a, view) && ai_plan_ready(a, view, c.house, c.x, c.y) {
 			append(&a.orders, Command_Place_Site{house = c.house, x = c.x, y = c.y})
 			a.sites_this_turn += 1
 			continue
@@ -2187,6 +2211,7 @@ ai_tend_plans :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if view.seconds - c.since >= SCRIPT_PLAN_PATIENCE {
 			append(&a.orders, Command_Cancel_Plan{x = c.x, y = c.y})
 			append(&a.retry, Script_Retry{house = c.house, until = view.seconds + f64(a.sn[.Site_Retry])})
+			append(&a.no_clear, Script_Retry{house = c.house, until = view.seconds + SCRIPT_PLAN_PATIENCE})
 		}
 	}
 }
@@ -2270,7 +2295,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// A house that needs only room takes the best spot as if no trees stood
 	// there; where they do, it reserves the spot and his woodcutters clear it
 	// before the site is placed (ai_tend_plans) [O: the user].
-	clear := ai_room_row(view, row)
+	clear := ai_room_row(view, row) && !ai_clearing_off(a, view, row.house)
 	for pass in 0 ..< 2 {
 		if pass == 0 && !off_first { continue }
 		for c in centres {
@@ -2286,6 +2311,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 			// houses, as the far ones do.
 			if a.sn[.Outposts] > 0 && ai_gatherer_row(view, row) && ai_near_foreign(view, x, y, ai_site_keep(view, row)) { continue }
 			if clear && !ai_plan_ready(a, view, row.house, x, y) {
+				if !ai_may_plan(a, view) { continue }
 				append(&a.orders, Command_Plan_Site{house = row.house, x = x, y = y})
 				a.sites_this_turn += 1
 				return true
