@@ -174,7 +174,8 @@ clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Tas
 		toward, toward_distance := -1, max(int)
 		for i in economy.resource_list {
 			e := int(field.element[i])
-			if !clearing_gives(economy, e, good) { continue }
+			// A woodcutter also cuts the saplings on a spot, for nothing.
+			if !clearing_gives(economy, e, good) && !(good == GOOD_WOOD && clearing_sapling(economy, e)) { continue }
 			x, y := int(field.x[i]), int(field.y[i])
 			if cell_steps(x, y, c.x, c.y) > CLEARING_NEAR { continue }
 			touches := clearing_touch(set, e, x, y, element, c.x, c.y)
@@ -217,6 +218,11 @@ clearing_gives :: proc(economy: ^Economy, e, good: int) -> bool {
 	field := &economy.resources
 	if e < 0 || e >= len(field.lies_as) || good < 0 { return false }
 	return int(field.lies_as[e]) == good || int(field.yields[e]) == good
+}
+
+// clearing_sapling: element e is a seedling or young tree (Economy.sapling).
+clearing_sapling :: proc(economy: ^Economy, e: int) -> bool {
+	return e >= 0 && e < len(economy.sapling) && economy.sapling[e]
 }
 
 @(private = "file")

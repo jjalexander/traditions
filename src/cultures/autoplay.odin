@@ -1030,7 +1030,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		fmt.printfln("AUTOPLAY end wells %d:%s", view.player, strings.to_string(wells))
 		if economy := view.place_world.economy; economy != nil && view.player >= 0 && view.player < MAX_JOB_PLAYERS {
 			picks := economy.clearing_picks[view.player]
-			fmt.printfln("AUTOPLAY end clearing %d: on_spot=%d toward=%d", view.player, picks[0], picks[1])
+			fmt.printfln("AUTOPLAY end clearing %d: on_spot=%d toward=%d saplings_cut(all)=%d", view.player, picks[0], picks[1], economy.saplings_cut)
 		}
 		// Food each house made over the game, in whole units.
 		made := strings.builder_make(context.temp_allocator)

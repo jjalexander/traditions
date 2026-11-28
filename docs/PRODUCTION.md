@@ -215,8 +215,12 @@ experience or tools [M 11.10.3.1.1].
   in a forest), he fells the reachable one nearest the spot, so he cuts his way in. Seedlings do not
   take root on a reserved spot (`WALK_PLANNED`). The walk grid counts per cell how many of its
   covers and ExtendedAreas are trees' or logs' (`tree_covers`, `tree_extended`), so the placement
-  check can leave them out (`construction_check_place`'s `clear_trees`). A grown tree, a falling one
-  and a log count; a seedling does not, since no woodcutter can fell it.
+  check can leave them out (`construction_check_place`, `Clear_Mode`). A grown tree, a falling one
+  and a log count, and so do saplings: on a reserved spot a woodcutter also cuts down seedlings and
+  young trees (any element whose growth leads to a tree, `Economy.sapling`; 31 kinds on f_005), with
+  a felling's work time and no wood, and goes home empty-handed (the user's rule) [O: autoplay f_005
+  seed 1: a Mayan residence tent placed over a sapling at minute 1 had 2 saplings cut and its site
+  placed by minute 3].
 - **Woodcutters clear farm fields first** (the user's rule, not the original's): a woodcutter
   looks first for wood within `farming.field_radius` cells (6 [A]) of the door of one of his
   player's farms, standing or being built, inside his own reach, and fells the nearest such
@@ -443,8 +447,9 @@ windows and the computer players use the same checks.
   refuses such a spot) [O: the user]. When checks 4-6 refuse only because of
   what a gatherer can take at that moment, the spot is taken anyway: grown
   trees, falling trees, logs, ripe bushes, rocks, clay, goods piles and ripe
-  grain (an element that lies as a good, or that working turns into one); not a
-  seedling, a young tree or an unripe bush (`Clear_Mode.Gatherable`, the walk
+  grain (an element that lies as a good, or that working turns into one), and
+  seedlings and young trees, which a woodcutter cuts down there for nothing;
+  not an unripe bush (`Clear_Mode.Gatherable`, the walk
   grid's `gather_covers` and `gather_extended`). The click reserves the spot
   (an `auto` Site_Clearing): the player's gatherers whose good stands on it
   take that first (a woodcutter the trees and logs, a stone collector the rock;

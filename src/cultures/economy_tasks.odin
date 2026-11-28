@@ -768,6 +768,13 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			return
 		}
 		good, needs_work := resource_good(&economy.resources, task.resource)
+		// A sapling on a reserved spot (clearing_target): he cuts it down as he
+		// fells a tree, for no wood (the user's rule).
+		if good < 0 && clearing_sapling(economy, int(economy.resources.element[task.resource])) {
+			task.phase = .At_Resource
+			task_play(task, SLOT_WORK, timing.work_seconds)
+			return
+		}
 		if good < 0 {
 			// Someone else emptied it on the way.
 			task_release(economy, index)
@@ -781,6 +788,13 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		if task.timer > 0 { return }
 		field := &economy.resources
 		placement := task.resource
+		if clearing_sapling(economy, int(field.element[placement])) {
+			resource_set_element(field, placement, RESOURCE_REMOVED)
+			economy.saplings_cut += 1
+			task_release(economy, index)
+			task_send_home(economy, session, index)
+			return
+		}
 		good, needs_work := resource_good(field, placement)
 		if needs_work {
 			// Worked: a tree falls and lands before its wood can be picked up; a

@@ -243,6 +243,12 @@ Economy :: struct {
 	takeable:        []bool,
 	gather_covers:   []u8,
 	gather_extended: []u8,
+	// Per element: a seedling or young tree that grows into a tree. On a
+	// reserved spot a woodcutter cuts it down for nothing (the user's rule), so
+	// it counts in both clear layers too.
+	sapling: []bool,
+	// Saplings cut on reserved spots (economy_tasks.odin; the autoplay summary).
+	saplings_cut: int,
 	// Reserved spots placed as sites by clearing_update (the viewer adds their
 	// draws when this changes).
 	clearings_placed: int,
@@ -588,6 +594,7 @@ destroy_economy :: proc(economy: ^Economy) {
 		delete(economy.tree_covers)
 		delete(economy.tree_extended)
 		delete(economy.takeable)
+		delete(economy.sapling)
 		delete(economy.gather_covers)
 		delete(economy.gather_extended)
 		delete(economy.clearings)
@@ -742,6 +749,18 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		}
 		economy.takeable[e] = lands >= 0
 		economy.clearable[e] = lands == GOOD_WOOD
+	}
+	// Saplings: nothing to take yet, but growing (event 1) into a tree.
+	economy.sapling = make([]bool, len(set.elements), allocator)
+	for _, e in set.elements {
+		if economy.takeable[e] { continue }
+		next := economy.resources.next_grow[e]
+		for _ in 0 ..< MAX_RESOURCE_CHAIN {
+			if next < 0 { break }
+			if economy.clearable[next] { economy.sapling[e] = true; break }
+			next = economy.resources.next_grow[next]
+		}
+		if economy.sapling[e] { economy.clearable[e], economy.takeable[e] = true, true }
 	}
 	economy.tree_covers = make([]u8, world.width * world.height, allocator)
 	economy.tree_extended = make([]u8, world.width * world.height, allocator)
