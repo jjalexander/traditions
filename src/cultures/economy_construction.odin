@@ -399,46 +399,54 @@ construction_area_ok :: proc(economy: ^Economy, area: Area_Range, x, y: int, tes
 // (cell bit 0x02: all six triangles GroundFlagSet 8; the map's `sfgm` bit 1
 // stores it [I], and the walk grid marks the rest WALK_UNBUILDABLE) and in no
 // object's BaseArea (bit 0x01) (0x41fc91).
-construction_extended_free :: proc(economy: ^Economy, element, x, y: int, clear_trees := false) -> bool {
-	clear := clear_trees
+construction_extended_free :: proc(economy: ^Economy, element, x, y: int, clear := Clear_Mode.None) -> bool {
+	mode := clear
 	return construction_area_ok(economy, economy.landscape.elements[element].extended_area, x, y, proc(economy: ^Economy, cx, cy: int, data: rawptr) -> bool {
 		grid := &economy.grid
 		if !walk_grid_inside(grid, cx, cy) { return false }
 		i := cy * grid.width + cx
-		return grid.flags[i] & WALK_UNBUILDABLE == 0 && construction_covers(economy, i, (^bool)(data)^) == 0
-	}, &clear)
+		return grid.flags[i] & WALK_UNBUILDABLE == 0 && construction_covers(economy, i, (^Clear_Mode)(data)^) == 0
+	}, &mode)
 }
 
-// construction_covers: the objects covering cell i, leaving out the trees and
-// logs a woodcutter takes away with clear_trees.
-construction_covers :: proc(economy: ^Economy, i: int, clear_trees: bool) -> int {
+// construction_covers: the objects covering cell i, leaving out what the mode
+// counts as gone (Clear_Mode).
+construction_covers :: proc(economy: ^Economy, i: int, clear: Clear_Mode) -> int {
 	n := int(economy.grid.covers[i])
-	if clear_trees && i < len(economy.tree_covers) { n -= int(economy.tree_covers[i]) }
+	switch clear {
+	case .None:
+	case .Trees:      if i < len(economy.tree_covers) { n -= int(economy.tree_covers[i]) }
+	case .Gatherable: if i < len(economy.gather_covers) { n -= int(economy.gather_covers[i]) }
+	}
 	return max(n, 0)
 }
 
-// construction_extends: the ExtendedAreas over cell i, leaving out trees' and
-// logs' with clear_trees.
-construction_extends :: proc(economy: ^Economy, i: int, clear_trees: bool) -> int {
+// construction_extends: the ExtendedAreas over cell i, leaving out those of
+// what the mode counts as gone.
+construction_extends :: proc(economy: ^Economy, i: int, clear: Clear_Mode) -> int {
 	n := int(economy.grid.extended[i])
-	if clear_trees && i < len(economy.tree_extended) { n -= int(economy.tree_extended[i]) }
+	switch clear {
+	case .None:
+	case .Trees:      if i < len(economy.tree_extended) { n -= int(economy.tree_extended[i]) }
+	case .Gatherable: if i < len(economy.gather_extended) { n -= int(economy.gather_extended[i]) }
+	}
 	return max(n, 0)
 }
 
 Construction_Base_Test :: struct {
 	low, high: int,
 	steep:     bool,
-	clear:     bool,
+	clear:     Clear_Mode,
 }
 
 // construction_base_free: every BaseArea cell is in no BaseArea (0x01) or
 // ExtendedArea (0x04), and its height lies within ±delta of the anchor's,
 // clamped to 0..255 (0x41fb9a). Too_Steep when only the height fails.
-construction_base_free :: proc(economy: ^Economy, houses: ^House_Set, house, element, x, y: int, clear_trees := false) -> Command_Refusal {
+construction_base_free :: proc(economy: ^Economy, houses: ^House_Set, house, element, x, y: int, clear := Clear_Mode.None) -> Command_Refusal {
 	delta := economy.config.construction.ground_delta_default
 	if definition := &houses.houses[house]; definition.has_ground_delta { delta = definition.ground_delta }
 	h0 := construction_cell_height(economy, x, y)
-	test := Construction_Base_Test{low = max(h0 - delta, 0), high = min(h0 + delta, 255), clear = clear_trees}
+	test := Construction_Base_Test{low = max(h0 - delta, 0), high = min(h0 + delta, 255), clear = clear}
 	ok := construction_area_ok(economy, economy.landscape.elements[element].base_area, x, y, proc(economy: ^Economy, cx, cy: int, data: rawptr) -> bool {
 		test := (^Construction_Base_Test)(data)
 		grid := &economy.grid
@@ -470,10 +478,11 @@ construction_own_creature_near :: proc(economy: ^Economy, session: ^Job_Session,
 
 // construction_check_place is the one placement test the build window's
 // preview, the build click and the computer players use: the union of the
-// engine's and the UI's checks (§3.1), for human and computer alike. With
-// clear_trees the trees and logs a woodcutter takes away count as gone: where
-// a computer player may reserve a house's spot (Command_Plan_Site).
-construction_check_place :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player, house, x, y: int, clear_trees := false) -> Command_Refusal {
+// engine's and the UI's checks (§3.1), for human and computer alike. `clear`
+// counts some objects as gone (Clear_Mode): the trees and logs for a computer
+// player's reservation (Command_Plan_Site), everything gatherable now for a
+// site that waits for its ground to be cleared (Command_Place_Site).
+construction_check_place :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player, house, x, y: int, clear := Clear_Mode.None) -> Command_Refusal {
 	if economy == nil || !economy.has_world || session == nil || houses == nil || economy.landscape == nil { return .No_Economy }
 	if player < 0 || player >= MAX_JOB_PLAYERS { return .Not_Yours }
 	if house < 0 || house >= len(houses.houses) { return .No_House }
@@ -485,10 +494,10 @@ construction_check_place :: proc(economy: ^Economy, session: ^Job_Session, house
 	if !found { return .No_Footprint }
 	// A well needs water, or ground where its site can dig holes to it.
 	if house_is_well(houses, house) {
-		if _, ok := well_dig_plan(economy, element, x, y, clear_trees); !ok { return .No_Water }
+		if _, ok := well_dig_plan(economy, element, x, y, clear); !ok { return .No_Water }
 	}
-	if !construction_extended_free(economy, element, x, y, clear_trees) { return .Ground_Blocked }
-	if refusal := construction_base_free(economy, houses, house, element, x, y, clear_trees); refusal != .None { return refusal }
+	if !construction_extended_free(economy, element, x, y, clear) { return .Ground_Blocked }
+	if refusal := construction_base_free(economy, houses, house, element, x, y, clear); refusal != .None { return refusal }
 	// A spot reserved for another house (Command_Plan_Site).
 	if clearing_overlaps(economy, houses, player, house, x, y) { return .Area_Blocked }
 	if !construction_own_creature_near(economy, session, player, x, y) { return .Too_Far }

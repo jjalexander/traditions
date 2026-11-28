@@ -1033,11 +1033,11 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			task_wait_inside(walker, TASK_RETRY_SECONDS)
 			return
 		}
-		// A spot his player reserved for a house goes before anything: the
-		// trees and logs on it, or those nearest it while he cuts his way in
-		// (the user's rule, economy_clearing.odin).
-		if good == GOOD_WOOD {
-			if target, on_spot := clearing_target(economy, houses, task, player, door[0], door[1], timing.search_steps); target >= 0 {
+		// A spot his player reserved for a house goes before anything: what
+		// gives his good on it, or for a woodcutter the trees nearest it while
+		// he cuts his way in (the user's rule, economy_clearing.odin).
+		if good >= 0 {
+			if target, on_spot := clearing_target(economy, houses, task, player, good, door[0], door[1], timing.search_steps); target >= 0 {
 				if player >= 0 && player < MAX_JOB_PLAYERS { economy.clearing_picks[player][on_spot ? 0 : 1] += 1 }
 				task.nothing_seconds = 0
 				economy.resources.claimed[target] = i32(index)

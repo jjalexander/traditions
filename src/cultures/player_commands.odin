@@ -433,6 +433,12 @@ player_command_apply :: proc(world: ^Player_World, player: int, command: Player_
 		command_barracks(world, c)
 	case Command_Place_Site:
 		clearing_remove(world.economy, world.houses, player, c.x, c.y)
+		// Ground still to be cleared: the spot is reserved and becomes the
+		// site once free (clearing_update).
+		if construction_check_place(world.economy, session, world.houses, player, c.house, c.x, c.y) != .None {
+			clearing_add(world.economy, world.houses, player, c.house, c.x, c.y, auto = true)
+			return true, .None
+		}
 		construction_place_site(world.economy, session, world.houses, player, c.house, c.x, c.y)
 		if world.houses_changed != nil { world.houses_changed(world.houses_user) }
 	case Command_Plan_Site:
@@ -656,10 +662,17 @@ player_command_check :: proc(world: ^Player_World, player: int, command: Player_
 		}
 	case Command_Place_Site:
 		// The build window's preview and click, the same test for every player.
-		return construction_check_place(world.economy, session, world.houses, player, c.house, c.x, c.y)
+		// A spot where only what can be gathered now stands in the way is
+		// taken too: the site waits until it is cleared (economy_clearing.odin).
+		refusal := construction_check_place(world.economy, session, world.houses, player, c.house, c.x, c.y)
+		if refusal == .Ground_Blocked || refusal == .Area_Blocked || refusal == .No_Water {
+			if world.economy != nil && clearing_find(world.economy, player, c.x, c.y) >= 0 { return refusal }
+			if construction_check_place(world.economy, session, world.houses, player, c.house, c.x, c.y, .Gatherable) == .None { return .None }
+		}
+		return refusal
 	case Command_Plan_Site:
 		if world.economy != nil && clearing_find(world.economy, player, c.x, c.y) >= 0 { return .Area_Blocked }
-		return construction_check_place(world.economy, session, world.houses, player, c.house, c.x, c.y, clear_trees = true)
+		return construction_check_place(world.economy, session, world.houses, player, c.house, c.x, c.y, .Trees)
 	case Command_Cancel_Plan:
 		if world.economy == nil { return .No_Economy }
 		if clearing_find(world.economy, player, c.x, c.y) < 0 { return .No_House }

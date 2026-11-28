@@ -233,10 +233,19 @@ Economy :: struct {
 	// Per element: a woodcutter takes it away (a grown tree, a falling one, a
 	// log; not a seedling). Per cell: how many of the grid's covers and
 	// ExtendedAreas are such elements', so a computer player can plan a house
-	// where only trees stand (construction_check_place's clear_trees).
+	// where only trees stand (construction_check_place, Clear_Mode.Trees).
 	clearable:     []bool,
 	tree_covers:   []u8,
 	tree_extended: []u8,
+	// The same for everything a gatherer can take at that moment (lying as a
+	// good, or worked into one: trees, logs, ripe bushes, rocks, clay, piles),
+	// where any player may place a site (Clear_Mode.Gatherable).
+	takeable:        []bool,
+	gather_covers:   []u8,
+	gather_extended: []u8,
+	// Reserved spots placed as sites by clearing_update (the viewer adds their
+	// draws when this changes).
+	clearings_placed: int,
 	// Spots computer players reserved for a house while woodcutters clear
 	// their trees (Command_Plan_Site, economy_clearing.odin).
 	clearings: [dynamic]Site_Clearing,
@@ -578,6 +587,9 @@ destroy_economy :: proc(economy: ^Economy) {
 		delete(economy.clearable)
 		delete(economy.tree_covers)
 		delete(economy.tree_extended)
+		delete(economy.takeable)
+		delete(economy.gather_covers)
+		delete(economy.gather_extended)
 		delete(economy.clearings)
 		delete(economy.walker_of_settler)
 		delete(economy.doors)
@@ -616,13 +628,20 @@ stamp_element :: proc(grid: ^Walk_Grid, set: ^Landscape_Set, element, x, y: int,
 // one a woodcutter takes away, counts it in the tree layers too.
 economy_stamp_resource :: proc(economy: ^Economy, set: ^Landscape_Set, element, x, y: int, cover: bool) {
 	stamp_element(&economy.grid, set, element, x, y, cover)
-	if element < 0 || element >= len(set.elements) || element >= len(economy.clearable) || !economy.clearable[element] { return }
+	if element < 0 || element >= len(set.elements) || element >= len(economy.takeable) || !economy.takeable[element] { return }
 	entry := &set.elements[element]
 	grid := &economy.grid
-	for pass in 0 ..< 2 {
-		layer := pass == 0 ? economy.tree_covers : economy.tree_extended
+	for pass in 0 ..< 4 {
+		if pass < 2 && !economy.clearable[element] { continue }
+		layer: []u8
+		switch pass {
+		case 0: layer = economy.tree_covers
+		case 1: layer = economy.tree_extended
+		case 2: layer = economy.gather_covers
+		case 3: layer = economy.gather_extended
+		}
 		if len(layer) != grid.width * grid.height { continue }
-		for run in landscape_area(set, pass == 0 ? entry.base_area : entry.extended_area) {
+		for run in landscape_area(set, pass % 2 == 0 ? entry.base_area : entry.extended_area) {
 			for offset_x in run.x ..< run.x + run.count {
 				cx, cy := footprint_cell(x, y, offset_x, run.row)
 				if !walk_grid_inside(grid, cx, cy) { continue }
@@ -703,21 +722,31 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		_ = element
 	}
 	economy.clearable = make([]bool, len(set.elements), allocator)
+	economy.takeable = make([]bool, len(set.elements), allocator)
 	for &entry, e in set.elements {
 		field := &economy.resources
-		if int(field.lies_as[e]) == GOOD_WOOD || int(field.yields[e]) == GOOD_WOOD { economy.clearable[e] = true; continue }
-		// A tree falling (Mode 0) lands as a log.
-		if entry.mode != 0 { continue }
-		next := field.next_work[e]
-		for _ in 0 ..< MAX_RESOURCE_CHAIN {
-			if next < 0 { break }
-			if int(field.lies_as[next]) == GOOD_WOOD { economy.clearable[e] = true; break }
-			if set.elements[next].mode != 0 { break }
-			next = field.next_work[next]
+		lands := -1
+		if field.lies_as[e] >= 0 {
+			lands = int(field.lies_as[e])
+		} else if field.yields[e] >= 0 {
+			lands = int(field.yields[e])
+		} else if entry.mode == 0 {
+			// Something falling (Mode 0, a felled tree) lands as a good.
+			next := field.next_work[e]
+			for _ in 0 ..< MAX_RESOURCE_CHAIN {
+				if next < 0 { break }
+				if field.lies_as[next] >= 0 { lands = int(field.lies_as[next]); break }
+				if set.elements[next].mode != 0 { break }
+				next = field.next_work[next]
+			}
 		}
+		economy.takeable[e] = lands >= 0
+		economy.clearable[e] = lands == GOOD_WOOD
 	}
 	economy.tree_covers = make([]u8, world.width * world.height, allocator)
 	economy.tree_extended = make([]u8, world.width * world.height, allocator)
+	economy.gather_covers = make([]u8, world.width * world.height, allocator)
+	economy.gather_extended = make([]u8, world.width * world.height, allocator)
 	economy.clearings = make([dynamic]Site_Clearing, allocator)
 	for element, i in economy.resources.element {
 		if element < 0 { continue }
@@ -800,6 +829,9 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	update_animals(economy, session, houses, SIM_STEP)
 	// The house update's site branch, every 12 ticks (economy_construction.odin).
 	construction_update(economy, session, houses, SIM_STEP)
+	// A reserved spot placed by Command_Place_Site becomes its site once
+	// cleared (economy_clearing.odin), checked once a second.
+	if len(economy.clearings) > 0 && economy.steps % 60 == 0 { clearing_update(economy, session, houses) }
 	for i in 0 ..< len(economy.pool.walkers) {
 		update_walker_task(economy, session, houses, landscape, i, SIM_STEP)
 	}

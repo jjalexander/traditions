@@ -3,7 +3,7 @@ package cultures
 // Spots reserved for a house while woodcutters clear their trees.
 //
 // A computer player picks the best spot for a house as if no trees stood
-// (construction_check_place with clear_trees), reserves it with
+// (construction_check_place with Clear_Mode.Trees), reserves it with
 // Command_Plan_Site and places the site once the ground is free; meanwhile
 // his woodcutters fell the trees and take the logs on it before any other
 // [O: the user: "the bot should decide the best position for a building while
@@ -13,11 +13,43 @@ package cultures
 // research/production/wells_growth_planting.md §6.5); the human cannot give
 // it.
 
+//
+// A player (the human too) may also place a site where only what can be
+// gathered at that moment stands in the way: grown trees, logs, ripe bushes,
+// stone, clay, goods piles; not a seedling or an unripe bush [O: the user:
+// "the player should also be able to set the construction site on resources
+// that can be gathered at that moment"]. The spot is reserved the same way
+// (`auto`), his gatherers of those goods clear it first, and the engine
+// places the site as soon as the ground is free (clearing_update). The
+// original refuses such a spot.
+
+// Clear_Mode: what the placement check counts as gone. Trees: the trees and
+// logs a woodcutter takes away (a computer player's reservation). Gatherable:
+// everything a gatherer can take at that moment (Command_Place_Site).
+Clear_Mode :: enum u8 { None, Trees, Gatherable }
+
 // Site_Clearing: a reserved spot, the player's, for a house of type `house`
-// anchored at x, y, since `since` seconds.
+// anchored at x, y, since `since` seconds. `auto`: placed by Command_Place_Site,
+// so the engine places the site once the spot is free; otherwise a computer
+// player's Command_Plan_Site, which it places itself.
 Site_Clearing :: struct {
 	player, house, x, y: int,
 	since:               f64,
+	auto:                bool,
+}
+
+// clearing_update, once a game second: every `auto` reservation whose ground
+// is free now (the placement check with nothing counted as gone) becomes its
+// site.
+clearing_update :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set) {
+	for i := 0; i < len(economy.clearings); {
+		c := economy.clearings[i]
+		if !c.auto || construction_check_place(economy, session, houses, c.player, c.house, c.x, c.y) != .None { i += 1; continue }
+		ordered_remove(&economy.clearings, i)
+		clearing_mark_all(economy, houses)
+		economy_add_house(economy, session, houses, c.player, c.house, c.x, c.y, true)
+		economy.clearings_placed += 1
+	}
 }
 
 // CLEARING_NEAR: two anchors farther apart than this many steps cannot touch
@@ -98,8 +130,8 @@ clearing_mark_all :: proc(economy: ^Economy, houses: ^House_Set) {
 }
 
 // clearing_add carries out a checked Command_Plan_Site.
-clearing_add :: proc(economy: ^Economy, houses: ^House_Set, player, house, x, y: int) {
-	append(&economy.clearings, Site_Clearing{player = player, house = house, x = x, y = y, since = economy.seconds})
+clearing_add :: proc(economy: ^Economy, houses: ^House_Set, player, house, x, y: int, auto := false) {
+	append(&economy.clearings, Site_Clearing{player = player, house = house, x = x, y = y, since = economy.seconds, auto = auto})
 	clearing_mark_all(economy, houses)
 }
 
@@ -117,8 +149,10 @@ clearing_remove :: proc(economy: ^Economy, houses: ^House_Set, player, x, y: int
 // would be dug) that he can reach; where none on a spot can be reached yet,
 // or the spot is free but still waits (its door walled in by trees), the
 // reachable one nearest to that spot, so he cuts his way in. -1 when no
-// reserved spot of his lies within his reach. `on_spot` tells which.
-clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Task, player, door_x, door_y, range: int) -> (target: int, on_spot: bool) {
+// reserved spot of his lies within his reach. `on_spot` tells which. Any
+// gatherer takes what gives his good on a spot (a stone collector the stone, a
+// fruit gatherer the ripe bush); only a woodcutter cuts his way in.
+clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Task, player, good, door_x, door_y, range: int) -> (target: int, on_spot: bool) {
 	if len(economy.clearings) == 0 || economy.landscape == nil || houses == nil { return -1, false }
 	field := &economy.resources
 	set := economy.landscape
@@ -134,13 +168,13 @@ clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Tas
 		if !built { area = work_area_build(economy, door_x, door_y, range); built = true }
 		// A well's holes need ground no object covers (well_hole_fits).
 		holes: Well_Dig_Plan
-		if house_is_well(houses, c.house) { holes, _ = well_dig_plan(economy, element, c.x, c.y, true) }
+		if house_is_well(houses, c.house) { holes, _ = well_dig_plan(economy, element, c.x, c.y, c.auto ? .Gatherable : .Trees) }
 		// On the spot first, then the nearest to it.
 		spot, spot_distance := -1, max(int)
 		toward, toward_distance := -1, max(int)
 		for i in economy.resource_list {
 			e := int(field.element[i])
-			if e < 0 || e >= len(economy.clearable) || !economy.clearable[e] { continue }
+			if !clearing_gives(economy, e, good) { continue }
 			x, y := int(field.x[i]), int(field.y[i])
 			if cell_steps(x, y, c.x, c.y) > CLEARING_NEAR { continue }
 			touches := clearing_touch(set, e, x, y, element, c.x, c.y)
@@ -157,9 +191,10 @@ clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Tas
 			if d := cell_distance(door_x, door_y, x, y); d < spot_distance { spot, spot_distance = i, d }
 		}
 		if spot < 0 {
+			if good != GOOD_WOOD { continue }
 			for i in economy.resource_list {
 				e := int(field.element[i])
-				if e < 0 || e >= len(economy.clearable) || !economy.clearable[e] { continue }
+				if !clearing_gives(economy, e, GOOD_WOOD) { continue }
 				if field.claimed[i] >= 0 || field.timer[i] > 0 { continue }
 				x, y := int(field.x[i]), int(field.y[i])
 				if !work_area_has(&area, x, y) || clearing_unreachable(task, i) || economy_near_enemy(economy, player, x, y) { continue }
@@ -174,6 +209,14 @@ clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Tas
 		if !best_on || spot_distance < best_distance { best, best_distance, best_on = spot, spot_distance, true }
 	}
 	return best, best_on
+}
+
+// clearing_gives: element e gives the good to a gatherer now, lying (a log, a
+// pile) or worked (a grown tree, a rock, a ripe bush).
+clearing_gives :: proc(economy: ^Economy, e, good: int) -> bool {
+	field := &economy.resources
+	if e < 0 || e >= len(field.lies_as) || good < 0 { return false }
+	return int(field.lies_as[e]) == good || int(field.yields[e]) == good
 }
 
 @(private = "file")

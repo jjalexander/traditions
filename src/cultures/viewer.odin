@@ -253,6 +253,7 @@ draw_game_layer :: proc(viewer: ^Viewer, game_time: f64) -> (fit, source: rl.Rec
 	map_cull_rect = {}
 	if viewer.show_ground { draw_house_ground(&viewer.map_view, &draw_camera, layer_width, layer_height) }
 	draw_selected_work_area(viewer, &draw_camera)
+	draw_clearings(viewer, &draw_camera)
 	draw_build_preview(viewer, &draw_camera)
 	// Flush raylib's queued sprite geometry into the mission layer before it is
 	// unbound; otherwise those draws land on the window at the wrong scale.

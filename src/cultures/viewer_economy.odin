@@ -438,7 +438,10 @@ viewer_economy_sim_step :: proc(viewer: ^Viewer) {
 		walker.ordered = ordered
 		look.was_ordered = ordered
 	}
+	placed := economy.clearings_placed
 	economy_step(economy, &viewer.jobs.session, &view.house_set, &view.landscape)
+	// A reserved spot became its site: the game adds its draw and combat house.
+	if economy.clearings_placed != placed { viewer_sync_houses(viewer) }
 	viewer_economy_sync_stock(viewer)
 	for change in economy.resources.changes {
 		// A corpse, a seedling or sown grain on a cell no placement had.

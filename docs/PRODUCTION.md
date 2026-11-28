@@ -206,8 +206,10 @@ experience or tools [M 11.10.3.1.1].
   same circle as before.
 - **Woodcutters clear reserved spots before anything** (the user's rule, not the original's): a
   computer player reserves the spot for a house where only trees and logs stand in its way
-  (`Command_Plan_Site`, economy_clearing.odin; see docs/AI.md). A woodcutter of that player whose
-  reach takes in such a spot fells the trees and takes the logs on it first: every tree or log whose
+  (`Command_Plan_Site`, economy_clearing.odin; see docs/AI.md), and any player's site placed on
+  what can be gathered waits the same way (Placement below). Every gatherer of that player whose
+  reach takes in such a spot first takes what gives his good on it (a stone collector the rock, a
+  fruit gatherer the ripe bush); for a woodcutter: every tree or log whose
   BaseArea meets the house's ExtendedArea, or whose ExtendedArea meets its BaseArea (the test the
   placement check makes), nearest his door first. While none on the spot is within his reach (deep
   in a forest), he fells the reachable one nearest the spot, so he cuts his way in. Seedlings do not
@@ -434,6 +436,29 @@ windows and the computer players use the same checks.
      and within BuildGroundDeltaHeight (default 20) of the anchor's height
      (`Too_Steep`).
   7. One of the player's own creatures is within 40 cells (`Too_Far`) [I].
+  8. No spot reserved for another house touches it (`Area_Blocked`;
+     economy_clearing.odin).
+
+  **Sites on what can be gathered** (the user's rule, not the original's, which
+  refuses such a spot) [O: the user]. When checks 4-6 refuse only because of
+  what a gatherer can take at that moment, the spot is taken anyway: grown
+  trees, falling trees, logs, ripe bushes, rocks, clay, goods piles and ripe
+  grain (an element that lies as a good, or that working turns into one); not a
+  seedling, a young tree or an unripe bush (`Clear_Mode.Gatherable`, the walk
+  grid's `gather_covers` and `gather_extended`). The click reserves the spot
+  (an `auto` Site_Clearing): the player's gatherers whose good stands on it
+  take that first (a woodcutter the trees and logs, a stone collector the rock;
+  see "Woodcutters clear reserved spots before anything"), no seedling roots
+  there, and once a second the engine places the site as soon as the plain
+  check passes (`clearing_update`). While placing, such anchors are shaded
+  yellow and the pointer reads "build here once cleared"; a waiting site's
+  BaseArea is shaded yellow on the map (`draw_clearings`). Not built: a way to
+  cancel a waiting site (`Command_Cancel_Plan` exists, no button gives it), and
+  goods piles on a spot are cleared only when a store carrier happens to fetch
+  them. Whether rocks and clay pits are always worked down to nothing is not
+  checked [U]; one that is not would hold its site back for good.
+  [O: autoplay f_005 seed 1: a Mayan residence tent placed at 14,62 on such
+  ground at minute 1 became its site at minute 3 and was nearly built at 5.]
 
   **No fog rule:** the original also refuses unexplored ground, but the
   engine has no fog of war, so that check is left out.

@@ -715,7 +715,7 @@ player_view_walk_flood :: proc(view: ^Player_View, x, y: int, steps: ^[dynamic]i
 				// open: the walk once a woodcutter has cleared them.
 				if !through_trees || !walk_grid_inside(grid, nb[0], nb[1]) { continue }
 				j := nb[1] * grid.width + nb[0]
-				if grid.flags[j] & WALK_BLOCKED != 0 || construction_covers(economy, j, true) > 0 { continue }
+				if grid.flags[j] & WALK_BLOCKED != 0 || construction_covers(economy, j, .Trees) > 0 { continue }
 			}
 			i := nb[1] * grid.width + nb[0]
 			if steps[i] >= 0 { continue }
@@ -730,5 +730,5 @@ player_view_walk_flood :: proc(view: ^Player_View, x, y: int, steps: ^[dynamic]i
 // player: the refusal Command_Place_Site would meet (construction_check_place).
 player_view_check_place :: proc(view: ^Player_View, house, x, y: int, clear_trees := false) -> Command_Refusal {
 	w := &view.place_world
-	return construction_check_place(w.economy, w.session, w.houses, view.player, house, x, y, clear_trees)
+	return construction_check_place(w.economy, w.session, w.houses, view.player, house, x, y, clear_trees ? .Trees : .None)
 }

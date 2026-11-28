@@ -113,10 +113,15 @@ build_place_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, wi
 	jobs := &viewer.jobs
 	house := jobs.build.house
 	x, y := build_cell_at(viewer, pointer, window_width, window_height)
+	waits := len(jobs.economy.economy.clearings)
 	ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Place_Site{house = house, x = x, y = y})
 	if ok {
 		jobs.build.placing = false
-		job_notice(jobs, "Building site: %s", build_house_name(viewer, house))
+		if len(jobs.economy.economy.clearings) > waits {
+			job_notice(jobs, "Building site: %s, once the ground is cleared", build_house_name(viewer, house))
+		} else {
+			job_notice(jobs, "Building site: %s", build_house_name(viewer, house))
+		}
 	} else {
 		job_notice(jobs, "Cannot build here: %v", reason)
 	}
@@ -169,6 +174,36 @@ draw_build_grid :: proc(viewer: ^Viewer, camera: ^Map_Camera, house, ax, ay: int
 				draw_build_grid_tile(view, camera, x, y, BUILD_GRID_TAKEN_FILL, BUILD_GRID_TAKEN_EDGE)
 			} else if construction_check_place(economy, &jobs.session, &view.house_set, player, house, x, y) == .None {
 				draw_build_grid_tile(view, camera, x, y, BUILD_GRID_OK_FILL, BUILD_GRID_OK_EDGE)
+			} else if construction_check_place(economy, &jobs.session, &view.house_set, player, house, x, y, .Gatherable) == .None {
+				// Taken once what can be gathered there is cleared.
+				draw_build_grid_tile(view, camera, x, y, BUILD_WAIT_FILL, BUILD_WAIT_EDGE)
+			}
+		}
+	}
+}
+
+BUILD_WAIT_FILL :: rl.Color{240, 200, 40, 90}
+BUILD_WAIT_EDGE :: rl.Color{255, 230, 90, 220}
+
+// draw_clearings paints the footprint of every site of the local player that
+// waits for its ground to be cleared (Command_Place_Site on gatherable
+// ground, economy_clearing.odin), so he sees where it will stand; with no
+// local player, every player's.
+draw_clearings :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
+	jobs := &viewer.jobs
+	view := &viewer.map_view
+	if !jobs.economy.active || !view.has_house_set { return }
+	economy := &jobs.economy.economy
+	local := viewer_local_player(viewer)
+	for c in economy.clearings {
+		if local >= 0 && local < MAX_JOB_PLAYERS && c.player != local { continue }
+		element, found := construction_footprint(economy, &view.house_set, c.house)
+		if !found { continue }
+		entry := &view.landscape.elements[element]
+		for run in landscape_area(&view.landscape, entry.base_area) {
+			for offset_x in run.x ..< run.x + run.count {
+				cx, cy := footprint_cell(c.x, c.y, offset_x, run.row)
+				draw_ground_tile(view, camera, cx, cy, BUILD_WAIT_FILL, BUILD_WAIT_EDGE)
 			}
 		}
 	}
@@ -237,6 +272,10 @@ draw_build_gui :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 		reason := build_check(viewer, build.house, x, y)
 		name := build_house_name(viewer, build.house)
 		text := reason == .None ? fmt.tprintf("%s: build here", name) : fmt.tprintf("%s: %v", name, reason)
+		// Accepted, but the ground is cleared first.
+		if reason == .None && viewer.jobs.economy.active && viewer.map_view.has_house_set && construction_check_place(&viewer.jobs.economy.economy, &viewer.jobs.session, &viewer.map_view.house_set, viewer_local_player(viewer), build.house, x, y) != .None {
+			text = fmt.tprintf("%s: build here once cleared", name)
+		}
 		width := ingame_text_width(gui, .Medium, text)
 		s := f32(scale)
 		origin := rl.Vector2{pointer.x - f32(3 + width / 2) * s, pointer.y + 25 * s}
