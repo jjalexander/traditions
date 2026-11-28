@@ -26,6 +26,10 @@ Build_Gui :: struct {
 	placing: bool,
 	house:   int,
 	menu:    [dynamic]int,
+	// The selected site that waits for its ground to be cleared (a click on
+	// its ghost): its anchor; its window offers Burn, which cancels it.
+	has_waiting: bool,
+	waiting:     [2]int,
 }
 
 // build_gui_refresh fills the window's rows from the local player's menu.
@@ -65,6 +69,7 @@ build_house_name :: proc(viewer: ^Viewer, house: int) -> string {
 build_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, screen_height: i32) -> bool {
 	jobs := &viewer.jobs
 	build := &jobs.build
+	if waiting_window_pointer(viewer, pointer, screen_width, screen_height) { return true }
 	if !build.open { return false }
 	scale := ingame_gui_scale(screen_height)
 	origin := build.origin
@@ -185,10 +190,15 @@ draw_build_grid :: proc(viewer: ^Viewer, camera: ^Map_Camera, house, ax, ay: int
 BUILD_WAIT_FILL :: rl.Color{240, 200, 40, 90}
 BUILD_WAIT_EDGE :: rl.Color{255, 230, 90, 220}
 
-// draw_clearings paints the footprint of every site of the local player that
-// waits for its ground to be cleared (Command_Place_Site on gatherable
-// ground, economy_clearing.odin), so he sees where it will stand; with no
-// local player, every player's.
+BUILD_WAIT_SELECTED_EDGE :: rl.Color{255, 255, 255, 240}
+// The waiting site's ghost: the house's picture, faint [O: the user: "the
+// building ghost should appear"].
+BUILD_GHOST_TINT :: rl.Color{235, 240, 255, 180}
+
+// draw_clearings paints every site of the local player that waits for its
+// ground to be cleared (Command_Place_Site on gatherable ground,
+// economy_clearing.odin): its BaseArea shaded and the house's ghost over it,
+// so he sees where it will stand; with no local player, every player's.
 draw_clearings :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	jobs := &viewer.jobs
 	view := &viewer.map_view
@@ -199,14 +209,118 @@ draw_clearings :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 		if local >= 0 && local < MAX_JOB_PLAYERS && c.player != local { continue }
 		element, found := construction_footprint(economy, &view.house_set, c.house)
 		if !found { continue }
+		selected := jobs.build.has_waiting && jobs.build.waiting == {c.x, c.y}
 		entry := &view.landscape.elements[element]
 		for run in landscape_area(&view.landscape, entry.base_area) {
 			for offset_x in run.x ..< run.x + run.count {
 				cx, cy := footprint_cell(c.x, c.y, offset_x, run.row)
-				draw_ground_tile(view, camera, cx, cy, BUILD_WAIT_FILL, BUILD_WAIT_EDGE)
+				draw_ground_tile(view, camera, cx, cy, BUILD_WAIT_FILL, selected ? BUILD_WAIT_SELECTED_EDGE : BUILD_WAIT_EDGE)
 			}
 		}
+		draw_house_ghost(view, &viewer.assets, camera, c.house, c.x, c.y, BUILD_GHOST_TINT)
 	}
+}
+
+// WAITING_PICK_ROWS: a click this many rows above a waiting site's ground
+// still hits it, since its ghost rises above the ground it stands on.
+WAITING_PICK_ROWS :: 6
+
+// waiting_site_at: the local player's waiting site whose ground takes the
+// cell, or lies up to WAITING_PICK_ROWS rows below it (its ghost), as its
+// index in economy.clearings; -1 for none.
+waiting_site_at :: proc(viewer: ^Viewer, x, y: int) -> int {
+	jobs := &viewer.jobs
+	view := &viewer.map_view
+	if !jobs.economy.active || !view.has_house_set { return -1 }
+	economy := &jobs.economy.economy
+	local := viewer_local_player(viewer)
+	cells := make([dynamic][2]int, context.temp_allocator)
+	for c, i in economy.clearings {
+		if c.player != local { continue }
+		element, found := construction_footprint(economy, &view.house_set, c.house)
+		if !found { continue }
+		clear(&cells)
+		clearing_area_cells(&view.landscape, element, c.x, c.y, false, &cells)
+		for p in cells { if p[0] == x && p[1] >= y && p[1] - y <= WAITING_PICK_ROWS { return i } }
+	}
+	return -1
+}
+
+// waiting_select_at selects the waiting site under the window pointer, or
+// clears that selection; true when one was selected.
+waiting_select_at :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_height: i32) -> bool {
+	build := &viewer.jobs.build
+	x, y := build_cell_at(viewer, pointer, window_width, window_height)
+	i := waiting_site_at(viewer, x, y)
+	build.has_waiting = i >= 0
+	if i >= 0 { build.waiting = {viewer.jobs.economy.economy.clearings[i].x, viewer.jobs.economy.economy.clearings[i].y} }
+	return i >= 0
+}
+
+// The waiting site's window: bottom-right like the house window, its name,
+// "Waiting for the ground to be cleared", the close box (122) and Burn house
+// (144), which cancels the site (Command_Cancel_Plan).
+WAITING_WINDOW_W :: 200
+WAITING_WINDOW_H :: 70
+WAITING_CLOSE :: [4]int{WAITING_WINDOW_W - 29, 10, 19, 19}
+WAITING_BURN :: [4]int{15, WAITING_WINDOW_H - 30, 20, 20}
+
+waiting_window_origin :: proc(screen_width, screen_height: i32, scale: i32) -> rl.Vector2 {
+	return rl.Vector2{f32(screen_width - WAITING_WINDOW_W * scale), f32(screen_height - WAITING_WINDOW_H * scale)}
+}
+
+// waiting_clearing: the selected waiting site, if it still waits.
+waiting_clearing :: proc(viewer: ^Viewer) -> (c: Site_Clearing, ok: bool) {
+	build := &viewer.jobs.build
+	if !build.has_waiting || !viewer.jobs.economy.active { return {}, false }
+	economy := &viewer.jobs.economy.economy
+	i := clearing_find(economy, viewer_local_player(viewer), build.waiting[0], build.waiting[1])
+	if i < 0 { build.has_waiting = false; return {}, false }
+	return economy.clearings[i], true
+}
+
+waiting_window_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, screen_height: i32) -> bool {
+	jobs := &viewer.jobs
+	c, ok := waiting_clearing(viewer)
+	if !ok { return false }
+	scale := ingame_gui_scale(screen_height)
+	origin := waiting_window_origin(screen_width, screen_height, scale)
+	position := pointer.position
+	if !panel_hit(origin, scale, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, position) { return false }
+	if !pointer.left_pressed { return true }
+	b := WAITING_CLOSE
+	if panel_hit(origin, scale, b[0], b[1], b[2], b[3], position) { jobs.build.has_waiting = false; return true }
+	b = WAITING_BURN
+	if panel_hit(origin, scale, b[0], b[1], b[2], b[3], position) {
+		name := build_house_name(viewer, c.house)
+		done, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Cancel_Plan{x = c.x, y = c.y})
+		if done {
+			jobs.build.has_waiting = false
+			job_notice(jobs, "Building site cancelled: %s", name)
+		} else {
+			job_notice(jobs, "Cannot cancel: %v", reason)
+		}
+	}
+	return true
+}
+
+draw_waiting_window :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
+	jobs := &viewer.jobs
+	c, ok := waiting_clearing(viewer)
+	if !ok { return }
+	gui := &jobs.gui
+	assets := &viewer.assets
+	scale := ingame_gui_scale(screen_height)
+	origin := waiting_window_origin(screen_width, screen_height, scale)
+	pointer := jobs.last_pointer
+	draw_ingame_rect(origin, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, scale, rl.Color{20, 16, 10, 220})
+	draw_ingame_outline(origin, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX])
+	_ = draw_ingame_text(gui, .Medium, .White, origin, 10, 10, build_house_name(viewer, c.house), scale)
+	_ = draw_ingame_text(gui, .Small, .Gold, origin, 10, 26, "Waiting for the ground to be cleared", scale)
+	b := WAITING_CLOSE
+	draw_ingame_button(gui, assets, 122, origin, b[0], b[1], b[2], b[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, b[0], b[1], b[2], b[3], pointer)))
+	b = WAITING_BURN
+	draw_ingame_button(gui, assets, 144, origin, b[0], b[1], b[2], b[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, b[0], b[1], b[2], b[3], pointer)))
 }
 
 // draw_build_preview paints the placing grid and the placing house's

@@ -2369,6 +2369,28 @@ draw_map_house_item :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Ma
 	draw_house_signs(view, assets, camera, index, position, frame_clock)
 }
 
+// draw_house_ghost draws a house type's body at anchor x, y in one tint, with
+// no shadow, piles or signs: a site that waits for its ground to be cleared
+// (draw_clearings).
+draw_house_ghost :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Camera, house, x, y: int, tint: rl.Color) {
+	if !view.has_house_set || house < 0 || house >= len(view.house_set.houses) { return }
+	definition := &view.house_set.houses[house]
+	if !definition.has_temp_landscape { return }
+	element_index, found := find_landscape(&view.landscape, definition.temp_landscape)
+	if !found { return }
+	element := &view.landscape.elements[element_index]
+	if !element.has_graphics { return }
+	cell := Landscape_Placement{x = u16(x), y = u16(y)}
+	position := landscape_position(view, &cell, camera)
+	texture, ok := 0, false
+	if art, has_art := house_art_entry(view, house); has_art {
+		texture, ok = art.texture, true
+	} else {
+		texture, ok = landscape_texture(view, assets, element_index, element.first_bob, false)
+	}
+	if ok { draw_sprite_entry(view, &view.textures[texture], position, camera.zoom, tint) }
+}
+
 // house_pile_frame is the bob a pile element shows for `units` goods: FirstBob
 // plus units - 1, held at the element's last frame (0x405ec2); none at 0.
 house_pile_frame :: proc(first_bob, elements, units: int) -> (frame: int, ok: bool) {

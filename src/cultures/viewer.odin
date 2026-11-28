@@ -1025,6 +1025,10 @@ viewer_mission_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width,
 	house := -1
 	if !ok { house, _ = mission_house_at_layer(&viewer.map_view, &viewer.assets, layer, &viewer.camera) }
 	viewer.selected_creature, viewer.selected_house = selection_after_click(ok ? picked : -1, house)
+	// A click on empty ground may hit a site waiting for its ground to be
+	// cleared (its ghost): it is selected, and its window offers Burn.
+	viewer.jobs.build.has_waiting = false
+	if !ok && house < 0 { waiting_select_at(viewer, pointer, i32(window_width), i32(window_height)) }
 	return
 }
 
@@ -1430,6 +1434,7 @@ capture_mission_layer :: proc(viewer: ^Viewer, path: string, pulse_seconds: f64 
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
 	if viewer.show_ground { draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height) }
 	draw_selected_work_area(viewer, &viewer.camera)
+	draw_clearings(viewer, &viewer.camera)
 	// raylib keeps its geometry queued; reading or unbinding the target first would export an
 	// empty layer and land the sprites on the window instead.
 	rlgl.DrawRenderBatchActive()

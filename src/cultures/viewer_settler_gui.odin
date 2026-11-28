@@ -1224,4 +1224,5 @@ draw_settler_gui :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	if jobs.trade.open { draw_trade_window(viewer, screen_height) }
 	if jobs.picking != .None { draw_picking_hint(viewer, screen_width, screen_height) }
 	if jobs.build.open || jobs.build.placing { draw_build_gui(viewer, screen_width, screen_height) }
+	if jobs.build.has_waiting { draw_waiting_window(viewer, screen_width, screen_height) }
 }

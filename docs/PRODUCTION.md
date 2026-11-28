@@ -451,11 +451,15 @@ windows and the computer players use the same checks.
   see "Woodcutters clear reserved spots before anything"), no seedling roots
   there, and once a second the engine places the site as soon as the plain
   check passes (`clearing_update`). While placing, such anchors are shaded
-  yellow and the pointer reads "build here once cleared"; a waiting site's
-  BaseArea is shaded yellow on the map (`draw_clearings`). Not built: a way to
-  cancel a waiting site (`Command_Cancel_Plan` exists, no button gives it), and
-  goods piles on a spot are cleared only when a store carrier happens to fetch
-  them. Whether rocks and clay pits are always worked down to nothing is not
+  yellow and the pointer reads "build here once cleared". A waiting site shows
+  its BaseArea shaded yellow and the house's ghost, its picture faint, over it
+  (`draw_clearings`, `draw_house_ghost`) [O: the user]. A click on it (its
+  ground, or up to 6 rows above, where the ghost rises) selects it and opens a
+  small window at the bottom right: its name, "Waiting for the ground to be
+  cleared", the close box and Burn house (144), which cancels it
+  (`Command_Cancel_Plan`) before any of the ground is cleared [O: the user].
+  The window's look is ours; the original has no such site. Not built: goods
+  piles on a spot are cleared only when a store carrier happens to fetch them. Whether rocks and clay pits are always worked down to nothing is not
   checked [U]; one that is not would hold its site back for good.
   [O: autoplay f_005 seed 1: a Mayan residence tent placed at 14,62 on such
   ground at minute 1 became its site at minute 3 and was nearly built at 5.]
