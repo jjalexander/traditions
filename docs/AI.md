@@ -1216,7 +1216,11 @@ their men before the first site, so they never built [O: the user].
   - A pile of the good set down (a carried load, a refund) is no source and does not count
     (`player_view_land_spots`).
   - **Fruit farms.** The user saw the Inuit on Heirs of Vinland build two fruit farms on the east
-    side of their base that stood at 0 of 20 food [O: the user]. A picked berry bush takes about 72
+    side of their base that stood at 0 of 20 food, with no berry bush anywhere near the base [O:
+    the user]. Only two kinds of landscape object lie as food: the ripe bushes (`berry 0Na 03`,
+    Mode 35) and the food piles (`good_berries01`-`05`, the same Mode) [D: landscapedefs.cif and
+    goods.cif, read with a probe], so the farms were sited on food set down near the store, which
+    the pile rule above now leaves out. A picked berry bush takes about 72
     minutes to ripen again ([growth](research/production/spec_production.md) [V]), and hungry
     settlers eat from ripe bushes too, so 3 bushes kept a man for a few berries an hour. A fruit
     farm now needs 10 ripe bushes within its collector's reach (`SCRIPT_FRUIT_ENOUGH` [A]), and
