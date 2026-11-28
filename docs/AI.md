@@ -1249,7 +1249,10 @@ their men before the first site, so they never built [O: the user].
   - every cell of another house's outline is measured from the farm doors (`ai_on_field`);
   - a farm's site needs 12 free cells a farmer could sow (`player_view_sowable`, the farmer's own
     test) within 6 cells of its door, its own outline left out (`ai_farm_room`,
-    `SCRIPT_FARM_ROOM` [A]), in every farm search.
+    `SCRIPT_FARM_ROOM` [A]), in every farm search;
+  - when no centre has such a site, the 12 cells may lie anywhere within 10 cells of the building
+    (`farm_near`, a third pass of `ai_place`): the field is best round the door, but close to the
+    farm will do [O: the user].
 
   Not measured in a game. On winter maps, where little ground suits grain, this may stop farms
   that went up before.
