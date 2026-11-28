@@ -131,10 +131,11 @@ Script_Ground :: struct {
 	workplace: int,
 	seen:      f64,
 	// A hunter's house: the game its hunters can reach (ai_update_ground), and
-	// when that last was at least its men.
+	// when that last was at least its men, and when any last was in reach.
 	hunts:     bool,
 	game:      int,
 	rich:      f64,
+	hunted:    f64,
 }
 
 Script_Kit :: struct {
@@ -1415,7 +1416,7 @@ ai_update_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 		index := -1
 		for g, i in a.ground { if g.workplace == h.workplace { index = i } }
 		if index < 0 {
-			append(&a.ground, Script_Ground{workplace = h.workplace, seen = view.seconds, rich = view.seconds})
+			append(&a.ground, Script_Ground{workplace = h.workplace, seen = view.seconds, rich = view.seconds, hunted = view.seconds})
 			index = len(a.ground) - 1
 		}
 		if resource == .Game {
@@ -1425,6 +1426,7 @@ ai_update_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if !ok { dx, dy = h.x, h.y }
 			g.game = player_view_game_count(view, dx, dy, SCRIPT_HUNT_REACH)
 			if g.game >= h.workers { g.rich = view.seconds }
+			if g.game > 0 { g.hunted = view.seconds }
 		}
 		x, y := h.x, h.y
 		range := SCRIPT_GAME_RANGE
@@ -3060,35 +3062,62 @@ ai_release_extra_worker :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_Ho
 // [O: the user saw every tribe keep fishers at fished-out water; the user
 // wants the last worker to empty the house before it comes down]. A hunter's
 // house whose game is gone keeps one worker, since animals walk back in, and
-// gives the others back, one per call. One whose game is not gone but has been
-// less than its men for SCRIPT_CREW_MEMORY seconds gives back the men beyond
-// it (ai_crew_over), one per call.
+// gives the others back, one per call; once no game at all has been within
+// its huntsmen's reach (SCRIPT_HUNT_REACH) for game-teardown seconds it is
+// torn down like a fished-out tent [O: the user saw an Inuit huntsman's tent
+// stand with no game in its range for a long time]. One whose game is not
+// gone but has been less than its men for SCRIPT_CREW_MEMORY seconds gives
+// back the men beyond it (ai_crew_over), one per call.
 @(private = "file")
 ai_release_dead_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		if !ai_makes_food(&h) { continue }
+		if ai_game_gone(a, view, h.workplace) {
+			if ai_tear_down_food(a, view, &h, 2 * f64(a.sn[.Game_Teardown])) { return }
+			continue
+		}
 		if !ai_ground_dead(a, view, h.workplace) {
 			if ai_crew_over(a, view, &h) && ai_release_extra_worker(a, view, &h) { return }
 			continue
 		}
 		if resource, has := ai_food_resource(ai_menu_row(view, h.house)).?; has && resource == .Fish && a.sn[.Fish_Teardown] != 0 {
-			if ai_release_extra_worker(a, view, &h) { return }
-			// Down once its goods are out, or after three ground-memories
-			// even with goods left [O: Bone Valley seed 1, an empty tent's last
-			// food was never fetched].
-			long_dead := false
-			for g in a.ground {
-				if g.workplace == h.workplace { long_dead = view.seconds - g.seen > 3 * f64(a.sn[.Ground_Memory]) }
-			}
-			if ai_holds_goods(view, &h) && !long_dead { continue }
-			append(&a.orders, Command_Demolish{workplace = h.workplace})
-			for g, i in a.ground {
-				if g.workplace == h.workplace { unordered_remove(&a.ground, i); break }
-			}
-			return
+			// Down after three ground-memories even with goods left [O: Bone
+			// Valley seed 1, an empty tent's last food was never fetched].
+			if ai_tear_down_food(a, view, &h, 3 * f64(a.sn[.Ground_Memory])) { return }
+			continue
 		}
 		if ai_release_extra_worker(a, view, &h) { return }
 	}
+}
+
+// ai_game_gone: a hunter's house has had no game in its huntsmen's reach for
+// game-teardown seconds (0: never).
+@(private = "file")
+ai_game_gone :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool {
+	if a.sn[.Game_Teardown] <= 0 { return false }
+	for g in a.ground {
+		if g.workplace == workplace { return g.hunts && view.seconds - g.hunted > f64(a.sn[.Game_Teardown]) }
+	}
+	return false
+}
+
+// ai_tear_down_food takes a dead food house down, one step per call: its men
+// but the last go back, one a call; it comes down once it holds no whole good
+// and none of its men carries one, or with goods left once its ground has
+// shown nothing for `patience` seconds. True when it gave an order.
+@(private = "file")
+ai_tear_down_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, patience: f64) -> bool {
+	if ai_release_extra_worker(a, view, h) { return true }
+	long_dead := false
+	for g in a.ground {
+		if g.workplace == h.workplace { long_dead = view.seconds - g.seen > patience }
+	}
+	if ai_holds_goods(view, h) && !long_dead { return false }
+	append(&a.orders, Command_Demolish{workplace = h.workplace})
+	for g, i in a.ground {
+		if g.workplace == h.workplace { unordered_remove(&a.ground, i); break }
+	}
+	return true
 }
 
 // SCRIPT_GATHER_SEARCH: how far a gatherer looks for his good round his

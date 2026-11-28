@@ -266,6 +266,7 @@ Script_Sn :: enum u8 {
 	Feed_Before_Build, // 1: build-food sends a free man to an own food house's free place before building another
 	Land_Growing,      // 1: a gatherer's ground counts its good still growing (young trees)
 	Clay_Ladder,       // (script rules) 1: build a clay-worker's tent and staff clay and stone as a ladder
+	Game_Teardown,     // seconds with no game in a huntsman's reach before release-dead-ground tears his tent down; 0: never
 }
 
 SCRIPT_SN_NAMES := [Script_Sn]string{
@@ -297,6 +298,7 @@ SCRIPT_SN_NAMES := [Script_Sn]string{
 	.Feed_Before_Build = "feed-before-build",
 	.Land_Growing = "land-growing",
 	.Clay_Ladder = "clay-ladder",
+	.Game_Teardown = "game-teardown",
 }
 
 // The engine side's defaults: the values brains v0-v4 measured (docs/AI.md).
@@ -330,6 +332,7 @@ SCRIPT_SN_DEFAULTS := [Script_Sn]int{
 	.Feed_Before_Build = 1,
 	.Land_Growing = 1,
 	.Clay_Ladder = 1,
+	.Game_Teardown = 600,
 }
 
 // Good names a script may use in (goods name op value).

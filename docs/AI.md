@@ -1551,6 +1551,17 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   `release-dead-ground` sends the fishers away, one a call, but the last, who carries the tent's
   food to a store, and tears the tent down once it holds no whole good and none of its men carries
   one, or after three ground-memories with goods left.
+- **Huntsman's tents with no game (`game-teardown`, seconds, default 600 [A]).** The user saw an
+  Inuit huntsman's tent stand for a long time with no huntable animal in its range [O: the user].
+  A huntsman's tent whose game is out of view keeps one man, since animals walk back in, but once
+  no huntable animal or cadaver has been within its huntsmen's reach (40 steps from the door,
+  `SCRIPT_HUNT_REACH`) for game-teardown seconds, `release-dead-ground` takes it down the way it
+  takes down a fished-out tent: the other men go first, the last carries its goods out, and it
+  comes down once it holds none (or after twice game-teardown with goods left). `build-food` then
+  puts a new tent where game is. 0 switches it off. On f_005 (seed 1, 90 minutes) every tribe tore
+  down at least one huntsman's tent, and the Vikings and the Inuit built a new one elsewhere. With
+  the rule off, the four tents that went 600 s without game made 0, 0, 1 and 0 food after that
+  until the end [O: autoplay].
 - **Huntsman's tents with free places.** `build-food` builds no second house of a food row while
   one of that row has a free place, but it skipped houses whose ground was dead. Game walks out of
   a huntsman's view for minutes at a time, so the Vikings on Heirs of Vinland put up a second
