@@ -1887,23 +1887,24 @@ ai_on_field :: proc(view: ^Player_View, house: int, farms: [][2]int, x, y: int, 
 }
 
 // SCRIPT_FARM_ROOM: free cells a farmer could sow that a farm's site needs
-// within SCRIPT_FIELD_CORE of its door, its own outline left out. Guessed
+// within its farmer's reach, its own outline left out. Guessed
 // (docs/TO_MEASURE.md).
 SCRIPT_FARM_ROOM :: 12
 
-// ai_farm_room: a farm of this type anchored at (x, y) would have
-// SCRIPT_FARM_ROOM free sowable cells within SCRIPT_FIELD_CORE of its door,
-// not counting the cells of its own outline [O: the user saw a Viking farm
-// with no field in front of it, a tent standing there]. With `near`, within
-// SCRIPT_FIELD_RANGE of the building instead: the field is best round the
-// door, but may lie anywhere close to the farm [O: the user].
-ai_farm_room :: proc(view: ^Player_View, house, x, y: int, near := false) -> bool {
+// ai_farm_field_cost: the farmer's walking for SCRIPT_FARM_ROOM grain from a
+// farm of this type anchored at (x, y): to each of the nearest free sowable
+// cells within `reach` of its door and back, once to sow and once to reap
+// (4 x the distance each), its own outline left out; false when fewer lie in
+// reach [O: the user saw a Viking farm with no field in front of it, a tent
+// standing there]. The trips are counted, not where the field lies: the field
+// is best round the door, but anywhere close to the farm will do [O: the
+// user].
+ai_farm_field_cost :: proc(view: ^Player_View, house, x, y, reach: int) -> (cost: int, ok: bool) {
 	own := make([dynamic][2]int, context.temp_allocator)
 	player_view_footprint_cells(view, house, x, y, &own)
 	dx, dy := player_view_site_door(view, house, x, y)
-	if near { dx, dy = x, y }
-	n := 0
-	for r in 1 ..= (near ? SCRIPT_FIELD_RANGE : SCRIPT_FIELD_CORE) {
+	n, sum := 0, 0
+	for r in 1 ..= reach {
 		for i in 0 ..< 6 * r {
 			cx, cy := hex_ring_cell(dx, dy, r, i)
 			if !player_view_sowable(view, cx, cy) { continue }
@@ -1911,10 +1912,11 @@ ai_farm_room :: proc(view: ^Player_View, house, x, y: int, near := false) -> boo
 			for c in own { if c == {cx, cy} { mine = true; break } }
 			if mine { continue }
 			n += 1
-			if n >= SCRIPT_FARM_ROOM { return true }
+			sum += r
+			if n >= SCRIPT_FARM_ROOM { return 4 * sum, true }
 		}
 	}
-	return false
+	return 0, false
 }
 
 // SCRIPT_GREEN_RANGE, SCRIPT_GREEN_SCARCE: green land is scarce when under
@@ -1968,8 +1970,11 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 	// spec_production.md), so 3 bushes kept a man for 3 berries an hour, and a
 	// second farm beside the first shared its bushes [O: the user saw the Inuit
 	// on Heirs of Vinland build two fruit farms that stood at 0 of 20 food].
-	// A farm needs free field in front of its door (ai_farm_room).
+	// A farm needs free field within its farmer's reach, and goes where the
+	// walking per grain is least (ai_farm_field_cost).
 	sows := ai_sows(ai_menu_row(view, house))
+	farm_reach := SCRIPT_FIELD_RANGE
+	if r := ai_menu_row(view, house); sows && r.reach > 0 { farm_reach = r.reach }
 	land_range := land_range
 	land_enough := SCRIPT_LAND_ENOUGH
 	taken := make([dynamic][2]int, context.temp_allocator)
@@ -2001,18 +2006,22 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 		if len(spots) < land_enough { return 0, 0, false }
 	}
 	walking := steps != nil && width > 0
+	// `best_walk` is the site's score: the walk to its door, or for a farm
+	// the walking per SCRIPT_FARM_ROOM grain, the farmer's to his field and
+	// back plus the grain's from the farm to the door the search starts at
+	// (the mill, else the store) and back. The trips decide between a farm
+	// farther off with its field at its door and a nearer one whose field
+	// lies behind it [O: the user: minimise trips between buildings; the
+	// south-western Native Americans on Heirs of Vinland have a small alcove
+	// of farmable land closed in to the north, west and east, and a farm south
+	// of it is acceptable].
 	best_x, best_y, best_walk, best_d := 0, 0, max(int), max(int)
-	// A farm whose free field lies close to the building but not round its
-	// door: taken only when no site of these rings has it round the door, so
-	// a farm beside a field it can only stand south of beats one far off [O:
-	// the user: the south-western Native Americans on Heirs of Vinland have a
-	// small alcove of farmable land closed in by unbuildable ground to the
-	// north, west and east, and a farm south of it is acceptable].
-	fb_x, fb_y, fb_walk, fb_d := 0, 0, max(int), max(int)
 	for r in near ..= reach {
 		// A walk is never shorter than the ring (a step moves one cell at
 		// most); the door may sit a few cells off the anchor.
-		if walking && best_walk < max(int) && r - SCRIPT_DOOR_OFFSET > best_walk { break }
+		bound := r - SCRIPT_DOOR_OFFSET
+		if sows { bound = 2 * SCRIPT_FARM_ROOM * bound }
+		if walking && best_walk < max(int) && bound > best_walk { break }
 		for dy in -r ..= r {
 			for dx in -r ..= r {
 				if max(abs(dx), abs(dy)) != r { continue }
@@ -2021,15 +2030,10 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				// One cell in four is a terrain point's own cell.
 				if _, _, sx, sy := ground_cell_point(ax, ay); sx != 0 || sy != 0 { continue }
 				d := dx * dx + dy * dy
-				if !walking && d >= best_d { continue }
+				if !walking && !sows && d >= best_d { continue }
 				if keep > 0 && ai_near_hostile(view, ax, ay, keep) { continue }
 				if len(farms) > 0 && ai_on_field(view, house, farms, ax, ay, field_range) { continue }
 				if player_view_check_place(view, house, ax, ay) != .None { continue }
-				second := false
-				if sows && !ai_farm_room(view, house, ax, ay) {
-					if !ai_farm_room(view, house, ax, ay, near = true) { continue }
-					second = true
-				}
 				// Every cell of the house's outline, not only its anchor: a
 				// house 5 cells wide stood on a green strip 3 cells from its
 				// anchor [O: the user, Heirs of Vinland].
@@ -2055,6 +2059,15 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				if walking {
 					walk = ai_site_steps(view, steps, width, house, ax, ay)
 					if walk < 0 || walk > SCRIPT_DETOUR_FACTOR * r + SCRIPT_DETOUR_SLACK { continue }
+				}
+				if sows {
+					trip := walking ? walk : r
+					if 2 * SCRIPT_FARM_ROOM * trip > best_walk { continue }
+					field, ok := ai_farm_field_cost(view, house, ax, ay, farm_reach)
+					if !ok { continue }
+					walk = field + 2 * SCRIPT_FARM_ROOM * trip
+				}
+				if walking || sows {
 					if walk > best_walk || (walk == best_walk && d >= best_d) { continue }
 				}
 				if resource, has := needs.?; has {
@@ -2068,17 +2081,12 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 					}
 					if n < land_enough { continue }
 				}
-				if second {
-					if walk < fb_walk || (walk == fb_walk && d < fb_d) { fb_x, fb_y, fb_walk, fb_d = ax, ay, walk, d }
-					continue
-				}
 				best_x, best_y, best_walk, best_d = ax, ay, walk, d
 			}
 		}
-		if !walking && best_d < max(int) { return best_x, best_y, true }
+		if !walking && !sows && best_d < max(int) { return best_x, best_y, true }
 	}
-	if best_d < max(int) { return best_x, best_y, true }
-	return fb_x, fb_y, fb_d < max(int)
+	return best_x, best_y, best_d < max(int)
 }
 
 // Place_Refusal: why a site was not placed (the counters in Script_Ai).

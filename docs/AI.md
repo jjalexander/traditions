@@ -1248,15 +1248,18 @@ their men before the first site, so they never built [O: the user].
   at the ground round its door ("a farm may stand anywhere, as the farmer sows"). Now:
   - every cell of another house's outline is measured from the farm doors (`ai_on_field`);
   - a farm's site needs 12 free cells a farmer could sow (`player_view_sowable`, the farmer's own
-    test) within 6 cells of its door, its own outline left out (`ai_farm_room`,
-    `SCRIPT_FARM_ROOM` [A]), in every farm search;
-  - a site whose 12 cells lie anywhere within 10 cells of the building, not round its door, is
-    the second choice within the same rings (`ai_find_site`'s fallback): the field is best round
-    the door, but close to the farm will do [O: the user]. Nearness comes first: a farm beside its
-    field in the near rings (3-20 cells) beats one with the field at its door in the far rings
-    (21-40). The user's case: the south-western Native Americans on Heirs of Vinland have a small
+    test) within his reach of its door (12 steps, JobWalkRange 30), its own outline left out
+    (`SCRIPT_FARM_ROOM` [A]), in every farm search;
+  - among such sites the one with the least walking per 12 grain wins, as the user's guiding
+    principle is to minimise trips between buildings [O: the user]. The walking is the farmer's
+    trips to the 12 nearest free cells and back, to sow and to reap (4 × each distance), plus
+    each grain's trip from the farm to the door the search starts from (the mill, else the store)
+    and back (2 × the walk) (`ai_farm_field_cost` [I: one unit a trip]). So a field round the door
+    costs least, but a farm beside a field that lies behind it beats one with a perfect field far
+    off. The user's case: the south-western Native Americans on Heirs of Vinland have a small
     alcove of farmable land closed in by unbuildable ground to the north, west and east, and a farm
-    south of it is acceptable [O: the user].
+    south of it is acceptable [O: the user]. The near rings (3-20 cells) are still searched before
+    the far ones (21-40), which only count when the near rings have no farm site at all.
 
   Not measured in a game. On winter maps, where little ground suits grain, this may stop farms
   that went up before.
