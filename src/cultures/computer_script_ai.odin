@@ -1869,11 +1869,49 @@ ai_farm_spots :: proc(view: ^Player_View, out: ^[dynamic][2]int) {
 // ground and the ring it keeps clear), not only its anchor: a mill's outline
 // reaches 2-3 cells past its anchor [O: the user saw two mills on the Native
 // Americans' fields, Heirs of Vinland].
+//
+// Each outline cell is measured from the farm doors itself, not the anchor:
+// a house anchored just past the range still covered cells right in front of
+// a farm [O: the user saw a tent standing in a Viking farm's field].
 ai_on_field :: proc(view: ^Player_View, house: int, farms: [][2]int, x, y: int, range := SCRIPT_FIELD_RANGE) -> bool {
 	near := false
-	for f in farms { if cell_steps(x, y, f[0], f[1]) <= range { near = true; break } }
+	for f in farms { if cell_steps(x, y, f[0], f[1]) <= range + SCRIPT_DOOR_OFFSET + 2 { near = true; break } }
 	if !near { return false }
-	return player_view_footprint_green(view, house, x, y)
+	cells := make([dynamic][2]int, context.temp_allocator)
+	player_view_footprint_cells(view, house, x, y, &cells)
+	for c in cells {
+		if !player_view_field_ground(view, c[0], c[1]) { continue }
+		for f in farms { if cell_steps(c[0], c[1], f[0], f[1]) <= range { return true } }
+	}
+	return false
+}
+
+// SCRIPT_FARM_ROOM: free cells a farmer could sow that a farm's site needs
+// within SCRIPT_FIELD_CORE of its door, its own outline left out. Guessed
+// (docs/TO_MEASURE.md).
+SCRIPT_FARM_ROOM :: 12
+
+// ai_farm_room: a farm of this type anchored at (x, y) would have
+// SCRIPT_FARM_ROOM free sowable cells within SCRIPT_FIELD_CORE of its door,
+// not counting the cells of its own outline [O: the user saw a Viking farm
+// with no field in front of it, a tent standing there].
+ai_farm_room :: proc(view: ^Player_View, house, x, y: int) -> bool {
+	own := make([dynamic][2]int, context.temp_allocator)
+	player_view_footprint_cells(view, house, x, y, &own)
+	dx, dy := player_view_site_door(view, house, x, y)
+	n := 0
+	for r in 1 ..= SCRIPT_FIELD_CORE {
+		for i in 0 ..< 6 * r {
+			cx, cy := hex_ring_cell(dx, dy, r, i)
+			if !player_view_sowable(view, cx, cy) { continue }
+			mine := false
+			for c in own { if c == {cx, cy} { mine = true; break } }
+			if mine { continue }
+			n += 1
+			if n >= SCRIPT_FARM_ROOM { return true }
+		}
+	}
+	return false
 }
 
 // SCRIPT_GREEN_RANGE, SCRIPT_GREEN_SCARCE: green land is scarce when under
@@ -1927,6 +1965,8 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 	// spec_production.md), so 3 bushes kept a man for 3 berries an hour, and a
 	// second farm beside the first shared its bushes [O: the user saw the Inuit
 	// on Heirs of Vinland build two fruit farms that stood at 0 of 20 food].
+	// A farm needs free field in front of its door (ai_farm_room).
+	sows := ai_sows(ai_menu_row(view, house))
 	land_range := land_range
 	land_enough := SCRIPT_LAND_ENOUGH
 	taken := make([dynamic][2]int, context.temp_allocator)
@@ -1975,6 +2015,7 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				if keep > 0 && ai_near_hostile(view, ax, ay, keep) { continue }
 				if len(farms) > 0 && ai_on_field(view, house, farms, ax, ay, field_range) { continue }
 				if player_view_check_place(view, house, ax, ay) != .None { continue }
+				if sows && !ai_farm_room(view, house, ax, ay) { continue }
 				// Every cell of the house's outline, not only its anchor: a
 				// house 5 cells wide stood on a green strip 3 cells from its
 				// anchor [O: the user, Heirs of Vinland].

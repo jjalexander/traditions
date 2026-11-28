@@ -594,6 +594,34 @@ player_view_field_ground :: proc(view: ^Player_View, x, y: int) -> bool {
 	return false
 }
 
+// player_view_sowable: a farmer could sow (x, y) now: the ground suits a grain
+// seedling and nothing stands there (sow_cell_fits, the farmer's own test).
+player_view_sowable :: proc(view: ^Player_View, x, y: int) -> bool {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world || economy.landscape == nil { return false }
+	for seed in economy.grain_seeds {
+		if int(seed) < 0 || int(seed) >= len(economy.landscape.elements) { continue }
+		if sow_cell_fits(economy, economy.landscape, &economy.landscape.elements[seed], x, y) { return true }
+	}
+	return false
+}
+
+// player_view_footprint_cells appends the cells a house of this type placed
+// at (x, y) would take: its ground and the ring it keeps clear (the outline
+// the build window shows).
+player_view_footprint_cells :: proc(view: ^Player_View, house, x, y: int, out: ^[dynamic][2]int) {
+	w := &view.place_world
+	if w.economy == nil || w.economy.landscape == nil { return }
+	element, found := construction_footprint(w.economy, w.houses, house)
+	if !found { return }
+	for run in landscape_area(w.economy.landscape, w.economy.landscape.elements[element].extended_area) {
+		for offset_x in run.x ..< run.x + run.count {
+			cx, cy := footprint_cell(x, y, offset_x, run.row)
+			append(out, [2]int{cx, cy})
+		}
+	}
+}
+
 // player_view_footprint_green: a house of this type placed at (x, y) would
 // cover green land with any cell of its ground or the ring it keeps clear (the
 // outline the build window shows); with `margin`, also a cell next to one of

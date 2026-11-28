@@ -1241,6 +1241,18 @@ their men before the first site, so they never built [O: the user].
   measured from the farm's anchor and the whole reserve gave way when no other near site existed.) As a hard rule it stopped player
   1, whose base is ringed by green land, at about 35 people on three of four seeds (score 232-527
   against about 1250).
+- **A farm keeps its field in front of it, both ways.** The user saw a Viking farm with a tent
+  standing where its field should be, not knowing which came first [O: the user]. Two gaps let it
+  happen. The field test measured the house's anchor from the farm door, so a house anchored just
+  past the range could still cover cells right in front of the door. A farm's own site never looked
+  at the ground round its door ("a farm may stand anywhere, as the farmer sows"). Now:
+  - every cell of another house's outline is measured from the farm doors (`ai_on_field`);
+  - a farm's site needs 12 free cells a farmer could sow (`player_view_sowable`, the farmer's own
+    test) within 6 cells of its door, its own outline left out (`ai_farm_room`,
+    `SCRIPT_FARM_ROOM` [A]), in every farm search.
+
+  Not measured in a game. On winter maps, where little ground suits grain, this may stop farms
+  that went up before.
 - **Off all green land first, round every centre.** The user saw two mills on the Native
   Americans' fields on Heirs of Vinland [O: the user]. A mill's first centre is its farm's door (a
   production chain stands together), and the search round it accepted green land just past 10
