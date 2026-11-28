@@ -216,6 +216,9 @@ Player_Menu_House :: struct {
 	outgoing:        Good_Mask,
 	family_capacity: int,
 	needed:          [CONSTRUCTION_SLOTS]int,
+	// How far its trade searches from the door, in steps (JobWalkRange x 0.4,
+	// the building help's work radius); 0 when unknown.
+	reach:           int,
 }
 
 destroy_player_view :: proc(view: ^Player_View) {
@@ -421,7 +424,10 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 		if entry_name_equal(row.name, SCHOOL_HOUSE) { row.kind = .School }
 		if house < len(book.houses) {
 			house_jobs := &book.houses[house]
-			for job in house_jobs.inhabitants { job_set_insert(&row.jobs, job) }
+			for job in house_jobs.inhabitants {
+				job_set_insert(&row.jobs, job)
+				if row.reach == 0 && economy != nil && job >= 0 && job < len(economy.timings) { row.reach = economy.timings[job].search_steps }
+			}
 			row.places = house_workers(house_jobs)
 			if house_jobs.state & HOUSE_STATE_DWELLING != 0 {
 				table := DWELLING_FAMILIES
@@ -524,15 +530,20 @@ player_view_land_good :: proc(view: ^Player_View, row: ^Player_Menu_House) -> (g
 }
 
 // player_view_land_spots appends the cells of the map's placements giving
-// the good within `range` steps of (x, y): the trees, rocks, clay or ore the
-// human sees lying there. Reads the map only.
+// the good within `range` steps of (x, y): the trees, rocks, clay, ore or ripe
+// berry bushes the human sees there. A pile of the good set down (a carried
+// load, a refund) is no source to gather from and is left out. Reads the map
+// only.
 player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: ^[dynamic][2]int) {
 	economy := view.place_world.economy
 	if economy == nil || !economy.has_world { return }
 	field := &economy.resources
-	for i in economy.resource_list {
+	piles: []i32
+	if good >= 0 && good < GOOD_TYPES { piles = economy.pile_elements[good][:economy.pile_counts[good]] }
+	spot: for i in economy.resource_list {
 		element := field.element[i]
 		if element < 0 || (int(field.lies_as[element]) != good && int(field.yields[element]) != good) { continue }
+		for p in piles { if p == element { continue spot } }
 		px, py := int(field.x[i]), int(field.y[i])
 		if cell_steps(x, y, px, py) <= range { append(out, [2]int{px, py}) }
 	}

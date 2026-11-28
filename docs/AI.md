@@ -1210,6 +1210,19 @@ their men before the first site, so they never built [O: the user].
   wider rings (21-40 cells), and failing that only a farm takes a plain near site, since the farmer
   sows. Any other gatherer is not built without its resource (a fruit farm went up with no berry
   bush near [O: the user]); the row waits site-retry seconds.
+  - The good counts only within the trade's own search reach from the door (JobWalkRange × 0.4,
+    `Player_Menu_House.reach`): the far fallback's 30 steps passed bushes 25-30 steps off, beyond
+    the fruit collector's 24 (JobWalkRange 60 [D job data]).
+  - A pile of the good set down (a carried load, a refund) is no source and does not count
+    (`player_view_land_spots`).
+  - **Fruit farms.** The user saw the Inuit on Heirs of Vinland build two fruit farms on the east
+    side of their base that stood at 0 of 20 food [O: the user]. A picked berry bush takes about 72
+    minutes to ripen again ([growth](research/production/spec_production.md) [V]), and hungry
+    settlers eat from ripe bushes too, so 3 bushes kept a man for a few berries an hour. A fruit
+    farm now needs 10 ripe bushes within its collector's reach (`SCRIPT_FRUIT_ENOUGH` [A]), and
+    bushes within reach of another of his fruit farms or fruit farm sites do not count, so a second
+    farm does not go up beside the first. Unit test only
+    (`a_fruit_farm_needs_bushes_no_other_fruit_farm_reaches`), not measured in a game.
 - **Off the enemy.** Every site keeps 15 cells off hostile houses and soldiers
   (`SCRIPT_SITE_KEEP`); a gatherer, whose men walk out, keeps 40 (`SCRIPT_HOSTILE_KEEP` plus
   `SCRIPT_GATHER_ROAM`). This is what lets gatherers use the wider rings again: searching them

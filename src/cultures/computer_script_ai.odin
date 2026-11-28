@@ -81,6 +81,9 @@ SCRIPT_FISH_REACH :: 13
 // Policy.
 SCRIPT_LAND_RANGE :: 10
 SCRIPT_LAND_ENOUGH :: 3
+// A fruit farm's site: ripe berry bushes within its collector's reach that no
+// other fruit farm of his reaches. Guessed (docs/TO_MEASURE.md).
+SCRIPT_FRUIT_ENOUGH :: 10
 // When no site has its good that near: within this many steps, inside the
 // gatherer's reach (SCRIPT_GATHER_SEARCH). Policy.
 SCRIPT_LAND_RANGE_FAR :: 30
@@ -1916,12 +1919,43 @@ ai_green_scarce :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool 
 }
 
 ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE) -> (x, y: int, found: bool) {
-	// A gatherer's site needs SCRIPT_LAND_ENOUGH of its good within
-	// `land_range`: those within the search's reach are listed once.
+	// A gatherer's site needs `land_enough` of its good within `land_range`,
+	// never farther than its men search from the door (the row's reach). A
+	// fruit farm needs SCRIPT_FRUIT_ENOUGH ripe bushes within that reach, not
+	// counting those within reach of another of his fruit farms: a picked bush
+	// takes about 72 minutes to ripen again (research/production/
+	// spec_production.md), so 3 bushes kept a man for 3 berries an hour, and a
+	// second farm beside the first shared its bushes [O: the user saw the Inuit
+	// on Heirs of Vinland build two fruit farms that stood at 0 of 20 food].
+	land_range := land_range
+	land_enough := SCRIPT_LAND_ENOUGH
+	taken := make([dynamic][2]int, context.temp_allocator)
+	taken_range := 0
+	if row := ai_menu_row(view, house); land >= 0 && row != nil && row.reach > 0 {
+		land_range = min(land_range, row.reach)
+		if land == GOOD_FOOD {
+			land_range, land_enough, taken_range = row.reach, SCRIPT_FRUIT_ENOUGH, row.reach
+			for &h in view.houses {
+				if h.house != house { continue }
+				dx, dy, ok := player_view_door(view, h.workplace)
+				if !ok { dx, dy = h.x, h.y }
+				append(&taken, [2]int{dx, dy})
+			}
+			for &s in view.sites {
+				if s.house == house { dx, dy := player_view_site_door(view, s.house, s.x, s.y); append(&taken, [2]int{dx, dy}) }
+			}
+		}
+	}
+	// Those within the search's reach are listed once.
 	spots := make([dynamic][2]int, context.temp_allocator)
 	if land >= 0 {
 		player_view_land_spots(view, land, cx, cy, reach + land_range, &spots)
-		if len(spots) < SCRIPT_LAND_ENOUGH { return 0, 0, false }
+		for i := len(spots) - 1; i >= 0; i -= 1 {
+			for d in taken {
+				if cell_steps(spots[i][0], spots[i][1], d[0], d[1]) <= taken_range { unordered_remove(&spots, i); break }
+			}
+		}
+		if len(spots) < land_enough { return 0, 0, false }
 	}
 	walking := steps != nil && width > 0
 	best_x, best_y, best_walk, best_d := 0, 0, max(int), max(int)
@@ -1975,9 +2009,9 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				if land >= 0 {
 					n := 0
 					for p in spots {
-						if cell_steps(ax, ay, p[0], p[1]) <= land_range { n += 1; if n >= SCRIPT_LAND_ENOUGH { break } }
+						if cell_steps(ax, ay, p[0], p[1]) <= land_range { n += 1; if n >= land_enough { break } }
 					}
-					if n < SCRIPT_LAND_ENOUGH { continue }
+					if n < land_enough { continue }
 				}
 				best_x, best_y, best_walk, best_d = ax, ay, walk, d
 			}

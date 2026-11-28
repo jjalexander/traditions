@@ -13,6 +13,14 @@ place_creature_lines := []Cif_Line{
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"civilian\""}, {kind = 2, text = "MasterJob 0"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"},
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"miller_trainee\""}, {kind = 2, text = "MasterJob 52"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"},
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"farmer_trainee\""}, {kind = 2, text = "MasterJob 58"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 30"},
+	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"berrycollector_master\""}, {kind = 2, text = "MasterJob 9"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 60"},
+}
+
+@(private = "file")
+place_good_lines := []Cif_Line{
+	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Food\""}, {kind = 2, text = "Type 2"}, {kind = 2, text = "Gfx \"good_food_01\" 1"},
+	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Pelt\""}, {kind = 2, text = "Type 4"},
+	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Grain\""}, {kind = 2, text = "Type 6"}, {kind = 2, text = "Gfx \"good_grain_01\" 1"},
 }
 
 @(private = "file")
@@ -22,13 +30,15 @@ place_house_lines := []Cif_Line{
 	{kind = 2, text = "Inhabitant 58"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 6 20 1 0 0"},
 	{kind = 1, text = "House"}, {kind = 2, text = "Name \"mill_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
 	{kind = 2, text = "Inhabitant 52"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 0 6 20 1 0 0"}, {kind = 2, text = "Stock 1 4 20 1 0 0"},
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"berrycollector_house\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
+	{kind = 2, text = "Inhabitant 9"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 2 20 1 0 0"},
 }
 
 @(private = "file")
 place_tribe_lines := []Cif_Line{
 	{kind = 1, text = "TribeDescription"}, {kind = 2, text = "TribeId 0"},
-	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\""},
-	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\""},
+	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\""},
+	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\""},
 	{kind = 2, text = "AllowedJobs 0 99"},
 }
 
@@ -47,6 +57,9 @@ place_landscape_lines := []Cif_Line{
 	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"grain 01d\""}, {kind = 2, text = "GroupName \"grain\""}, {kind = 2, text = "Mode 22"},
 	{kind = 2, text = "WaterNecessity 5"}, {kind = 2, text = "WaterLimit 8"}, {kind = 2, text = "NutritionalNecessity 2"}, {kind = 2, text = "NutritionalLimit 6"}, {kind = 2, text = "AddNextLandscape 4 \"good_grain_01\" 1"},
 	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"good_grain_01\""}, {kind = 2, text = "GroupName \"goods\""}, {kind = 2, text = "Mode 33"}, {kind = 2, text = "AddNextLandscape 2 \"remove\" 0"},
+	// A ripe berry bush and a food pile both lie as food (Mode 35).
+	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"berry 01a 03\""}, {kind = 2, text = "GroupName \"bushes\""}, {kind = 2, text = "Mode 35"},
+	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"good_food_01\""}, {kind = 2, text = "GroupName \"goods\""}, {kind = 2, text = "Mode 35"}, {kind = 2, text = "AddNextLandscape 2 \"remove\" 0"},
 }
 
 @(private = "file")
@@ -63,14 +76,14 @@ PLACE_SIZE :: 80
 PLACE_GREEN_ROWS :: 20
 
 @(private = "file")
-place_fixture :: proc(f: ^Trades_Fixture) -> bool {
+place_fixture :: proc(f: ^Trades_Fixture, mission: []Cif_Line = nil, placements: []Trades_Placement = nil) -> bool {
 	error: Definition_Error
 	f.jobs, error = build_job_fixture(place_creature_lines, place_house_lines, place_level_lines, place_tribe_lines)
 	if error != .None { return false }
-	f.goods_data = make_cif_text_fixture(trades_good_lines())
+	f.goods_data = make_cif_text_fixture(place_good_lines)
 	f.goods, error = parse_goods(f.goods_data[:])
 	if error != .None { return false }
-	f.mission_data = make_cif_text_fixture(place_mission_lines)
+	f.mission_data = make_cif_text_fixture(mission != nil ? mission : place_mission_lines)
 	mission_error: Mission_Error
 	f.mission, mission_error = parse_mission(f.mission_data[:])
 	if mission_error != .None { return false }
@@ -94,15 +107,99 @@ place_fixture :: proc(f: ^Trades_Fixture) -> bool {
 		patterns.water_a[i], patterns.water_b[i] = water, water
 		patterns.nutrition_a[i], patterns.nutrition_b[i] = 4, 4
 	}
+	names := make([dynamic]int, context.temp_allocator)
+	placed := make([dynamic]Landscape_Placement, context.temp_allocator)
+	for p in placements {
+		element, found := find_landscape(&f.landscape, p.name)
+		if !found { return false }
+		append(&names, element)
+		append(&placed, Landscape_Placement{x = u16(p.x), y = u16(p.y), name_id = u16(len(names) - 1)})
+	}
 	cells := make([][2]int, len(f.session.settlers), context.temp_allocator)
 	speeds := make([]f32, len(f.session.settlers), context.temp_allocator)
 	for settler, i in f.session.settlers { cells[i] = {settler.x, settler.y}; speeds[i] = 0.5 }
 	timings := build_job_timings(&f.jobs.creatures, &f.animations, context.temp_allocator)
 	begin_economy_world(&f.economy, &f.session, &f.jobs.houses, &f.goods, Economy_World{
 		width = size, height = size, ground = ground, landscape = &f.landscape,
+		placements = placed[:], element_for_name = names[:],
 		cells = cells, speeds = speeds, timings = timings, ground_patterns = patterns,
 	})
 	return true
+}
+
+// place_try puts one site of the named row through ai_place on a fresh view
+// (materials waived): where it went, or false.
+@(private = "file")
+place_try :: proc(f: ^Trades_Fixture, name: string) -> (x, y: int, ok: bool) {
+	view: Player_View
+	defer destroy_player_view(&view)
+	player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+	row: ^Player_Menu_House
+	for &r in view.menu { if r.name == name { row = &r } }
+	if row == nil { return }
+	row.needed = {}
+	script, _, _ := script_parse("(defrule (false) => (feed))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	if !ai_place(a, &view, row) || len(a.orders) != 1 { return }
+	order := a.orders[0].(Command_Place_Site) or_return
+	return order.x, order.y, true
+}
+
+// A fruit farm needs SCRIPT_FRUIT_ENOUGH ripe bushes within its collector's
+// reach (JobWalkRange 60: 24 steps), not 3 within 10: a picked bush takes
+// about 72 minutes to ripen again. Food piles are no bushes, and bushes that
+// another fruit farm of his reaches do not count [O: the user saw the Inuit
+// on Heirs of Vinland build two fruit farms that stood at 0 of 20 food].
+@(test)
+a_fruit_farm_needs_bushes_no_other_fruit_farm_reaches :: proc(t: ^testing.T) {
+	bushes :: proc(n: int, name: string, out: ^[dynamic]Trades_Placement) {
+		for i in 0 ..< n { append(out, Trades_Placement{x = 30 + 2 * (i % 10), y = 70 + 2 * (i / 10), name = name}) }
+	}
+	{
+		// 4 bushes: no site.
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		placements := make([dynamic]Trades_Placement, context.temp_allocator)
+		bushes(4, "berry 01a 03", &placements)
+		testing.expect(t, place_fixture(&f, nil, placements[:]))
+		_, _, ok := place_try(&f, "berrycollector_house")
+		testing.expect(t, !ok)
+	}
+	{
+		// 12 food piles: no site either.
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		placements := make([dynamic]Trades_Placement, context.temp_allocator)
+		bushes(12, "good_food_01", &placements)
+		testing.expect(t, place_fixture(&f, nil, placements[:]))
+		_, _, ok := place_try(&f, "berrycollector_house")
+		testing.expect(t, !ok)
+	}
+	{
+		// 12 bushes: a site.
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		placements := make([dynamic]Trades_Placement, context.temp_allocator)
+		bushes(12, "berry 01a 03", &placements)
+		testing.expect(t, place_fixture(&f, nil, placements[:]))
+		_, _, ok := place_try(&f, "berrycollector_house")
+		testing.expect(t, ok)
+	}
+	{
+		// 12 bushes beside a fruit farm of his: no second.
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		mission := make([dynamic]Cif_Line, context.temp_allocator)
+		append(&mission, ..place_mission_lines)
+		append(&mission, Cif_Line{kind = 2, text = "SetHouse 0 \"berrycollector_house\" 52 66 1"})
+		placements := make([dynamic]Trades_Placement, context.temp_allocator)
+		bushes(12, "berry 01a 03", &placements)
+		testing.expect(t, place_fixture(&f, mission[:], placements[:]))
+		_, _, ok := place_try(&f, "berrycollector_house")
+		testing.expect(t, !ok)
+	}
 }
 
 // A mill searches round its farm's door first (the chain rule). Every cell
