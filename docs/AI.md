@@ -1183,6 +1183,15 @@ from within 50 cells. On Heirs of Vinland their carriers' 40-cell reach holds on
 2 wood); the three trunks lie 41-47 cells from their store, and in a 30-minute run without this rule
 the Inuit placed no site at all [O: autoplay, seed 1].
 
+**A base overrun by trees** (`base-crowded`, `ai_base_crowded`) [O: the user]. The fact holds while
+a house that needs only room found no site lately (it waits out its site-retry: a workshop with
+inputs, a dwelling, a store, a school or a barracks, not a gatherer, huntsman, fisher or farm, which
+look for their land) and at least `SCRIPT_CROWD_TREES` (40 [A]) grown trees stand within
+`SCRIPT_SITE_REACH` (20) cells of the store's door (`player_view_tree_count`, a plain distance).
+`default.per` then keeps every woodcutter's tent at 3 men instead of 2 and builds a second
+woodcutter's tent if he has fewer than two, so the forest round the base is cut back. Not yet
+watched in a game.
+
 **Builders.** The script keeps a builder crew of up to `builders` (sn, 2) men, as the user played
 the original: a few men reserved for building carry at a store while nothing is being built [O: the
 user]. With no site, an idle crew builder changes trade to carrier (the master's job when he holds

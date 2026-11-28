@@ -561,6 +561,22 @@ player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: 
 	}
 }
 
+// player_view_tree_count: the grown trees (placements felled for wood) within
+// `range` cell steps of (x, y), as the map shows them; a plain distance, since
+// it measures how thick they stand, not what a woodcutter reaches.
+player_view_tree_count :: proc(view: ^Player_View, x, y, range: int) -> int {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return 0 }
+	field := &economy.resources
+	n := 0
+	for i in economy.resource_list {
+		element := field.element[i]
+		if element < 0 || int(field.yields[element]) != GOOD_WOOD || int(field.lies_as[element]) == GOOD_WOOD { continue }
+		if cell_steps(x, y, int(field.x[i]), int(field.y[i])) <= range { n += 1 }
+	}
+	return n
+}
+
 // player_view_land_growing: within `range` steps of (x, y) lies a placement
 // that gives the good now or will once it has grown (a seedling or young tree
 // on its way to a tree, a bush on its way to berries): what the human sees

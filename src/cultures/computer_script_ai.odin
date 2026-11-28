@@ -1603,6 +1603,29 @@ ai_supplied :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	return true
 }
 
+// SCRIPT_CROWD_TREES: grown trees within SCRIPT_SITE_REACH of his store's
+// door that make his base crowded (ai_base_crowded). Guessed
+// (docs/TO_MEASURE.md).
+SCRIPT_CROWD_TREES :: 40
+
+// ai_base_crowded: a house that needs only room found no site lately (a
+// workshop with inputs, a dwelling, a store, a school or a barracks: not a
+// gatherer, huntsman, fisher or farm, which look for their land), and trees
+// stand thick round his store, at least SCRIPT_CROWD_TREES grown ones within
+// SCRIPT_SITE_REACH of its door. The script employs more woodcutters then, to
+// clear room for building [O: the user].
+ai_base_crowded :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	failed := false
+	for &row in view.menu {
+		if row.kind == .Workshop && row.incoming == {} { continue }
+		if ai_retrying(a, view, row.house) { failed = true; break }
+	}
+	if !failed { return false }
+	x, y, ok := ai_store_door(view)
+	if !ok { return false }
+	return player_view_tree_count(view, x, y, SCRIPT_SITE_REACH) >= SCRIPT_CROWD_TREES
+}
+
 ai_retrying :: proc(a: ^Script_Ai, view: ^Player_View, house: int) -> bool {
 	for i := len(a.retry) - 1; i >= 0; i -= 1 {
 		if a.retry[i].until <= view.seconds { ordered_remove(&a.retry, i); continue }
@@ -2513,6 +2536,7 @@ ai_fact :: proc(a: ^Script_Ai, view: ^Player_View, f: ^Script_Fact) -> bool {
 			if GOOD_FOOD in row.outgoing && row.kind == .Workshop && ai_retrying(a, view, row.house) { return true }
 		}
 		return false
+	case .Base_Crowded: return ai_base_crowded(a, view)
 	case .Birth_Capacity: return ai_staffed_capacity(a, view) >= len(view.settlers) + ai_births_ordered(view) + 1
 	case .Births_Ordered: return num(f, ai_births_ordered(view))
 	case .House_Count: return num(f, ai_count_name(view, f.arg))

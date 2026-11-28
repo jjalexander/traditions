@@ -95,6 +95,15 @@
 	(keep-staffed woodworker_tent 2)
 	(keep-staffed joiner_tent 1))
 
+; A base overrun by trees (a house found no room while 40 or more trees stand
+; within 20 cells of the store): every woodcutter's tent takes its full crew,
+; so the forest is cut back and the houses find room [O: the user].
+(defrule
+	(timer-triggered staff-timer)
+	(base-crowded)
+=>
+	(keep-staffed woodworker_tent 3))
+
 ; The clay and stone ladder, one man each while clay or stone is short: a
 ; stonemason must be a clay-worker master, and a mill needs clay, a bakery
 ; stone. Without it the Native Americans and the Mayans never had stone or
@@ -217,6 +226,14 @@
 	(house-count stonecollector_tent == 0)
 =>
 	(build stonecollector_tent))
+
+; A base overrun by trees gets a second woodcutter's tent to clear it.
+(defrule
+	(timer-triggered build-timer)
+	(base-crowded)
+	(house-count woodworker_tent < 2)
+=>
+	(build woodworker_tent))
 
 ; Clay for the mill and the houses, and the clay-worker masters a stone
 ; collector must be.
