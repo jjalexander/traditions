@@ -186,6 +186,14 @@ experience or tools [M 11.10.3.1.1].
   store with room, carrier or not, instead of standing idle until a carrier comes. He waits only
   when no store has room for it. A workshop worker also fetches a missing input himself when nobody
   is bringing one (nothing promised to the house), carrier or not. He runs no other errands.
+- **Nothing to work: he carries the house's goods out** (the user's rule): a gatherer, huntsman,
+  fisherman or shepherd who has found nothing to work for 180 s in a row (no good in reach, no
+  animal; a farmer first sows; `TASK_CARRY_OUT_AFTER_SECONDS`, a design value) takes one whole
+  good of his house's products to the nearest store instead of standing idle
+  (`task_carry_out_idle`). Carrying out at the first empty search moved food from tents near the
+  homes to far stores and cost births (f_005, 150 minutes, two seeds: 322 and 329 alive against
+  355 and 368) [O]. So the last worker of a house whose ground is spent empties it
+  before a computer player tears it down (docs/AI.md, exhausted houses).
 - **Known enemies** (the user's rule, not the original's): gatherers, huntsmen, fishermen,
   shepherds and the farmer's sowing pass over any target within 12 cells of a hostile soldier or
   15 cells of a hostile house that the player knows of (`economy_near_enemy`; the spots are written

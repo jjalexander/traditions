@@ -1249,9 +1249,11 @@ their men before the first site, so they never built [O: the user].
 ### Exhausted houses are torn down
 
 A house that gathers from the land (not a farm) whose good has been gone from within 40 cells of
-its door for ground-memory seconds (180), and which holds no whole good of it, is demolished, one a
-turn (`demolish-exhausted` in `default.per`, `ai_demolish_exhausted`). Its men are then free for
-other work. The user saw a stonemason's tent left with no stone in reach [O: the user]. 40 cells is
+its door for ground-memory seconds (180) gives its men back, one a turn, but its last. He carries
+the house's goods to a store (docs/PRODUCTION.md, nothing to work), and once it holds no whole good
+of its products it is demolished, one a turn (`demolish-exhausted` in `default.per`,
+`ai_demolish_exhausted`), and he is free for other work [O: the user wants the last worker to
+empty the house before it comes down]. The user saw a stonemason's tent left with no stone in reach [O: the user]. 40 cells is
 the default trade's search radius (JobWalkRange 100 × 0.4 [A]). The rule is the computer players'
 only; a human player tears down his own houses. Hunters and fishers are left out: their food comes
 from animals, and release-dead-ground looks after them. In the first 30-minute run on Heirs of
@@ -1455,8 +1457,16 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   [O: the user]. The ground check now looks for fish within the fisher's own reach, 13 steps from
   the door (`SCRIPT_FISH_REACH`, JobWalkRange 100/3 × 0.4 [A]), not 6 from the tent. Fish never come
   back ([animal trades](research/production/animal_trades.md)), so when it fails
-  `release-dead-ground` sends the fishers away at once, one a call, and tears the empty tent down
-  once its food is carried out, or after three ground-memories with food left. On Bone Valley seed 1
+  `release-dead-ground` sends the fishers away, one a call, but the last, who carries the tent's
+  food to a store, and tears the tent down once it holds no whole good and none of its men carries
+  one, or after three ground-memories with goods left.
+- **Huntsman's tents with free places.** `build-food` builds no second house of a food row while
+  one of that row has a free place, but it skipped houses whose ground was dead. Game walks out of
+  a huntsman's view for minutes at a time, so the Vikings on Heirs of Vinland put up a second
+  tent beside their first [O: the user]; in autoplay (seed 2) they stood four within 25 cells, each
+  at 1 or 2 men of 3 [O]. A huntsman's tent with a free place now blocks another whether its game
+  is in view or not (`ai_food_room`); fisher's tents keep the dead-ground rule, since fish never
+  come back. On Bone Valley seed 1
   a tent had kept 3 fishers 140 minutes at dead water while it waited for its last food to be
   fetched [O]. No staffing pass (`staff-empty-food`, `fill-places`, the always-on staffing) sends a
   man into a food house whose ground is dead. The `bread` trace line prints each fisher's tent with

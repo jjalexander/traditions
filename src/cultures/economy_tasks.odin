@@ -44,6 +44,14 @@ package cultures
 // and how long anyone takes to put a good into a house or take one out at its
 // door (measured, HOUSE_PUT_DOWN_TICKS and HOUSE_PICK_UP_TICKS).
 TASK_RETRY_SECONDS :: 2.0
+
+// TASK_CARRY_OUT_AFTER_SECONDS: how long a gatherer, hunter, fisher or
+// shepherd must have found nothing to work before he carries his house's goods
+// out (task_carry_out_idle). A design value, the computer player's
+// ground-memory (180 s): carrying out at the first empty search took food from
+// tents near the homes to far stores and cost births (f_005, 150 minutes,
+// seeds 1 and 2: 322 and 329 alive against 355 and 368) [O].
+TASK_CARRY_OUT_AFTER_SECONDS :: 180.0
 TASK_UNLOAD_SECONDS :: HOUSE_PUT_DOWN_TICKS * ORIGINAL_TICK_SECONDS
 TASK_TAKE_OUT_SECONDS :: HOUSE_PICK_UP_TICKS * ORIGINAL_TICK_SECONDS
 // task.action while a good passes through a house's door: no creature slot, so
@@ -142,6 +150,9 @@ Walker_Task :: struct {
 	unreachable_next: int,
 	// Pieces of work finished in this role (cycles, deliveries).
 	work_done: int,
+	// Seconds a gatherer, hunter, fisher or shepherd has found nothing to work
+	// in a row (task_carry_out_idle); 0 again once he works.
+	nothing_seconds: f64,
 	// The need errand under way (economy_needs.odin): what, the house it goes to
 	// (-1 for none), the walker he talks to, and whether it is his home.
 	need:         Need_Errand,
@@ -862,6 +873,32 @@ task_merchant_update :: proc(economy: ^Economy, session: ^Job_Session, index: in
 	walker_send(&economy.pool, index, Path_Goal{x = door[0], y = door[1]})
 }
 
+// task_carry_out_idle: a gatherer, hunter, fisher or shepherd who has found
+// nothing to work for TASK_CARRY_OUT_AFTER_SECONDS carries one whole good of
+// his house's products to the nearest store, rather than stand idle beside it
+// (the user's rule, as for a full row): a house whose ground is spent is
+// emptied by its last worker before the computer player tears it down. False
+// while the wait is short, when the house holds none or no store takes it.
+// Each call is one failed search, followed by a TASK_RETRY_SECONDS wait.
+@(private = "file")
+task_carry_out_idle :: proc(economy: ^Economy, session: ^Job_Session, index, player: int) -> bool {
+	walker := &economy.pool.walkers[index]
+	walker.task.nothing_seconds += TASK_RETRY_SECONDS
+	if walker.task.nothing_seconds < TASK_CARRY_OUT_AFTER_SECONDS { return false }
+	workplace := walker.task.workplace
+	if workplace < 0 || workplace >= len(economy.stocks) { return false }
+	stock := &economy.stocks[workplace]
+	door := economy.doors[workplace]
+	for good in 0 ..< GOOD_TYPES {
+		if good not_in stock.outgoing || stock_available(stock, good) < 1 { continue }
+		if target := nearest_storage_with_room(economy, session, player, good, door[0], door[1]); target >= 0 {
+			task_begin_delivery(economy, index, good, target)
+			return true
+		}
+	}
+	return false
+}
+
 // task_decide picks a walker's next errand while he is in his house.
 @(private = "file")
 task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, index, player: int, timing: Walker_Timing) {
@@ -904,7 +941,9 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			task_wait_inside(walker, TASK_RETRY_SECONDS)
 			return
 		}
-		if !task_trade_decide(economy, session, houses, index, timing) { task_wait_inside(walker, TASK_RETRY_SECONDS) }
+		if task_trade_decide(economy, session, houses, index, timing) { task.nothing_seconds = 0; return }
+		if task_carry_out_idle(economy, session, index, player) { return }
+		task_wait_inside(walker, TASK_RETRY_SECONDS)
 	case .Gatherer:
 		good, _ := house_gathers_from_land(economy, workplace)
 		if stock_full(stock, good) {
@@ -922,10 +961,12 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		placement := nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player)
 		if placement < 0 {
 			// No ripe grain in reach: the farmer sows (search kind 7, 0x453c2e).
-			if job_is_farmer(session.settlers[walker.settler].jobs.job) && task_sow_begin(economy, economy.landscape, index, timing) { return }
+			if job_is_farmer(session.settlers[walker.settler].jobs.job) && task_sow_begin(economy, economy.landscape, index, timing) { task.nothing_seconds = 0; return }
+			if task_carry_out_idle(economy, session, index, player) { return }
 			task_wait_inside(walker, TASK_RETRY_SECONDS)
 			return
 		}
+		task.nothing_seconds = 0
 		economy.resources.claimed[placement] = i32(index)
 		task.resource = placement
 		task.phase = .To_Resource

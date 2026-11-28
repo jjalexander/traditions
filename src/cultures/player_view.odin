@@ -64,6 +64,8 @@ Player_Settler_View :: struct {
 	// a spouse, at home for a birth, ...; None for his work).
 	in_house:        int,
 	errand:          Need_Errand,
+	// The good he carries, as the map draws it in his hands; -1 for none.
+	carry:           int,
 	// Adult, female; the child link (a mother's child, a child's mother) and a
 	// woman's birth order (0, 4 boy, 5 girl).
 	adult:           bool,
@@ -323,12 +325,13 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 		if economy != nil { s.posts = economy_merchant_posts(economy, i) }
 		s.takes_trade = job_takes_trades(book, entry.jobs.job)
 		s.takes_workplace = settler_takes_workplaces(book, entry.jobs.job)
-		s.in_house, s.errand = -1, .None
+		s.in_house, s.errand, s.carry = -1, .None, -1
 		if economy != nil && economy.has_world && i < len(economy.walker_of_settler) {
 			if index := economy.walker_of_settler[i]; index >= 0 && index < len(economy.pool.walkers) {
 				walker := &economy.pool.walkers[index]
 				if walker.hidden { s.in_house = walker.inside }
 				s.errand = walker.task.need
+				s.carry = walker.task.carry
 			}
 		}
 		s.adult = settler_is_adult(session, i)

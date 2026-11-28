@@ -1952,11 +1952,20 @@ Place_Refusal :: enum {
 }
 
 // ai_food_room: an own food house of the row, with live ground, has a free
-// place, so (with feed-before-build) no other of that row is built.
+// place, so (with feed-before-build) no other of that row is built. A
+// huntsman's house counts with its game out of view too: animals walk back in
+// (release-dead-ground keeps him), and its game drops out of view for minutes
+// at a time [O: the user saw the Vikings on Heirs of Vinland build a second
+// huntsman's tent; in autoplay, seed 2, they stood four within 25 cells, each
+// at 1 or 2 men of 3, the second put up while the first's game was out of
+// view].
 ai_food_room :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	if a.sn[.Feed_Before_Build] == 0 || GOOD_FOOD not_in row.outgoing { return false }
+	resource, has := ai_food_resource(row).?
+	game := has && resource == .Game
 	for &h in view.houses {
-		if h.house == row.house && !ai_ground_dead(a, view, h.workplace) && h.workers + ai_queued(a, h.workplace) < h.places { return true }
+		if h.house != row.house || h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+		if game || !ai_ground_dead(a, view, h.workplace) { return true }
 	}
 	return false
 }
@@ -2672,49 +2681,64 @@ ai_enroll_certificate :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
+// ai_holds_goods: the house still holds a whole good of its products, or one
+// of its men carries one (taken out, not yet in a store: a house torn down
+// under him would leave it in his hands).
+@(private = "file")
+ai_holds_goods :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	for good in 0 ..< GOOD_TYPES {
+		if good in h.stock.outgoing && h.stock.tenths[good] >= 10 { return true }
+	}
+	for &s in view.settlers {
+		if s.workplace == h.workplace && s.carry >= 0 { return true }
+	}
+	return false
+}
+
+// ai_release_extra_worker gives back one worker of a house but its last, one
+// per call; true when it gave one back.
+@(private = "file")
+ai_release_extra_worker :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
+	if h.workers < 2 { return false }
+	for &s in view.settlers {
+		if s.workplace != h.workplace || s.slot != .Worker || ai_named(a, s.settler) { continue }
+		append(&a.orders, Command_Detach_Workplace{settler = s.settler})
+		return true
+	}
+	return false
+}
+
 // release-dead-ground: a fisher's tent whose water has held no fish for
-// ground-memory seconds gives its men back at once, one per call, and is torn
-// down once its food is carried out: fish never come back (only rabbits
-// respawn, research/production/animal_trades.md), so its men go to other work
-// and build-food puts a new tent by water that still has fish [O: the user saw
-// every tribe keep fishers at fished-out water; on Bone Valley seed 1 a tent
-// kept 3 fishers 140 minutes at dead water, its last food never carried out].
-// A hunter's house whose game is gone keeps one worker, since animals walk
-// back in, and gives the others back, one per call.
+// ground-memory seconds gives its men back, one per call, but its last, who
+// carries its food out to a store (task_carry_out_idle); it is torn down once
+// no whole good is left, and its last man goes with it. Fish never come back
+// (only rabbits respawn, research/production/animal_trades.md), so its men go
+// to other work and build-food puts a new tent by water that still has fish
+// [O: the user saw every tribe keep fishers at fished-out water; the user
+// wants the last worker to empty the house before it comes down]. A hunter's
+// house whose game is gone keeps one worker, since animals walk back in, and
+// gives the others back, one per call.
 @(private = "file")
 ai_release_dead_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		if !ai_makes_food(&h) || !ai_ground_dead(a, view, h.workplace) { continue }
 		if resource, has := ai_food_resource(ai_menu_row(view, h.house)).?; has && resource == .Fish && a.sn[.Fish_Teardown] != 0 {
-			released := false
-			for &s in view.settlers {
-				if s.workplace != h.workplace || s.slot != .Worker || ai_named(a, s.settler) { continue }
-				append(&a.orders, Command_Detach_Workplace{settler = s.settler})
-				released = true
-				break
-			}
-			if released { return }
-			// Empty: down once its food is out, or after three ground-memories
-			// even with food left [O: Bone Valley seed 1, an empty tent's last
+			if ai_release_extra_worker(a, view, &h) { return }
+			// Down once its goods are out, or after three ground-memories
+			// even with goods left [O: Bone Valley seed 1, an empty tent's last
 			// food was never fetched].
-			if h.workers > 0 { continue }
 			long_dead := false
 			for g in a.ground {
 				if g.workplace == h.workplace { long_dead = view.seconds - g.seen > 3 * f64(a.sn[.Ground_Memory]) }
 			}
-			if h.stock.tenths[GOOD_FOOD] >= 10 && !long_dead { continue }
+			if ai_holds_goods(view, &h) && !long_dead { continue }
 			append(&a.orders, Command_Demolish{workplace = h.workplace})
 			for g, i in a.ground {
 				if g.workplace == h.workplace { unordered_remove(&a.ground, i); break }
 			}
 			return
 		}
-		if h.workers < 2 { continue }
-		for &s in view.settlers {
-			if s.workplace != h.workplace || s.slot != .Worker || ai_named(a, s.settler) { continue }
-			append(&a.orders, Command_Detach_Workplace{settler = s.settler})
-			return
-		}
+		if ai_release_extra_worker(a, view, &h) { return }
 	}
 }
 
@@ -2757,9 +2781,11 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 }
 
 // demolish-exhausted: a land gatherer's house whose good has been gone from
-// its men's reach for ground-memory seconds, and which holds none of it any
-// more, is torn down, one a turn; its men are free for other work [O: the
-// user saw a stonemason's tent left with no stone in reach].
+// its men's reach for ground-memory seconds gives its men back, one a turn,
+// but its last, who carries its goods out to a store (task_carry_out_idle);
+// once it holds no whole good it is torn down, one a turn, and its last man is
+// free for other work [O: the user saw a stonemason's tent left with no stone
+// in reach, and wants the last worker to empty it before it comes down].
 @(private = "file")
 ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for g, i in a.land {
@@ -2769,9 +2795,11 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 			return
 		}
 		if view.seconds - g.seen <= f64(a.sn[.Ground_Memory]) { continue }
-		good, gathers := player_view_land_good(view, ai_menu_row(view, h.house))
+		_, gathers := player_view_land_good(view, ai_menu_row(view, h.house))
+		if !gathers { continue }
+		if ai_release_extra_worker(a, view, h) { return }
 		// A whole good still in the house waits to be carried out first.
-		if !gathers || h.stock.tenths[good] >= 10 { continue }
+		if ai_holds_goods(view, h) { continue }
 		append(&a.orders, Command_Demolish{workplace = h.workplace})
 		unordered_remove(&a.land, i)
 		return

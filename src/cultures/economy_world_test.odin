@@ -318,6 +318,40 @@ a_store_without_wood_takes_a_fallen_log_before_house_goods :: proc(t: ^testing.T
 }
 
 @(test)
+a_gatherer_with_nothing_in_reach_carries_his_house_s_goods_to_a_store :: proc(t: ^testing.T) {
+	// No tree anywhere and 3 wood in his tent (its row not full): after
+	// TASK_CARRY_OUT_AFTER_SECONDS of finding nothing the woodcutter takes wood
+	// to the headquarters himself instead of standing idle, so a spent house's
+	// last worker empties it before it comes down; not before.
+	// No carrier at the headquarters, who would collect the wood first.
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := [?]Cif_Line{
+		{kind = 1, text = "Control"},
+		{kind = 2, text = "MapFile \"x.map\""},
+		{kind = 1, text = "StartUp"},
+		{kind = 2, text = "SetHouse 0 \"woodworker_tent\" 20 20 1"},
+		{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+		{kind = 2, text = "SetCreature 0 50 20 22 1"},
+		{kind = 2, text = "SetCreatureWork 20 22 20 20"},
+	}
+	testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+	economy := &fixture.base.economy
+	wood :: 1
+	tent := &economy.stocks[0]
+	stock_add(tent, wood, 3)
+	testing.expect(t, !stock_full(tent, wood))
+	woodcutter := &economy.pool.walkers[0]
+	carried, steps := false, 0
+	for ; steps < 60 * 300 && !carried; steps += 1 {
+		economy_step(economy, &fixture.base.session, &fixture.base.jobs.houses, &fixture.landscape)
+		carried = woodcutter.task.role == .Gatherer && woodcutter.task.carry == wood && woodcutter.task.delivery == 1
+	}
+	testing.expect(t, carried)
+	testing.expect(t, f64(steps) / 60 >= TASK_CARRY_OUT_AFTER_SECONDS - 5)
+}
+
+@(test)
 a_workshop_carrier_fetches_the_input_the_house_has_least_of :: proc(t: ^testing.T) {
 	// The joiner's house made to take stone and wood: with 9 stone and 1 wood
 	// his carrier fetches wood, though stone has the lower good id; with wood
