@@ -181,6 +181,11 @@ experience or tools [M 11.10.3.1.1].
   The woodcutter already takes lying wood as well as felling. Both leave alone any log within reach
   of one of the player's staffed woodcutters' huts (`nearest_lying`), which take their own felled
   logs. On Heirs of Vinland this lets the Inuit, who start with no wood, build a first hut.
+- **Woodcutters clear farm fields first** (the user's rule, not the original's): a woodcutter
+  looks first for wood within `farming.field_radius` cells (6 [A]) of the door of one of his
+  player's farms, standing or being built, inside his own reach, and fells the nearest such
+  tree before any other. Trees seed saplings round themselves (the growth sweep), so without this a
+  forest next to a farm spreads over its field. 0 turns it off.
 - **A full row: the worker carries it himself** (the user's rule): every worker whose product row
   is full (gatherer, huntsman, fisherman, shepherd, workshop worker) takes one good to the nearest
   store with room, carrier or not, instead of standing idle until a carrier comes. He waits only

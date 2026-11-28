@@ -74,6 +74,10 @@ shepherd:
 farming:
   # The sowing search's radius JobWalkRange / sow_search_divisor.
   sow_search_divisor: 1
+  # A farm's field: the cells within this many of its door. A woodcutter fells
+  # a tree there (within his reach) before any other, so forest does not take
+  # the field. 0 turns it off. Guessed (docs/TO_MEASURE.md).
+  field_radius: 6
 
 construction:
   # Building sites, builders, refunds and repair (docs/PRODUCTION.md, Construction;

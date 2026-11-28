@@ -61,6 +61,10 @@ Trades_Config :: struct {
 	shear_freeze_ticks:   int,
 	// farming: the sow search's radius JobWalkRange / sow_search_divisor (kind 7).
 	sow_search_divisor: int,
+	// A farm's field for the woodcutters: the cells within farm_field_radius of
+	// its door. A woodcutter fells a tree there, within his reach, before any
+	// other (the user's rule; the original has none [A]).
+	farm_field_radius: int,
 }
 
 trades_default_config :: proc() -> Trades_Config {
@@ -97,6 +101,7 @@ trades_default_config :: proc() -> Trades_Config {
 		shear_candidates = 2,
 		shear_freeze_ticks = 240,
 		sow_search_divisor = 1,
+		farm_field_radius = 6,
 	}
 }
 
@@ -163,7 +168,8 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 		config_int(reader, node, "freeze_ticks", &config.shear_freeze_ticks, 0, BIG)
 	}
 	if node, found := yaml_get(doc, "farming"); found && node.kind == .Map {
-		config_keys(reader, node, {"sow_search_divisor"})
+		config_keys(reader, node, {"sow_search_divisor", "field_radius"})
 		config_int(reader, node, "sow_search_divisor", &config.sow_search_divisor, 1, 255)
+		config_int(reader, node, "field_radius", &config.farm_field_radius, 0, 64)
 	}
 }
