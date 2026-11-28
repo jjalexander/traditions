@@ -1,5 +1,7 @@
 package cultures
 
+import "core:slice"
+
 // Scripted computer players (docs/AI.md, "Scripted computer players"): the
 // engine side of the rule language (computer_script.odin). Like AoE2's engine,
 // which sends idle villagers to work and places the buildings a script asks
@@ -84,6 +86,10 @@ SCRIPT_LAND_ENOUGH :: 3
 // A fruit farm's site: ripe berry bushes within its collector's reach that no
 // other fruit farm of his reaches. Guessed (docs/TO_MEASURE.md).
 SCRIPT_FRUIT_ENOUGH :: 10
+// A gatherer's site scores its walk from the store plus this many times its
+// men's mean walk to the nearest SCRIPT_LAND_ENOUGH of its good. Guessed
+// (docs/TO_MEASURE.md).
+SCRIPT_GATHER_WEIGHT :: 2
 // When no site has its good that near: within this many steps, inside the
 // gatherer's reach (SCRIPT_GATHER_SEARCH). Policy.
 SCRIPT_LAND_RANGE_FAR :: 30
@@ -2086,12 +2092,31 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				}
 				if land >= 0 {
 					// Counted within the walked working area its men would have.
-					n := 0
 					area := player_view_work_area(view, ax, ay, land_range)
+					near := make([dynamic]int, 0, len(spots), context.temp_allocator)
 					for p in spots {
-						if work_area_has(&area, p[0], p[1]) { n += 1; if n >= land_enough { break } }
+						if !work_area_has(&area, p[0], p[1]) { continue }
+						d := area.open ? cell_steps(ax, ay, p[0], p[1]) : int(area.dist[work_area_index(&area, p[0], p[1])])
+						append(&near, d)
 					}
-					if n < land_enough { continue }
+					if len(near) < land_enough { continue }
+					// A gatherer's score adds SCRIPT_GATHER_WEIGHT times its
+					// men's mean walk to the nearest land_enough of its good: he
+					// walks there and back for every good, the carrier once per
+					// good to the store [O: the user: the Mayans' clay-worker's
+					// tent stood by their store, 22 steps from the clay, with a
+					// spot 6 steps from it 22 steps from the store]. Not a
+					// woodcutter: trees stand all round him anyway, and the
+					// Inuit's first hut, moved deeper into them, got no logs
+					// from the trunks its builders fetch, so they had no wood
+					// until minute 40 [O: autoplay f_005 seed 1].
+					if walking && !sows && land != GOOD_WOOD {
+						slice.sort(near[:])
+						gather := 0
+						for d in near[:land_enough] { gather += d }
+						walk += SCRIPT_GATHER_WEIGHT * gather / land_enough
+						if walk > best_walk || (walk == best_walk && d >= best_d) { continue }
+					}
 				}
 				best_x, best_y, best_walk, best_d = ax, ay, walk, d
 			}
@@ -2165,12 +2190,16 @@ ai_clearing_off :: proc(a: ^Script_Ai, view: ^Player_View, house: int) -> bool {
 	return false
 }
 
-// ai_room_row: a house that needs only room (a workshop with inputs, a well,
-// a dwelling, a store, a school, a barracks): not a gatherer, huntsman, fisher
-// or farm, which go where their land is. Its search counts the trees as gone
-// and reserves a spot they block (ai_plan) [O: the user].
+// ai_room_row: a house whose search counts the trees as gone and reserves a
+// spot they block (ai_tend_plans) [O: the user]: one that needs only room (a
+// workshop with inputs, a well, a dwelling, a store, a school, a barracks)
+// and a gatherer of stone, clay, ore, gold or berries, whose best spot by its
+// good may stand among trees (the Mayans' clay lies past a wood). Not a
+// woodcutter (the trees are his work), huntsman, fisher or farm.
 ai_room_row :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
-	return row != nil && !ai_gatherer_row(view, row) && !ai_sows(row) && ai_food_resource(row) == nil
+	if row == nil || ai_sows(row) || ai_food_resource(row) != nil { return false }
+	good, gathers := player_view_land_good(view, row)
+	return !gathers || good != GOOD_WOOD
 }
 
 // ai_planned: a spot of the house type is reserved, or is being this turn.

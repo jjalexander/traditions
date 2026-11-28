@@ -1615,6 +1615,28 @@ The land search also has a far fallback: a gatherer that is not a farm, with no 
 tries 30 steps out (`SCRIPT_LAND_RANGE_FAR`). The Mayans' nearest clay lay 21 steps from any free
 site.
 
+**A gatherer by its good** [O: the user: the Mayans' clay-worker's tent was "nowhere near the perfect
+location"]. Their 38 clay pits lie in one cluster 15-28 steps east of their store; the search, which
+ranked sites by the walk from the store alone, put the tent at 14,60, west of the store, 7 steps from
+it and a mean 22 from the nearest three clay pits, by the far fallback. No anchor within 6 cells of 3
+clay pits is legal even with the trees gone (the pits stand on unbuildable or covered ground); the
+legal anchor nearest the clay is 39,62 (22 from the store, a mean 6 from the clay, trees on it)
+[O: autoplay probe, f_005 seed 1, minute 1]. A gatherer's site now scores its walk from the store
+plus `SCRIPT_GATHER_WEIGHT` (2 [A]) times its men's mean walk (in its walked working area) to the
+nearest `SCRIPT_LAND_ENOUGH` of its good: he walks there and back for every good, the carrier once
+to the store. A gatherer of stone, clay, ore, gold or berries also reserves a spot among trees
+(`ai_room_row`). Not a woodcutter: trees stand all round him anyway, and with the weight the Inuit's
+first hut moved deeper into the trees, its builders got no logs from the trunks they fetch, and the
+Inuit had no wood until minute 40.
+
+Heirs of Vinland, seed 1, 80 minutes, against the version before: the Mayans' clay tent stood at
+39,62 from minute 3 (reserved). That is one of the two anchors within 20 cells of their store a well
+can take with the trees gone, and their school, placed differently in turn, took 16,64 by the free
+well spot at 20,64, so their well found no place: bread 0 (17), food made 49 (60), births 9 (9).
+Vikings bread 29 (27); Native Americans (1) 4 (0); Native Americans (2) 0 (0); Inuit bread 6 (17),
+births 29 (31), their clay tent at minute 13. Where good ground is this scarce the well needs its
+spots kept free (not done).
+
 **The well by the bakery.** The user saw the Inuit's well stand far from their bakery [O: the user].
 The script built the well before the bakery, so the well had no chain partner yet and its search
 went round the store. Now the bakery comes first (it stands by the mill) and the well after it, by
