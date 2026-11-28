@@ -1959,7 +1959,7 @@ ai_green_scarce :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool 
 	return a.green_scarce
 }
 
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE, farm_near := false) -> (x, y: int, found: bool) {
+ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE) -> (x, y: int, found: bool) {
 	// A gatherer's site needs `land_enough` of its good within `land_range`,
 	// never farther than its men search from the door (the row's reach). A
 	// fruit farm needs SCRIPT_FRUIT_ENOUGH ripe bushes within that reach, not
@@ -2002,6 +2002,13 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 	}
 	walking := steps != nil && width > 0
 	best_x, best_y, best_walk, best_d := 0, 0, max(int), max(int)
+	// A farm whose free field lies close to the building but not round its
+	// door: taken only when no site of these rings has it round the door, so
+	// a farm beside a field it can only stand south of beats one far off [O:
+	// the user: the south-western Native Americans on Heirs of Vinland have a
+	// small alcove of farmable land closed in by unbuildable ground to the
+	// north, west and east, and a farm south of it is acceptable].
+	fb_x, fb_y, fb_walk, fb_d := 0, 0, max(int), max(int)
 	for r in near ..= reach {
 		// A walk is never shorter than the ring (a step moves one cell at
 		// most); the door may sit a few cells off the anchor.
@@ -2018,7 +2025,11 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				if keep > 0 && ai_near_hostile(view, ax, ay, keep) { continue }
 				if len(farms) > 0 && ai_on_field(view, house, farms, ax, ay, field_range) { continue }
 				if player_view_check_place(view, house, ax, ay) != .None { continue }
-				if sows && !ai_farm_room(view, house, ax, ay, farm_near) { continue }
+				second := false
+				if sows && !ai_farm_room(view, house, ax, ay) {
+					if !ai_farm_room(view, house, ax, ay, near = true) { continue }
+					second = true
+				}
 				// Every cell of the house's outline, not only its anchor: a
 				// house 5 cells wide stood on a green strip 3 cells from its
 				// anchor [O: the user, Heirs of Vinland].
@@ -2057,12 +2068,17 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 					}
 					if n < land_enough { continue }
 				}
+				if second {
+					if walk < fb_walk || (walk == fb_walk && d < fb_d) { fb_x, fb_y, fb_walk, fb_d = ax, ay, walk, d }
+					continue
+				}
 				best_x, best_y, best_walk, best_d = ax, ay, walk, d
 			}
 		}
 		if !walking && best_d < max(int) { return best_x, best_y, true }
 	}
-	return best_x, best_y, best_d < max(int)
+	if best_d < max(int) { return best_x, best_y, true }
+	return fb_x, fb_y, fb_d < max(int)
 }
 
 // Place_Refusal: why a site was not placed (the counters in Script_Ai).
@@ -2146,18 +2162,15 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	farms := make([dynamic][2]int, context.temp_allocator)
 	if !ai_sows(row) { ai_farm_spots(view, &farms) }
 	off_first := len(farms) > 0 && !ai_green_scarce(a, view, centres[0][0], centres[0][1])
-	// A farm's free field round its door first, round every centre; then
-	// anywhere close to the building (pass 2).
-	for pass in 0 ..< 3 {
+	for pass in 0 ..< 2 {
 		if pass == 0 && !off_first { continue }
-		if pass == 2 && !ai_sows(row) { continue }
 		for c in centres {
 			x, y: int
 			found: bool
 			if pass == 0 {
 				x, y, found = ai_search_off_green(a, view, row, c[0], c[1])
 			} else {
-				x, y, found = ai_search_from(a, view, row, c[0], c[1], far, farm_near = pass == 2)
+				x, y, found = ai_search_from(a, view, row, c[0], c[1], far)
 			}
 			if !found { continue }
 			// With outposts, a gatherer keeps its distance from every tribe's
@@ -2205,9 +2218,7 @@ ai_search_off_green :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu
 }
 
 // ai_search_from is ai_place's search round one door (cx, cy).
-// `farm_near`: a farm's free field may lie anywhere close to the building,
-// not only round its door (ai_farm_room).
-ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, far: bool, farm_near := false) -> (x, y: int, found: bool) {
+ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, far: bool) -> (x, y: int, found: bool) {
 	needs := ai_food_resource(row)
 	// A house that gathers from the land goes where its good lies (trees for
 	// the woodcutter, ore for the miner, gold for the gold miner), in the
@@ -2240,24 +2251,24 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 		} else {
 			need := min(SCRIPT_FARM_GREEN, len(a.green_spots))
 			if need > 0 {
-				x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need, farm_near = farm_near)
-				if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, nil, far_keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need, farm_near = farm_near) }
+				x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need)
+				if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, nil, far_keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need) }
 			}
 			// No farm without green land in reach: none of the plain searches below.
 			return x, y, found
 		}
 	}
-	if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], farm_near = farm_near) }
+	if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:]) }
 	// Beyond the core round the farm doors the green land is a preference: a
 	// near site there beats a far one (a base ringed by green land would
 	// otherwise stop growing). The core stays free [O: the user saw a mill
 	// built in front of a farm].
 	if !found && len(farms) > 0 { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], SCRIPT_FIELD_CORE) }
-	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], farm_near = farm_near) }
+	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:]) }
 	// No grain in reach: a farm takes a plain near site, as the farmer sows.
 	// Any other gatherer (berries, wood, stone, ore) is not built without its
 	// resource; the row waits site-retry seconds.
-	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, farm_near = farm_near) }
+	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width) }
 	// Its good lies only farther off (clay in the hills round the Mayans on
 	// Heirs of Vinland, 21 steps from every free site): a near site with the
 	// good within SCRIPT_LAND_RANGE_FAR, still inside the gatherer's own reach,

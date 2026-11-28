@@ -1250,9 +1250,13 @@ their men before the first site, so they never built [O: the user].
   - a farm's site needs 12 free cells a farmer could sow (`player_view_sowable`, the farmer's own
     test) within 6 cells of its door, its own outline left out (`ai_farm_room`,
     `SCRIPT_FARM_ROOM` [A]), in every farm search;
-  - when no centre has such a site, the 12 cells may lie anywhere within 10 cells of the building
-    (`farm_near`, a third pass of `ai_place`): the field is best round the door, but close to the
-    farm will do [O: the user].
+  - a site whose 12 cells lie anywhere within 10 cells of the building, not round its door, is
+    the second choice within the same rings (`ai_find_site`'s fallback): the field is best round
+    the door, but close to the farm will do [O: the user]. Nearness comes first: a farm beside its
+    field in the near rings (3-20 cells) beats one with the field at its door in the far rings
+    (21-40). The user's case: the south-western Native Americans on Heirs of Vinland have a small
+    alcove of farmable land closed in by unbuildable ground to the north, west and east, and a farm
+    south of it is acceptable [O: the user].
 
   Not measured in a game. On winter maps, where little ground suits grain, this may stop farms
   that went up before.
