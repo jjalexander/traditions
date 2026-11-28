@@ -552,12 +552,18 @@ draw_selected_work_area :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	door := [2]int{viewer.jobs.session.workplaces[w].x, viewer.jobs.session.workplaces[w].y}
 	if w < len(economy.doors) { door = economy.doors[w] }
 	view := &viewer.map_view
+	// The walked area (economy_work_area.odin): what blocks the way cuts it.
+	area := work_area_build(economy, door[0], door[1], r)
 	for y in door[1] - r ..= door[1] + r {
 		for x in door[0] - r ..= door[0] + r {
-			if !walk_grid_inside(&economy.grid, x, y) { continue }
-			d := cell_steps(door[0], door[1], x, y)
-			if d > r { continue }
-			if d == r {
+			if !work_area_has(&area, x, y) { continue }
+			// Its edge: a cell with a neighbour outside the area.
+			edge := false
+			for direction in 0 ..< 6 {
+				nx, ny := hex_step(x, y, direction)
+				if !work_area_has(&area, nx, ny) { edge = true; break }
+			}
+			if edge {
 				draw_build_grid_tile(view, camera, x, y, WORK_AREA_EDGE_FILL, WORK_AREA_EDGE)
 			} else {
 				centre, corners := map_ground_tile(view, camera, x, y)

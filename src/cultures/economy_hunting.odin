@@ -106,12 +106,13 @@ Hunt_Target :: struct {
 hunt_find :: proc(economy: ^Economy, centre_x, centre_y, range: int, player := -1) -> (target: Hunt_Target, found: bool) {
 	best := max(int)
 	target = Hunt_Target{animal = -1, cadaver = -1}
+	area := work_area_build(economy, centre_x, centre_y, range)
 	field := &economy.resources
 	for placement in economy.resource_list {
 		element := field.element[placement]
 		if element < 0 || int(field.lies_as[element]) != GOOD_CADAVER { continue }
 		x, y := int(field.x[placement]), int(field.y[placement])
-		if cell_steps(centre_x, centre_y, x, y) > range || economy_near_enemy(economy, player, x, y) { continue }
+		if !work_area_has(&area, x, y) || economy_near_enemy(economy, player, x, y) { continue }
 		if d := cell_distance(centre_x, centre_y, x, y); d < best {
 			best = d
 			target = Hunt_Target{animal = -1, cadaver = placement, x = x, y = y}
@@ -123,7 +124,7 @@ hunt_find :: proc(economy: ^Economy, centre_x, centre_y, range: int, player := -
 		if animal.state == .Gone || !animal_huntable(world, &animal) { continue }
 		x, y := animal_cell(&animal)
 		if walk_grid_inside(&economy.grid, x, y) && economy.grid.flags[y * economy.grid.width + x] & WALK_WATER != 0 { continue }
-		if cell_steps(centre_x, centre_y, x, y) > range || economy_near_enemy(economy, player, x, y) { continue }
+		if !work_area_has(&area, x, y) || economy_near_enemy(economy, player, x, y) { continue }
 		if d := cell_distance(centre_x, centre_y, x, y); d < best {
 			best = d
 			target = Hunt_Target{animal = i, cadaver = -1, x = x, y = y}
@@ -159,9 +160,11 @@ fish_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int,
 	hits: [8]Hit
 	count := 0
 	want := clamp(candidates, 1, len(hits))
+	area := work_area_build(economy, centre_x, centre_y, range)
 	search: for r in 0 ..= range {
 		for i in 0 ..< max(6 * r, 1) {
 			x, y := hex_ring_cell(centre_x, centre_y, r, i)
+			if !work_area_has(&area, x, y) { continue }
 			wx, wy, reg, ok := fish_shore_water(economy, x, y)
 			if !ok || economy_near_enemy(economy, player, x, y) { continue }
 			hits[count] = Hit{x, y, wx, wy, reg}
@@ -181,10 +184,11 @@ sheep_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int
 	hits: [8]Hit
 	count := 0
 	want := clamp(candidates, 1, len(hits))
+	area := work_area_build(economy, centre_x, centre_y, range)
 	for &animal, i in economy.animals.animals {
 		if animal.state == .Gone || animal.job != ANIMAL_SHEEP { continue }
 		x, y := animal_cell(&animal)
-		if cell_steps(centre_x, centre_y, x, y) > range || economy_near_enemy(economy, player, x, y) { continue }
+		if !work_area_has(&area, x, y) || economy_near_enemy(economy, player, x, y) { continue }
 		hit := Hit{i, cell_distance(centre_x, centre_y, x, y)}
 		// Keep the nearest `want`, in order.
 		slot := count
@@ -235,10 +239,11 @@ sow_find :: proc(economy: ^Economy, landscape: ^Landscape_Set, centre_x, centre_
 		cx, cy := animal_cell(&animal)
 		if cell_steps(centre_x, centre_y, cx, cy) <= range { taken[{cx, cy}] = true }
 	}
+	area := work_area_build(economy, centre_x, centre_y, range)
 	for r in 0 ..= range {
 		for i in 0 ..< max(6 * r, 1) {
 			cx, cy := hex_ring_cell(centre_x, centre_y, r, i)
-			if taken[{cx, cy}] || economy_near_enemy(economy, player, cx, cy) { continue }
+			if !work_area_has(&area, cx, cy) || taken[{cx, cy}] || economy_near_enemy(economy, player, cx, cy) { continue }
 			if sow_cell_fits(economy, landscape, seed, cx, cy) { return cx, cy, true }
 		}
 	}

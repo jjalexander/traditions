@@ -2075,9 +2075,11 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 					if !player_view_resource_near(view, resource, ax, ay, range) { continue }
 				}
 				if land >= 0 {
+					// Counted within the walked working area its men would have.
 					n := 0
+					area := player_view_work_area(view, ax, ay, land_range)
 					for p in spots {
-						if cell_steps(ax, ay, p[0], p[1]) <= land_range { n += 1; if n >= land_enough { break } }
+						if work_area_has(&area, p[0], p[1]) { n += 1; if n >= land_enough { break } }
 					}
 					if n < land_enough { continue }
 				}

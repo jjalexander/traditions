@@ -480,6 +480,7 @@ Resource_Pick :: enum { Any, Lying, Standing }
 
 nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, centre_y, range: int, player := -1, within: [][2]int = nil, within_range := 0, pick := Resource_Pick.Any) -> int {
 	field := &economy.resources
+	area := work_area_build(economy, centre_x, centre_y, range)
 	best, best_distance := -1, max(int)
 	for i in economy.resource_list {
 		if field.claimed[i] >= 0 { continue }
@@ -492,7 +493,7 @@ nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, 
 		case .Standing: if lies || !yields { continue }
 		}
 		x, y := int(field.x[i]), int(field.y[i])
-		if cell_steps(centre_x, centre_y, x, y) > range { continue }
+		if !work_area_has(&area, x, y) { continue }
 		if within != nil {
 			inside := false
 			for c in within { if cell_steps(c[0], c[1], x, y) <= within_range { inside = true; break } }
@@ -536,7 +537,10 @@ nearest_ground_good :: proc(economy: ^Economy, session: ^Job_Session, task: ^Wal
 		if place.player != player || place.building || place.destroyed || place.workers == 0 || w >= len(economy.doors) { continue }
 		if gathered, gathers := house_gathers_from_land(economy, w); gathers { append(&huts, Hut{economy.doors[w], gathered}) }
 	}
+	hut_areas := make([]Work_Area, len(huts), context.temp_allocator)
+	for hut, h in huts { hut_areas[h] = work_area_build(economy, hut.door[0], hut.door[1], range) }
 	field := &economy.resources
+	area := work_area_build(economy, centre_x, centre_y, range)
 	best, best_distance = -1, max(int)
 	search: for i in economy.resource_list {
 		if field.claimed[i] >= 0 || field.timer[i] > 0 { continue }
@@ -550,10 +554,10 @@ nearest_ground_good :: proc(economy: ^Economy, session: ^Job_Session, task: ^Wal
 			if !pile { continue }
 		}
 		x, y := int(field.x[i]), int(field.y[i])
-		if cell_steps(centre_x, centre_y, x, y) > range { continue }
+		if !work_area_has(&area, x, y) { continue }
 		distance := cell_distance(centre_x, centre_y, x, y)
 		if distance >= best_distance { continue }
-		for hut in huts { if hut.good == good && cell_steps(hut.door[0], hut.door[1], x, y) <= range { continue search } }
+		for hut, h in huts { if hut.good == good && work_area_has(&hut_areas[h], x, y) { continue search } }
 		for u in task.unreachable { if u == i { continue search } }
 		if economy_near_enemy(economy, player, x, y) { continue }
 		best, best_distance = i, distance
@@ -573,6 +577,9 @@ nearest_lying :: proc(economy: ^Economy, session: ^Job_Session, task: ^Walker_Ta
 		if place.player != player || place.building || place.destroyed || place.workers == 0 || w >= len(economy.doors) { continue }
 		if gathered, gathers := house_gathers_from_land(economy, w); gathers && gathered == good { append(&huts, economy.doors[w]) }
 	}
+	hut_areas := make([]Work_Area, len(huts), context.temp_allocator)
+	for hut, h in huts { hut_areas[h] = work_area_build(economy, hut[0], hut[1], range) }
+	area := work_area_build(economy, centre_x, centre_y, range)
 	field := &economy.resources
 	best, best_distance := -1, max(int)
 	for i in economy.resource_list {
@@ -580,11 +587,11 @@ nearest_lying :: proc(economy: ^Economy, session: ^Job_Session, task: ^Walker_Ta
 		element := field.element[i]
 		if element < 0 || int(field.lies_as[element]) != good { continue }
 		x, y := int(field.x[i]), int(field.y[i])
-		if cell_steps(centre_x, centre_y, x, y) > range { continue }
+		if !work_area_has(&area, x, y) { continue }
 		distance := cell_distance(centre_x, centre_y, x, y)
 		if distance >= best_distance { continue }
 		watched := false
-		for hut in huts { if cell_steps(hut[0], hut[1], x, y) <= range { watched = true; break } }
+		for &hut_area in hut_areas { if work_area_has(&hut_area, x, y) { watched = true; break } }
 		if watched { continue }
 		skip := false
 		for u in task.unreachable { if u == i { skip = true } }
@@ -1139,13 +1146,14 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			}
 		}
 		best, best_good, best_distance := -1, -1, max(int)
+		store_area := work_area_build(economy, door[0], door[1], timing.search_steps)
 		for &place, i in session.workplaces {
 			if place.player != player || i == workplace { continue }
 			other := &economy.stocks[i]
 			// A well's buckets stay at the well for whoever needs water.
 			if other.storage || other.well || other.outgoing == {} { continue }
 			other_door := economy.doors[i]
-			if cell_steps(door[0], door[1], other_door[0], other_door[1]) > timing.search_steps { continue }
+			if !work_area_has(&store_area, other_door[0], other_door[1]) { continue }
 			distance := cell_distance(door[0], door[1], other_door[0], other_door[1])
 			if distance >= best_distance { continue }
 			for good in 0 ..< GOOD_TYPES {

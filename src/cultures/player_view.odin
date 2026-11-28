@@ -479,10 +479,11 @@ player_view_resource_near :: proc(view: ^Player_View, resource: Player_Map_Resou
 	if economy == nil || !economy.has_world { return false }
 	switch resource {
 	case .Fish:
+		area := work_area_build(economy, x, y, range)
 		for r in 0 ..= range {
 			for i in 0 ..< max(6 * r, 1) {
 				cx, cy := hex_ring_cell(x, y, r, i)
-				if !walk_grid_inside(&economy.grid, cx, cy) { continue }
+				if !walk_grid_inside(&economy.grid, cx, cy) || !work_area_has(&area, cx, cy) { continue }
 				if _, _, _, ok := fish_shore_water(economy, cx, cy); ok { return true }
 			}
 		}
@@ -493,6 +494,15 @@ player_view_resource_near :: proc(view: ^Player_View, resource: Player_Map_Resou
 	return false
 }
 
+// player_view_work_area: the cells a house's men at (x, y) would reach within
+// `range` steps walking round what blocks the way, as the map shows it
+// (Work_Area). Empty without a world.
+player_view_work_area :: proc(view: ^Player_View, x, y, range: int) -> Work_Area {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return Work_Area{cx = x, cy = y, range = range, open = true} }
+	return work_area_build(economy, x, y, range)
+}
+
 // player_view_game_count: the game a huntsman searching from (x, y) could go
 // for within `range` steps, as the map shows it: huntable animals on land and
 // cadavers lying there (hunt_find's targets), each one counted.
@@ -500,18 +510,19 @@ player_view_game_count :: proc(view: ^Player_View, x, y, range: int) -> int {
 	economy := view.place_world.economy
 	if economy == nil || !economy.has_world { return 0 }
 	n := 0
+	area := work_area_build(economy, x, y, range)
 	field := &economy.resources
 	for placement in economy.resource_list {
 		element := field.element[placement]
 		if element < 0 || int(field.lies_as[element]) != GOOD_CADAVER { continue }
-		if cell_steps(x, y, int(field.x[placement]), int(field.y[placement])) <= range { n += 1 }
+		if work_area_has(&area, int(field.x[placement]), int(field.y[placement])) { n += 1 }
 	}
 	world := &economy.animals
 	for &animal in world.animals {
 		if animal.state == .Gone || !animal_huntable(world, &animal) { continue }
 		ax, ay := animal_cell(&animal)
 		if walk_grid_inside(&economy.grid, ax, ay) && economy.grid.flags[ay * economy.grid.width + ax] & WALK_WATER != 0 { continue }
-		if cell_steps(x, y, ax, ay) <= range { n += 1 }
+		if work_area_has(&area, ax, ay) { n += 1 }
 	}
 	return n
 }
@@ -540,12 +551,13 @@ player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: 
 	field := &economy.resources
 	piles: []i32
 	if good >= 0 && good < GOOD_TYPES { piles = economy.pile_elements[good][:economy.pile_counts[good]] }
+	area := work_area_build(economy, x, y, range)
 	spot: for i in economy.resource_list {
 		element := field.element[i]
 		if element < 0 || (int(field.lies_as[element]) != good && int(field.yields[element]) != good) { continue }
 		for p in piles { if p == element { continue spot } }
 		px, py := int(field.x[i]), int(field.y[i])
-		if cell_steps(x, y, px, py) <= range { append(out, [2]int{px, py}) }
+		if work_area_has(&area, px, py) { append(out, [2]int{px, py}) }
 	}
 }
 
@@ -557,9 +569,10 @@ player_view_land_growing :: proc(view: ^Player_View, good, x, y, range: int) -> 
 	economy := view.place_world.economy
 	if economy == nil || !economy.has_world { return false }
 	field := &economy.resources
+	area := work_area_build(economy, x, y, range)
 	for i in economy.resource_list {
 		px, py := int(field.x[i]), int(field.y[i])
-		if cell_steps(x, y, px, py) > range { continue }
+		if !work_area_has(&area, px, py) { continue }
 		element := field.element[i]
 		for _ in 0 ..< MAX_RESOURCE_CHAIN {
 			if element < 0 { break }

@@ -194,6 +194,16 @@ experience or tools [M 11.10.3.1.1].
     its distance within his range.
   - The carrier of a house without inputs (a woodcutter's hut) only takes its output to a store; he
     never picks up goods on the ground.
+- **Unwalkable cells limit the working area** (the user's rule; the original's radius is a plain
+  distance [I]): a house's working area is the cells its men reach from the door within the search
+  radius walking round what blocks the way (water, cliffs, the map's border, houses, trees),
+  flooded over the walk grid (`work_area_build`, economy_work_area.odin). A blocked cell next to a
+  reached one belongs to it (a tree is felled from beside it) but is not walked through. Every work
+  search keeps to it: gatherers (logs and sources), huntsmen, fishermen's shore cells, shepherds,
+  the farmer's sowing, store carriers (houses to collect from and goods on the ground, and the huts
+  whose logs they leave alone), and builders' log pickup. The computer player's counts of what lies
+  in a site's or house's reach use it too (`player_view_work_area`). On open ground it is the
+  same circle as before.
 - **Woodcutters clear farm fields first** (the user's rule, not the original's): a woodcutter
   looks first for wood within `farming.field_radius` cells (6 [A]) of the door of one of his
   player's farms, standing or being built, inside his own reach, and fells the nearest such
@@ -392,9 +402,11 @@ windows and the computer players use the same checks.
      pointer: red where an object's or house's ground lies, green where the
      house may be anchored (`draw_build_grid`). A selected house whose men go
      out for their work (no inputs, something to make: gatherers, hunters,
-     fishers, farmers, shepherds) shows its working area: every cell within its
-     first trade's search radius of its door shaded blue, the edge rimmed
-     (`draw_selected_work_area`, `house_work_reach`) [O: the user].
+     fishers, farmers, shepherds) shows its working area: the cells its men
+     reach from the door within its first trade's search radius walking round
+     what blocks the way, shaded blue, the edge rimmed
+     (`draw_selected_work_area`, `house_work_reach`, `work_area_build`) [O: the
+     user].
   3. The type has a footprint element (`No_Footprint`).
   4. A well needs water >= 10 on hex rings 1..3, or ground where its site can
      dig water holes to reach it (`No_Water` when it cannot). By the user's rule
