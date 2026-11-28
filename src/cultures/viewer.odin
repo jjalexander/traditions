@@ -97,6 +97,9 @@ Viewer :: struct {
 	// button comes up near order_press, and is dropped once the pointer drags.
 	order_press:   rl.Vector2,
 	order_pending: bool,
+	// A right-button press on the settler window's live view: its release
+	// there opens his command ring (the user's rule).
+	view_ring_pending: bool,
 	// A right-drag that started over the map pans it.
 	pan_active:    bool,
 	// G toggles the houses' ground overlay: footprint, clear ring and door.
@@ -778,19 +781,32 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			if rl.IsMouseButtonPressed(.RIGHT) {
 				viewer.order_press = pointer
 				viewer.order_pending = !over_jobs
+				viewer.view_ring_pending = over_jobs && settler_window_view_settler(viewer, pointer, rl.GetScreenWidth(), rl.GetScreenHeight()) >= 0
 				viewer.jobs.picking = .None
 				viewer.jobs.build.placing = false
 			}
 			travel := pointer - viewer.order_press
 			if travel.x * travel.x + travel.y * travel.y > ORDER_CLICK_SLOP * ORDER_CLICK_SLOP {
 				viewer.order_pending = false
+				viewer.view_ring_pending = false
 			}
 			if viewer.order_pending && rl.IsMouseButtonReleased(.RIGHT) {
 				viewer.order_pending = false
 				viewer_right_click(viewer, pointer, rl.GetScreenWidth(), rl.GetScreenHeight())
 			}
+			// A right-click on the settler window's live view opens the ring of
+			// the settler it shows, at the pointer, as a right-click on him on the
+			// map does for one of the player's own (the user's rule).
+			if viewer.view_ring_pending && rl.IsMouseButtonReleased(.RIGHT) {
+				viewer.view_ring_pending = false
+				settler := settler_window_view_settler(viewer, pointer, rl.GetScreenWidth(), rl.GetScreenHeight())
+				if settler >= 0 && viewer.jobs.session.settlers[settler].player == viewer_local_player(viewer) {
+					open_settler_ring(&viewer.jobs, settler, pointer)
+				}
+			}
 		} else {
 			viewer.order_pending = false
+			viewer.view_ring_pending = false
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		if viewer.mode == .Game && rl.IsKeyPressed(.G) { viewer.show_ground = !viewer.show_ground }

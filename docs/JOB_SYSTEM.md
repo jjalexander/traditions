@@ -276,7 +276,11 @@ own GUI art at the screen's bottom-right corner, 1:1 up to a 1080-row window
 windows). The window has two forms.
 
 - **A man's** shows:
-  - a live view of him, his name, and his trade (a master's with the crown);
+  - a live view of him, his name, and his trade (a master's with the crown).
+    A right-click on the live view (a woman's or child's too) opens his
+    command ring at the pointer when he is one of the player's own, as a
+    right-click on him on the map does (the user's rule; the original's
+    right-click there is not traced [U]);
   - the education bar: a trainee's way to his certificate, a student's course,
     or solid for a master;
   - the status icons (only the workplace is known to the session, so the

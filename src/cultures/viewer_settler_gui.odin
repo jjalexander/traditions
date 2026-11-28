@@ -988,6 +988,21 @@ render_mini_view :: proc(viewer: ^Viewer, width, height: i32, centre: rl.Vector2
 	view.visible_draws, view.visible_camera, view.visible_valid, view.visible_cull = main_draws, main_camera, main_valid, main_cull
 }
 
+// settler_window_view_settler is the settler whose window's live view lies
+// under the pointer, -1 for none.
+settler_window_view_settler :: proc(viewer: ^Viewer, pointer: rl.Vector2, screen_width, screen_height: i32) -> int {
+	jobs := &viewer.jobs
+	settler := viewer_selected_settler(viewer)
+	if settler < 0 || jobs.chart || !job_gui_ready(viewer) { return -1 }
+	class := settler_class(&jobs.session.book, jobs.session.settlers[settler].jobs.job)
+	man := class == .Man || class == .Soldier
+	scale := ingame_gui_scale(screen_height)
+	origin := settler_window_origin(class, screen_width, screen_height, scale)
+	// The bevelled box draw_settler_window draws the view in.
+	if panel_hit(origin, scale, 26, man ? 24 : 25, 54, man ? 68 : 60, pointer) { return settler }
+	return -1
+}
+
 draw_settler_window :: proc(viewer: ^Viewer, settler: int, screen_width, screen_height: i32) {
 	jobs := &viewer.jobs
 	gui := &jobs.gui
