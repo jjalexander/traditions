@@ -367,7 +367,11 @@ windows and the computer players use the same checks.
      computer players' site searches still try lattice cells only (a subset).
      While placing, the build preview shades every cell within 16 of the
      pointer: red where an object's or house's ground lies, green where the
-     house may be anchored (`draw_build_grid`).
+     house may be anchored (`draw_build_grid`). A selected house whose men go
+     out for their work (no inputs, something to make: gatherers, hunters,
+     fishers, farmers, shepherds) shows its working area: every cell within its
+     first trade's search radius of its door shaded blue, the edge rimmed
+     (`draw_selected_work_area`, `house_work_reach`) [O: the user].
   3. The type has a footprint element (`No_Footprint`).
   4. A well needs water >= 10 on hex rings 1..3, or ground where its site can
      dig water holes to reach it (`No_Water` when it cannot). By the user's rule

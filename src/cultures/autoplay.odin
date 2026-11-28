@@ -43,6 +43,43 @@ Autoplay_Options :: struct {
 	// At the end, a picture of every faction's farms and farm sites, written
 	// into this folder (autoplay_capture_farms).
 	capture_farms: string,
+	// A circle of `watch.z` cells round (watch.x, watch.y): its trees counted
+	// every 10 game minutes, and pictured at the start and the end into
+	// `watch_dir` when set (autoplay_watch).
+	watch:     [3]int,
+	has_watch: bool,
+	watch_dir: string,
+}
+
+// autoplay_watch prints the trees in the watched circle: grown ones (felling
+// gives wood), growing ones (they will), and felled logs lying there.
+autoplay_watch :: proc(viewer: ^Viewer, options: Autoplay_Options, minute: int, picture: bool) {
+	economy := &viewer.jobs.economy.economy
+	field := &economy.resources
+	cx, cy, r := options.watch[0], options.watch[1], options.watch[2]
+	grown, growing, logs := 0, 0, 0
+	for i in economy.resource_list {
+		element := field.element[i]
+		if element < 0 || cell_steps(cx, cy, int(field.x[i]), int(field.y[i])) > r { continue }
+		switch {
+		case int(field.lies_as[element]) == GOOD_WOOD: logs += 1
+		case int(field.yields[element]) == GOOD_WOOD: grown += 1
+		case:
+			next := field.next_grow[element]
+			for _ in 0 ..< MAX_RESOURCE_CHAIN {
+				if next < 0 { break }
+				if int(field.yields[next]) == GOOD_WOOD { growing += 1; break }
+				next = field.next_grow[next]
+			}
+		}
+	}
+	fmt.printfln("AUTOPLAY minute %d watch %d,%d r%d: grown trees %d, growing %d, logs %d", minute, cx, cy, r, grown, growing, logs)
+	if picture && options.watch_dir != "" {
+		rl.SetWindowSize(1280, 960)
+		view_width, view_height := game_view_size(viewer)
+		viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, cx, cy), 1, view_width, view_height)
+		capture_mission_layer(viewer, fmt.tprintf("%s/watch_m%03d.png", options.watch_dir, minute))
+	}
 }
 
 // autoplay_capture_farms renders the map round each farm and farm site of
@@ -585,6 +622,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 		summary.minutes = minute
 	}
 	write_rows(&csv, &hashed, 0, session, economy, present, players[:], &summary)
+	if options.has_watch { autoplay_watch(&viewer, options, 0, true) }
 
 	think_steps := int(COMPUTER_THINK_SECONDS * 60)
 	total_steps := options.minutes * AUTOPLAY_STEPS_PER_MINUTE
@@ -602,6 +640,9 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 		}
 		if step % AUTOPLAY_STEPS_PER_MINUTE == 0 {
 			write_rows(&csv, &hashed, step / AUTOPLAY_STEPS_PER_MINUTE, session, economy, present, players[:], &summary)
+			if minute := step / AUTOPLAY_STEPS_PER_MINUTE; options.has_watch && (minute % 10 == 0 || step == total_steps) {
+				autoplay_watch(&viewer, options, minute, step == total_steps || minute % 60 == 0)
+			}
 			if options.trace_sites {
 				autoplay_trace_needs(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				autoplay_trace_sites(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)

@@ -506,6 +506,71 @@ house_workplace :: proc(viewer: ^Viewer, index: int) -> int {
 	return -1
 }
 
+WORK_AREA_FILL :: rl.Color{90, 170, 255, 30}
+WORK_AREA_EDGE_FILL :: rl.Color{90, 170, 255, 120}
+WORK_AREA_EDGE :: rl.Color{20, 60, 140, 220}
+
+// house_work_reach is how far the men of a house go out from its door for
+// their work, in steps: the search radius of its first trade (JobWalkRange x
+// 0.4; a fisherman's divided by the fishing divisor, a farmer's by the
+// sowing one); 0 for a house whose men stay in or fetch from other houses
+// (a workshop with inputs, a store, a home).
+house_work_reach :: proc(viewer: ^Viewer, workplace: int) -> int {
+	jobs := &viewer.jobs
+	if !jobs.economy.active || workplace < 0 || workplace >= len(jobs.session.workplaces) { return 0 }
+	economy := &jobs.economy.economy
+	place := &jobs.session.workplaces[workplace]
+	if place.building || place.house < 0 || place.house >= len(jobs.session.book.houses) { return 0 }
+	if workplace < len(economy.stocks) {
+		stock := &economy.stocks[workplace]
+		if stock.incoming != {} || stock.outgoing == {} { return 0 }
+	}
+	for job in jobs.session.book.houses[place.house].inhabitants {
+		timing := job_timing(economy, job)
+		trades := &economy.config.trades
+		switch {
+		case job == 13 || job == 54: return job_search_steps(timing, trades.fish_search_divisor)
+		case job_is_farmer(job): return job_search_steps(timing, trades.sow_search_divisor)
+		case job == 12 || job == 56: return job_search_steps(timing, trades.hunt_search_divisor)
+		case: return timing.search_steps
+		}
+	}
+	return 0
+}
+
+// draw_selected_work_area shades the cells the selected house's men work
+// within, round its door, and rims its edge [O: the user wants the working
+// area shown when a building is selected].
+draw_selected_work_area :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
+	if viewer.mode != .Game || !viewer.jobs.active || !viewer.jobs.economy.active { return }
+	index := viewer.selected_house
+	if index < 0 || index >= len(viewer.map_view.mission_houses) { return }
+	w := house_workplace(viewer, index)
+	r := house_work_reach(viewer, w)
+	if r <= 0 { return }
+	economy := &viewer.jobs.economy.economy
+	door := [2]int{viewer.jobs.session.workplaces[w].x, viewer.jobs.session.workplaces[w].y}
+	if w < len(economy.doors) { door = economy.doors[w] }
+	view := &viewer.map_view
+	for y in door[1] - r ..= door[1] + r {
+		for x in door[0] - r ..= door[0] + r {
+			if !walk_grid_inside(&economy.grid, x, y) { continue }
+			d := cell_steps(door[0], door[1], x, y)
+			if d > r { continue }
+			if d == r {
+				draw_build_grid_tile(view, camera, x, y, WORK_AREA_EDGE_FILL, WORK_AREA_EDGE)
+			} else {
+				centre, corners := map_ground_tile(view, camera, x, y)
+				points: [8]rl.Vector2
+				points[0] = centre
+				for corner, i in corners { points[i + 1] = corner }
+				points[7] = points[1]
+				rl.DrawTriangleFan(&points[0], 8, WORK_AREA_FILL)
+			}
+		}
+	}
+}
+
 // house_display_name is the type's NameText row of ongame_houses (0x404220).
 house_display_name :: proc(viewer: ^Viewer, index: int) -> string {
 	jobs := &viewer.jobs

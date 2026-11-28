@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H] [--trace-sites] [--capture-farms DIR]]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H] [--trace-sites] [--capture-farms DIR] [--watch X,Y,R [--watch-dir DIR]]]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -168,6 +168,27 @@ main :: proc() {
 			autoplay.expect = args[index]
 		case "--trace-sites":
 			autoplay.trace_sites = true
+		case "--watch":
+			index += 1
+			parts := index < len(args) ? strings.split(args[index], ",", context.temp_allocator) : nil
+			ok := len(parts) == 3
+			for part, i in parts {
+				value, value_ok := strconv.parse_int(part)
+				ok = ok && value_ok && value >= 0
+				if i < 3 { autoplay.watch[i] = value }
+			}
+			if !ok {
+				fmt.eprintln("--watch expects X,Y,R: a cell and a radius in cells")
+				os.exit(2)
+			}
+			autoplay.has_watch = true
+		case "--watch-dir":
+			index += 1
+			if index >= len(args) || args[index] == "" {
+				fmt.eprintln("--watch-dir expects a folder for the pictures")
+				os.exit(2)
+			}
+			autoplay.watch_dir = args[index]
 		case "--capture-farms":
 			index += 1
 			if index >= len(args) || args[index] == "" {
