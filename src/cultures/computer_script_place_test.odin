@@ -2,8 +2,8 @@ package cultures
 
 import "core:testing"
 
-// The script AI's site search (computer_script_ai.odin, ai_place) on a small
-// world: an 80 x 80 flat map whose northern half (cells y < 40) suits grain
+// The script AI's site search (computer_script_ai.odin, ai_place) and a
+// huntsman's crew on small worlds. The site search's: an 80 x 80 flat map whose northern half (cells y < 40) suits grain
 // and whose southern half is dry. Player 0 has a store at (40, 60) on the dry
 // half and a farm at (40, 26) on the green half; every house has a tent's
 // 5-cell-wide footprint with its door at row +2.
@@ -134,4 +134,50 @@ a_mill_is_not_placed_on_its_farm_s_green_land :: proc(t: ^testing.T) {
 	order, ok := a.orders[0].(Command_Place_Site)
 	if !testing.expect(t, ok) { return }
 	testing.expectf(t, !player_view_footprint_green(&view, row.house, order.x, order.y), "mill at (%d, %d) stands on green land", order.x, order.y)
+}
+
+// A huntsman's tent (the trades fixture's, at (20, 20), 3 places) takes no
+// more hunters than the game its hunters can reach, one at least, and gives
+// back the men beyond it once that has lasted SCRIPT_CREW_MEMORY seconds [O:
+// the user saw 6 hunters of two tents chase one respawned rabbit].
+@(test)
+a_huntsman_s_tent_takes_no_more_hunters_than_its_game :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("hunter_tent", 56)
+	spawns := []Animal_Spawn{{job = 180, x = 25, y = 25, count = 1, source = 7}}
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns}))
+	view: Player_View
+	defer destroy_player_view(&view)
+	player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+	if !testing.expect_value(t, len(view.houses), 1) { return }
+	h := &view.houses[0]
+	testing.expect_value(t, h.places, 3)
+	testing.expect(t, ai_makes_food(h))
+	dx, dy, _ := player_view_door(&view, h.workplace)
+	game := player_view_game_count(&view, dx, dy, SCRIPT_HUNT_REACH)
+	testing.expect_value(t, game, 1)
+	testing.expect_value(t, player_view_game_count(&view, 45, 45, 5), 0)
+	script, _, _ := script_parse("(defrule (false) => (feed))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view.seconds = 100
+	append(&a.ground, Script_Ground{workplace = h.workplace, seen = 100, hunts = true, game = game, rich = 80})
+	// One rabbit: one hunter.
+	testing.expect_value(t, ai_open_places(a, &view, h), 1)
+	h.workers = 3
+	testing.expect(t, !ai_crew_over(a, &view, h))
+	view.seconds = 111
+	a.ground[0].seen = 111
+	testing.expect(t, ai_crew_over(a, &view, h))
+	h.workers = 1
+	testing.expect(t, !ai_crew_over(a, &view, h))
+	// Four animals: every place; none: still one, until the ground is dead.
+	a.ground[0].game = 4
+	testing.expect_value(t, ai_open_places(a, &view, h), 3)
+	a.ground[0].game = 0
+	testing.expect_value(t, ai_open_places(a, &view, h), 1)
+	view.seconds = 111 + f64(a.sn[.Ground_Memory]) + 1
+	testing.expect_value(t, ai_open_places(a, &view, h), 0)
 }

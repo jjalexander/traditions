@@ -121,6 +121,11 @@ Script_Retry :: struct {
 Script_Ground :: struct {
 	workplace: int,
 	seen:      f64,
+	// A hunter's house: the game its hunters can reach (ai_update_ground), and
+	// when that last was at least its men.
+	hunts:     bool,
+	game:      int,
+	rich:      f64,
 }
 
 Script_Kit :: struct {
@@ -560,14 +565,16 @@ ai_staff :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for pass in 0 ..< 2 {
 		for &h in view.houses {
 			if ai_makes_food(&h) != (pass == 0) { continue }
-			// Nobody into a food house whose game or fish is gone (release-dead-ground empties a fished-out tent).
-			if ai_makes_food(&h) && ai_ground_dead(a, view, h.workplace) { continue }
+			// Nobody into a food house whose game or fish is gone (release-dead-ground
+			// empties a fished-out tent), nor a hunter more than its game.
+			open := ai_open_places(a, view, &h)
+			if open == 0 { continue }
 			wanted := ai_wanted(a, &h)
 			// An outpost store keeps one worker: someone of his near the
 			// ground for the gatherers' sites (the vicinity rule).
 			if a.sn[.Outposts] > 0 && ai_is_outpost(view, &h) { wanted = min(wanted, 1) }
 			workers := h.workers + ai_queued(a, h.workplace)
-			if wanted == 0 || workers >= wanted || workers >= h.places { continue }
+			if wanted == 0 || workers >= wanted || workers >= open { continue }
 			ai_staff_house(a, view, &h)
 		}
 	}
@@ -1392,8 +1399,16 @@ ai_update_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 		index := -1
 		for g, i in a.ground { if g.workplace == h.workplace { index = i } }
 		if index < 0 {
-			append(&a.ground, Script_Ground{workplace = h.workplace, seen = view.seconds})
-			continue
+			append(&a.ground, Script_Ground{workplace = h.workplace, seen = view.seconds, rich = view.seconds})
+			index = len(a.ground) - 1
+		}
+		if resource == .Game {
+			g := &a.ground[index]
+			g.hunts = true
+			dx, dy, ok := player_view_door(view, h.workplace)
+			if !ok { dx, dy = h.x, h.y }
+			g.game = player_view_game_count(view, dx, dy, SCRIPT_HUNT_REACH)
+			if g.game >= h.workers { g.rich = view.seconds }
 		}
 		x, y := h.x, h.y
 		range := SCRIPT_GAME_RANGE
@@ -1410,6 +1425,38 @@ ai_update_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 ai_ground_dead :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool {
 	for g in a.ground {
 		if g.workplace == workplace { return view.seconds - g.seen > f64(a.sn[.Ground_Memory]) }
+	}
+	return false
+}
+
+// SCRIPT_HUNT_REACH: how far a huntsman searches from his house's door
+// (JobWalkRange 100 / hunt divisor 1 x 0.4 steps, hunt_search; the unit is
+// docs/TO_MEASURE.md's). SCRIPT_CREW_MEMORY: seconds a hunter's house has
+// shown less game than men before one of them goes. Guessed (docs/TO_MEASURE.md).
+SCRIPT_HUNT_REACH :: 40
+SCRIPT_CREW_MEMORY :: 30.0
+
+// ai_open_places: how many men a house takes now. A food house whose game or
+// fish is gone takes none; a hunter's house no more than the game its hunters
+// can reach, one at least: nothing reserves an animal, so every hunter of a
+// tent went after the one rabbit the spawner put beside it, and the tent was
+// filled up again each time one came [O: the user saw 6 hunters of two tents
+// wait for a rabbit, chase it, and wait again].
+ai_open_places :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> int {
+	if !ai_makes_food(h) { return h.places }
+	if ai_ground_dead(a, view, h.workplace) { return 0 }
+	for g in a.ground {
+		if g.workplace == h.workplace && g.hunts { return min(h.places, max(1, g.game)) }
+	}
+	return h.places
+}
+
+// ai_crew_over: a hunter's house has had more men than game in reach (one at
+// least) for SCRIPT_CREW_MEMORY seconds.
+ai_crew_over :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
+	for g in a.ground {
+		if g.workplace != h.workplace || !g.hunts { continue }
+		return h.workers > max(1, g.game) && view.seconds - g.rich > SCRIPT_CREW_MEMORY
 	}
 	return false
 }
@@ -2470,8 +2517,8 @@ ai_build_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 	fill_first := a.sn[.Feed_Before_Build] != 0
 	if fill_first {
 		for &h in view.houses {
-			if !ai_makes_food(&h) || h.kind != .Workshop || ai_ground_dead(a, view, h.workplace) { continue }
-			if h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+			if !ai_makes_food(&h) || h.kind != .Workshop { continue }
+			if h.workers + ai_queued(a, h.workplace) >= ai_open_places(a, view, &h) { continue }
 			best: ^Player_Settler_View
 			best_d := max(int)
 			for pass in 0 ..< 2 {
@@ -2535,8 +2582,7 @@ ai_fill_places :: proc(a: ^Script_Ai, view: ^Player_View) {
 	food_men := ai_food_men(a, view)
 	for &h in view.houses {
 		if h.kind != .Workshop || h.places <= 0 { continue }
-		if ai_makes_food(&h) && ai_ground_dead(a, view, h.workplace) { continue }
-		if h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+		if h.workers + ai_queued(a, h.workplace) >= ai_open_places(a, view, &h) { continue }
 		best: ^Player_Settler_View
 		best_d := max(int)
 		for &s in view.settlers {
@@ -2640,12 +2686,12 @@ ai_feed :: proc(a: ^Script_Ai, view: ^Player_View) {
 		target: ^Player_House_View
 		target_n := max(int)
 		for &h in view.houses {
-			if !ai_makes_food(&h) || h.kind != .Workshop || h.places <= 0 || ai_ground_dead(a, view, h.workplace) { continue }
+			if !ai_makes_food(&h) || h.kind != .Workshop || h.places <= 0 { continue }
 			skip := false
 			for t in tried { if t == h.workplace { skip = true } }
 			if skip { continue }
 			n := h.workers + ai_queued(a, h.workplace)
-			if n < h.places && n < target_n { target, target_n = &h, n }
+			if n < ai_open_places(a, view, &h) && n < target_n { target, target_n = &h, n }
 		}
 		if target == nil { return }
 		append(&tried, target.workplace)
@@ -2748,11 +2794,17 @@ ai_release_extra_worker :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_Ho
 // [O: the user saw every tribe keep fishers at fished-out water; the user
 // wants the last worker to empty the house before it comes down]. A hunter's
 // house whose game is gone keeps one worker, since animals walk back in, and
-// gives the others back, one per call.
+// gives the others back, one per call. One whose game is not gone but has been
+// less than its men for SCRIPT_CREW_MEMORY seconds gives back the men beyond
+// it (ai_crew_over), one per call.
 @(private = "file")
 ai_release_dead_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
-		if !ai_makes_food(&h) || !ai_ground_dead(a, view, h.workplace) { continue }
+		if !ai_makes_food(&h) { continue }
+		if !ai_ground_dead(a, view, h.workplace) {
+			if ai_crew_over(a, view, &h) && ai_release_extra_worker(a, view, &h) { return }
+			continue
+		}
 		if resource, has := ai_food_resource(ai_menu_row(view, h.house)).?; has && resource == .Fish && a.sn[.Fish_Teardown] != 0 {
 			if ai_release_extra_worker(a, view, &h) { return }
 			// Down once its goods are out, or after three ground-memories

@@ -1485,6 +1485,19 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   man into a food house whose ground is dead. The `bread` trace line prints each fisher's tent with
   fish seen from the tent and from the door; on f_005 seed 1 the fish really ran out at minutes
   89-131 [O].
+- **A huntsman's crew goes by its game** (no strategic number of its own). The user saw 6 hunters of two tents stand idle a long
+  time, then all chase the one rabbit the spawner put down, then stand idle again [O: the user].
+  The spawner gives each of the first 3 manned huntsman's tents with no game round them one rabbit
+  every 3600 ticks ([animal trades](research/production/animal_trades.md), [V]), and nothing
+  reserves an animal, so every hunter can pick the same one [V]. A tent whose ground had gone
+  dead gave its men back, but the new rabbit made it live again and the staffing passes filled it
+  back up to 3. Now a huntsman's tent takes no more men than the huntable animals and cadavers
+  within its hunters' reach of its door, one at least (`ai_open_places`, `player_view_game_count`,
+  40 steps, `SCRIPT_HUNT_REACH`), in every staffing pass (the always-on staffing, `fill-places`,
+  `feed`, `build-food`'s fill-first). Once it has held more men than that for 30 s
+  (`SCRIPT_CREW_MEMORY` [A]), `release-dead-ground` gives the extra men back, one a call. The tent
+  itself stays, with its last man. Unit test only
+  (`a_huntsman_s_tent_takes_no_more_hunters_than_its_game`), not measured in a game.
 - **Young trees (`land-growing`).** A woodcutter's ground counts as live while a tree in any stage of
   growth stands in reach, not only a full-grown one [O: the user]. `player_view_land_growing` follows
   each landscape's `next_grow` chain.

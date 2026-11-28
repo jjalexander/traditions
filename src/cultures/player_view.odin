@@ -487,6 +487,29 @@ player_view_resource_near :: proc(view: ^Player_View, resource: Player_Map_Resou
 	return false
 }
 
+// player_view_game_count: the game a huntsman searching from (x, y) could go
+// for within `range` steps, as the map shows it: huntable animals on land and
+// cadavers lying there (hunt_find's targets), each one counted.
+player_view_game_count :: proc(view: ^Player_View, x, y, range: int) -> int {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return 0 }
+	n := 0
+	field := &economy.resources
+	for placement in economy.resource_list {
+		element := field.element[placement]
+		if element < 0 || int(field.lies_as[element]) != GOOD_CADAVER { continue }
+		if cell_steps(x, y, int(field.x[placement]), int(field.y[placement])) <= range { n += 1 }
+	}
+	world := &economy.animals
+	for &animal in world.animals {
+		if animal.state == .Gone || !animal_huntable(world, &animal) { continue }
+		ax, ay := animal_cell(&animal)
+		if walk_grid_inside(&economy.grid, ax, ay) && economy.grid.flags[ay * economy.grid.width + ax] & WALK_WATER != 0 { continue }
+		if cell_steps(x, y, ax, ay) <= range { n += 1 }
+	}
+	return n
+}
+
 // player_view_land_good is what a build window row gathers from the land: a
 // house that takes no goods and whose first product lies on the map (trees,
 // stone, clay, ore, gold, berries, grain); false otherwise.
