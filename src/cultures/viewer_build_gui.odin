@@ -127,9 +127,45 @@ BUILD_OK_FILL :: rl.Color{60, 200, 80, 110}
 BUILD_OK_EDGE :: rl.Color{120, 255, 140, 220}
 BUILD_BAD_FILL :: rl.Color{220, 50, 40, 110}
 BUILD_BAD_EDGE :: rl.Color{255, 110, 90, 220}
+// The placing grid round the pointer: anchors the house may take, and cells
+// something stands on. BUILD_GRID_POINTS terrain points (2 cells each) each way.
+BUILD_GRID_POINTS :: 10
+BUILD_GRID_OK_FILL :: rl.Color{60, 200, 80, 60}
+BUILD_GRID_OK_EDGE :: rl.Color{120, 255, 140, 120}
+BUILD_GRID_TAKEN_FILL :: rl.Color{220, 50, 40, 55}
+BUILD_GRID_TAKEN_EDGE :: rl.Color{255, 110, 90, 90}
 
-// draw_build_preview paints the placing house's footprint at the pointer's
-// anchor in the mission layer.
+// draw_build_grid paints, round the anchor (ax, ay), every cell an object's
+// or a house's ground covers red, and every anchor where the house passes the
+// placement test (construction_check_place, the click's own) green [O: the
+// user wants the valid anchors and the occupied cells shown while placing].
+draw_build_grid :: proc(viewer: ^Viewer, camera: ^Map_Camera, house, ax, ay: int) {
+	jobs := &viewer.jobs
+	view := &viewer.map_view
+	economy := &jobs.economy.economy
+	grid := &economy.grid
+	r := 2 * BUILD_GRID_POINTS
+	for y in ay - r ..= ay + r {
+		for x in ax - r ..= ax + r {
+			if !walk_grid_inside(grid, x, y) || grid.covers[y * grid.width + x] == 0 { continue }
+			draw_ground_tile(view, camera, x, y, BUILD_GRID_TAKEN_FILL, BUILD_GRID_TAKEN_EDGE)
+		}
+	}
+	hx0, hy0, _, _ := ground_cell_point(ax, ay)
+	player := viewer_local_player(viewer)
+	for hy in hy0 - BUILD_GRID_POINTS ..= hy0 + BUILD_GRID_POINTS {
+		for hx in hx0 - BUILD_GRID_POINTS ..= hx0 + BUILD_GRID_POINTS {
+			if hx < 0 || hy < 0 { continue }
+			x, y := ground_point_cell(hx, hy)
+			if !walk_grid_inside(grid, x, y) { continue }
+			if construction_check_place(economy, &jobs.session, &view.house_set, player, house, x, y) != .None { continue }
+			draw_ground_tile(view, camera, x, y, BUILD_GRID_OK_FILL, BUILD_GRID_OK_EDGE)
+		}
+	}
+}
+
+// draw_build_preview paints the placing grid and the placing house's
+// footprint at the pointer's anchor in the mission layer.
 // `camera` draws: the viewer's camera scaled to the layer (scaled_map_camera);
 // the pointer is still picked with the viewer's own camera.
 draw_build_preview :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
@@ -140,6 +176,7 @@ draw_build_preview :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	element, found := construction_footprint(&jobs.economy.economy, &view.house_set, house)
 	if !found { return }
 	x, y := build_cell_at(viewer, jobs.last_pointer, rl.GetScreenWidth(), rl.GetScreenHeight())
+	draw_build_grid(viewer, camera, house, x, y)
 	ok := build_check(viewer, house, x, y) == .None
 	fill, edge := ok ? BUILD_OK_FILL : BUILD_BAD_FILL, ok ? BUILD_OK_EDGE : BUILD_BAD_EDGE
 	entry := &view.landscape.elements[element]
