@@ -95,13 +95,14 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	if d.wants_marry { needs_note(needs, .Wants_Marry, settler, entry.needs.acquaintances[0].settler) }
 	#partial switch d.errand {
 	case .Eat:
-		// A worker whose house makes food and who can make some now (every
-		// input in stock, room for it) bakes instead of waiting when no food is
-		// in reach, and tries to eat again at his next boundary: his own bread
-		// is then food in reach (the user's rule; the original waits, 0x45a52e,
-		// and a hungry baker stands beside his flour and water). Anyone else
-		// keeps the original's Waiting: working hungry walks him to death sooner.
-		if task_can_make_food_now(economy, walker) {
+		// A workshop worker who can work now (every input in stock, room for
+		// the product) works instead of waiting when no food is in reach, and
+		// tries to eat again at his next boundary (the user's rule; the original
+		// waits, 0x45a52e, so a hungry baker stands beside his flour and water
+		// and a hungry miller never earns his certificate). A baker's own bread
+		// is then food in reach. Anyone else keeps the original's Waiting:
+		// carriers and gatherers who work on hungry walk themselves to death.
+		if task_can_produce_now(economy, walker) {
 			task_need_release(economy, index)
 			task_need_clear(&walker.task)
 			if task_eat_start(economy, session, index) { return true }
@@ -262,16 +263,16 @@ task_need_start :: proc(economy: ^Economy, session: ^Job_Session, index: int, er
 	}
 }
 
-// task_can_make_food_now: a workshop worker whose house's product is Food,
-// with every input in stock and room for the product (task_decide's producer
-// test).
+// task_can_produce_now: a workshop worker with every input in stock and room
+// for the product (task_decide's producer test), so his work needs no walk.
 @(private = "file")
-task_can_make_food_now :: proc(economy: ^Economy, walker: ^Walker) -> bool {
+task_can_produce_now :: proc(economy: ^Economy, walker: ^Walker) -> bool {
 	if walker.task.role != .Producer { return false }
 	workplace := walker.task.workplace
 	if workplace < 0 || workplace >= len(economy.stocks) { return false }
 	stock := &economy.stocks[workplace]
-	if house_product(stock) != GOOD_FOOD || stock_full(stock, GOOD_FOOD) { return false }
+	product := house_product(stock)
+	if product < 0 || stock_full(stock, product) { return false }
 	for good in 0 ..< GOOD_TYPES {
 		if good in stock.incoming && stock_units(stock, good) < 1 { return false }
 	}
