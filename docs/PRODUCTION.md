@@ -197,7 +197,10 @@ experience or tools [M 11.10.3.1.1].
 
 One good per trip, carriers included (merchants carry 10, above). A workshop carrier fetches missing raw
 materials from the nearest store or producer and takes products to the nearest
-store; a store's carrier collects products round his store (within his
+store: an empty input first, then the products, then topping up. Among the
+inputs he always fetches the one the house has least of, in stock plus on its
+way (ties to the lowest good id), so a bakery with 9 flour and 1 water gets
+water [the user's rule; the original's order is untraced]; a store's carrier collects products round his store (within his
 JobWalkRange); the barracks carrier fetches its kit [M 11.10.5.3]. Goods and
 room on their way are promised at both ends [A: the original does not
 coordinate]. Taking a good out of a house takes 3 ticks and putting one in 5,

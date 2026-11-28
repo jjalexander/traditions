@@ -966,12 +966,24 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		task_wait_inside(walker, TASK_RETRY_SECONDS)
 	case .Workshop_Carrier:
 		// An empty raw-material store first, then the products, then topping up.
+		// Among the inputs he always fetches the one the house has least of
+		// (in stock plus on its way; ties to the lowest good id), so a bakery
+		// with 9 flour and 1 water gets water (the user's rule; the original's
+		// order is untraced).
 		for pass in 0 ..< 2 {
-			for good in 0 ..< GOOD_TYPES {
-				if good not_in stock.incoming || stock_room(stock, good) <= 0 { continue }
-				if pass == 0 && stock_units(stock, good) + stock.promised_in[good] > 0 { continue }
-				if source := nearest_supply(economy, session, player, good, workplace, door[0], door[1]); source >= 0 {
-					task_begin_fetch(economy, index, good, source, workplace)
+			tried: Good_Mask
+			for {
+				best, best_supply := -1, max(int)
+				for good in 0 ..< GOOD_TYPES {
+					if good not_in stock.incoming || good in tried || stock_room(stock, good) <= 0 { continue }
+					supply := stock_units(stock, good) + stock.promised_in[good]
+					if pass == 0 && supply > 0 { continue }
+					if supply < best_supply { best, best_supply = good, supply }
+				}
+				if best < 0 { break }
+				tried += {best}
+				if source := nearest_supply(economy, session, player, best, workplace, door[0], door[1]); source >= 0 {
+					task_begin_fetch(economy, index, best, source, workplace)
 					return
 				}
 			}

@@ -318,6 +318,40 @@ a_store_without_wood_takes_a_fallen_log_before_house_goods :: proc(t: ^testing.T
 }
 
 @(test)
+a_workshop_carrier_fetches_the_input_the_house_has_least_of :: proc(t: ^testing.T) {
+	// The joiner's house made to take stone and wood: with 9 stone and 1 wood
+	// his carrier fetches wood, though stone has the lower good id; with wood
+	// already on its way (1 + 9) he fetches stone (9 against 10).
+	for wood_on_its_way in ([]bool{false, true}) {
+		fixture: Economy_World_Fixture
+		defer destroy_economy_world_fixture(&fixture)
+		base := economy_world_mission_lines()
+		lines := make([dynamic]Cif_Line)
+		defer delete(lines)
+		append(&lines, ..base[:])
+		append(&lines, Cif_Line{kind = 2, text = "AddHouseStock 40 40 \"Stone\" 5"})
+		testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+		economy := &fixture.base.economy
+		stone :: 0
+		wood :: 1
+		joiner := 1
+		stock := &economy.stocks[joiner]
+		stock.incoming += {stone}
+		stock.capacity[stone] = 20
+		stock.capacity[wood] = 20
+		stock_add(stock, stone, 9)
+		stock_add(stock, wood, 1)
+		if wood_on_its_way { stock.promised_in[wood] = 9 }
+		carrier := &economy.pool.walkers[3]
+		for step := 0; step < 60 * 30 && carrier.task.good < 0; step += 1 {
+			economy_step(economy, &fixture.base.session, &fixture.base.jobs.houses, &fixture.landscape)
+		}
+		testing.expect_value(t, carrier.task.role, Walker_Role.Workshop_Carrier)
+		testing.expect_value(t, carrier.task.good, wood_on_its_way ? stone : wood)
+	}
+}
+
+@(test)
 gathered_wood_reaches_the_store_and_becomes_tools :: proc(t: ^testing.T) {
 	fixture: Economy_World_Fixture
 	defer destroy_economy_world_fixture(&fixture)
