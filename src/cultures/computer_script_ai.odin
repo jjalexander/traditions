@@ -198,6 +198,9 @@ Script_Ai :: struct {
 	// once.
 	green_known, green_scarce: bool,
 	green_spots: [dynamic][2]int,
+	// The crowded centres a clearing woodcutter's tent was placed for
+	// (ai_build_clearing).
+	cleared: [dynamic][2]int,
 	// Counters for the docs and tests: orders given by each action, rules fired.
 	acted:    [Script_Action_Kind]int,
 	fired:    int,
@@ -258,6 +261,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.ground)
 	delete(a.land)
 	delete(a.green_spots)
+	delete(a.cleared)
 	delete(a.kits)
 	delete(a.reserved)
 	delete(a.crew)
@@ -1603,27 +1607,65 @@ ai_supplied :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	return true
 }
 
-// SCRIPT_CROWD_TREES: grown trees within SCRIPT_SITE_REACH of his store's
-// door that make his base crowded (ai_base_crowded). Guessed
-// (docs/TO_MEASURE.md).
-SCRIPT_CROWD_TREES :: 40
+// SCRIPT_CROWD_TREES: grown trees within SCRIPT_SITE_REACH of where a house
+// that found no site searches from that make his base crowded
+// (ai_base_crowded). Guessed (docs/TO_MEASURE.md).
+SCRIPT_CROWD_TREES :: 10
 
 // ai_base_crowded: a house that needs only room found no site lately (a
-// workshop with inputs, a dwelling, a store, a school or a barracks: not a
+// well, a workshop, a dwelling, a store, a school or a barracks: not a
 // gatherer, huntsman, fisher or farm, which look for their land), and trees
-// stand thick round his store, at least SCRIPT_CROWD_TREES grown ones within
-// SCRIPT_SITE_REACH of its door. The script employs more woodcutters then, to
-// clear room for building [O: the user].
-ai_base_crowded :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
-	failed := false
+// stand round where it searches from (its chain partner's door, a well by
+// the bakery, else the store's), at least SCRIPT_CROWD_TREES grown ones within
+// SCRIPT_SITE_REACH. The script employs more woodcutters then, to clear room
+// for building [O: the user: the Mayans on Heirs of Vinland found no place
+// for a well among the trees in their base, so their staffed bakery had no
+// water for 35 minutes].
+// Returns that centre too: where build-clearing puts a woodcutter's tent.
+ai_base_crowded :: proc(a: ^Script_Ai, view: ^Player_View) -> (centre: [2]int, crowded: bool) {
 	for &row in view.menu {
-		if row.kind == .Workshop && row.incoming == {} { continue }
-		if ai_retrying(a, view, row.house) { failed = true; break }
+		if ai_gatherer_row(view, &row) || ai_sows(&row) || !ai_retrying(a, view, row.house) { continue }
+		centres := make([dynamic][2]int, context.temp_allocator)
+		ai_chain_anchors(view, &row, &centres)
+		if x, y, ok := ai_store_door(view); ok { append(&centres, [2]int{x, y}) }
+		for c in centres {
+			if player_view_tree_count(view, c[0], c[1], SCRIPT_SITE_REACH) >= SCRIPT_CROWD_TREES { return c, true }
+		}
 	}
-	if !failed { return false }
-	x, y, ok := ai_store_door(view)
-	if !ok { return false }
-	return player_view_tree_count(view, x, y, SCRIPT_SITE_REACH) >= SCRIPT_CROWD_TREES
+	return {}, false
+}
+
+// SCRIPT_CLEAR_NEAR: a crowded centre within this many steps of one a
+// clearing tent was placed for, or of a woodcutter's door, is already being
+// cleared. Policy.
+SCRIPT_CLEAR_NEAR :: 10
+
+// ai_build_clearing (build-clearing <house>): while his base is crowded, a
+// site of the row (a woodcutter's tent) as near as it fits to the centre the
+// stuck house searches from. Its woodcutters fell the trees nearest their door
+// first, so they clear room where the stuck house wants to go; a tent put
+// anywhere felled elsewhere and the Mayans' well still found no place
+// [O: autoplay f_005 seed 1]. One tent per centre and one site at a time: the
+// tents land 15-20 cells from a centre deep in the trees, so a door check
+// alone let the Mayans put up four in 14 minutes [O].
+ai_build_clearing :: proc(a: ^Script_Ai, view: ^Player_View, name: string) {
+	centre, crowded := ai_base_crowded(a, view)
+	if !crowded { return }
+	row := ai_menu_named(view, name)
+	if row == nil { return }
+	for c in a.cleared {
+		if cell_steps(c[0], c[1], centre[0], centre[1]) <= SCRIPT_CLEAR_NEAR { return }
+	}
+	for &h in view.houses {
+		if h.name != name { continue }
+		dx, dy, ok := player_view_door(view, h.workplace)
+		if !ok { dx, dy = h.x, h.y }
+		if cell_steps(dx, dy, centre[0], centre[1]) <= SCRIPT_CLEAR_NEAR { return }
+	}
+	for &s in view.sites {
+		if s.house == row.house { return }
+	}
+	if ai_place(a, view, row, false, centre) { append(&a.cleared, centre) }
 }
 
 ai_retrying :: proc(a: ^Script_Ai, view: ^Player_View, house: int) -> bool {
@@ -2536,7 +2578,9 @@ ai_fact :: proc(a: ^Script_Ai, view: ^Player_View, f: ^Script_Fact) -> bool {
 			if GOOD_FOOD in row.outgoing && row.kind == .Workshop && ai_retrying(a, view, row.house) { return true }
 		}
 		return false
-	case .Base_Crowded: return ai_base_crowded(a, view)
+	case .Base_Crowded:
+		_, crowded := ai_base_crowded(a, view)
+		return crowded
 	case .Birth_Capacity: return ai_staffed_capacity(a, view) >= len(view.settlers) + ai_births_ordered(view) + 1
 	case .Births_Ordered: return num(f, ai_births_ordered(view))
 	case .House_Count: return num(f, ai_count_name(view, f.arg))
@@ -2583,6 +2627,7 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	case .Disable_Self: a.disabled[rule] = true
 	case .Build: ai_place(a, view, ai_menu_named(view, act.arg))
 	case .Build_Far: ai_place(a, view, ai_menu_named(view, act.arg), true)
+	case .Build_Clearing: ai_build_clearing(a, view, act.arg)
 	case .Build_Food: ai_build_food(a, view)
 	case .Build_Dwelling:
 		dwelling_site := false

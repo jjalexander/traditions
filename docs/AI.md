@@ -1183,14 +1183,25 @@ from within 50 cells. On Heirs of Vinland their carriers' 40-cell reach holds on
 2 wood); the three trunks lie 41-47 cells from their store, and in a 30-minute run without this rule
 the Inuit placed no site at all [O: autoplay, seed 1].
 
-**A base overrun by trees** (`base-crowded`, `ai_base_crowded`) [O: the user]. The fact holds while
-a house that needs only room found no site lately (it waits out its site-retry: a workshop with
-inputs, a dwelling, a store, a school or a barracks, not a gatherer, huntsman, fisher or farm, which
-look for their land) and at least `SCRIPT_CROWD_TREES` (40 [A]) grown trees stand within
-`SCRIPT_SITE_REACH` (20) cells of the store's door (`player_view_tree_count`, a plain distance).
-`default.per` then keeps every woodcutter's tent at 3 men instead of 2 and builds a second
-woodcutter's tent if he has fewer than two, so the forest round the base is cut back. Not yet
-watched in a game.
+**A base overrun by trees** (`base-crowded`, `ai_base_crowded`) [O: the user: the Mayans on Heirs
+of Vinland found no place for their well among their trees, so their bakery stood idle]. The fact
+holds while a house that needs only room found no site lately (it waits out its site-retry: any
+house but a gatherer, huntsman, fisher or farm, which look for their land; a well too) and at least
+`SCRIPT_CROWD_TREES` (10 [A]) grown trees stand within `SCRIPT_SITE_REACH` (20) cells of a centre
+it searches from: its chain partner's door (the bakery's for a well) or the store's door
+(`player_view_tree_count`, a plain distance). `default.per` then keeps every woodcutter's tent at 3
+men instead of 2, and `build-clearing woodworker_tent` (`ai_build_clearing`) places a woodcutter's
+tent as near as it fits to that centre, so its men, who fell the trees nearest their door, clear
+the spot the stuck house wants. One tent per centre (none within `SCRIPT_CLEAR_NEAR`, 10, of a centre
+already given one or of a woodcutter's door) and one woodcutter site at a time.
+
+Heirs of Vinland, seed 1, 80 minutes [O: autoplay `--trace-sites`]: before, the Mayans' well was
+retrying from minute 45 to the end (within 40 cells of the store 11 legal cells, all 35-55 steps
+out; 1082 refused for blocked ground) and bread stayed 0; a second woodcutter's tent placed anywhere
+did not change it. With `build-clearing` they put up one clearing tent (11,82, minute 44), the well
+site appeared at 39,62 at minute 72 and they had 3 bread at minute 80. Without the one-per-centre
+limit they put up four tents in 14 minutes, the well came at minute 58 and bread was 11 at 80: more
+men and wood in woodcutting for a well 14 minutes sooner.
 
 **Builders.** The script keeps a builder crew of up to `builders` (sn, 2) men, as the user played
 the original: a few men reserved for building carry at a store while nothing is being built [O: the

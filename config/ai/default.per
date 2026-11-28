@@ -95,9 +95,10 @@
 	(keep-staffed woodworker_tent 2)
 	(keep-staffed joiner_tent 1))
 
-; A base overrun by trees (a house found no room while 40 or more trees stand
-; within 20 cells of the store): every woodcutter's tent takes its full crew,
-; so the forest is cut back and the houses find room [O: the user].
+; A base overrun by trees (a house, a well too, found no room while 10 or more
+; trees stand within 20 cells of where it searches from): every woodcutter's
+; tent takes its full crew, so the forest is cut back and the houses find room
+; [O: the user: the Mayans' well found no place among their trees].
 (defrule
 	(timer-triggered staff-timer)
 	(base-crowded)
@@ -227,13 +228,13 @@
 =>
 	(build stonecollector_tent))
 
-; A base overrun by trees gets a second woodcutter's tent to clear it.
+; A base overrun by trees gets a woodcutter's tent where the stuck house
+; searches from (by the bakery for a well), so its men clear that spot.
 (defrule
 	(timer-triggered build-timer)
 	(base-crowded)
-	(house-count woodworker_tent < 2)
 =>
-	(build woodworker_tent))
+	(build-clearing woodworker_tent))
 
 ; Clay for the mill and the houses, and the clay-worker masters a stone
 ; collector must be.

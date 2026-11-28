@@ -412,14 +412,23 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 				cx, cy, _ := ai_centre(view)
 				if x, y, ok := ai_store_door(view); ok { cx, cy = x, y }
 				counts: [Command_Refusal]int
+				// The first legal anchors, with their steps from the store's door.
+				legal := strings.builder_make(context.temp_allocator)
+				legal_n := 0
 				for dy in -SCRIPT_FAR_REACH ..= SCRIPT_FAR_REACH {
 					for dx in -SCRIPT_FAR_REACH ..= SCRIPT_FAR_REACH {
 						if _, _, sx, sy := ground_cell_point(cx + dx, cy + dy); sx != 0 || sy != 0 { continue }
-						counts[player_view_check_place(view, row.house, cx + dx, cy + dy)] += 1
+						refusal := player_view_check_place(view, row.house, cx + dx, cy + dy)
+						counts[refusal] += 1
+						if refusal == .None && legal_n < 8 {
+							legal_n += 1
+							fmt.sbprintf(&legal, " %d,%d(%d)", cx + dx, cy + dy, cell_steps(cx, cy, cx + dx, cy + dy))
+						}
 					}
 				}
 				fmt.sbprint(&line, "[")
 				for n, r in counts { if n > 0 { fmt.sbprintf(&line, "%v=%d ", r, n) } }
+				if legal_n > 0 { fmt.sbprintf(&line, "legal:%s ", strings.to_string(legal)) }
 				// The nearest anchor the preview accepts, out to twice the reach.
 				nearest := -1
 				for r in SCRIPT_FAR_REACH + 1 ..= 2 * SCRIPT_FAR_REACH {
