@@ -129,10 +129,27 @@ BUILD_BAD_EDGE :: rl.Color{255, 110, 90, 220}
 // The placing grid round the pointer: anchors the house may take, and cells
 // something stands on, BUILD_GRID_CELLS cells each way.
 BUILD_GRID_CELLS :: 16
-BUILD_GRID_OK_FILL :: rl.Color{60, 200, 80, 60}
-BUILD_GRID_OK_EDGE :: rl.Color{120, 255, 140, 120}
-BUILD_GRID_TAKEN_FILL :: rl.Color{220, 50, 40, 55}
-BUILD_GRID_TAKEN_EDGE :: rl.Color{255, 110, 90, 90}
+// Strong fills with dark rims, each hex shrunk toward its centre so the gaps
+// between them show the grid on green land and snow alike [O: the user asked
+// for better visibility].
+BUILD_GRID_OK_FILL :: rl.Color{40, 230, 70, 125}
+BUILD_GRID_OK_EDGE :: rl.Color{0, 70, 15, 230}
+BUILD_GRID_TAKEN_FILL :: rl.Color{240, 40, 30, 120}
+BUILD_GRID_TAKEN_EDGE :: rl.Color{90, 0, 0, 230}
+BUILD_GRID_INSET :: 0.78
+
+// draw_build_grid_tile draws one hex of the placing grid, shrunk to
+// BUILD_GRID_INSET of its size, filled and rimmed.
+draw_build_grid_tile :: proc(view: ^Map_View, camera: ^Map_Camera, x, y: int, fill, edge: rl.Color) {
+	centre, corners := map_ground_tile(view, camera, x, y)
+	points: [8]rl.Vector2
+	points[0] = centre
+	for corner, i in corners { points[i + 1] = centre + (corner - centre) * BUILD_GRID_INSET }
+	points[7] = points[1]
+	rl.DrawTriangleFan(&points[0], 8, fill)
+	thick := max(camera.zoom * 1.2, 1)
+	for i in 1 ..< 7 { rl.DrawLineEx(points[i], points[i + 1], thick, edge) }
+}
 
 // draw_build_grid paints, round the anchor (ax, ay), every cell an object's
 // or a house's ground covers red, and every anchor where the house passes the
@@ -149,9 +166,9 @@ draw_build_grid :: proc(viewer: ^Viewer, camera: ^Map_Camera, house, ax, ay: int
 		for x in ax - r ..= ax + r {
 			if !walk_grid_inside(grid, x, y) { continue }
 			if grid.covers[y * grid.width + x] > 0 {
-				draw_ground_tile(view, camera, x, y, BUILD_GRID_TAKEN_FILL, BUILD_GRID_TAKEN_EDGE)
+				draw_build_grid_tile(view, camera, x, y, BUILD_GRID_TAKEN_FILL, BUILD_GRID_TAKEN_EDGE)
 			} else if construction_check_place(economy, &jobs.session, &view.house_set, player, house, x, y) == .None {
-				draw_ground_tile(view, camera, x, y, BUILD_GRID_OK_FILL, BUILD_GRID_OK_EDGE)
+				draw_build_grid_tile(view, camera, x, y, BUILD_GRID_OK_FILL, BUILD_GRID_OK_EDGE)
 			}
 		}
 	}
