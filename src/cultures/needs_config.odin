@@ -59,7 +59,7 @@ load_needs_config :: proc(text: string, reader: ^Config_Reader) -> Needs_Config 
 		config_float(reader, node, "house_period_seconds", &c.house_period_seconds, 0.001, 86400)
 	}
 	needs_read_ints(reader, doc, "passive", {
-		{"food_drain", &c.food_drain, 0, BIG}, {"sleep_drain", &c.sleep_drain, 0, BIG}, {"social_drain", &c.social_drain, 0, BIG},
+		{"food_drain", &c.food_drain, 0, BIG}, {"food_loss_percent", &c.food_loss_percent, 0, 1000}, {"sleep_drain", &c.sleep_drain, 0, BIG}, {"social_drain", &c.social_drain, 0, BIG},
 		{"life_regen", &c.life_regen, 0, BIG}, {"starve_food_at_most", &c.starve_food_at_most, -1, BIG}, {"starve_life_loss", &c.starve_life_loss, 0, BIG},
 	})
 	needs_read_ints(reader, doc, "start", {

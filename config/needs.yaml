@@ -24,6 +24,9 @@ clock:
 passive:
   # Per needs tick, everyone but babies (0x45a3a7) [V]. Need units.
   food_drain: 10
+  # DESIGN CHOICE (the user's), not the original's (100): every food loss (this tick, walking,
+  # work) is taken at this percent, so food falls half as fast. Percent.
+  food_loss_percent: 50
   sleep_drain: 10
   # Per needs tick, conversation and religion; frozen for a man whose job level has no Motivate
   # weight for it (0x45a465) [V]. Children and babies skip it.

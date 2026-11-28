@@ -77,6 +77,9 @@ Needs_Config :: struct {
 	house_period_seconds:      f64,
 	// Passive tick R1.
 	food_drain:                int,
+	// Percent of every food loss (needs tick, walking, work) actually taken;
+	// 100 is the original's (needs_lose_food).
+	food_loss_percent:         int,
 	sleep_drain:               int,
 	social_drain:              int,
 	life_regen:                int,
@@ -194,6 +197,7 @@ needs_default_config :: proc() -> Needs_Config {
 		gear_period_seconds = 360 * ORIGINAL_TICK_SECONDS,
 		house_period_seconds = 720 * ORIGINAL_TICK_SECONDS,
 		food_drain = 10,
+		food_loss_percent = 100,
 		sleep_drain = 10,
 		social_drain = 1,
 		life_regen = 2,
@@ -291,6 +295,8 @@ needs_default_config :: proc() -> Needs_Config {
 Settler_Needs :: struct {
 	tracked:         bool,
 	food:            int,
+	// Hundredths of a food unit lost but not yet taken (needs_lose_food).
+	food_loss_rest:  int,
 	sleep:           int,
 	social:          [Social_Need]int,
 	// Needs ticks since creation, never reset (P+0x154).
@@ -439,6 +445,18 @@ needs_add_food :: proc(config: ^Needs_Config, n: ^Settler_Needs, amount: int) {
 	n.food = clamp(n.food + amount, 0, config.need_max)
 }
 
+// needs_lose_food takes `amount` food scaled by food_loss_percent, carrying the
+// fraction to the next loss so small costs (a road step's 5) scale exactly.
+// Returns what was taken.
+needs_lose_food :: proc(config: ^Needs_Config, n: ^Settler_Needs, amount: int) -> int {
+	if amount <= 0 { return 0 }
+	total := amount * max(config.food_loss_percent, 0) + n.food_loss_rest
+	taken := total / 100
+	n.food_loss_rest = total % 100
+	needs_add_food(config, n, -taken)
+	return taken
+}
+
 needs_add_sleep :: proc(config: ^Needs_Config, n: ^Settler_Needs, amount: int) {
 	n.sleep = clamp(n.sleep + amount, 0, config.need_max)
 }
@@ -455,7 +473,7 @@ needs_life_max :: proc(n: ^Settler_Needs) -> int {
 // It returns true when the tick starved him to death.
 needs_tick :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profile, life: ^int) -> (died: bool) {
 	if !profile_baby(p) {
-		needs_add_food(config, n, -config.food_drain)
+		needs_lose_food(config, n, config.food_drain)
 		needs_add_sleep(config, n, -config.sleep_drain)
 	}
 	if profile_human(p) {
@@ -512,11 +530,12 @@ needs_walk_halved :: proc(n: ^Settler_Needs, p: Needs_Profile) -> bool {
 
 // needs_walk_cost charges one completed cell step (0x4122e6): 5 on a road,
 // 10 off it (the user's halving of the original's 10 and 20, 0x41d3bf),
-// halved for needs_walk_halved; food and sleep alike.
+// halved for needs_walk_halved; food and sleep alike, food scaled by
+// food_loss_percent.
 needs_walk_cost :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profile, road: bool) -> int {
 	cost := road ? config.walk_cost_road : config.walk_cost_off_road
 	if needs_walk_halved(n, p) && config.walk_cost_divisor > 0 { cost /= config.walk_cost_divisor }
-	needs_add_food(config, n, -cost)
+	needs_lose_food(config, n, cost)
 	needs_add_sleep(config, n, -cost)
 	return cost
 }
@@ -538,7 +557,7 @@ needs_work_cost :: proc(config: ^Needs_Config, n: ^Settler_Needs, p: Needs_Profi
 	cost.sleep = max(0, pick(config.work_sleep, p.level.condition) - c[.Stamina])
 	if p.level.motivate[1] > 0 { cost.social[.Conversation] = max(0, pick(config.work_conversation, p.level.motivate[1]) - c[.Rhetoric]) }
 	if p.level.motivate[0] > 0 { cost.social[.Religion] = max(0, pick(config.work_religion, p.level.motivate[0]) - c[.Piety]) }
-	needs_add_food(config, n, -cost.food)
+	needs_lose_food(config, n, cost.food)
 	needs_add_sleep(config, n, -cost.sleep)
 	for need in Social_Need { needs_add_social(config, n, need, -cost.social[need]) }
 	return cost
