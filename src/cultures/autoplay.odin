@@ -40,6 +40,47 @@ Autoplay_Options :: struct {
 	has_hash:    bool,
 	// Each game minute, every building site and what its builders are doing.
 	trace_sites: bool,
+	// At the end, a picture of every faction's farms and farm sites, written
+	// into this folder (autoplay_capture_farms).
+	capture_farms: string,
+}
+
+// autoplay_capture_farms renders the map round each farm and farm site of
+// every faction, as the game draws it, into `dir`/p<player>_farm<n>.png, and
+// prints where each stands and the free sowable cells round its door.
+autoplay_capture_farms :: proc(viewer: ^Viewer, present: [MAX_JOB_PLAYERS]bool, dir: string) {
+	rl.SetWindowSize(1280, 960)
+	session := &viewer.jobs.session
+	economy := &viewer.jobs.economy.economy
+	houses := &viewer.map_view.house_set
+	view_width, view_height := game_view_size(viewer)
+	for p in 0 ..< MAX_JOB_PLAYERS {
+		if !present[p] { continue }
+		n := 0
+		for &place, w in session.workplaces {
+			if place.destroyed || place.player != p || place.house < 0 || place.house >= len(session.book.houses) { continue }
+			farm := false
+			for job in session.book.houses[place.house].inhabitants { if job_is_farmer(job) { farm = true } }
+			if !farm { continue }
+			n += 1
+			door := [2]int{place.x, place.y}
+			if w < len(economy.doors) { door = economy.doors[w] }
+			view: Player_View
+			view.place_world = Player_Place_World{economy = economy, session = session, houses = houses}
+			free := 0
+			for r in 1 ..= SCRIPT_FIELD_CORE {
+				for i in 0 ..< 6 * r {
+					cx, cy := hex_ring_cell(door[0], door[1], r, i)
+					if player_view_sowable(&view, cx, cy) { free += 1 }
+				}
+			}
+			path := fmt.tprintf("%s/p%d_farm%d.png", dir, p, n)
+			fmt.printfln("AUTOPLAY farm player=%d (%s) %s at %d,%d door %d,%d%s free sowable cells within %d of the door: %d -> %s", p, tribe_display_name(session.tribes[p].tribe), place.name, place.x, place.y, door[0], door[1], place.building ? " (site)" : "", SCRIPT_FIELD_CORE, free, path)
+			viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, place.x, place.y), 1, view_width, view_height)
+			capture_mission_layer(viewer, path)
+		}
+		if n == 0 { fmt.printfln("AUTOPLAY farm player=%d (%s): no farm", p, tribe_display_name(session.tribes[p].tribe)) }
+	}
 }
 
 AUTOPLAY_STEPS_PER_MINUTE :: 60 * 60
@@ -583,6 +624,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 		}
 	}
 	autoplay_print_summary(viewer.game_map, options, &summary)
+	if options.capture_farms != "" { autoplay_capture_farms(&viewer, present, options.capture_farms) }
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !present[p] { continue }
 		player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)

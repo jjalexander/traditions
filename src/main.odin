@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H]]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H] [--trace-sites] [--capture-farms DIR]]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -168,6 +168,13 @@ main :: proc() {
 			autoplay.expect = args[index]
 		case "--trace-sites":
 			autoplay.trace_sites = true
+		case "--capture-farms":
+			index += 1
+			if index >= len(args) || args[index] == "" {
+				fmt.eprintln("--capture-farms expects a folder for the pictures")
+				os.exit(2)
+			}
+			autoplay.capture_farms = args[index]
 		case "--expect-hash":
 			index += 1
 			hash, hash_ok := u64(0), false
