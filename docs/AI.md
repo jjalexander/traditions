@@ -1194,6 +1194,63 @@ spot it is reserved first and the site follows once they are cleared. On f_005 (
 each tribe reserved or placed its mill within a minute of the window offering it; before, the Mayans
 waited 35 minutes and the Inuit 8 [O: autoplay]. Untested in a real game.
 
+### The bread chain from the start, scaled to what the tribe eats
+
+The user wants the bread chain first: "Since the bakery is the only unlimited food source, the bot
+should prioritize getting this production chain up and running as fast as possible", with as many
+bakeries, mills and farms as the tribe eats [O: the user].
+
+**Where the time went** (f_005, seeds 1 and 2, before the change) [O: autoplay timeline]: the
+`bread-goal` waited for 40 settlers or dead hunting ground, so most tribes built and staffed their
+farm late (the Vikings' farm stood empty 10 minutes; one Native American tribe placed its farm after
+60 minutes). Each step then waits for a master of the step below: a farmer master about 2-5 minutes
+after the farm is staffed, a miller master 8-12 minutes after the mill. One Native American tribe
+placed its bakery 31 minutes after it was offered. Most tribes had their first bread after 50
+minutes or more.
+
+**Now:**
+- `bread-goal` is set at the start (`default.per`), so the farm is built and kept staffed (3 men)
+  at once, and the farm, mill, bakery and well rules come before the food tents in the build pass.
+- The first mill, bakery and well are placed as soon as the build window offers them, before they
+  can be paid for (`ai_first_mill`).
+- `scale-bread` (`ai_scale_bread`) grows the chain. Every think it samples each bakery's and mill's
+  input rows while it has a worker; every 120 s (`SCRIPT_BREAD_WINDOW`) an input counts as short at
+  a house that lacked a whole unit of it in at least half the samples
+  (`SCRIPT_BREAD_SHORT_PERCENT`). It also counts the food the tribe ate (food made by all its houses
+  minus the change in its food stock) and the food its bakeries baked, per minute, averaged over the
+  windows. While the bakeries bake less than the tribe eats it places one house, walking down the
+  chain: a mill when most bakeries lack flour and the tribe holds less flour than one a bakery; a
+  farm instead when most mills also lack grain and the tribe holds less grain than one a mill, once
+  every farm has its men; a well when most bakeries lack water and there are fewer wells than
+  bakeries; otherwise a bakery. Nothing while a chain house stands unstaffed, a chain site or
+  reservation stands, or within 360 s of the last one (`SCRIPT_BREAD_SETTLE`). All three values are
+  guesses (docs/TO_MEASURE.md).
+- Flour or grain lying in a store does not count as lacking: in autoplay the Native Americans' four
+  bakeries baked 0.4 food a minute with 40 flour in stock, and the Vikings' mill lacked grain with
+  99 in stock. The inputs are fetched too slowly, not made too slowly, and another bakery or mill
+  brings its own carrier. A well holds no water (the baker or his carrier draws it when he needs
+  it), so a bakery's water row reads empty most of the time; the first version put up four wells by
+  one Inuit bakery, so wells now go one a bakery.
+
+**Measured** (120 minutes, births per tribe, before → after) [O: autoplay]:
+
+| Map, seed | Vikings | Native Am. | Native Am. | Mayans | Inuit |
+|---|---|---|---|---|---|
+| f_005, 1 | 22 → 42 | 36 → 38 | 6 → 12 | 15 → 15 | 27 → 43 |
+| f_005, 2 | 18 → 31 | 38 → 43 | 5 → 6 | 14 → 14 | 30 → 38 |
+
+| Map, seed | Vikings | Native Am. | Mayans | Inuit | Native Am. |
+|---|---|---|---|---|---|
+| f_010, 1 | 22 → 43 | 8 → 8 | 9 → 9 | 6 → 6 | 43 → 50 |
+| f_010, 2 | 18 → 44 | 8 → 21 | 9 → 9 | 5 → 5 | 42 → 49 |
+
+381 births before, 542 after; no tribe fewer. The Vikings run three or four bakeries. Not yet
+right: in f_005 seed 2 the Inuit had no bakery at 120 minutes (their miller never became a master,
+and his mill had no carrier); on f_010 the Mayans and Inuit never get past the farm; on f_005 one
+Native American tribe places its farm late. `scale-bread` placed no mill in these runs (the mills'
+flour piled up while the bakeries waited for it) and one farm (the f_010 Native Americans at 117
+minutes). Untested in a real game.
+
 **Spots reserved while their trees are cleared** (`ai_room_row`, `ai_tend_plans`,
 economy_clearing.odin) [O: the user: "the bot should decide the best position for a building while
 ignoring trees and if that position is blocked by trees, woodcutter should prioritize clearing it

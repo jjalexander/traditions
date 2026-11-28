@@ -42,6 +42,7 @@ package cultures
 GOOD_WOOD :: 1
 GOOD_PELT :: 4
 GOOD_GRAIN :: 6
+GOOD_FLOUR :: 7
 GOOD_WATER :: 8
 GOOD_WOOL :: 9
 GOOD_CADAVER :: 27

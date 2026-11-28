@@ -40,6 +40,7 @@
 	(enable-timer defend-timer 10)
 	(enable-timer family-timer 7)
 	(enable-timer feed-timer 30)
+	(set-goal bread-goal 1)
 	(disable-self))
 
 ; ------------------------------------------------------------------ families
@@ -255,29 +256,14 @@
 =>
 	(build clayworker_tent))
 
-(defrule
-	(timer-triggered build-timer)
-	(makes-kit)
-	(barracks-count == 0)
-=>
-	(build-barracks))
-
-(defrule
-	(timer-triggered build-timer)
-	(food-wanted)
-=>
-	(build-food))
-
-; The bread chain: grain regrows, game and fish do not come back fast enough
-; for a large tribe. It starts at 40 settlers, when a food house's ground is
-; dead, or when no food tent fits where game or fish are seen.
-(defrule
-	(timer-triggered build-timer)
-	(or (bread-wanted)
-	    (and (food-wanted) (food-search-failed)))
-=>
-	(set-goal bread-goal 1))
-
+; The bread chain: the bakery is the only food that never runs out (grain
+; regrows; game and fish do not come back fast enough), so the chain is wanted
+; from the start and its houses go before the food tents [O: the user: "the
+; bot should prioritize getting this production chain up and running as fast
+; as possible"]. Before, it started at 40 settlers, when a food house's ground
+; was dead, or when no food tent fitted where game or fish were seen, and most
+; tribes had their first bread after 50 minutes or more. The first bakery and
+; well, like the first mill, are placed before they can be paid for.
 (defrule
 	(timer-triggered build-timer)
 	(goal bread-goal == 1)
@@ -311,6 +297,29 @@
 	(house-count fountain_tent == 0)
 =>
 	(build fountain_tent))
+
+; More of the chain while the bakeries bake less than the tribe eats: a bakery,
+; or the mill, farm or well its bakeries lack, one at a time [O: the user: "If
+; the food produced by the bakery is not enough, a new bakery should be
+; constructed"].
+(defrule
+	(timer-triggered build-timer)
+	(goal bread-goal == 1)
+=>
+	(scale-bread))
+
+(defrule
+	(timer-triggered build-timer)
+	(makes-kit)
+	(barracks-count == 0)
+=>
+	(build-barracks))
+
+(defrule
+	(timer-triggered build-timer)
+	(food-wanted)
+=>
+	(build-food))
 
 (defrule
 	(timer-triggered build-timer)
