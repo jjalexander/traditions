@@ -270,6 +270,9 @@ Research: animal_trades.md §2.
 - Animals do not breed, eat or age [V by absence]. Rabbits come back: every
   3600 ticks each player's first 3 manned hunter tents with no game on a
   9-round probe get one rabbit 5..8 steps north-west where nothing stands [V].
+  **Off in this game:** `rabbit_respawn_tents` is 0 (built in and in
+  `config/economy.yaml`), since the user does not want rabbits appearing out of
+  nowhere [O: the user]; 3 restores the original. Game that is hunted out stays gone.
 - Animals are drawn from the map's creature draws (one per animal; a line with
   n > 1 gets copies) and re-sorted into the world order as they cross cells.
 

@@ -52,9 +52,10 @@ hunting:
   spear_flight_ticks_per_cell: 2
   spear_flight_add_ticks: 3
   # Every rabbit_respawn_ticks, up to rabbit_respawn_tents manned hunter tents per player with no
-  # game near get a rabbit rabbit_respawn_near..rabbit_respawn_far steps north-west.
+  # game near get a rabbit rabbit_respawn_near..rabbit_respawn_far steps north-west. The original
+  # gives 3 tents one; 0 turns the spawner off (the user's choice: no rabbits out of nowhere).
   rabbit_respawn_ticks: 3600
-  rabbit_respawn_tents: 3
+  rabbit_respawn_tents: 0
   rabbit_respawn_near: 5
   rabbit_respawn_far: 8
 

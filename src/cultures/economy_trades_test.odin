@@ -462,6 +462,8 @@ rabbits_come_back_north_west_of_a_hunter_tent_with_its_hunter :: proc(t: ^testin
 	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4}))
 	economy := &f.economy
 	world := &economy.animals
+	// The original's spawner (off by default here).
+	economy.config.trades.rabbit_respawn_tents = 3
 	// Nothing to hunt within the probe: one rabbit 5 steps north-west.
 	animals_respawn_rabbits(economy, &f.session, &f.jobs.houses)
 	testing.expect_value(t, len(world.animals), 1)
@@ -821,11 +823,25 @@ the_rabbit_pass_runs_every_3600_ticks :: proc(t: ^testing.T) {
 	lines := trades_mission("hunter_tent", 56)
 	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4}))
 	world := &f.economy.animals
+	// Off by default (the user's choice); the original's 3 tents here.
+	testing.expect_value(t, economy_default_config().trades.rabbit_respawn_tents, 0)
+	f.economy.config.trades.rabbit_respawn_tents = 3
 	// Not before 298.8 s, then one rabbit for the manned tent with no game near.
 	run_trades(&f, 298.7)
 	testing.expect_value(t, world.counts.spawned, 0)
 	run_trades(&f, 0.2)
 	testing.expect_value(t, world.counts.spawned, 1)
+}
+
+@(test)
+no_rabbit_appears_with_the_spawner_off :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("hunter_tent", 56)
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4}))
+	f.economy.config.trades.rabbit_respawn_tents = 0
+	run_trades(&f, 610)
+	testing.expect_value(t, f.economy.animals.counts.spawned, 0)
 }
 
 @(test)

@@ -86,7 +86,9 @@ trades_default_config :: proc() -> Trades_Config {
 		spear_flight_ticks_per_cell = 2,
 		spear_flight_add_ticks = 3,
 		rabbit_respawn_ticks = 3600,
-		rabbit_respawn_tents = 3,
+		// The original gives 3 tents a rabbit [V]; off here, as the user wants no
+		// rabbits out of nowhere (docs/PRODUCTION.md).
+		rabbit_respawn_tents = 0,
 		rabbit_respawn_near = 5,
 		rabbit_respawn_far = 8,
 		fish_search_divisor = 3,
