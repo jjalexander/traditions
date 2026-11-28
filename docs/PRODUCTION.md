@@ -173,6 +173,15 @@ experience or tools [M 11.10.3.1.1].
   up (1002), carries it home (carry walk), puts it down (1003), adds rate/10
   tenths and gains experience. With his hut full and no carrier he carries
   products to the nearest store [M 11.10.4.2.3].
+- **Fruit trees** (`resource_picks`): the fruit collector also picks full fruit trees. A standing
+  tree (Mode 10) with an event 2 entry gives 1 food where it stands: he plays slot 2002 (apples;
+  pick-up time without it), carries 1 food home, and the tree follows event 2 to `fruit tree empty`,
+  which grows back through `bloom` to a full tree. The work search takes ripe berries or such a tree
+  (0x455e68), the work test offers 2000 (berries) and 2002 (apples) to job 52/9, and PickupApples
+  carries 1 Food and applies event 2 (0x45af10) [V; research/production/wells_growth_planting.md
+  §5, §6.3]. A full fruit tree counts as ready like a ripe bush, so he takes the nearer of the two.
+  A woodcutter still fells fruit trees for wood. The computer player's count of food in a site's
+  reach includes them (`player_view_land_spots`).
 - **Fallen logs** (the user's rule, not the original's): wood lying on the map (the `trunk`
   elements, felled trees, wood piles: Mode 11) is picked up without a hut. A store carrier brings
   one in from within his range when his store holds no wood (before the houses' goods), or when he

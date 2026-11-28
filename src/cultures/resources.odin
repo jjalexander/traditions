@@ -53,6 +53,9 @@ GROWTH_SWEEP_EVERY_TICKS :: 2
 GROWTH_SWEEP_CELL_DIVISOR :: 2000
 // How many play-out elements a source's event 4 chain may pass before it lies.
 MAX_RESOURCE_CHAIN :: 4
+// The landscape Mode of a standing tree [V 0x455e68; research/production/
+// wells_growth_planting.md 6.3].
+RESOURCE_MODE_TREE :: 10
 
 Resource_Change :: struct {
 	placement: int,
@@ -79,6 +82,9 @@ Resource_Field :: struct {
 	// growth chance p, and its group's seedlings (seeds[seed_first ..][:seed_count]).
 	lies_as:   []i8,
 	yields:    []i8,
+	// Per element: the good picked from it where it stands, -1 for none (a
+	// full fruit tree gives food; resource_picks).
+	picks:     []i8,
 	next_take: []i32,
 	next_work: []i32,
 	next_grow: []i32,
@@ -114,6 +120,7 @@ destroy_resource_field :: proc(field: ^Resource_Field) {
 	delete(field.listed)
 	delete(field.lies_as)
 	delete(field.yields)
+	delete(field.picks)
 	delete(field.next_take)
 	delete(field.next_work)
 	delete(field.next_grow)
@@ -209,6 +216,42 @@ build_resource_tables :: proc(field: ^Resource_Field, set: ^Landscape_Set, goods
 			}
 		}
 	}
+	// A standing tree with an event 2 entry (a full fruit tree) is picked for
+	// food where it stands: the fruit collector's work search takes ripe
+	// berries or a Mode 10 tree with an event-2 entry (0x455e68), plays slot
+	// 2002 (apples), and PickupApples carries 1 Food and applies event 2, so
+	// the tree turns `fruit tree empty` [V; research/production/
+	// wells_growth_planting.md 5, 6.3].
+	field.picks = make([]i8, n, allocator)
+	for &element, i in set.elements {
+		field.picks[i] = -1
+		if element.mode == RESOURCE_MODE_TREE && field.lies_as[i] < 0 && field.next_take[i] >= 0 { field.picks[i] = GOOD_FOOD }
+	}
+}
+
+// resource_picks is the good a gatherer picks from a placement where it stands
+// (a full fruit tree's food), -1 for none or while it falls.
+resource_picks :: proc(field: ^Resource_Field, placement: int) -> int {
+	element := field.element[placement]
+	if element < 0 || int(element) >= len(field.picks) || field.timer[placement] > 0 { return -1 }
+	return int(field.picks[element])
+}
+
+// resource_gives: element e gives the good to a gatherer: lying, worked or
+// picked where it stands (a full fruit tree's food).
+resource_gives :: proc(field: ^Resource_Field, e, good: int) -> bool {
+	if e < 0 || e >= len(field.lies_as) || good < 0 { return false }
+	if int(field.lies_as[e]) == good || int(field.yields[e]) == good { return true }
+	return e < len(field.picks) && int(field.picks[e]) == good
+}
+
+// resource_pick picks a placement (resource_picks): one good, and the element
+// follows its event 2 entry (a full fruit tree turns empty).
+resource_pick :: proc(field: ^Resource_Field, placement: int) -> (good: int, ok: bool) {
+	good = resource_picks(field, placement)
+	if good < 0 { return -1, false }
+	resource_set_element(field, placement, field.next_take[field.element[placement]])
+	return good, true
 }
 
 // resource_seeds is an element's group's seedlings.

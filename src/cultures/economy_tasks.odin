@@ -220,6 +220,16 @@ house_gathers_from_land :: proc(economy: ^Economy, workplace: int) -> (good: int
 	return -1, false
 }
 
+// task_picks: the gatherer stands at a placement that gives his good where it
+// stands (a fruit collector at a full fruit tree, resource_picks).
+task_picks :: proc(economy: ^Economy, task: ^Walker_Task) -> bool {
+	if task.resource < 0 || task.workplace < 0 || task.workplace >= len(economy.stocks) { return false }
+	picked := resource_picks(&economy.resources, task.resource)
+	if picked < 0 { return false }
+	good, gathers := house_gathers_from_land(economy, task.workplace)
+	return gathers && good == picked
+}
+
 // task_gathers: the role brings its product home from outside (a gatherer, a
 // hunter, a fisher, a shepherd) and deposits rate/10 tenths.
 task_gathers :: proc(role: Walker_Role) -> bool {
@@ -487,6 +497,9 @@ nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, 
 		element := field.element[i]
 		if element < 0 || field.timer[i] > 0 { continue }
 		lies, yields := int(field.lies_as[element]) == good, int(field.yields[element]) == good
+		// A full fruit tree's food is picked where it stands, ready like a ripe
+		// bush (resource_picks); the tree's wood is still felled.
+		if int(element) < len(field.picks) && int(field.picks[element]) == good { lies = true }
 		switch pick {
 		case .Any:      if !lies && !yields { continue }
 		case .Lying:    if !lies { continue }
@@ -767,6 +780,13 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			task_send_home(economy, session, index)
 			return
 		}
+		// A full fruit tree: the fruit collector picks its fruit (slot 2002,
+		// apples) and leaves it standing (resource_picks).
+		if task_picks(economy, task) {
+			task.phase = .At_Resource
+			task_play(task, SLOT_WORK_ALT, timing.has_alt ? timing.alt_seconds : timing.pick_up_seconds)
+			return
+		}
 		good, needs_work := resource_good(&economy.resources, task.resource)
 		// A sapling on a reserved spot (clearing_target): he cuts it down as he
 		// fells a tree, for no wood (the user's rule).
@@ -788,6 +808,16 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		if task.timer > 0 { return }
 		field := &economy.resources
 		placement := task.resource
+		if task.action == SLOT_WORK_ALT {
+			if picked, ok := resource_pick(field, placement); ok {
+				task.carry = picked
+				economy.counts.gathered[picked] += 1
+				economy.counts.trips += 1
+			}
+			task_release(economy, index)
+			task_send_home(economy, session, index)
+			return
+		}
 		if clearing_sapling(economy, int(field.element[placement])) {
 			resource_set_element(field, placement, RESOURCE_REMOVED)
 			economy.saplings_cut += 1

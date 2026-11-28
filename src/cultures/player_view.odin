@@ -554,7 +554,7 @@ player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: 
 	area := work_area_build(economy, x, y, range)
 	spot: for i in economy.resource_list {
 		element := field.element[i]
-		if element < 0 || (int(field.lies_as[element]) != good && int(field.yields[element]) != good) { continue }
+		if element < 0 || !resource_gives(field, int(element), good) { continue }
 		for p in piles { if p == element { continue spot } }
 		px, py := int(field.x[i]), int(field.y[i])
 		if work_area_has(&area, px, py) { append(out, [2]int{px, py}) }
@@ -586,7 +586,7 @@ player_view_land_growing :: proc(view: ^Player_View, good, x, y, range: int) -> 
 		element := field.element[i]
 		for _ in 0 ..< MAX_RESOURCE_CHAIN {
 			if element < 0 { break }
-			if int(field.lies_as[element]) == good || int(field.yields[element]) == good { return true }
+			if resource_gives(field, int(element), good) { return true }
 			element = field.next_grow[element]
 		}
 	}
