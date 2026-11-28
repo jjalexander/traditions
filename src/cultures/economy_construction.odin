@@ -374,8 +374,9 @@ construction_cell_height :: proc(economy: ^Economy, x, y: int) -> int {
 	return (own + construction_point_height(economy, nx, ny)) >> 1
 }
 
-// construction_on_lattice: one cell in four can hold an anchor, a terrain
-// point's own cell (0x42291c, 0x42289b).
+// construction_on_lattice: a terrain point's own cell, one cell in four: in
+// the original only these hold an anchor (0x42291c, 0x42289b); here any cell
+// does, and this marks the cells whose height point the terrain work levels.
 construction_on_lattice :: proc(x, y: int) -> bool {
 	_, _, sx, sy := ground_cell_point(x, y)
 	return x >= 0 && y >= 0 && sx == 0 && sy == 0
@@ -458,7 +459,8 @@ construction_check_place :: proc(economy: ^Economy, session: ^Job_Session, house
 	if house < 0 || house >= len(houses.houses) { return .No_House }
 	if !construction_house_in_menu(economy, session, houses, player, house) { return .Not_In_Menu }
 	if !walk_grid_inside(&economy.grid, x, y) { return .Off_Map }
-	if !construction_on_lattice(x, y) { return .Bad_Anchor }
+	// Any cell may hold an anchor: the original's lattice (one cell in four,
+	// construction_on_lattice) is left out [O: the user].
 	element, found := construction_footprint(economy, houses, house)
 	if !found { return .No_Footprint }
 	// A well needs water, or ground where its site can dig holes to it.

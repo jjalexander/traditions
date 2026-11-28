@@ -361,7 +361,13 @@ windows and the computer players use the same checks.
   checks run in this order, after the type check (`No_House`) and the menu
   check (`Not_In_Menu`):
   1. The anchor is on the map (`Off_Map`).
-  2. The anchor is on the terrain-point lattice (`Bad_Anchor`).
+  2. Any cell may be the anchor. The original allows only the terrain-point
+     lattice, one cell in four (research §3.2, [V]); the user wants every cell
+     [O: the user], so that test and its `Bad_Anchor` refusal are left out. The
+     computer players' site searches still try lattice cells only (a subset).
+     While placing, the build preview shades every cell within 16 of the
+     pointer: red where an object's or house's ground lies, green where the
+     house may be anchored (`draw_build_grid`).
   3. The type has a footprint element (`No_Footprint`).
   4. A well needs water >= 10 on hex rings 1..3, or ground where its site can
      dig water holes to reach it (`No_Water` when it cannot). By the user's rule

@@ -93,13 +93,12 @@ build_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 	return true
 }
 
-// build_cell_at is the anchor the pointer names: its cell's terrain point.
+// build_cell_at is the anchor the pointer names: the cell under it (any cell,
+// not only a terrain point's).
 build_cell_at :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width, window_height: i32) -> (x, y: int) {
 	view_width, view_height := game_view_size(viewer)
 	layer := game_pointer_to_layer(pointer, int(window_width), int(window_height), view_width, view_height)
-	cx, cy := map_view_cell_at_layer(&viewer.map_view, layer, &viewer.camera)
-	hx, hy, _, _ := ground_cell_point(cx, cy)
-	return ground_point_cell(hx, hy)
+	return map_view_cell_at_layer(&viewer.map_view, layer, &viewer.camera)
 }
 
 // build_check is the preview's verdict for the local player.
@@ -128,8 +127,8 @@ BUILD_OK_EDGE :: rl.Color{120, 255, 140, 220}
 BUILD_BAD_FILL :: rl.Color{220, 50, 40, 110}
 BUILD_BAD_EDGE :: rl.Color{255, 110, 90, 220}
 // The placing grid round the pointer: anchors the house may take, and cells
-// something stands on. BUILD_GRID_POINTS terrain points (2 cells each) each way.
-BUILD_GRID_POINTS :: 10
+// something stands on, BUILD_GRID_CELLS cells each way.
+BUILD_GRID_CELLS :: 16
 BUILD_GRID_OK_FILL :: rl.Color{60, 200, 80, 60}
 BUILD_GRID_OK_EDGE :: rl.Color{120, 255, 140, 120}
 BUILD_GRID_TAKEN_FILL :: rl.Color{220, 50, 40, 55}
@@ -144,22 +143,16 @@ draw_build_grid :: proc(viewer: ^Viewer, camera: ^Map_Camera, house, ax, ay: int
 	view := &viewer.map_view
 	economy := &jobs.economy.economy
 	grid := &economy.grid
-	r := 2 * BUILD_GRID_POINTS
+	player := viewer_local_player(viewer)
+	r := BUILD_GRID_CELLS
 	for y in ay - r ..= ay + r {
 		for x in ax - r ..= ax + r {
-			if !walk_grid_inside(grid, x, y) || grid.covers[y * grid.width + x] == 0 { continue }
-			draw_ground_tile(view, camera, x, y, BUILD_GRID_TAKEN_FILL, BUILD_GRID_TAKEN_EDGE)
-		}
-	}
-	hx0, hy0, _, _ := ground_cell_point(ax, ay)
-	player := viewer_local_player(viewer)
-	for hy in hy0 - BUILD_GRID_POINTS ..= hy0 + BUILD_GRID_POINTS {
-		for hx in hx0 - BUILD_GRID_POINTS ..= hx0 + BUILD_GRID_POINTS {
-			if hx < 0 || hy < 0 { continue }
-			x, y := ground_point_cell(hx, hy)
 			if !walk_grid_inside(grid, x, y) { continue }
-			if construction_check_place(economy, &jobs.session, &view.house_set, player, house, x, y) != .None { continue }
-			draw_ground_tile(view, camera, x, y, BUILD_GRID_OK_FILL, BUILD_GRID_OK_EDGE)
+			if grid.covers[y * grid.width + x] > 0 {
+				draw_ground_tile(view, camera, x, y, BUILD_GRID_TAKEN_FILL, BUILD_GRID_TAKEN_EDGE)
+			} else if construction_check_place(economy, &jobs.session, &view.house_set, player, house, x, y) == .None {
+				draw_ground_tile(view, camera, x, y, BUILD_GRID_OK_FILL, BUILD_GRID_OK_EDGE)
+			}
 		}
 	}
 }

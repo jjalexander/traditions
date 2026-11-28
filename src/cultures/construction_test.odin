@@ -236,10 +236,12 @@ construction_placement_checks_each_rule :: proc(t: ^testing.T) {
 		return construction_check_place(&f.base.economy, &f.base.session, &f.base.jobs.houses, player, house, x, y)
 	}
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 30, 40), Command_Refusal.None)
-	// The lattice: y even, x even on rows y % 4 == 0, odd on rows y % 4 == 2.
-	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 31, 40), Command_Refusal.Bad_Anchor)
-	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 30, 41), Command_Refusal.Bad_Anchor)
-	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 30, 42), Command_Refusal.Bad_Anchor)
+	// Any cell may hold an anchor, not only a terrain point's own cell (the
+	// original's lattice: y even, x even on rows y % 4 == 0, odd on rows
+	// y % 4 == 2) [O: the user].
+	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 31, 40), Command_Refusal.None)
+	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 30, 41), Command_Refusal.None)
+	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 30, 42), Command_Refusal.None)
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 31, 42), Command_Refusal.None)
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 200, 40), Command_Refusal.Off_Map)
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_LOCKED, 30, 40), Command_Refusal.Not_In_Menu)
