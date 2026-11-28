@@ -1232,7 +1232,10 @@ minutes or more.
   it), so a bakery's water row reads empty most of the time; the first version put up four wells by
   one Inuit bakery, so wells now go one a bakery.
 
-**Measured** (120 minutes, births per tribe, before → after) [O: autoplay]:
+**Measured** [O: autoplay]. Bread baked over 120 minutes, all 20 tribe runs below (f_005 and f_010,
+seeds 1 and 2): 797 before, 1635 after. Births are a weaker measure: every staffed food house,
+bakeries included, raises the birth capacity (`fed-per-producer`), whether it bakes much or not.
+Births per tribe at 120 minutes, before → after:
 
 | Map, seed | Vikings | Native Am. | Native Am. | Mayans | Inuit |
 |---|---|---|---|---|---|
@@ -1244,12 +1247,23 @@ minutes or more.
 | f_010, 1 | 22 → 43 | 8 → 8 | 9 → 9 | 6 → 6 | 43 → 50 |
 | f_010, 2 | 18 → 44 | 8 → 21 | 9 → 9 | 5 → 5 | 42 → 49 |
 
-381 births before, 542 after; no tribe fewer. The Vikings run three or four bakeries. Not yet
-right: in f_005 seed 2 the Inuit had no bakery at 120 minutes (their miller never became a master,
-and his mill had no carrier); on f_010 the Mayans and Inuit never get past the farm; on f_005 one
-Native American tribe places its farm late. `scale-bread` placed no mill in these runs (the mills'
-flour piled up while the bakeries waited for it) and one farm (the f_010 Native Americans at 117
-minutes). Untested in a real game.
+381 births before, 542 after; no tribe fewer. The Vikings run three or four bakeries. On f_005
+seed 1 at 180 minutes the tribes had 326 settlers alive against 225, none starved in either run,
+the average food bar was about the same, and the score was higher for four tribes and level for
+one. The cost: shoes and tools come later, as the chain takes the materials and men first (the
+Vikings made shoes for 1 man against 26, the Native Americans of player 1 for 0 against 27).
+
+Not yet right:
+- In f_005 seed 2 the Inuit had no bakery at 120 minutes (67 bread before). Their miller ground one
+  flour, then `court-workers` sent him to look for a wife and he stood waiting for a path for the
+  rest of the game, so he never became a master and the bakery never opened. The bug is in the
+  spouse search, not the bread rules.
+- On f_010 the Mayans and Inuit never get past the farm; on f_005 one Native American tribe places
+  its farm late.
+- Of `scale-bread`'s steps, the bakery and the well fired often, the mill twice (the f_005 Native
+  Americans at 167 minutes and the f_010 Vikings at 95, each time with almost no flour left), and
+  the farm not at all in the traced runs since flour and grain in stock count: grain piled up
+  (up to 141) while the mills waited for it. Untested in a real game.
 
 **Spots reserved while their trees are cleared** (`ai_room_row`, `ai_tend_plans`,
 economy_clearing.odin) [O: the user: "the bot should decide the best position for a building while
