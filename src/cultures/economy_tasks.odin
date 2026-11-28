@@ -1105,12 +1105,18 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			}
 		}
 		// A missing input nobody is bringing (no carrier on his way with
-		// one): he fetches it himself, carrier in the house or not (the
-		// user's rule).
-		if missing >= 0 && stock.promised_in[missing] == 0 && stock_room(stock, missing) > 0 {
-			if source := nearest_supply(economy, session, player, missing, workplace, door[0], door[1]); source >= 0 {
-				task_begin_fetch(economy, index, missing, source, workplace)
-				return
+		// one): he fetches it himself, carrier in the house or not. Every
+		// missing input is looked at, not only the first: a bakery with no
+		// flour and no water whose carrier brings the flour has its baker
+		// fetch the water (the user's rule).
+		if missing >= 0 {
+			for good in 0 ..< GOOD_TYPES {
+				if good not_in stock.incoming || stock_units(stock, good) >= 1 { continue }
+				if stock.promised_in[good] > 0 || stock_room(stock, good) <= 0 { continue }
+				if source := nearest_supply(economy, session, player, good, workplace, door[0], door[1]); source >= 0 {
+					task_begin_fetch(economy, index, good, source, workplace)
+					return
+				}
 			}
 		}
 		task_wait_inside(walker, TASK_RETRY_SECONDS)

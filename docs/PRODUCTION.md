@@ -224,7 +224,9 @@ experience or tools [M 11.10.3.1.1].
   is full (gatherer, huntsman, fisherman, shepherd, workshop worker) takes one good to the nearest
   store with room, carrier or not, instead of standing idle until a carrier comes. He waits only
   when no store has room for it. A workshop worker also fetches a missing input himself when nobody
-  is bringing one (nothing promised to the house), carrier or not. He runs no other errands.
+  is bringing it (none of that good promised to the house), carrier or not. Every missing input
+  counts, not only the first: a bakery with no flour and no water whose carrier is bringing flour
+  has its baker fetch the water (the user's rule). He runs no other errands.
 - **Nothing to work: he carries the house's goods out** (the user's rule): a gatherer, huntsman,
   fisherman or shepherd who has found nothing to work for 180 s in a row (no good in reach, no
   animal; a farmer first sows; `TASK_CARRY_OUT_AFTER_SECONDS`, a design value) takes one whole
