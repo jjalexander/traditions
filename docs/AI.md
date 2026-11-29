@@ -1603,7 +1603,14 @@ workshop's site is now searched round its partners' doors before the stores' doo
 (`ai_chain_anchors`). Partners are his workshops and sites that make what the new house takes in, or
 take in what it makes: the farm and the bakery for a mill, the mill and the well for a bakery.
 Stores, homes, schools and barracks never count as partners, because every chain passes through
-them.
+them. Neither do gatherers' huts (woodcutter, stone and clay collectors, hunters, fishers, berry
+collectors): each stands by its wood, stone or game, out from the base, and its goods go to the
+stores. Of the houses that take nothing in, only the farm and the well anchor (`ai_anchors`). The
+user saw a Native American carpenter's workshop put up by a woodcutter's tent at the forest's edge,
+far from the village [O: the user]. On f_005 seed 1 (90 minutes) the Native Americans' carpenter's
+workshop now stands 7 steps from their store's door instead of 24, their shoemaker 19 instead of 45
+and their potter 25 instead of 49; mills and bakeries stand where they did, and births were about
+the same [O: autoplay]. Untested in a real game.
 
 Measured against the commit before (farmer sowing included in both), 180 minutes, all five players.
 The distances are the mean cell distance from each mill to its nearest farm and from each bakery to

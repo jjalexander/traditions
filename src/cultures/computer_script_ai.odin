@@ -2405,20 +2405,36 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 // the row takes in, or take in what it makes (the farm and the bakery for a
 // mill, the mill and the well for a bakery), so the houses of a production
 // chain stand together [O: the user]. Stores, homes, schools and barracks are
-// no anchors: every chain passes through them.
+// no anchors: every chain passes through them. Neither is a gatherer's hut
+// (woodcutter, stone or clay collector, hunter, fisher, berry collector): it
+// stands by its wood, stone or game, out from the base, and its goods go to
+// the stores; only the farm and the well, which feed the mill and the bakery,
+// anchor of the houses that take nothing in [O: the user saw a Native
+// American carpenter's workshop put up by a woodcutter's tent at the forest's
+// edge, far from the village].
 ai_chain_anchors :: proc(view: ^Player_View, row: ^Player_Menu_House, centres: ^[dynamic][2]int) {
 	if row.kind != .Workshop && row.kind != .Other { return }
 	for &h in view.houses {
 		if h.kind != .Workshop && h.kind != .Other { continue }
+		if !ai_anchors(ai_menu_row(view, h.house)) { continue }
 		if row.incoming & h.stock.outgoing == {} && row.outgoing & h.stock.incoming == {} { continue }
 		if x, y, ok := player_view_door(view, h.workplace); ok { append(centres, [2]int{x, y}) }
 	}
 	for &s in view.sites {
 		r := ai_menu_row(view, s.house)
-		if r == nil || (r.kind != .Workshop && r.kind != .Other) { continue }
+		if r == nil || (r.kind != .Workshop && r.kind != .Other) || !ai_anchors(r) { continue }
 		if row.incoming & r.outgoing == {} && row.outgoing & r.incoming == {} { continue }
 		if x, y := player_view_site_door(view, s.house, s.x, s.y); x >= 0 && y >= 0 { append(centres, [2]int{x, y}) }
 	}
+}
+
+// ai_anchors: a house of this row draws its chain partners to it
+// (ai_chain_anchors): a workshop that takes goods in, a farm or a well.
+ai_anchors :: proc(row: ^Player_Menu_House) -> bool {
+	if row == nil { return false }
+	if row.incoming != {} { return true }
+	role := ai_bread_role(row)
+	return role == .Farm || role == .Well
 }
 
 // ai_search_off_green is ai_place's first search round one door (cx, cy):
