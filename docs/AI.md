@@ -1256,8 +1256,12 @@ Vikings made shoes for 1 man against 26, the Native Americans of player 1 for 0 
 Not yet right:
 - In f_005 seed 2 the Inuit had no bakery at 120 minutes (67 bread before). Their miller ground one
   flour, then `court-workers` sent him to look for a wife and he stood waiting for a path for the
-  rest of the game, so he never became a master and the bakery never opened. The bug is in the
-  spouse search, not the bread rules.
+  rest of the game, so he never became a master and the bakery never opened. The cause was a walker
+  bug, not the spouse search or the bread rules: a new goal given while his old path waited for his
+  step to end left him out of the search queue. Fixed on 2026-11-29
+  ([pathing.md](research/movement/pathing.md) §3); in a 90-minute rerun no walker was left
+  waiting outside the queue and he kept walking. Whether the Inuit now open the bakery is not
+  rechecked.
 - On f_010 the Mayans and Inuit never get past the farm; on f_005 one Native American tribe places
   its farm late.
 - Of `scale-bread`'s steps, the bakery and the well fired often, the mill twice (the f_005 Native

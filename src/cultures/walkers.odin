@@ -130,7 +130,17 @@ walker_send :: proc(pool: ^Walker_Pool, index: int, goal: Path_Goal) {
 			return
 		}
 	}
-	if walker.motion == .Waiting_Path { return }
+	if walker.motion == .Waiting_Path {
+		// The path cleared above may have been one already found for the old
+		// goal, waiting for him to finish his step: he is then in neither the
+		// queue nor the search, and returning here left him waiting for ever [O:
+		// autoplay f_005 seed 2, the Inuit miller sent on a spouse search stood
+		// an hour]. A search still running is for the old goal: drop it.
+		if pool.searching == index { pool.searching = -1; pool.search.state = .Idle }
+		for queued in pool.queue { if queued == index { return } }
+		append(&pool.queue, index)
+		return
+	}
 	if walker.motion == .Walking {
 		// He finishes the step he is in; the new path starts from there.
 		walker.motion = .Waiting_Path

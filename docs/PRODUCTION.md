@@ -395,6 +395,15 @@ Research: wells_growth_planting.md §4.
   ExtendedArea and whose water and nutrition fit the seedling's ranges [V].
   Mushrooms (no ReproduceData) never spread. Berries regrow through their
   event-1 chain.
+- **Houses keep their ground clear (a departure, at the user's request).** The
+  original tests only the seedling's anchor cell and grows without any
+  footprint test [V 0x41e34f], so a tree seeded beside a house could widen its
+  BaseArea over the house's walkable ExtendedArea and shut the way to the
+  door. Here `Economy.house_ground` counts every house's BaseArea and
+  ExtendedArea cells (`economy_stamp_house`), and `growth_base_clear` keeps
+  plants off them: a seedling is placed only where neither it nor any form its
+  event-1 chain grows into puts a BaseArea cell on a house's ground, and a
+  growth step that would do so waits.
 - **Farmer**: with no ripe grain in reach he sows: a random `grain` Seedling
   on the nearest cell within JobWalkRange of his door that fits its ranges and
   holds nothing but a replaceable element; ThrowOut plays and the seedling

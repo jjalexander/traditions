@@ -405,6 +405,9 @@ Growth_Ground :: struct {
 	layer:     ^Ground_Layer,
 	grid:      ^Walk_Grid,
 	landscape: ^Landscape_Set,
+	// Per cell, houses' BaseAreas and ExtendedAreas (Economy.house_ground); nil
+	// skips the test.
+	house_ground: []u8,
 	every_ticks:  int,
 	cell_divisor: int,
 }
@@ -472,6 +475,9 @@ resource_growth_run :: proc(field: ^Resource_Field, ground: Growth_Ground) {
 				// Growth, unconditional; no reproduction on this visit.
 				chance := int(field.grow_value[element])
 				if chance == 1 || (chance > 1 && (x + r1) % chance == 0) {
+					// Our departure: a step whose grown form would stand on a
+					// house's ground waits (growth_base_clear).
+					if !growth_base_clear(ground, int(next), x, y) { continue }
 					resource_set_element(field, placement, next)
 					field.grown += 1
 				}
@@ -502,10 +508,40 @@ resource_reproduce :: proc(field: ^Resource_Field, ground: Growth_Ground, elemen
 		cx, cy := hex_ring_cell(x, y, radius, i)
 		if cx < 0 || cy < 0 || cx >= field.width || cy >= field.height { continue }
 		if !growth_cell_fits(ground, &set.elements[seed], cx, cy) { continue }
+		// Our departure: neither the seedling nor what it grows into may stand
+		// on a house's ground (growth_base_clear).
+		forms_fit := true
+		form := seed
+		for _ in 0 ..= MAX_RESOURCE_CHAIN {
+			if form < 0 { break }
+			if !growth_base_clear(ground, form, cx, cy) { forms_fit = false; break }
+			form = int(field.next_grow[form])
+		}
+		if !forms_fit { continue }
 		resource_place(field, cx, cy, seed)
 		field.spread += 1
 		return
 	}
+}
+
+// growth_base_clear: no BaseArea cell of the element placed at x, y lies on a
+// house's BaseArea or ExtendedArea. The original tests only the seedling's
+// anchor cell and lets growth widen a plant's BaseArea anywhere [V 0x41e34f,
+// docs/research/production/wells_growth_planting.md], so a tree beside a house
+// could grow over its walkable ExtendedArea and shut the way to its door. We
+// keep plants off a house's ground altogether [departure; asked for by the user].
+growth_base_clear :: proc(ground: Growth_Ground, element, x, y: int) -> bool {
+	set, grid := ground.landscape, ground.grid
+	if set == nil || grid == nil || element < 0 || element >= len(set.elements) { return true }
+	if len(ground.house_ground) != grid.width * grid.height { return true }
+	for run in landscape_area(set, set.elements[element].base_area) {
+		for offset_x in run.x ..< run.x + run.count {
+			cx, cy := footprint_cell(x, y, offset_x, run.row)
+			if !walk_grid_inside(grid, cx, cy) { continue }
+			if ground.house_ground[cy * grid.width + cx] > 0 { return false }
+		}
+	}
+	return true
 }
 
 // growth_cell_fits: a seedling may take the cell: on the map, not a road, not

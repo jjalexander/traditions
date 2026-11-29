@@ -243,6 +243,11 @@ Economy :: struct {
 	takeable:        []bool,
 	gather_covers:   []u8,
 	gather_extended: []u8,
+	// Per cell: how many houses' BaseAreas and ExtendedAreas lie on it
+	// (economy_stamp_house). Growth keeps every plant's BaseArea off these
+	// cells, so no tree grows shut the walkable ring round a house (a departure
+	// from the original, resources.odin growth_base_clear).
+	house_ground: []u8,
 	// Per element: a seedling or young tree that grows into a tree. On a
 	// reserved spot a woodcutter cuts it down for nothing (the user's rule), so
 	// it counts in both clear layers too.
@@ -473,7 +478,7 @@ economy_destroy_house :: proc(economy: ^Economy, session: ^Job_Session, houses: 
 		definition := &houses.houses[place.house]
 		if definition.has_temp_landscape {
 			if element, found := find_landscape(landscape, definition.temp_landscape); found {
-				stamp_element(&economy.grid, landscape, element, place.x, place.y, false)
+				economy_stamp_house(economy, landscape, element, place.x, place.y, false)
 			}
 		}
 		for cell in ([2][2]int{{place.x, place.y}, economy.doors[workplace]}) {
@@ -597,6 +602,7 @@ destroy_economy :: proc(economy: ^Economy) {
 		delete(economy.sapling)
 		delete(economy.gather_covers)
 		delete(economy.gather_extended)
+		delete(economy.house_ground)
 		delete(economy.clearings)
 		delete(economy.walker_of_settler)
 		delete(economy.doors)
@@ -627,6 +633,29 @@ stamp_element :: proc(grid: ^Walk_Grid, set: ^Landscape_Set, element, x, y: int,
 		for offset_x in run.x ..< run.x + run.count {
 			cx, cy := footprint_cell(x, y, offset_x, run.row)
 			walk_grid_extend(grid, cx, cy, cover)
+		}
+	}
+}
+
+// economy_stamp_house stamps a house's footprint element (stamp_element) and
+// counts its BaseArea and ExtendedArea cells in economy.house_ground.
+economy_stamp_house :: proc(economy: ^Economy, set: ^Landscape_Set, element, x, y: int, cover: bool) {
+	stamp_element(&economy.grid, set, element, x, y, cover)
+	grid := &economy.grid
+	if element < 0 || element >= len(set.elements) || len(economy.house_ground) != grid.width * grid.height { return }
+	entry := &set.elements[element]
+	for area in ([2]Area_Range{entry.base_area, entry.extended_area}) {
+		for run in landscape_area(set, area) {
+			for offset_x in run.x ..< run.x + run.count {
+				cx, cy := footprint_cell(x, y, offset_x, run.row)
+				if !walk_grid_inside(grid, cx, cy) { continue }
+				i := cy * grid.width + cx
+				if cover {
+					if economy.house_ground[i] < 255 { economy.house_ground[i] += 1 }
+				} else if economy.house_ground[i] > 0 {
+					economy.house_ground[i] -= 1
+				}
+			}
 		}
 	}
 }
@@ -766,6 +795,7 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 	economy.tree_extended = make([]u8, world.width * world.height, allocator)
 	economy.gather_covers = make([]u8, world.width * world.height, allocator)
 	economy.gather_extended = make([]u8, world.width * world.height, allocator)
+	economy.house_ground = make([]u8, world.width * world.height, allocator)
 	economy.clearings = make([dynamic]Site_Clearing, allocator)
 	for element, i in economy.resources.element {
 		if element < 0 { continue }
@@ -796,7 +826,7 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		}
 		if definition.has_temp_landscape {
 			if element, found := find_landscape(set, definition.temp_landscape); found {
-				stamp_element(&economy.grid, set, element, place.x, place.y, true)
+				economy_stamp_house(economy, set, element, place.x, place.y, true)
 				// A prayer site: its element's MotivateReligion (needs.odin).
 				w := len(economy.doors) - 1
 				if w < len(economy.needs.site_value) { economy.needs.site_value[w] = set.elements[element].motivate_religion }
@@ -835,6 +865,7 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	trades := &economy.config.trades
 	update_resource_field(&economy.resources, SIM_STEP, Growth_Ground{
 		layer = &economy.ground, grid = &economy.grid, landscape = landscape,
+		house_ground = economy.house_ground,
 		every_ticks = trades.growth_every_ticks, cell_divisor = trades.growth_cell_divisor,
 	})
 	// The 360-tick house gate (0x419826): the idle counter, the wells, then
