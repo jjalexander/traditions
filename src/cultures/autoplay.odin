@@ -43,8 +43,9 @@ Autoplay_Options :: struct {
 	// At the end, a picture of every faction's farms and farm sites, written
 	// into this folder (autoplay_capture_farms).
 	capture_farms: string,
-	// Every 15 game seconds the biggest fight is found; each time one is
-	// bigger than any before, it is pictured into this folder
+	// Every 15 game seconds the biggest battle (two hostile armies of 3 or
+	// more fighting) is found; each time one is bigger than any before, it is
+	// pictured into this folder
 	// (autoplay_capture_battle).
 	capture_battles: string,
 	// A circle of `watch.z` cells round (watch.x, watch.y): its trees counted
@@ -148,13 +149,17 @@ autoplay_watch :: proc(viewer: ^Viewer, options: Autoplay_Options, minute: int, 
 	}
 }
 
-// AUTOPLAY_BATTLE_RADIUS: the cells round a fighter counted as one fight.
+// AUTOPLAY_BATTLE_RADIUS: the cells round a fighter counted as one fight;
+// AUTOPLAY_BATTLE_ARMY: fighters a player needs there to count as an army.
 AUTOPLAY_BATTLE_RADIUS :: 10
+AUTOPLAY_BATTLE_ARMY :: 3
 
-// autoplay_capture_battle finds the fighter with the most others fighting
-// within AUTOPLAY_BATTLE_RADIUS cells (soldiers on an attack order or a
-// strike, combat's fighter task) and, when that fight is bigger than `best`,
-// pictures it centred on them into `dir`/battle_m<minute>_s<second>_n<count>.png.
+// autoplay_capture_battle looks round each fighter (a soldier on an attack
+// order or a strike, combat's fighter task) for a battle: at least two
+// players with AUTOPLAY_BATTLE_ARMY fighters each within
+// AUTOPLAY_BATTLE_RADIUS cells, hostile to one another. Its size is those
+// armies' fighters; when the biggest is bigger than `best`, it is pictured
+// centred on them into `dir`/battle_m<minute>_s<second>_n<count>.png.
 autoplay_capture_battle :: proc(viewer: ^Viewer, best: ^int, dir: string, seconds: f64) {
 	combat := &viewer.jobs.combat
 	if !combat.active { return }
@@ -165,25 +170,40 @@ autoplay_capture_battle :: proc(viewer: ^Viewer, best: ^int, dir: string, second
 		append(&fighters, [3]int{body.x, body.y, body.player})
 	}
 	count, cx, cy := 0, 0, 0
-	sides: bit_set[0 ..< 8]
+	armies: [COMBAT_PLAYERS]int
 	for a in fighters {
-		n := 0
-		here: bit_set[0 ..< 8]
-		sx, sy := 0, 0
+		per: [COMBAT_PLAYERS]int
+		sx, sy := [COMBAT_PLAYERS]int{}, [COMBAT_PLAYERS]int{}
 		for b in fighters {
-			if cell_steps(a[0], a[1], b[0], b[1]) > AUTOPLAY_BATTLE_RADIUS { continue }
-			n += 1
-			sx += b[0]
-			sy += b[1]
-			if b[2] >= 0 && b[2] < 8 { here += {b[2]} }
+			if b[2] < 0 || b[2] >= COMBAT_PLAYERS || cell_steps(a[0], a[1], b[0], b[1]) > AUTOPLAY_BATTLE_RADIUS { continue }
+			per[b[2]] += 1
+			sx[b[2]] += b[0]
+			sy[b[2]] += b[1]
 		}
-		if n > count { count, cx, cy, sides = n, sx / n, sy / n, here }
+		// The armies here that face a hostile army here.
+		n, x, y := 0, 0, 0
+		for p in 0 ..< COMBAT_PLAYERS {
+			if per[p] < AUTOPLAY_BATTLE_ARMY { continue }
+			faces := false
+			for q in 0 ..< COMBAT_PLAYERS {
+				if q != p && per[q] >= AUTOPLAY_BATTLE_ARMY && combat_hostile(&combat.state, &combat.config.rules, p, q) { faces = true }
+			}
+			if !faces { continue }
+			n += per[p]
+			x += sx[p]
+			y += sy[p]
+		}
+		if n > count {
+			count, cx, cy = n, x / n, y / n
+			armies = {}
+			for p in 0 ..< COMBAT_PLAYERS { if per[p] >= AUTOPLAY_BATTLE_ARMY { armies[p] = per[p] } }
+		}
 	}
-	if count <= best^ || count < 2 { return }
+	if count <= best^ { return }
 	best^ = count
 	minute := int(seconds) / 60
 	path := fmt.tprintf("%s/battle_m%03d_s%02d_n%02d.png", dir, minute, int(seconds) % 60, count)
-	fmt.printfln("AUTOPLAY battle at %d:%02d: %d fighting near %d,%d, players %v -> %s", minute, int(seconds) % 60, count, cx, cy, sides, path)
+	fmt.printfln("AUTOPLAY battle at %d:%02d: %d fighting near %d,%d, fighters by player %v -> %s", minute, int(seconds) % 60, count, cx, cy, armies, path)
 	rl.SetWindowSize(1280, 960)
 	view_width, view_height := game_view_size(viewer)
 	viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, cx, cy), 1, view_width, view_height)

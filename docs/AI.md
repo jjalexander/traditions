@@ -1227,8 +1227,12 @@ house, no errand, food and rest at least half) except the `defend-keep` (2) near
 if there are `attack-min` (4) of them. Its strength is their ranks summed (I = 1, II = 2, III = 3;
 the tribes' warriors 1) [A]. For each other player who is not a friend (his own attitude below 70, so
 the mission's alliances hold) and has a house he can see, the defence he can see is that player's
-soldiers on the map by rank (their look shows it) plus `tower-strength` (3) for each finished
-defended house, where archers may stand unseen [A]. The army goes for the weakest player it is
+soldiers by rank (their look shows it) within 25 cells of the house the army would go for, plus the
+archers stationed in his towers and headquarters there, by rank at `guard-bonus` (200) percent:
+a tower does no harm by itself, but its archers shoot from where they cannot be hit (the user's
+rule; the original leaves them on the map at the door, so they are seen) [A]. Counting a player's
+whole army instead left every army on f_010 too weak to set out (7 against 13-30). The army goes
+for the weakest player it is
 `attack-ratio` (150) percent as strong as, nearer first on a tie. Before attacking a player he is not
 already hostile to, he declares war (`Command_Declare_War`: his own attitude falls to 30, as the
 original does at 0x45f640). Each soldier then attacks a soldier of the target or a hostile one within

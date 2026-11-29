@@ -164,9 +164,10 @@ Player_Foreign_House :: struct {
 	player:    int,
 	x, y:      int,
 	hostile:   bool,
-	// A finished defended house (a tower, a headquarters), where archers may
-	// stand guard unseen.
-	defended:  bool,
+	// The archers stationed in it, by rank summed (I = 1 .. III = 3): the
+	// original leaves them on the map at its entry cell, so they are seen
+	// (combat/SPEC.md §3.8 occupants).
+	guards:    int,
 }
 
 Player_View :: struct {
@@ -401,7 +402,13 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 	for &place, w in session.workplaces {
 		if place.destroyed { continue }
 		if place.player != player {
-			append(&view.foreign_houses, Player_Foreign_House{workplace = w, player = place.player, x = place.x, y = place.y, hostile = hostile(combat, rules, player, place.player), defended = !place.building && house_is_defended(session, w)})
+			guards := 0
+			if !place.building && house_is_defended(session, w) && !house_is_barracks(session, w) {
+				for &entry in session.settlers {
+					if !entry.dead && entry.workplace == w && entry.slot == .Worker && job_is_archer(entry.jobs.job) { guards += ai_soldier_rank(entry.jobs.job) }
+				}
+			}
+			append(&view.foreign_houses, Player_Foreign_House{workplace = w, player = place.player, x = place.x, y = place.y, hostile = hostile(combat, rules, player, place.player), guards = guards})
 			continue
 		}
 		if place.building {

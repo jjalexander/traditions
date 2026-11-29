@@ -512,11 +512,13 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 		for &need in s.needs { need = 100 }
 		append(&view.settlers, s)
 	}
-	// Player 2: 3 rank-II soldiers (6) and a tower (3): too strong for 4
-	// rank-I soldiers. Player 3: one soldier and a house, farther away.
-	append(&view.foreign_houses, Player_Foreign_House{workplace = 20, player = 2, x = 40, y = 10, defended = true})
-	for i in 0 ..< 3 { append(&view.others, Player_Foreign_Settler{settler = 50 + i, player = 2, x = 40, y = 12 + i, class = .Soldier, job = 86}) }
+	// Player 2: one rank-I soldier (1) and two Archer I in his tower, which
+	// count double (4): 5, too strong for 4 rank-I soldiers. Player 3: one
+	// soldier, an empty tower (no strength of its own), farther away.
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 20, player = 2, x = 40, y = 10, guards = 2})
+	append(&view.others, Player_Foreign_Settler{settler = 50, player = 2, x = 40, y = 12, class = .Soldier, job = 85})
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 31, player = 3, x = 84, y = 10})
 	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Soldier, job = 85})
 	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
 	count :: proc(orders: []Player_Command) -> (war, houses, creatures, home: int) {

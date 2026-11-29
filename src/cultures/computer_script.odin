@@ -274,7 +274,7 @@ Script_Sn :: enum u8 {
 	Attack_Ratio,      // attack: his army's strength must be at least this percent of the target's
 	Attack_Min,        // attack: soldiers an army needs at least
 	Defend_Keep,       // attack: fit soldiers that stay home
-	Tower_Strength,    // attack: strength counted for each finished defended house of the target
+	Guard_Bonus,       // attack: percent an archer stationed in a tower counts for, against one in the field
 }
 
 SCRIPT_SN_NAMES := [Script_Sn]string{
@@ -310,7 +310,7 @@ SCRIPT_SN_NAMES := [Script_Sn]string{
 	.Attack_Ratio = "attack-ratio",
 	.Attack_Min = "attack-min",
 	.Defend_Keep = "defend-keep",
-	.Tower_Strength = "tower-strength",
+	.Guard_Bonus = "guard-bonus",
 }
 
 // The engine side's defaults: the values brains v0-v4 measured (docs/AI.md).
@@ -350,7 +350,7 @@ SCRIPT_SN_DEFAULTS := [Script_Sn]int{
 	.Attack_Ratio = 150,
 	.Attack_Min = 4,
 	.Defend_Keep = 2,
-	.Tower_Strength = 3,
+	.Guard_Bonus = 200,
 }
 
 // Good names a script may use in (goods name op value).

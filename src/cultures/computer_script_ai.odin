@@ -3704,6 +3704,10 @@ ai_barracks_carrier_from_work :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Pla
 SCRIPT_WAR_REACH :: 18
 SCRIPT_WAR_DECIDE :: 10.0
 SCRIPT_WAR_REST :: 120.0
+// The defence an army weighs is what stands within this many cells of the
+// house it goes for [A: counting a player's whole army made every army on
+// f_010 too weak to set out, 7 against 13-30].
+SCRIPT_WAR_LOCAL :: 25
 // ChangeDiplomacy's categories are 30 enemy, 50 neutral, 70 friend (§2.2);
 // combat.yaml's enemy line is 30.
 SCRIPT_FRIEND_AT_LEAST :: 70
@@ -3757,8 +3761,8 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 // the map except the defend-keep nearest home form an army when there are
 // attack-min of them; its strength is their ranks summed. Against each other
 // player with a house he can see, the defence he can see is that player's
-// soldiers on the map (by rank) plus tower-strength for each finished
-// defended house, where archers may stand unseen. The army goes for the
+// soldiers on the map (by rank) near the house it would go for, plus the
+// archers stationed in his towers there at guard-bonus percent. The army goes for the
 // weakest such player it is attack-ratio percent as strong as (the nearer one
 // on a tie), declaring war first as the original does (0x45f640). Each soldier
 // then attacks a soldier of the target, or a hostile one, within 18 cells of
@@ -3792,12 +3796,22 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if p == view.player || view.attitude[p] >= SCRIPT_FRIEND_AT_LEAST { continue }
 		house := ai_target_house(view, p, bx, by)
 		if house < 0 { continue }
+		// What the army would meet: his soldiers and stationed archers within
+		// SCRIPT_WAR_LOCAL cells of the house it goes for.
+		hx, hy := 0, 0
+		for &h in view.foreign_houses { if h.workplace == house { hx, hy = h.x, h.y } }
 		defence := 0
-		for &o in view.others { if o.player == p && o.class == .Soldier { defence += ai_soldier_rank(o.job) } }
-		for &h in view.foreign_houses { if h.player == p && h.defended { defence += a.sn[.Tower_Strength] } }
+		for &o in view.others {
+			if o.player == p && o.class == .Soldier && max(abs(o.x - hx), abs(o.y - hy)) <= SCRIPT_WAR_LOCAL { defence += ai_soldier_rank(o.job) }
+		}
+		// A tower does no harm by itself; the archers in it shoot from safety
+		// (they cannot be hit), so they count guard-bonus percent (the user's
+		// rule).
+		for &h in view.foreign_houses {
+			if h.player == p && max(abs(h.x - hx), abs(h.y - hy)) <= SCRIPT_WAR_LOCAL { defence += h.guards * a.sn[.Guard_Bonus] / 100 }
+		}
 		if strength * 100 < a.sn[.Attack_Ratio] * max(defence, 1) { continue }
-		d := 0
-		for &h in view.foreign_houses { if h.workplace == house { d = ai_distance(h.x, h.y, bx, by) } }
+		d := ai_distance(hx, hy, bx, by)
 		if defence < best_def || (defence == best_def && d < best_d) { best, best_d, best_def = p, d, defence }
 	}
 	if best < 0 { return }
