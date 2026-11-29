@@ -44,6 +44,10 @@ package cultures
 // and how long anyone takes to put a good into a house or take one out at its
 // door (measured, HOUSE_PUT_DOWN_TICKS and HOUSE_PICK_UP_TICKS).
 TASK_RETRY_SECONDS :: 2.0
+// How long a stationed archer who walks back in hungry stays inside before
+// his needs are checked again: long enough for the garrison's first scan and
+// one shot (state_ticks, then a swing) [A].
+TASK_GUARD_SECONDS :: 5.0
 
 // TASK_CARRY_OUT_AFTER_SECONDS: how long a gatherer, hunter, fisher or
 // shepherd must have found nothing to work before he carries his house's goods
@@ -731,6 +735,13 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 			return
 		}
 		if task.carry < 0 {
+			// Guard_House scans and shoots (state 1) before it checks his needs
+			// (state 2), so a stationed archer who comes back still hungry
+			// guards one wait inside before he may leave again.
+			if task.role == .Guard {
+				task_wait_inside(walker, TASK_GUARD_SECONDS)
+				return
+			}
 			task_wait_inside(walker, 0)
 			task_decide(economy, session, houses, index, player, timing)
 			return

@@ -213,7 +213,7 @@ Script_Ai :: struct {
 	// Counters for the docs and tests: orders given by each action, rules fired.
 	acted:    [Script_Action_Kind]int,
 	fired:    int,
-	staffed, births, searches, homes, recruits, kitted: int,
+	staffed, births, searches, homes, recruits, kitted, promoted, stationed: int,
 	courted, rehoused: int,
 	// Why placing a site failed, by reason (ai_place), and why a build-path
 	// goal was passed over (ai_next_path_row).
@@ -350,6 +350,7 @@ script_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Command {
 	ai_homes_fill(a, view)
 	ai_soldier_needs(a, view)
 	ai_beer(a, view)
+	ai_station(a, view)
 	ai_spend_bonus(a, view)
 	ai_merchant_posts(a, view)
 	for &rule, i in a.script.rules {
@@ -979,31 +980,87 @@ ai_beer :: proc(a: ^Script_Ai, view: ^Player_View) {
 		k := a.kits[i]
 		s := ai_settler(view, k.settler)
 		h := ai_house(view, k.barracks)
-		if s == nil || h == nil || view.seconds - k.since > SCRIPT_KIT_WAIT {
+		// Forgotten when he is gone, or after the wait when he is not even on
+		// his way (still walking there, the kit stays).
+		if s == nil || h == nil || (view.seconds - k.since > SCRIPT_KIT_WAIT && s.errand != .Barracks) {
 			ordered_remove(&a.kits, i)
 			continue
 		}
 		if s.errand != .Barracks || s.in_house != k.barracks { continue }
+		// The orders below are checked one after another against the stock, so
+		// what one takes is taken from this turn's view too (two recruits, one
+		// promotion's gold).
 		if s.beer < SCRIPT_BEER_BELOW && stock_units(&h.stock, GOOD_BEER) > 0 {
 			append(&a.orders, Command_Barracks{settler = k.settler, workplace = k.barracks, option = int(Barracks_Option.Beer)})
+			h.stock.tenths[GOOD_BEER] -= 10
+		}
+		// Two gold raise a rank-I or rank-II soldier one rank (BARRACKS_ROWS).
+		if option, ok := ai_promotion(s.job); ok && stock_units(&h.stock, GOOD_GOLD) >= BARRACKS_ROWS[option].count[0] {
+			append(&a.orders, Command_Barracks{settler = k.settler, workplace = k.barracks, option = int(option)})
+			h.stock.tenths[GOOD_GOLD] -= BARRACKS_ROWS[option].count[0] * 10
+			a.promoted += 1
 		}
 		append(&a.orders, Command_Barracks{settler = k.settler, workplace = k.barracks, option = int(Barracks_Option.Leave)})
 		ordered_remove(&a.kits, i)
 	}
+	// A soldier of his inside a barracks with no kit (sent by hand, or his kit
+	// was forgotten) is sent out, so he does not sit there until he is hungry.
+	for &s in view.settlers {
+		if s.class != .Soldier || !s.inside || s.errand != .Barracks || s.in_house < 0 { continue }
+		if ai_on_kit(a, s.settler) || ai_named(a, s.settler) { continue }
+		append(&a.orders, Command_Barracks{settler = s.settler, workplace = s.in_house, option = int(Barracks_Option.Leave)})
+	}
 	for &h in view.houses {
-		if h.kind != .Barracks || stock_units(&h.stock, GOOD_BEER) <= 0 { continue }
+		if h.kind != .Barracks { continue }
+		beer := stock_units(&h.stock, GOOD_BEER) > 0
+		gold := stock_units(&h.stock, GOOD_GOLD) >= BARRACKS_ROWS[.Archer_2].count[0]
+		if !beer && !gold { continue }
 		busy := false
 		for k in a.kits { if k.barracks == h.workplace { busy = true } }
 		if busy { continue }
 		best, best_d := -1, max(int)
 		for &s in view.settlers {
-			if s.class != .Soldier || s.inside || s.errand != .None || s.beer >= SCRIPT_BEER_BELOW { continue }
+			if s.class != .Soldier || s.inside || s.errand != .None || s.workplace >= 0 { continue }
+			_, promotable := ai_promotion(s.job)
+			if !(beer && s.beer < SCRIPT_BEER_BELOW) && !(gold && promotable) { continue }
 			if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT || ai_named(a, s.settler) || ai_on_kit(a, s.settler) { continue }
 			if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = s.settler, d }
 		}
 		if best < 0 { continue }
 		append(&a.orders, Command_Assign_Workplace{settler = best, workplace = h.workplace})
 		append(&a.kits, Script_Kit{settler = best, barracks = h.workplace, since = view.seconds})
+	}
+}
+
+// ai_promotion: the barracks row that raises a soldier of this job one rank
+// (Archer, Swordsman and Spearman II and III); false for a rank-III soldier
+// or a tribe's soldier the table has no row for.
+ai_promotion :: proc(job: int) -> (Barracks_Option, bool) {
+	for option in ([]Barracks_Option{.Archer_2, .Archer_3, .Swordsman_2, .Swordsman_3, .Spearman_2, .Spearman_3}) {
+		if BARRACKS_ROWS[option].need_job == job { return option, true }
+	}
+	return .Leave, false
+}
+
+// ai_station: an idle, fed and rested archer of his goes into the nearest
+// finished tower or headquarters with a free place (command_stations), where
+// he shoots at hostiles within the house's exploration radius
+// (combat_garrison) and comes out only to eat and sleep.
+@(private = "file")
+ai_station :: proc(a: ^Script_Ai, view: ^Player_View) {
+	for &s in view.settlers {
+		if s.class != .Soldier || !job_is_archer(s.job) || s.inside || s.errand != .None || s.workplace >= 0 { continue }
+		if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT || ai_named(a, s.settler) || ai_on_kit(a, s.settler) { continue }
+		best, best_d := -1, max(int)
+		for &h in view.houses {
+			// Only a house that lists his job takes him (workplace_slot): the
+			// tribes' stores are defended but list carriers only.
+			if !h.stations || !job_set_has(h.jobs, s.job) || h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+			if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = h.workplace, d }
+		}
+		if best < 0 { continue }
+		append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = best})
+		a.stationed += 1
 	}
 }
 
@@ -2655,6 +2712,19 @@ ai_makes_kit :: proc(view: ^Player_View) -> bool {
 	return ai_kit_in_stock(view)
 }
 
+// ai_gold_for_ranks: an own workshop makes gold (or a store holds two) and a
+// soldier of his that ai_beer would send in can rise a rank (not a stationed
+// one), so the barracks' carrier has gold to fetch.
+ai_gold_for_ranks :: proc(view: ^Player_View) -> bool {
+	gold := view.goods[GOOD_GOLD] >= BARRACKS_ROWS[.Archer_2].count[0]
+	for &h in view.houses { if h.kind == .Workshop && GOOD_GOLD in h.stock.outgoing { gold = true } }
+	if !gold { return false }
+	for &s in view.settlers {
+		if _, ok := ai_promotion(s.job); ok && s.class == .Soldier && s.workplace < 0 { return true }
+	}
+	return false
+}
+
 ai_kit_option :: proc(stock: ^House_Stock) -> (Barracks_Option, bool) {
 	for option in ([]Barracks_Option{.Swordsman_1, .Spearman_1, .Archer_1}) {
 		row := BARRACKS_ROWS[option]
@@ -3540,7 +3610,7 @@ ai_quarry :: proc(a: ^Script_Ai, view: ^Player_View) {
 ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		if h.kind != .Barracks { continue }
-		if h.workers == 0 && h.places > 0 && ai_queued(a, h.workplace) == 0 && ai_makes_kit(view) && !ai_food_staffing_open(view) {
+		if h.workers == 0 && h.places > 0 && ai_queued(a, h.workplace) == 0 && (ai_makes_kit(view) || ai_gold_for_ranks(view)) && !ai_food_staffing_open(view) {
 			for &s in view.settlers {
 				if ai_available(a, &s) && ai_send(a, view, &s, h.workplace, h.jobs) { break }
 			}
@@ -3552,6 +3622,8 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if s.in_house != h.workplace || s.class == .Soldier || s.workplace == h.workplace || ai_named(a, s.settler) { continue }
 			inside = true
 			append(&a.orders, Command_Barracks{settler = s.settler, workplace = h.workplace, option = int(option)})
+			// ai_beer gives him beer and sends him out once he is a soldier.
+			append(&a.kits, Script_Kit{settler = s.settler, barracks = h.workplace, since = view.seconds})
 			a.kitted += 1
 			break
 		}

@@ -266,6 +266,29 @@ window draws a minimal barracks section (`viewer_barracks_gui.odin`): the recrui
 offered to the chosen one and the kit in stock, at [A] positions. Eat! and Sleep! for soldiers and
 scouts are commands too (the ring's 108 and 115).
 
+## Towers and stationed archers
+
+Assign workplace on a finished defended house (State 128) that is no barracks, such as a tower or
+a headquarters, stations an archer-class soldier there (jobs 40, 44, 79..81; stationing 0x415d09,
+[research/combat/SPEC.md](research/combat/SPEC.md) §3.8). He takes one of its NumberOfWorkers
+worker places, which a store shares with its carriers; a melee soldier, a full house or a building
+site is refused (`command_stations`). A barracks that is also defended (the tribes' war tents)
+recruits instead. Detach takes him out again.
+
+Inside, his task role is `.Guard` (`walker_role`, `task_guard_leaves`): he waits in the house and
+comes out when food or rest falls below 2500, eats (beer first when he is hungry and the house has
+some) or sleeps, then walks back in. Guard_House scans before it checks his needs, so one who
+comes back still hungry stays inside `TASK_GUARD_SECONDS` (5 s [A]) before he may leave again;
+message 0x12 goes out once per hunger (`guard_noted`). While he is inside, his fighter is a garrison body
+(`combat_garrison`, Guard_House): it stands at the entry cell and every scan looks for the nearest
+hostile within the house's ExplorationRadius (tower 20, headquarters 15). It shoots with his own
+attack, the arrow leaving on the impact frame; the next scan comes two states later. When the scan
+finds nobody he waits `garrison_wait_ticks` (52 [P]). Arrows fly the original's
+flight time (§4.1) and are drawn (`viewer_arrows.odin`): bobs 56..87 of `particles_packed`, the
+facing `int(angle * 0.159155 * 32 + 47.5) % 32`, and an arc of `((2t-1)^2-1) * (0.15d+0.3)`
+scaled by `ARROW_ARC_PIXELS` [A], from 24 pixels above the shooter's feet [A]; the Eskimos'
+archers throw snowballs.
+
 ## config/combat.yaml
 
 The file mirrors the original's data, so each value maps to where it comes
@@ -404,6 +427,13 @@ puts the occupant out alive, nobody enters for 60 s while its worker link is
 kept; then it is brought down through `combat_hit_house`, and after 60 s more
 nothing names it and it is no longer drawn.
 
+After the combat cases, the barracks smoke places a barracks for player 0 (c1_10 has none) with a
+sword, an iron armour and 2 gold. A man is recruited, armed as Swordsman I, promoted to II and sent
+out; the smoke checks the job and the drawn unit (`soldier_b`). The tower smoke stations an archer
+of player 0 (made Archer I if he has none) in the nearest defended house and places a hostile
+soldier 6 or more cells away. It expects arrows in flight, hits and the target's life falling, and
+captures `test-tmp/game-tower-arrow.png` with an arrow drawn.
+
 ## Differences from the original
 
 - Timing: the frames spread evenly over `swing_seconds`, and the pause is the
@@ -467,9 +497,10 @@ nothing names it and it is no longer drawn.
 - A right-click on one of his own houses does nothing. The original sends the
   selection in (order 0x1e: home, workplace, archer post, shelter, with the
   barracks and stationing orders below), which is not built.
-- Archers are configured and shoot an arrow that lands after the original's
-  flight time on the captured cell (SPEC 4.1), but no arrow is drawn; this path
-  has no smoke coverage yet.
+- Stationing refuses a building site; the original accepts an unfinished
+  defended house and the archer walks in once it is finished (below).
+- A stationed archer's guard body shoots from the entry cell but cannot be
+  targeted (occupants stay hidden); the original leaves him on the map there.
 - One selected soldier at a time; no groups, double-click class selection or
   box selection.
 - Facing after a walk comes from his last step, after a wait from its
@@ -478,9 +509,8 @@ nothing names it and it is no longer drawn.
 
 ## Left for later stages
 
-Archers' projectiles and drawing, towers and defensible buildings (garrison,
-the alarm bell, Civil_defense), milestones, ruins, the computer
-player's soldiers and its AI tasks,
+The alarm bell and Civil_defense, milestones, ruins, the computer player's
+attacks (the missions' AI Attack tasks; docs/AI.md),
 groups and group moves, the help call (rings 7..29), civilian flight, the stat
 block and life text in the settler window, and the skeleton's one-shot
 animation.

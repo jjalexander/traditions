@@ -935,7 +935,7 @@ autoplay_print_start :: proc(viewer: ^Viewer, present: [MAX_JOB_PLAYERS]bool) {
 			}
 			continue
 		}
-		for name in ([]string{"Tribe", "SetDiplomacy", "ForbidJob", "ForbidHouse", "AllowHouse", "SetPlayerKind", "AI_UnitLimit", "SetCreatureHome", "SetCreaturePartner"}) {
+		for name in ([]string{"Tribe", "SetDiplomacy", "ForbidJob", "ForbidHouse", "AllowHouse", "SetPlayerKind", "AI_UnitLimit", "SetCreatureHome", "SetCreaturePartner", "AI_MainTask_Attack", "AI_MainTask_Defend", "AI_SoldiersDefaultPosition", "AI_MainTask_CreateCreatures"}) {
 			if entry_name_equal(keyword, name) { fmt.printfln("AUTOPLAY script %s", line.text); break }
 		}
 	}
@@ -1061,7 +1061,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 			}
 		}
 		fmt.printfln("AUTOPLAY end chain %d:%s", view.player, strings.to_string(chain))
-		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d kitted=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.kitted, ai_food_workers(sa, view), strings.to_string(acted))
+		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d kitted=%d promoted=%d stationed=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.kitted, sa.promoted, sa.stationed,ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory
 	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }

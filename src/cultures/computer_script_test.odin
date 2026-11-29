@@ -459,3 +459,56 @@ script_keeps_one_workshop_per_military_good :: proc(t: ^testing.T) {
 	append(&view.houses, Player_House_View{house = 5, name = "brewery", kind = .Workshop})
 	testing.expect(t, ai_one_only(&view, &brewery))
 }
+
+// A rank-I archer goes to the barracks that holds two gold, is promoted and
+// sent out; a rank-III archer goes into the tower with room.
+@(test)
+script_promotes_in_the_barracks_and_stations_archers_in_towers :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (food-short) => (feed))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	tower := Player_House_View{workplace = 0, house = 1, name = "tower_house", kind = .Other, places = 2, stations = true, x = 10}
+	barracks := Player_House_View{workplace = 1, house = 2, name = "barracks_house", kind = .Barracks, places = 5, x = 20}
+	for job in 79 ..= 81 { job_set_insert(&tower.jobs, job) }
+	// A nearer defended store lists only carriers: no archer is sent there.
+	store := Player_House_View{workplace = 2, house = 3, name = "maya_stock", kind = .Storage, places = 3, stations = true, x = 2}
+	job_set_insert(&store.jobs, 60)
+	barracks.stock.tenths[GOOD_GOLD] = 20
+	append(&view.houses, tower, barracks, store)
+	soldier := Player_Settler_View{class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, beer = SCRIPT_BEER_BELOW}
+	for &need in soldier.needs { need = 100 }
+	rookie, veteran := soldier, soldier
+	rookie.settler, rookie.job = 1, 79
+	veteran.settler, veteran.job = 2, 81
+	append(&view.settlers, rookie, veteran)
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view.seconds = 100
+	orders := script_think(a, &view)
+	sent := map[int]int{}
+	defer delete(sent)
+	for order in orders {
+		if c, ok := order.(Command_Assign_Workplace); ok { sent[c.settler] = c.workplace }
+	}
+	testing.expect_value(t, sent[1], 1)
+	testing.expect_value(t, sent[2], 0)
+	testing.expect_value(t, a.stationed, 1)
+	// Inside the barracks the rookie becomes Archer II and leaves.
+	view.settlers[0].inside, view.settlers[0].in_house, view.settlers[0].errand = true, 1, .Barracks
+	view.settlers[1].workplace = 0
+	view.seconds = 101
+	orders = script_think(a, &view)
+	options: [dynamic]Barracks_Option
+	defer delete(options)
+	for order in orders {
+		if c, ok := order.(Command_Barracks); ok && c.settler == 1 { append(&options, Barracks_Option(c.option)) }
+	}
+	testing.expect_value(t, len(options), 2)
+	if len(options) == 2 {
+		testing.expect_value(t, options[0], Barracks_Option.Archer_2)
+		testing.expect_value(t, options[1], Barracks_Option.Leave)
+	}
+	testing.expect_value(t, a.promoted, 1)
+}

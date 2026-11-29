@@ -535,10 +535,10 @@ task_guard_leaves :: proc(economy: ^Economy, session: ^Job_Session, index: int) 
 	hungry := entry.needs.food < config.eat_below
 	tired := entry.needs.sleep < config.sleep_below
 	if !hungry && !tired { return false }
-	// Message 0x12 once per hunger, not at every walk back in (needs_note_hungry's
-	// latch, cleared when he has eaten).
-	if hungry && !entry.needs.hungry_noted {
-		entry.needs.hungry_noted = true
+	// Message 0x12 once per hunger, not at every walk back in (its own latch:
+	// task_need_check's message 0 has already set hungry_noted by now).
+	if hungry && !entry.needs.guard_noted {
+		entry.needs.guard_noted = true
 		needs_note(&economy.needs, .Barracks_Hungry, walker.settler, entry.needs.food)
 	}
 	walker_go_outside(walker)

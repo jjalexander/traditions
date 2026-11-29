@@ -425,6 +425,13 @@ tower_stations_archers_only_while_it_has_room :: proc(t: ^testing.T) {
 	// Hungry, he comes out at his next boundary.
 	session.settlers[0].needs.food = economy.needs.config.eat_below - 1
 	testing.expect(t, family_run_until(&fixture, 10, tower_guard_out))
+	// Still hungry, he walks back in and guards one wait (Guard_House's scan
+	// before its needs check) before he leaves again.
+	session.settlers[0].needs.food = economy.needs.config.eat_below - 1
+	testing.expect(t, family_run_until(&fixture, 10, tower_guard_inside))
+	for _ in 0 ..< int(TASK_GUARD_SECONDS * 60) - 30 { economy_step(&fixture.base.economy, session, &fixture.base.jobs.houses, &fixture.landscape) }
+	testing.expect(t, tower_guard_inside(&fixture))
+	testing.expect(t, family_run_until(&fixture, 10, tower_guard_out))
 	// Called out by Detach workplace: the place is free for the third archer.
 	ok, reason = player_command_apply(&world, 0, Command_Detach_Workplace{settler = 1})
 	testing.expect(t, ok && reason == .None)

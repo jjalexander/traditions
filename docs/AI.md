@@ -165,8 +165,10 @@ giving orders.
 
 `Command_Assign_Workplace` on a barracks **recruits** (0x419c75 cases 2 and 3): a soldier, or a man
 who takes a workplace and is not a carrier, leaves his workplace and walks in to stay
-(Stay_in_barracks, task 51). Soldiers get Assign workplace on their ring, and the command refuses a
-soldier any house but a barracks (`Takes_No_Workplace`). The barracks options are the table at
+(Stay_in_barracks, task 51). Soldiers get Assign workplace on their ring. On a finished defended
+house that is no barracks (a tower, a headquarters) it **stations** an archer-class soldier in a
+free worker place (`command_stations`; docs/COMBAT.md "Towers and stationed archers"); any other
+house, or a melee soldier on a tower, is refused (`Takes_No_Workplace`, `Full`). The barracks options are the table at
 0x4ab0c8: 0..8 arm and promote (archer, swordsman, spearman I..III; rank I takes weapon and armour
 from any non-soldier, ranks II and III take 2 gold from the rank below), 9 beer (sets the beer bit
 and 200 units, offered while he has fewer than 100), 10 Release (returns the rank-I weapon and armour,
@@ -1193,6 +1195,24 @@ can be paid for (`ai_first_mill`): its builders wait for the materials. Where tr
 spot it is reserved first and the site follows once they are cleared. On f_005 (seed 1, 90 minutes)
 each tribe reserved or placed its mill within a minute of the window offering it; before, the Mayans
 waited 35 minutes and the Inuit 8 [O: autoplay]. Untested in a real game.
+
+**Soldiers: recruits, ranks and towers.** The original's computer player never trains soldiers;
+ours does, by the human's commands. With a barracks standing, `default.per` keeps one man in each
+leather, spear, bow, sword and armour workshop. Only a joiner master may become a spearmaker, so
+the spear workshop tops the wood ladder (woodcutter, joiner, spearmaker). arm-recruits arms a
+civilian inside with the first full rank-I kit and puts him on the kit list. Each turn `ai_beer`
+gives a soldier on the list beer if he is short, raises him a rank when the barracks holds two gold
+(`ai_promotion`), and sends him out. It sends the nearest idle soldier in for beer, or for a rank when
+the gold is there. A soldier left inside with no kit is sent out. The barracks gets its carrier also
+when gold is made and a soldier could rise (`ai_gold_for_ranks`). `ai_station` sends each idle, fed
+archer into the nearest finished tower or headquarters whose trades list his job and that has room.
+On f_005 (seed 1, 180 minutes) against the run before: score 4748 → 5028, alive 40/80/40/46/64 →
+44/80/53/46/70, no one starved. The spear workshops were staffed (36-53 spears made where there
+were none). Player 4 armed 6 recruits. Player 1's barracks holds 34 spears but no leather armour.
+13 archers went into towers and headquarters. No promotion happened: only the Mayans make gold, and
+their barracks got no carrier [O: autoplay]. Promotion is covered by
+`script_promotes_in_the_barracks_and_stations_archers_in_towers` and the barracks smoke. Computer
+players attack only intruders near their houses; the missions' AI Attack tasks are not built.
 
 ### The bread chain from the start, scaled to what the tribe eats
 

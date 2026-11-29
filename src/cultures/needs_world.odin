@@ -341,6 +341,7 @@ needs_check_elimination :: proc(world: ^Needs_World, session: ^Job_Session) {
 @(private = "file")
 needs_check_hungry :: proc(world: ^Needs_World, settler: int, n: ^Settler_Needs) {
 	if n.food >= world.config.hungry_below { n.hungry_noted = false }
+	if n.food >= world.config.eat_below { n.guard_noted = false }
 }
 
 // needs_note_hungry is message 0 from a decision: an adult in the idle

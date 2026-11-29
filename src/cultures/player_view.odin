@@ -109,6 +109,9 @@ Player_House_View :: struct {
 	jobs:          Job_Set,
 	places:        int,
 	takes_carrier: bool,
+	// A finished defended house that is no barracks (a tower, a headquarters):
+	// his archers may be stationed in its worker places (command_stations).
+	stations:      bool,
 	// The house's stock as its window shows it (all zero without an economy).
 	stock:     House_Stock,
 	// Food units in a dwelling's pantry, and its crockery, furniture and fire.
@@ -399,6 +402,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 		if houses != nil && place.house >= 0 && place.house < len(houses.houses) { h.kind = player_house_kind(houses.houses[place.house].state) }
 		// The orders know a school by its name (player_command_check).
 		if entry_name_equal(place.name, SCHOOL_HOUSE) { h.kind = .School }
+		h.stations = !house_is_barracks(session, w) && house_is_defended(session, w)
 		if economy != nil && w < len(economy.stocks) {
 			h.stock = economy.stocks[w]
 			for good in 0 ..< GOOD_TYPES { view.goods[good] += stock_units(&h.stock, good) }

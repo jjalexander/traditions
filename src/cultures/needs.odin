@@ -312,6 +312,9 @@ Settler_Needs :: struct {
 	life_max:        int,
 	// Food fell below the hungry line and the notice went out (message 0).
 	hungry_noted:    bool,
+	// A stationed archer left his house hungry and message 0x12 went out;
+	// cleared when food is back at the eat line.
+	guard_noted:     bool,
 	// The equipment shopping cycle (P+0x13a): rand % 6 at creation, +1 each
 	// time a man reaches the equipment step (0x45acd1).
 	shopping:        int,
