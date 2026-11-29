@@ -43,6 +43,10 @@ Autoplay_Options :: struct {
 	// At the end, a picture of every faction's farms and farm sites, written
 	// into this folder (autoplay_capture_farms).
 	capture_farms: string,
+	// Every 15 game seconds the biggest fight is found; each time one is
+	// bigger than any before, it is pictured into this folder
+	// (autoplay_capture_battle).
+	capture_battles: string,
 	// A circle of `watch.z` cells round (watch.x, watch.y): its trees counted
 	// every 10 game minutes, and pictured at the start and the end into
 	// `watch_dir` when set (autoplay_watch).
@@ -142,6 +146,48 @@ autoplay_watch :: proc(viewer: ^Viewer, options: Autoplay_Options, minute: int, 
 		viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, cx, cy), 1, view_width, view_height)
 		capture_mission_layer(viewer, fmt.tprintf("%s/watch_m%03d.png", options.watch_dir, minute))
 	}
+}
+
+// AUTOPLAY_BATTLE_RADIUS: the cells round a fighter counted as one fight.
+AUTOPLAY_BATTLE_RADIUS :: 10
+
+// autoplay_capture_battle finds the fighter with the most others fighting
+// within AUTOPLAY_BATTLE_RADIUS cells (soldiers on an attack order or a
+// strike, combat's fighter task) and, when that fight is bigger than `best`,
+// pictures it centred on them into `dir`/battle_m<minute>_s<second>_n<count>.png.
+autoplay_capture_battle :: proc(viewer: ^Viewer, best: ^int, dir: string, seconds: f64) {
+	combat := &viewer.jobs.combat
+	if !combat.active { return }
+	fighters := make([dynamic][3]int, context.temp_allocator)
+	for &fighter, i in combat.state.fighters {
+		if fighter.dead || fighter.task == .None || i >= len(combat.bodies) { continue }
+		body := &combat.bodies[i]
+		append(&fighters, [3]int{body.x, body.y, body.player})
+	}
+	count, cx, cy := 0, 0, 0
+	sides: bit_set[0 ..< 8]
+	for a in fighters {
+		n := 0
+		here: bit_set[0 ..< 8]
+		sx, sy := 0, 0
+		for b in fighters {
+			if cell_steps(a[0], a[1], b[0], b[1]) > AUTOPLAY_BATTLE_RADIUS { continue }
+			n += 1
+			sx += b[0]
+			sy += b[1]
+			if b[2] >= 0 && b[2] < 8 { here += {b[2]} }
+		}
+		if n > count { count, cx, cy, sides = n, sx / n, sy / n, here }
+	}
+	if count <= best^ || count < 2 { return }
+	best^ = count
+	minute := int(seconds) / 60
+	path := fmt.tprintf("%s/battle_m%03d_s%02d_n%02d.png", dir, minute, int(seconds) % 60, count)
+	fmt.printfln("AUTOPLAY battle at %d:%02d: %d fighting near %d,%d, players %v -> %s", minute, int(seconds) % 60, count, cx, cy, sides, path)
+	rl.SetWindowSize(1280, 960)
+	view_width, view_height := game_view_size(viewer)
+	viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, cx, cy), 1, view_width, view_height)
+	capture_mission_layer(viewer, path)
 }
 
 // autoplay_capture_farms renders the map round each farm and farm site of
@@ -731,6 +777,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	total_steps := options.minutes * AUTOPLAY_STEPS_PER_MINUTE
 	run_start := time.tick_now()
 	viewer.sim_running = true
+	battle_best := 0
 	for step in 1 ..= total_steps {
 		free_all(context.temp_allocator)
 		viewer_sim_step(&viewer)
@@ -744,6 +791,9 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 				player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 				computer_player_turn(&players[p], &view, autoplay_apply, &viewer)
 			}
+		}
+		if options.capture_battles != "" && step % (AUTOPLAY_STEPS_PER_MINUTE / 4) == 0 {
+			autoplay_capture_battle(&viewer, &battle_best, options.capture_battles, f64(step) / 60)
 		}
 		if step % AUTOPLAY_STEPS_PER_MINUTE == 0 {
 			write_rows(&csv, &hashed, step / AUTOPLAY_STEPS_PER_MINUTE, session, economy, present, players[:], &summary)
