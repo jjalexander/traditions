@@ -763,9 +763,9 @@ growth_spreads_one_seedling_on_one_ring_and_respects_blocked_cells :: proc(t: ^t
 }
 
 @(test)
-a_seedling_ignores_a_houses_extended_area :: proc(t: ^testing.T) {
-	// Trees do not keep to people's rules (the user's departure): a cell under
-	// a house's ExtendedArea takes a seedling, one under a plant's does not.
+a_seedling_roots_on_a_reserved_spot :: proc(t: ^testing.T) {
+	// Trees do not keep to people's plans (the user's rule): a spot reserved
+	// for a house takes a seedling; a plant's ExtendedArea still does not.
 	f: Trades_Fixture
 	defer destroy_trades_fixture(&f)
 	lines := trades_mission("residence_tent", 0)
@@ -779,12 +779,14 @@ a_seedling_ignores_a_houses_extended_area :: proc(t: ^testing.T) {
 	element := &f.landscape.elements[seed]
 	ground := Growth_Ground{layer = &economy.ground, grid = grid, landscape = &f.landscape}
 	testing.expect(t, !growth_cell_fits(ground, element, 12, 10))
-	// The same cover counted as a house's.
-	house := make([]u8, grid.width * grid.height, context.temp_allocator)
-	i := 10 * grid.width + 12
-	house[i] = grid.extended[i]
-	ground.house_extended = house
-	testing.expect(t, growth_cell_fits(ground, element, 12, 10))
+	// The first cell that takes it unreserved still takes it reserved.
+	fx, fy := -1, -1
+	search: for y in 0 ..< grid.height { for x in 0 ..< grid.width {
+		if growth_cell_fits(ground, element, x, y) { fx, fy = x, y; break search }
+	} }
+	testing.expect(t, fx >= 0)
+	clearing_add(economy, nil, 0, 0, fx, fy)
+	testing.expect(t, growth_cell_fits(ground, element, fx, fy))
 }
 
 @(test)

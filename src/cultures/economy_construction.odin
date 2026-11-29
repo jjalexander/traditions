@@ -541,7 +541,7 @@ economy_add_house :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 		// The landscape object on the anchor goes (0x41e41d).
 		if live, _ := resource_at(&economy.resources, x, y); live >= 0 { resource_set_element(&economy.resources, live, RESOURCE_REMOVED) }
 		if element, found := construction_footprint(economy, houses, house); found {
-			economy_stamp_house(economy, economy.landscape, element, x, y, true)
+			stamp_element(grid, economy.landscape, element, x, y, true)
 		}
 		for cell in ([2][2]int{{x, y}, door}) {
 			if walk_grid_inside(grid, cell[0], cell[1]) { grid.flags[cell[1] * grid.width + cell[0]] |= WALK_HOUSE }
