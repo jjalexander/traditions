@@ -994,7 +994,6 @@ ai_food_in_reach :: proc(view: ^Player_View, x, y: int) -> bool {
 	return false
 }
 
-@(private = "file")
 ai_on_kit :: proc(a: ^Script_Ai, settler: int) -> bool {
 	for k in a.kits { if k.settler == settler { return true } }
 	return false
