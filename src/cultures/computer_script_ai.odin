@@ -1636,11 +1636,24 @@ ai_staffed_capacity :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	return n
 }
 
-// ai_feeds_more: the staffed food houses feed one more than his people (the
-// soldiers included) and the births ordered (birth-capacity).
+// ai_feeds_more: his food feeds one more person (birth-capacity): the staffed
+// food houses feed one more than his people (the soldiers included) and the
+// births ordered, or, the user's rule, his food stock is rising
+// (ai_bread_sample's trend), holds SCRIPT_TREND_RESERVE food a head and no
+// birth is ordered yet. The estimate alone held births while the stock kept
+// growing [O: autoplay f_010 seed 1, player 2 at capacity 25 for 40 people,
+// food stored 98 → 200 over 240 minutes].
 ai_feeds_more :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
-	return ai_staffed_capacity(a, view) >= len(view.settlers) + ai_births_ordered(view) + 1
+	ordered := ai_births_ordered(view)
+	if ai_staffed_capacity(a, view) >= len(view.settlers) + ordered + 1 { return true }
+	if a.bread.windows == 0 || a.bread.trend[0] <= 0 || ordered > 0 { return false }
+	return view.goods[GOOD_FOOD] >= SCRIPT_TREND_RESERVE * len(view.settlers)
 }
+
+// The food a head a rising stock must hold to count as feeding more [A: with
+// none, f_009 seed 1 player 2 grew from 29 to 60 on a stock of 10-64 that then
+// fell, and 11 starved].
+SCRIPT_TREND_RESERVE :: 2
 
 ai_food_target :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	return len(view.settlers) + a.sn[.Food_Margin] + ai_births_ordered(view)

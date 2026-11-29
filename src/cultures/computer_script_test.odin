@@ -572,12 +572,13 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	testing.expect_value(t, a.retreats, 1)
 }
 
-// The user's rule: a boy who grows up while the staffed food houses feed more
-// people than there are goes to a barracks holding a kit; not when the food
-// would not feed one more, nor when the barracks has no kit to spare.
+// The user's rule: a boy who grows up while the food feeds more people than
+// there are (the staffed food houses' estimate, or a rising food stock) goes
+// to a barracks holding a kit; not when the food would not feed one more, nor
+// when the barracks has no kit to spare.
 @(test)
 script_drafts_new_adults_when_the_food_feeds_more :: proc(t: ^testing.T) {
-	drafted :: proc(fishers, spears: int, people: int) -> (sent: int, count: int) {
+	drafted :: proc(fishers, spears: int, people: int, food_trend := 0.0, food_stock := 100) -> (sent: int, count: int) {
 		script, _, _ := script_parse("(defrule (food-short) => (feed))")
 		ai := computer_player_from_script(0, 1, script)
 		defer destroy_computer_player(&ai)
@@ -596,6 +597,9 @@ script_drafts_new_adults_when_the_food_feeds_more :: proc(t: ^testing.T) {
 			append(&view.settlers, Player_Settler_View{settler = 100 + i, job = 19, workplace = 0, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true})
 		}
 		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		// The food stock's measured trend, units a minute (ai_bread_sample).
+		a.bread.windows, a.bread.window_at, a.bread.trend[0] = 1, 90, food_trend
+		view.goods[GOOD_FOOD] = food_stock
 		view.seconds = 100
 		script_think(a, &view)
 		// He grows up: a civilian with no workplace.
@@ -612,6 +616,15 @@ script_drafts_new_adults_when_the_food_feeds_more :: proc(t: ^testing.T) {
 	testing.expect_value(t, count, 1)
 	// One fisher feeds 15, there are 15 people: not drafted.
 	sent, count = drafted(1, 2, 15)
+	testing.expect_value(t, count, 0)
+	// The same, but his food stock is rising: it feeds more, drafted.
+	sent, count = drafted(1, 2, 15, 0.5)
+	testing.expect_value(t, count, 1)
+	// Rising, but under 2 food a head (29 for 15): not drafted.
+	sent, count = drafted(1, 2, 15, 0.5, 29)
+	testing.expect_value(t, count, 0)
+	// Falling: not drafted.
+	sent, count = drafted(1, 2, 15, -0.5)
 	testing.expect_value(t, count, 0)
 	// No spear, no kit: not drafted.
 	sent, count = drafted(2, 0, 10)

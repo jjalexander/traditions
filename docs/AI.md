@@ -1231,6 +1231,16 @@ below the people while the food stock keeps rising (f_010 player 2, the one with
 capacity 25 for 40 people, food stored 98 → 200 over the game), and at the population limit of 80
 (f_005 player 1, f_010 player 4) [O: autoplay].
 
+So, the user's rule, the food also feeds one more person while his food stock is rising (the bread
+chain's measured trend, `ai_bread_sample`), holds 2 food a head (`SCRIPT_TREND_RESERVE` [A]) and no
+birth is ordered yet (`ai_feeds_more`, used by birth-capacity and the draft). Without the reserve,
+f_009 player 2 grew from 29 to 60 on a stock of 10-64 that then fell, and 11 starved. With it (seed
+1, 240 minutes, truce until 30 soldiers), against the estimate alone: f_005 score 5241 → 6916, every
+player at the population limit (80-84), none starved; f_009 2429 → 3534, alive 142 → 269, starved 7
+→ 2 (player 2 ends with 8 starving); f_010: player 2 drafted and armed enough to reach 30 soldiers
+at 73:42, the truce ended and the war killed 90 (player 0 lost 30) [O: autoplay]. Soldiers still
+come mostly from the maps' start: kits stay short elsewhere (armour, stone, the barracks' carrier).
+
 **Peace treaty and attacks (the user's rule).** The original's computer player attacks only where
 the mission gives it AI Attack tasks (research/ai/computer_player.md §5.3); the user asked instead for
 a 30-minute peace treaty after which the computer players attack each other when they believe they

@@ -204,6 +204,7 @@ autoplay_capture_battle :: proc(viewer: ^Viewer, best: ^int, dir: string, second
 	}
 	if count <= best^ { return }
 	best^ = count
+	if !os.exists(dir) { os.make_directory_all(dir) }
 	minute := int(seconds) / 60
 	path := fmt.tprintf("%s/battle_m%03d_s%02d_n%02d.png", dir, minute, int(seconds) % 60, count)
 	fmt.printfln("AUTOPLAY battle at %d:%02d: %d fighting near %d,%d, fighters by player %v -> %s", minute, int(seconds) % 60, count, cx, cy, armies, path)
