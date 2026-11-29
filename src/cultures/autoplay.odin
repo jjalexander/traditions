@@ -489,6 +489,26 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 				if home == nil || stock_units(&home.stock, GOOD_FOOD) < sa.sn[.Birth_Pantry] { low_pantry += 1 } else { ready += 1 }
 			}
 		}
+		// The soldiers who could rise a rank while a barracks holds the gold,
+		// by what keeps ai_beer from sending them.
+		gold := 0
+		for &h in view.houses { if h.kind == .Barracks { gold = max(gold, stock_units(&h.stock, GOOD_GOLD)) } }
+		if gold >= 2 {
+			on_kit, stationed, inside, errand, unfit, army, free := 0, 0, 0, 0, 0, 0, 0
+			for &s in view.settlers {
+				if _, ok := ai_promotion(s.job); !ok || s.class != .Soldier { continue }
+				switch {
+				case ai_on_kit(sa, s.settler): on_kit += 1
+				case s.workplace >= 0: stationed += 1
+				case s.inside: inside += 1
+				case s.errand != .None: errand += 1
+				case s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT: unfit += 1
+				case ai_in_army(sa, s.settler): army += 1
+				case: free += 1
+				}
+			}
+			fmt.sbprintf(&line, " promote: gold=%d on_kit=%d stationed=%d inside=%d errand=%d unfit=%d army=%d free=%d |", gold, on_kit, stationed, inside, errand, unfit, army, free)
+		}
 		fmt.sbprintf(&line, " births: healthy=%v capacity=%d people=%d ordered=%d women=%d homeless=%d single=%d barren=%d pending=%d pantry_low=%d ready=%d |", ai_food_healthy(sa, view), ai_staffed_capacity(sa, view), len(view.settlers), ai_births_ordered(view), women, homeless, single, barren, ordered, low_pantry, ready)
 		for &row in view.menu {
 			short := ""
