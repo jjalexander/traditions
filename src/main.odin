@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H] [--trace-sites] [--capture-farms DIR] [--capture-battles DIR] [--trace-fish DIR] [--watch X,Y,R [--watch-dir DIR]]]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H] [--trace-sites] [--capture-farms DIR] [--capture-battles DIR] [--truce-soldiers N] [--trace-fish DIR] [--watch X,Y,R [--watch-dir DIR]]]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -203,6 +203,15 @@ main :: proc() {
 				os.exit(2)
 			}
 			autoplay.capture_battles = args[index]
+		case "--truce-soldiers":
+			index += 1
+			truce, truce_ok := u64(0), false
+			if index < len(args) { truce, truce_ok = strconv.parse_u64(args[index]) }
+			if !truce_ok || truce == 0 || truce > 100000 {
+				fmt.eprintln("--truce-soldiers expects a soldier count from 1 to 100000")
+				os.exit(2)
+			}
+			autoplay.truce_soldiers = int(truce)
 		case "--trace-fish":
 			index += 1
 			if index >= len(args) || args[index] == "" {

@@ -278,6 +278,12 @@ whose enemies strike at once waits 30 minutes too. `peace_minutes: 0` turns it o
 checks it at c1_10's start (at peace, not hostile, the attack refused) and then lifts it for its
 fights; the tests that fight at once set it to 0.
 
+`hostility.peace_soldiers` above 0 replaces the minutes: the treaty then holds until some player first
+has that many living soldiers (every settler with a soldier job, not dead; counted each combat step
+by `combat_count_soldiers`), and stays over once it ends (`peace_over`, even if he loses men later).
+The screen shows the count and the most soldiers any player has. Autoplay sets it with
+`--truce-soldiers N` and prints when the treaty ends and who ended it.
+
 ## Towers and stationed archers
 
 Assign workplace on a finished defended house (State 128) that is no barracks, such as a tower or

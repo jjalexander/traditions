@@ -281,8 +281,18 @@ viewer_order_attack :: proc(viewer: ^Viewer, attacker, target: int) -> bool {
 viewer_peace_notice :: proc(viewer: ^Viewer) {
 	combat := &viewer.jobs.combat
 	if !combat.active { return }
-	left := max(f64(combat.config.rules.peace_minutes) * 60 - combat.state.seconds, 0)
-	viewer_notice(viewer, fmt.tprintf("Peace treaty: no attacks for %d:%02d more", int(left) / 60, int(left) % 60))
+	viewer_notice(viewer, string(viewer_peace_text(combat, "Peace treaty: no attacks ")))
+}
+
+// viewer_peace_text says how long the treaty still holds: the minutes left, or
+// with a soldier-count treaty the most soldiers any player has of the count.
+viewer_peace_text :: proc(combat: ^Viewer_Combat, prefix: string) -> cstring {
+	rules := &combat.config.rules
+	if rules.peace_soldiers > 0 {
+		return fmt.ctprintf("%suntil a player has %d soldiers (most: %d)", prefix, rules.peace_soldiers, combat.state.peace_most)
+	}
+	left := max(f64(rules.peace_minutes) * 60 - combat.state.seconds, 0)
+	return fmt.ctprintf("%sfor %d:%02d", prefix, int(left) / 60, int(left) % 60)
 }
 
 // viewer_combat_prepare_orders brings every settler's combat body up to date

@@ -130,7 +130,10 @@ Combat_Rules :: struct {
 	// The user's peace treaty: nobody is hostile to anybody for this many game
 	// minutes from the mission's start (not in the original).
 	peace_minutes:              int,
-	target_children:            bool,
+	// Instead, when above 0: the treaty lasts until some player has this many
+	// living soldiers (the user's rule).
+	peace_soldiers:             int,
+	target_children:           bool,
 	target_babies:              bool,
 	target_animals:             bool,
 	target_own_side:            bool,
@@ -391,8 +394,9 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 		config_int(reader, node, "max", &rules.max_life, 1, 100000)
 	}
 	if node, found := yaml_get(doc, "hostility"); found {
-		config_keys(reader, node, {"enemy_at_most", "self", "default", "local_vs_computer", "drop_per_hit", "min", "max", "peace_minutes"})
+		config_keys(reader, node, {"enemy_at_most", "self", "default", "local_vs_computer", "drop_per_hit", "min", "max", "peace_minutes", "peace_soldiers"})
 		config_int(reader, node, "peace_minutes", &rules.peace_minutes, 0, 100000)
+		config_int(reader, node, "peace_soldiers", &rules.peace_soldiers, 0, 100000)
 		config_int(reader, node, "enemy_at_most", &rules.enemy_at_most, -1000, 1000)
 		config_int(reader, node, "self", &rules.attitude_self, -1000, 1000)
 		config_int(reader, node, "default", &rules.attitude_default, -1000, 1000)
@@ -900,6 +904,8 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  # The peace treaty (the user's rule, not the original): for this many game minutes from the")
 	w(&b, "  # mission's start nobody is hostile to anybody, so no soldier or tower attacks; 0 = none.")
 	w(&b, "  peace_minutes: %d", r.peace_minutes)
+	w(&b, "  # Instead, when above 0: the treaty lasts until some player first has this many living soldiers.")
+	w(&b, "  peace_soldiers: %d", r.peace_soldiers)
 	w(&b, "")
 	w(&b, "targets:")
 	w(&b, "  # Who a blow or an attack order may hit. The original hits only adult humans of hostile")

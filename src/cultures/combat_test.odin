@@ -189,6 +189,45 @@ combat_damage_follows_the_original_table :: proc(t: ^testing.T) {
 	testing.expect_value(t, hits, 8)
 }
 
+// The soldier-count treaty (combat.yaml peace_soldiers, the user's rule): it
+// holds until one player has that many living soldiers, whatever the clock
+// says, and stays over once it ends.
+@(test)
+combat_truce_lasts_until_a_player_has_enough_soldiers :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	world.config.rules.peace_minutes = 30
+	world.config.rules.peace_soldiers = 3
+	civilian :: MASTER_TYPE_HUMAN | MASTER_TYPE_MALE
+	combat_test_add(&world, "", 1, 10, 10)
+	combat_test_add(&world, "", 1, 11, 10)
+	recruit := combat_test_add(&world, "", 1, 12, 10, civilian)
+	fallen := combat_test_add(&world, "", 1, 13, 10)
+	combat_test_add(&world, "", 2, 40, 40)
+	combat_test_begin(&world)
+	combat_set_attitude(&world.state, 1, 2, 0)
+	world.state.fighters[fallen].dead = true
+	world.state.seconds = 60 * 60
+	combat_test_step(&world)
+	rules := &world.config.rules
+	// Two living soldiers (the civilian and the dead one do not count): an hour
+	// in, the treaty still holds.
+	testing.expect_value(t, world.state.peace_most, 2)
+	testing.expect_value(t, world.state.peace_leader, 1)
+	testing.expect(t, combat_peace(&world.state, rules))
+	testing.expect(t, !combat_hostile(&world.state, rules, 1, 2))
+	world.bodies[recruit].flags |= MASTER_TYPE_SOLDIER
+	combat_test_step(&world)
+	testing.expect(t, world.state.peace_over)
+	testing.expect_value(t, world.state.peace_most, 3)
+	testing.expect(t, !combat_peace(&world.state, rules))
+	testing.expect(t, combat_hostile(&world.state, rules, 1, 2))
+	world.bodies[recruit].flags = civilian
+	combat_test_step(&world)
+	testing.expect(t, !combat_peace(&world.state, rules))
+}
+
 @(test)
 combat_facing_uses_the_60_degree_sectors :: proc(t: ^testing.T) {
 	testing.expect_value(t, combat_facing(10, 10, 11, 10), 0)

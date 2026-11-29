@@ -61,7 +61,8 @@ selection.
 **Peace treaty.** For the first 30 game minutes nobody can attack anybody,
 you included; the time left shows at the top of the screen
 (`config/combat.yaml`, `peace_minutes`). After it the computer players attack
-whoever they think they can beat.
+whoever they think they can beat. Set `peace_soldiers` instead to keep the
+peace until one player has that many soldiers (autoplay: `--truce-soldiers N`).
 
 **Soldiers.** Assign a man (not a carrier) or a soldier to a barracks to send
 him in; its house window then offers the rows his kit allows. A bow and a tunic

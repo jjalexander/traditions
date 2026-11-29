@@ -48,6 +48,9 @@ Autoplay_Options :: struct {
 	// pictured into this folder
 	// (autoplay_capture_battle).
 	capture_battles: string,
+	// When above 0: the peace treaty lasts until some player has this many
+	// living soldiers (combat.yaml peace_soldiers) instead of its minutes.
+	truce_soldiers: int,
 	// A circle of `watch.z` cells round (watch.x, watch.y): its trees counted
 	// every 10 game minutes, and pictured at the start and the end into
 	// `watch_dir` when set (autoplay_watch).
@@ -755,6 +758,11 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	defer destroy_player_view(&view)
 	combat_state := jobs.combat.active ? &jobs.combat.state : nil
 	combat_rules := jobs.combat.active ? &jobs.combat.config.rules : nil
+	if options.truce_soldiers > 0 && combat_rules != nil {
+		combat_rules.peace_soldiers = options.truce_soldiers
+		fmt.printfln("AUTOPLAY truce lasts until a player has %d soldiers", options.truce_soldiers)
+	}
+	truce_reported := false
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !present[p] { continue }
 		players[p], _ = computer_player_make(options.ai, p, options.seed)
@@ -801,6 +809,11 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	for step in 1 ..= total_steps {
 		free_all(context.temp_allocator)
 		viewer_sim_step(&viewer)
+		if combat_state != nil && combat_state.peace_over && !truce_reported {
+			truce_reported = true
+			at := int(combat_state.peace_ended_at)
+			fmt.printfln("AUTOPLAY truce over at %d:%02d: player %d has %d soldiers", at / 60, at % 60, combat_state.peace_leader, combat_state.peace_most)
+		}
 		if options.trace_fish != "" {
 			minute := step / AUTOPLAY_STEPS_PER_MINUTE
 			autoplay_trace_fish(&viewer, &fish_trace, options.trace_fish, minute, step % (10 * AUTOPLAY_STEPS_PER_MINUTE) == 0)

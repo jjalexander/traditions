@@ -237,8 +237,7 @@ draw_game_notices :: proc(viewer: ^Viewer) {
 	y := i32(12)
 	combat := &viewer.jobs.combat
 	if combat.active && combat_peace(&combat.state, &combat.config.rules) {
-		left := max(f64(combat.config.rules.peace_minutes) * 60 - combat.state.seconds, 0)
-		text := fmt.ctprintf("Peace treaty  %d:%02d", int(left) / 60, int(left) % 60)
+		text := viewer_peace_text(combat, "Peace treaty  ")
 		rl.DrawText(text, (width - rl.MeasureText(text, HUD_TEXT_SIZE)) / 2, y, HUD_TEXT_SIZE, rl.RAYWHITE)
 		y += HUD_TEXT_SIZE + 6
 	}

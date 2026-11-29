@@ -358,6 +358,12 @@ Combat_State :: struct {
 	// blows brought down (the counter at owner record +0x1b4 + attacker x 4,
 	// 0x41c0dd; not raised by the owner's own demolition).
 	houses_destroyed: [COMBAT_PLAYERS][COMBAT_PLAYERS]int,
+	// The soldier-count treaty (rules.peace_soldiers): the most living soldiers
+	// any player has and who (-1 none), and once over, the time it ended.
+	peace_most:       int,
+	peace_leader:     int,
+	peace_over:       bool,
+	peace_ended_at:   f64,
 }
 
 destroy_combat_state :: proc(state: ^Combat_State) {
@@ -508,10 +514,34 @@ combat_damage :: proc(rules: ^Combat_Rules, attack, defence: int) -> int {
 	return max(effective * (rules.damage_divisor - defence) / rules.damage_divisor, 0)
 }
 
-// combat_peace: the peace treaty still holds (rules.peace_minutes of combat
-// time from the mission's start).
+// combat_peace: the peace treaty still holds. With rules.peace_soldiers set it
+// lasts until some player first has that many living soldiers (combat_step
+// latches peace_over); otherwise rules.peace_minutes of combat time from the
+// mission's start.
 combat_peace :: proc(state: ^Combat_State, rules: ^Combat_Rules) -> bool {
+	if rules.peace_soldiers > 0 { return !state.peace_over }
 	return state.seconds < f64(rules.peace_minutes) * 60
+}
+
+// combat_count_soldiers counts each player's living soldiers and ends a
+// soldier-count treaty once one player reaches rules.peace_soldiers.
+@(private = "file")
+combat_count_soldiers :: proc(state: ^Combat_State, rules: ^Combat_Rules, bodies: []Combat_Body) {
+	if rules.peace_soldiers <= 0 || state.peace_over { return }
+	counts: [COMBAT_PLAYERS]int
+	for i in 0 ..< min(len(state.fighters), len(bodies)) {
+		body := &bodies[i]
+		if state.fighters[i].dead || body.flags & MASTER_TYPE_SOLDIER == 0 || body.player < 0 || body.player >= COMBAT_PLAYERS { continue }
+		counts[body.player] += 1
+	}
+	state.peace_most, state.peace_leader = 0, -1
+	for n, p in counts {
+		if n > state.peace_most { state.peace_most, state.peace_leader = n, p }
+	}
+	if state.peace_most >= rules.peace_soldiers {
+		state.peace_over = true
+		state.peace_ended_at = state.seconds
+	}
 }
 
 // combat_hostile: player a counts b as an enemy (0x41c270). Players outside
@@ -793,6 +823,7 @@ combat_step :: proc(state: ^Combat_State, config: ^Combat_Config, attacks: []Com
 	clear(&state.events)
 	state.seconds += seconds
 	rules := &config.rules
+	combat_count_soldiers(state, rules, bodies)
 	for i in 0 ..< min(len(state.fighters), len(bodies)) {
 		fighter := &state.fighters[i]
 		body := &bodies[i]
