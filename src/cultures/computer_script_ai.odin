@@ -143,6 +143,28 @@ Script_Kit :: struct {
 	since:             f64,
 }
 
+// Script_Warrior: a soldier of the army out on an attack and the order he was
+// last given (none, a creature, a house) with its target, so an order is not
+// given again while it still holds (a repeated order restarts his swing).
+Script_Warrior :: struct {
+	settler: int,
+	order:   enum u8 {None, Creature, House},
+	target:  int,
+	// Times the same order was given again after it ended on its own.
+	tries:   int,
+}
+
+// Script_War: the army out on an attack (ai_attack): the target player, the
+// house it goes for, its soldiers and its strength when it set out.
+Script_War :: struct {
+	active:      bool,
+	target:      int,
+	house:       int,
+	strength:    int,
+	soldiers:    [dynamic]Script_Warrior,
+	next_decide: f64,
+}
+
 // Script_Walk: one store door's walking distances (ai_walk_from).
 Script_Walk :: struct {
 	from:  [2]int,
@@ -191,6 +213,7 @@ Script_Ai :: struct {
 	// (ai_update_land, ai_demolish_exhausted).
 	land:     [dynamic]Script_Ground,
 	kits:     [dynamic]Script_Kit,
+	war:      Script_War,
 	reserved: [dynamic]int,
 	// The builder crew: up to `builders` men kept for building, who carry at a
 	// store while nothing is being built (ai_builders).
@@ -214,6 +237,9 @@ Script_Ai :: struct {
 	acted:    [Script_Action_Kind]int,
 	fired:    int,
 	staffed, births, searches, homes, recruits, kitted, promoted, stationed: int,
+	// Armies sent out, wars declared, armies that fell back, and the attack
+	// orders given.
+	armies, wars, retreats, attacks: int,
 	courted, rehoused: int,
 	// Why placing a site failed, by reason (ai_place), and why a build-path
 	// goal was passed over (ai_next_path_row).
@@ -304,6 +330,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.land)
 	delete(a.green_spots)
 	delete(a.kits)
+	delete(a.war.soldiers)
 	delete(a.reserved)
 	delete(a.crew)
 	delete(a.kept)
@@ -422,7 +449,7 @@ ai_command_settler :: proc(c: Player_Command) -> int {
 	case Command_Search_Spouse: return v.settler
 	case Command_Give_Birth: return v.settler
 	case Command_Barracks: return v.settler
-	case Command_Store_Policy, Command_Place_Site, Command_Plan_Site, Command_Cancel_Plan, Command_Demolish, Command_Repair:
+	case Command_Declare_War, Command_Store_Policy, Command_Place_Site, Command_Plan_Site, Command_Cancel_Plan, Command_Demolish, Command_Repair:
 	}
 	return -1
 }
@@ -548,7 +575,11 @@ ai_note_refusals :: proc(a: ^Script_Ai, view: ^Player_View) {
 		settler := ai_command_settler(view.last_orders[i])
 		if settler < 0 { continue }
 		#partial switch c in view.last_orders[i] {
-		case Command_Eat, Command_Sleep, Command_Attack: continue
+		// A refused attack is given again: the army forgets it.
+		case Command_Attack, Command_Attack_House:
+			for &w in a.war.soldiers { if w.settler == settler { w.order = .None } }
+			continue
+		case Command_Eat, Command_Sleep: continue
 		case Command_Assign_Workplace:
 			for j := len(a.kits) - 1; j >= 0; j -= 1 {
 				if a.kits[j].settler == c.settler { ordered_remove(&a.kits, j) }
@@ -1023,7 +1054,7 @@ ai_beer :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if s.class != .Soldier || s.inside || s.errand != .None || s.workplace >= 0 { continue }
 			_, promotable := ai_promotion(s.job)
 			if !(beer && s.beer < SCRIPT_BEER_BELOW) && !(gold && promotable) { continue }
-			if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT || ai_named(a, s.settler) || ai_on_kit(a, s.settler) { continue }
+			if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT || ai_named(a, s.settler) || ai_on_kit(a, s.settler) || ai_in_army(a, s.settler) { continue }
 			if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = s.settler, d }
 		}
 		if best < 0 { continue }
@@ -1050,7 +1081,7 @@ ai_promotion :: proc(job: int) -> (Barracks_Option, bool) {
 ai_station :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &s in view.settlers {
 		if s.class != .Soldier || !job_is_archer(s.job) || s.inside || s.errand != .None || s.workplace >= 0 { continue }
-		if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT || ai_named(a, s.settler) || ai_on_kit(a, s.settler) { continue }
+		if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT || ai_named(a, s.settler) || ai_on_kit(a, s.settler) || ai_in_army(a, s.settler) { continue }
 		best, best_d := -1, max(int)
 		for &h in view.houses {
 			// Only a house that lists his job takes him (workplace_slot): the
@@ -2915,6 +2946,7 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	case .Quarry: ai_quarry(a, view)
 	case .Arm_Recruits: ai_arm_recruits(a, view)
 	case .Defend: ai_defend(a, view)
+	case .Attack: ai_attack(a, view)
 	case .Seek_Spouses: ai_seek_spouses(a, view)
 	case .Give_Births: ai_give_births(a, view)
 	case .House_Workers: ai_house_workers(a, view)
@@ -3610,10 +3642,22 @@ ai_quarry :: proc(a: ^Script_Ai, view: ^Player_View) {
 ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		if h.kind != .Barracks { continue }
-		if h.workers == 0 && h.places > 0 && ai_queued(a, h.workplace) == 0 && (ai_makes_kit(view) || ai_gold_for_ranks(view)) && !ai_food_staffing_open(view) {
-			for &s in view.settlers {
-				if ai_available(a, &s) && ai_send(a, view, &s, h.workplace, h.jobs) { break }
+		if h.workers == 0 && h.places > 0 && ai_queued(a, h.workplace) == 0 && (ai_makes_kit(view) || ai_gold_for_ranks(view)) {
+			sent := false
+			if !ai_food_staffing_open(view) {
+				for &s in view.settlers {
+					if ai_available(a, &s) && ai_send(a, view, &s, h.workplace, h.jobs) { sent = true; break }
+				}
 			}
+			// No free man: the worker of a workshop that makes no food, from a
+			// house he may leave (not a kept one unless it holds more than it
+			// keeps), as keep-staffed takes one [O: autoplay f_005 seed 1, the
+			// Mayans held 10-15 gold all game, every man worked and a food
+			// house always waited, so their barracks never got its carrier
+			// and no soldier rose a rank].
+			// Only for gold: taking a worker for a kit carrier cost players 0
+			// and 4 a fifth of their people [O: autoplay f_005 seeds 2 and 3].
+			if !sent && ai_gold_for_ranks(view) { ai_barracks_carrier_from_work(a, view, &h) }
 		}
 		option, has_kit := ai_kit_option(&h.stock)
 		if !has_kit { continue }
@@ -3638,12 +3682,195 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
+@(private = "file")
+ai_barracks_carrier_from_work :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) {
+	best: ^Player_Settler_View
+	best_d := max(int)
+	for &s in view.settlers {
+		if ai_free(&s) || s.workplace < 0 || s.slot != .Worker || s.studying || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+		if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
+		from := ai_house(view, s.workplace)
+		if from == nil || from.kind != .Workshop || ai_makes_food(from) { continue }
+		if ai_kept(a, from) && !ai_kept_spare(a, from) { continue }
+		if !ai_may_leave(a, view, from, s.settler) { continue }
+		if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &s, d }
+	}
+	if best != nil { ai_send(a, view, best, h.workplace, h.jobs) }
+}
+
+// The original's Attack task engages hostiles within 18 cells of each soldier
+// (0x4608b9, docs/research/ai/computer_player.md §5.4) and splits its army
+// every 10 s (§5.3). After an army falls back, the next waits 2 minutes [A].
+SCRIPT_WAR_REACH :: 18
+SCRIPT_WAR_DECIDE :: 10.0
+SCRIPT_WAR_REST :: 120.0
+// ChangeDiplomacy's categories are 30 enemy, 50 neutral, 70 friend (§2.2);
+// combat.yaml's enemy line is 30.
+SCRIPT_FRIEND_AT_LEAST :: 70
+// A soldier whose order ends this many times without him on it leaves the
+// army [A].
+SCRIPT_WAR_TRIES :: 5
+
+// ai_soldier_rank: what a soldier counts for in an army: his rank, I to III;
+// the tribes' warriors count as rank I [A: rank as strength].
+ai_soldier_rank :: proc(job: int) -> int {
+	switch job {
+	case 80, 83, 86: return 2
+	case 81, 84, 87: return 3
+	}
+	return 1
+}
+
+ai_in_army :: proc(a: ^Script_Ai, settler: int) -> bool {
+	if !a.war.active { return false }
+	for w in a.war.soldiers { if w.settler == settler { return true } }
+	return false
+}
+
+// ai_base: the middle of his houses; false with none.
+ai_base :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
+	if len(view.houses) == 0 { return 0, 0, false }
+	for &h in view.houses { x += h.x; y += h.y }
+	return x / len(view.houses), y / len(view.houses), true
+}
+
+// ai_war_fit: a soldier of his on the map, free (no house, no errand, no
+// order this turn), fed and rested enough to march.
+ai_war_fit :: proc(a: ^Script_Ai, s: ^Player_Settler_View) -> bool {
+	if s.class != .Soldier || s.inside || s.workplace >= 0 || s.errand != .None { return false }
+	if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT { return false }
+	return !ai_named(a, s.settler) && !ai_on_kit(a, s.settler)
+}
+
+// ai_target_house: the target player's house nearest his base; -1.
+ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
+	best, best_d := -1, max(int)
+	for &h in view.foreign_houses {
+		if h.player != target { continue }
+		if d := ai_distance(h.x, h.y, bx, by); d < best_d { best, best_d = h.workplace, d }
+	}
+	return best
+}
+
+// attack: the user's rule. No war and no attack during the peace treaty
+// (peace-minutes of game time). After it, every 10 s, his fit soldiers on
+// the map except the defend-keep nearest home form an army when there are
+// attack-min of them; its strength is their ranks summed. Against each other
+// player with a house he can see, the defence he can see is that player's
+// soldiers on the map (by rank) plus tower-strength for each finished
+// defended house, where archers may stand unseen. The army goes for the
+// weakest such player it is attack-ratio percent as strong as (the nearer one
+// on a tie), declaring war first as the original does (0x45f640). Each soldier
+// then attacks a soldier of the target, or a hostile one, within 18 cells of
+// him, else the target's house nearest his base (the Attack task, §5.4). A
+// soldier who goes hungry or tired, goes into a house or takes another order
+// leaves the army; at half its starting strength, or one man, it falls back
+// home, and the next army waits SCRIPT_WAR_REST.
+@(private = "file")
+ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
+	if view.seconds < f64(a.sn[.Peace_Minutes]) * 60 || view.player < 0 || view.player >= COMBAT_PLAYERS { return }
+	bx, by, has_base := ai_base(view)
+	if !has_base { return }
+	if a.war.active { ai_war_step(a, view, bx, by); return }
+	if view.seconds < a.war.next_decide { return }
+	a.war.next_decide = view.seconds + SCRIPT_WAR_DECIDE
+	Field :: struct { s: ^Player_Settler_View, d: int }
+	field := make([dynamic]Field, context.temp_allocator)
+	for &s in view.settlers {
+		if ai_war_fit(a, &s) { append(&field, Field{&s, ai_distance(s.x, s.y, bx, by)}) }
+	}
+	slice.sort_by(field[:], proc(l, r: Field) -> bool { return l.d < r.d })
+	keep := min(max(a.sn[.Defend_Keep], 0), len(field))
+	army := field[keep:]
+	// Two at least: a one-man army falls back at once (ai_war_step).
+	if len(army) < max(a.sn[.Attack_Min], 2) { return }
+	strength := 0
+	for f in army { strength += ai_soldier_rank(f.s.job) }
+	best, best_d, best_def := -1, max(int), max(int)
+	for p in 0 ..< COMBAT_PLAYERS {
+		// A friend (the mission's diplomacy, 70) is never attacked.
+		if p == view.player || view.attitude[p] >= SCRIPT_FRIEND_AT_LEAST { continue }
+		house := ai_target_house(view, p, bx, by)
+		if house < 0 { continue }
+		defence := 0
+		for &o in view.others { if o.player == p && o.class == .Soldier { defence += ai_soldier_rank(o.job) } }
+		for &h in view.foreign_houses { if h.player == p && h.defended { defence += a.sn[.Tower_Strength] } }
+		if strength * 100 < a.sn[.Attack_Ratio] * max(defence, 1) { continue }
+		d := 0
+		for &h in view.foreign_houses { if h.workplace == house { d = ai_distance(h.x, h.y, bx, by) } }
+		if defence < best_def || (defence == best_def && d < best_d) { best, best_d, best_def = p, d, defence }
+	}
+	if best < 0 { return }
+	if !view.hostile_to[best] {
+		append(&a.orders, Command_Declare_War{target = best})
+		a.wars += 1
+	}
+	clear(&a.war.soldiers)
+	a.war.active, a.war.target, a.war.strength = true, best, strength
+	a.war.house = ai_target_house(view, best, bx, by)
+	for f in army { append(&a.war.soldiers, Script_Warrior{settler = f.s.settler}) }
+	a.armies += 1
+	ai_war_step(a, view, bx, by)
+}
+
+@(private = "file")
+ai_war_step :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
+	w := &a.war
+	strength := 0
+	for i := len(w.soldiers) - 1; i >= 0; i -= 1 {
+		s := ai_settler(view, w.soldiers[i].settler)
+		// One whose order keeps ending without him reaching it (a door he
+		// cannot walk to) leaves the army too.
+		if s == nil || s.class != .Soldier || s.inside || s.workplace >= 0 || s.errand != .None || ai_named(a, s.settler) ||
+		   s.needs[.Food] < SCRIPT_EAT_BELOW || s.needs[.Sleep] < SCRIPT_SLEEP_BELOW || w.soldiers[i].tries > SCRIPT_WAR_TRIES {
+			ordered_remove(&w.soldiers, i)
+			continue
+		}
+		strength += ai_soldier_rank(s.job)
+	}
+	standing := false
+	for &h in view.foreign_houses { if h.workplace == w.house && h.player == w.target { standing = true } }
+	if !standing { w.house = ai_target_house(view, w.target, bx, by) }
+	if w.house < 0 || len(w.soldiers) < 2 || strength * 2 <= w.strength {
+		// Won (nothing of his left to see) or beaten: home.
+		if w.house >= 0 { a.retreats += 1 }
+		for s in w.soldiers { append(&a.orders, Command_Go_To{settler = s.settler, x = bx, y = by}) }
+		clear(&w.soldiers)
+		w.active = false
+		w.next_decide = view.seconds + SCRIPT_WAR_REST
+		return
+	}
+	for &warrior in w.soldiers {
+		s := ai_settler(view, warrior.settler)
+		enemy, enemy_d := -1, SCRIPT_WAR_REACH + 1
+		for &o in view.others {
+			if o.class != .Soldier || (o.player != w.target && !o.hostile) { continue }
+			if d := max(abs(o.x - s.x), abs(o.y - s.y)); d < enemy_d { enemy, enemy_d = o.settler, d }
+		}
+		// The order he holds stands while he is still on it; one that ended
+		// on its own (the target hid, the walk failed, he gave up) is given
+		// again, counted in tries.
+		order: type_of(warrior.order) = enemy >= 0 ? .Creature : .House
+		target := enemy >= 0 ? enemy : w.house
+		same := warrior.order == order && warrior.target == target
+		if same && s.fighting { continue }
+		warrior.tries = same ? warrior.tries + 1 : 0
+		if order == .Creature {
+			append(&a.orders, Command_Attack{settler = warrior.settler, target = target})
+		} else {
+			append(&a.orders, Command_Attack_House{settler = warrior.settler, workplace = target})
+		}
+		warrior.order, warrior.target = order, target
+		a.attacks += 1
+	}
+}
+
 // defend: each soldier on the map with no order this turn attacks the nearest
 // hostile soldier within defend-range of his houses.
 @(private = "file")
 ai_defend :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &s in view.settlers {
-		if s.class != .Soldier || s.inside || s.errand != .None || ai_named(a, s.settler) || ai_on_kit(a, s.settler) { continue }
+		if s.class != .Soldier || s.inside || s.errand != .None || ai_named(a, s.settler) || ai_on_kit(a, s.settler) || ai_in_army(a, s.settler) { continue }
 		target := ai_intruder(a, view, s.x, s.y)
 		if target < 0 { return }
 		append(&a.orders, Command_Attack{settler = s.settler, target = target})

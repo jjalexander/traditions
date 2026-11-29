@@ -509,8 +509,9 @@ captures `test-tmp/game-tower-arrow.png` with an arrow drawn.
 
 ## Left for later stages
 
-The alarm bell and Civil_defense, milestones, ruins, the computer player's
-attacks (the missions' AI Attack tasks; docs/AI.md),
+The alarm bell and Civil_defense, milestones, ruins, the missions' AI Attack
+and Defend tasks (the scripted computer players attack by the user's peace
+treaty rule instead; docs/AI.md),
 groups and group moves, the help call (rings 7..29), civilian flight, the stat
 block and life text in the settler window, and the skeleton's one-shot
 animation.

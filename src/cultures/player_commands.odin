@@ -118,6 +118,14 @@ Command_Attack_House :: struct {
 	settler, workplace: int,
 }
 
+// His own attitude toward another player falls to the enemy line, so his
+// soldiers may attack that player's people and houses. The original's
+// computer player does this before it attacks a player (0x45f640 sets
+// rel[AI][q] = 30, docs/research/ai/computer_player.md §5.4).
+Command_Declare_War :: struct {
+	target: int,
+}
+
 // A storage window button: required or minimum, by 1 or 10 (Shift).
 Command_Store_Policy :: struct {
 	workplace, good: int,
@@ -178,6 +186,7 @@ Player_Command :: union {
 	Command_Clear_Post,
 	Command_Attack,
 	Command_Attack_House,
+	Command_Declare_War,
 	Command_Store_Policy,
 	Command_Eat,
 	Command_Sleep,
@@ -414,6 +423,8 @@ player_command_apply :: proc(world: ^Player_World, player: int, command: Player_
 		if !combat_order_attack(world.combat_state, world.combat_config, world.bodies, c.settler, c.target) { return false, .Attack_Refused }
 	case Command_Attack_House:
 		if !combat_order_attack_house(world.combat_state, world.combat_config, world.bodies, c.settler, c.workplace) { return false, .Attack_Refused }
+	case Command_Declare_War:
+		combat_set_attitude(world.combat_state, player, c.target, world.combat_config.rules.enemy_at_most)
 	case Command_Store_Policy:
 		if !store_command(&world.economy.stocks[c.workplace], c.command, c.good, c.step) { return false, .No_Change }
 	case Command_Eat:
@@ -638,6 +649,11 @@ player_command_check :: proc(world: ^Player_World, player: int, command: Player_
 		if world.combat_state == nil || world.combat_config == nil { return .No_Combat }
 		if c.workplace < 0 || c.workplace >= len(world.combat_state.houses) { return .No_House }
 		if combat_right_click_house(world.combat_state, world.combat_config, world.bodies, player, c.settler, c.workplace) != .Attack { return .Attack_Refused }
+	case Command_Declare_War:
+		if world.combat_state == nil || world.combat_config == nil { return .No_Combat }
+		if player < 0 || player >= COMBAT_PLAYERS { return .No_Combat }
+		if c.target == player || c.target < 0 || c.target >= COMBAT_PLAYERS { return .Attack_Refused }
+		if combat_hostile(world.combat_state, &world.combat_config.rules, player, c.target) { return .No_Change }
 	case Command_Store_Policy:
 		if world.economy == nil { return .No_Economy }
 		if refusal := own_house(session, player, c.workplace); refusal != .None { return refusal }

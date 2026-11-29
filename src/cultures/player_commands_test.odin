@@ -218,6 +218,17 @@ player_command_attacks_follow_the_right_click :: proc(t: ^testing.T) {
 	testing.expect_value(t, state.fighters[2].task, Combat_Task.Attack)
 	expect_refusal(t, w, 0, Command_Attack_House{settler = 2, workplace = 3}, .None)
 	testing.expect_value(t, state.fighters[2].task, Combat_Task.Attack_House)
+	// Declare war: not on himself or a player that is no player; the local
+	// player is already hostile to the computers; computers 1 and 2 start at
+	// 50, and only 1's own attitude toward 2 falls.
+	expect_refusal(t, w, 1, Command_Declare_War{target = 1}, .Attack_Refused)
+	expect_refusal(t, w, 1, Command_Declare_War{target = COMBAT_PLAYERS}, .Attack_Refused)
+	expect_refusal(t, w, 0, Command_Declare_War{target = 1}, .No_Change)
+	testing.expect(t, !combat_hostile(&state, &config.rules, 1, 2))
+	expect_refusal(t, w, 1, Command_Declare_War{target = 2}, .None)
+	testing.expect(t, combat_hostile(&state, &config.rules, 1, 2))
+	testing.expect(t, !combat_hostile(&state, &config.rules, 2, 1))
+	expect_refusal(t, w, 1, Command_Declare_War{target = 2}, .No_Change)
 }
 
 @(test)

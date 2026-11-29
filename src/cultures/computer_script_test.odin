@@ -460,6 +460,114 @@ script_keeps_one_workshop_per_military_good :: proc(t: ^testing.T) {
 	testing.expect(t, ai_one_only(&view, &brewery))
 }
 
+// defend: his idle soldier attacks a hostile soldier within defend-range of
+// his houses; one farther out, or not hostile, is left alone.
+@(test)
+script_defend_attacks_an_intruder_near_his_houses :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (defend))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	append(&view.houses, Player_House_View{workplace = 0, house = 1, name = "stock_tent", kind = .Storage, x = 10, y = 10})
+	soldier := Player_Settler_View{settler = 1, job = 82, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, beer = SCRIPT_BEER_BELOW, x = 12, y = 10}
+	for &need in soldier.needs { need = 100 }
+	append(&view.settlers, soldier)
+	reach := SCRIPT_SN_DEFAULTS[.Defend_Range]
+	append(&view.others, Player_Foreign_Settler{settler = 7, player = 2, x = 10 + reach + 5, y = 10, class = .Soldier, hostile = true})
+	append(&view.others, Player_Foreign_Settler{settler = 8, player = 3, x = 11, y = 10, class = .Soldier, hostile = false})
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view.seconds = 100
+	attacks := proc(orders: []Player_Command) -> (n, target: int) {
+		target = -1
+		for order in orders { if c, ok := order.(Command_Attack); ok { n += 1; target = c.target } }
+		return
+	}
+	n, _ := attacks(script_think(a, &view))
+	testing.expect_value(t, n, 0)
+	append(&view.others, Player_Foreign_Settler{settler = 9, player = 2, x = 10 + reach - 2, y = 10, class = .Soldier, hostile = true})
+	view.seconds = 101
+	target: int
+	n, target = attacks(script_think(a, &view))
+	testing.expect_value(t, n, 1)
+	testing.expect_value(t, target, 9)
+}
+
+// attack: nothing during the 30-minute treaty; after it, six soldiers (two
+// stay home) go for the weaker of two neighbours, declaring war first, and
+// fall back once half their strength is gone.
+@(test)
+script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (attack))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.player = 0
+	append(&view.houses, Player_House_View{workplace = 0, house = 1, name = "stock_tent", kind = .Storage, x = 10, y = 10})
+	for i in 0 ..< 6 {
+		s := Player_Settler_View{settler = 1 + i, job = 85, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, x = 10 + i, y = 12}
+		for &need in s.needs { need = 100 }
+		append(&view.settlers, s)
+	}
+	// Player 2: 3 rank-II soldiers (6) and a tower (3): too strong for 4
+	// rank-I soldiers. Player 3: one soldier and a house, farther away.
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 20, player = 2, x = 40, y = 10, defended = true})
+	for i in 0 ..< 3 { append(&view.others, Player_Foreign_Settler{settler = 50 + i, player = 2, x = 40, y = 12 + i, class = .Soldier, job = 86}) }
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
+	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Soldier, job = 85})
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	count :: proc(orders: []Player_Command) -> (war, houses, creatures, home: int) {
+		for order in orders {
+			#partial switch c in order {
+			case Command_Declare_War: if c.target == 3 { war += 1 }
+			case Command_Attack_House: if c.workplace == 30 { houses += 1 }
+			case Command_Attack: creatures += 1
+			case Command_Go_To: home += 1
+			}
+		}
+		return
+	}
+	view.seconds = 29 * 60
+	war, houses, creatures, home := count(script_think(a, &view))
+	testing.expect_value(t, war + houses + creatures, 0)
+	testing.expect(t, !a.war.active)
+	// Player 3 a friend (the mission's 70): nobody weak enough is left.
+	for &value in view.attitude { value = 50 }
+	view.attitude[3] = SCRIPT_FRIEND_AT_LEAST
+	view.seconds = 30 * 60 + 1
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, war + houses + creatures, 0)
+	view.attitude[3] = 50
+	view.seconds += SCRIPT_WAR_DECIDE
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, war, 1)
+	testing.expect_value(t, houses, 4)
+	testing.expect(t, a.war.active && a.war.target == 3 && len(a.war.soldiers) == 4)
+	// The same orders are not given again while they hold; one that ended on
+	// its own is.
+	for &s in view.settlers { s.fighting = true }
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, houses + creatures, 0)
+	for &s in view.settlers { if s.settler == a.war.soldiers[0].settler { s.fighting = false } }
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, houses, 1)
+	testing.expect_value(t, a.war.soldiers[0].tries, 1)
+	// Two of the four fall: half the strength is gone, the rest go home.
+	for w in a.war.soldiers[:2] {
+		for i := len(view.settlers) - 1; i >= 0; i -= 1 { if view.settlers[i].settler == w.settler { ordered_remove(&view.settlers, i) } }
+	}
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, home, 2)
+	testing.expect(t, !a.war.active)
+	testing.expect_value(t, a.retreats, 1)
+}
+
 // A rank-I archer goes to the barracks that holds two gold, is promoted and
 // sent out; a rank-III archer goes into the tower with room.
 @(test)

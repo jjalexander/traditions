@@ -64,6 +64,9 @@ Player_Settler_View :: struct {
 	// a spouse, at home for a birth, ...; None for his work).
 	in_house:        int,
 	errand:          Need_Errand,
+	// A soldier on an attack order (on a creature or a house), as the map
+	// shows him going for it or fighting.
+	fighting:        bool,
 	// The good he carries, as the map draws it in his hands; -1 for none.
 	carry:           int,
 	// Adult, female; the child link (a mother's child, a child's mother) and a
@@ -150,6 +153,8 @@ Player_Foreign_Settler :: struct {
 	player:   int,
 	x, y:     int,
 	class:    Settler_Class,
+	// His trade, which his look shows (a soldier's rank).
+	job:      int,
 	// His side is hostile to the viewing player's (combat attitudes).
 	hostile:  bool,
 }
@@ -159,6 +164,9 @@ Player_Foreign_House :: struct {
 	player:    int,
 	x, y:      int,
 	hostile:   bool,
+	// A finished defended house (a tower, a headquarters), where archers may
+	// stand guard unseen.
+	defended:  bool,
 }
 
 Player_View :: struct {
@@ -169,6 +177,13 @@ Player_View :: struct {
 	goods:          [GOOD_TYPES]int,
 	others:         [dynamic]Player_Foreign_Settler,
 	foreign_houses: [dynamic]Player_Foreign_House,
+	// His own attitude toward each player (0..100; 30 or less an enemy, 70 a
+	// friend), as the mission's diplomacy and the fighting left it; the
+	// default for every player without combat.
+	attitude:       [COMBAT_PLAYERS]int,
+	// Whether he is hostile to each player (his attitude at most combat's
+	// enemy line): his soldiers may attack that player.
+	hostile_to:     [COMBAT_PLAYERS]bool,
 	// The tribe's mastered trades (what his school can teach).
 	mastered:       Job_Set,
 	// His tribe (tribes.cif id; the lobby and the house window name it).
@@ -290,6 +305,14 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 	view.goods = {}
 	view.seconds = economy != nil ? economy.seconds : 0
 	view.eliminated = economy != nil && player >= 0 && player < MAX_JOB_PLAYERS && economy.needs.eliminated[player]
+	for &value, b in view.attitude {
+		value = 50
+		view.hostile_to[b] = false
+		if combat != nil && rules != nil && player >= 0 && player < COMBAT_PLAYERS {
+			value = combat.attitude[player][b]
+			view.hostile_to[b] = b != player && combat_hostile(combat, rules, player, b)
+		}
+	}
 	if session == nil { return }
 	book := &session.book
 	// The trade tree depends on the book alone; made once per build.
@@ -311,7 +334,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 		if entry.player != player {
 			// Someone inside a house is not drawn.
 			if inside { continue }
-			append(&view.others, Player_Foreign_Settler{settler = i, player = entry.player, x = x, y = y, class = class, hostile = hostile(combat, rules, player, entry.player)})
+			append(&view.others, Player_Foreign_Settler{settler = i, player = entry.player, x = x, y = y, class = class, job = entry.jobs.job, hostile = hostile(combat, rules, player, entry.player)})
 			continue
 		}
 		s := Player_Settler_View{
@@ -340,6 +363,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 				s.carry = walker.task.carry
 			}
 		}
+		if combat != nil && i < len(combat.fighters) { s.fighting = !combat.fighters[i].dead && combat.fighters[i].task != .None }
 		s.adult = settler_is_adult(session, i)
 		s.female = settler_is_female(session, i)
 		s.child, s.has_child = entry.child, entry.has_child
@@ -374,7 +398,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 	for &place, w in session.workplaces {
 		if place.destroyed { continue }
 		if place.player != player {
-			append(&view.foreign_houses, Player_Foreign_House{workplace = w, player = place.player, x = place.x, y = place.y, hostile = hostile(combat, rules, player, place.player)})
+			append(&view.foreign_houses, Player_Foreign_House{workplace = w, player = place.player, x = place.x, y = place.y, hostile = hostile(combat, rules, player, place.player), defended = !place.building && house_is_defended(session, w)})
 			continue
 		}
 		if place.building {

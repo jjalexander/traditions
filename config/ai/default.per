@@ -26,6 +26,7 @@
 (defconst family-timer 4)
 (defconst feed-timer 5)
 (defconst settle-timer 6)
+(defconst attack-timer 7)
 (defconst bread-goal 1)
 (defconst population-limit 80)
 
@@ -40,6 +41,7 @@
 	(enable-timer defend-timer 10)
 	(enable-timer family-timer 7)
 	(enable-timer feed-timer 30)
+	(enable-timer attack-timer 3)
 	(set-goal bread-goal 1)
 	(disable-self))
 
@@ -191,6 +193,15 @@
 =>
 	(defend)
 	(enable-timer defend-timer 10))
+
+; War: peace for the first peace-minutes (30) of game time; after it, an
+; army of his free soldiers attacks the weakest player it is attack-ratio
+; percent as strong as. Every 3 s, the original's per-soldier loop.
+(defrule
+	(timer-triggered attack-timer)
+=>
+	(attack)
+	(enable-timer attack-timer 3))
 
 ; ------------------------------------------------------------------ settling
 ; Every 15 seconds, between the build passes: food, homes for homeless women

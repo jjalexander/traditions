@@ -138,6 +138,7 @@ player 0.
 | `Command_Clear_Post{settler, slot}` | ring 160/161 | merchant; slot set (`No_Post`) |
 | `Command_Attack{settler, target}` | right-click on a creature with a soldier selected | combat running (`No_Combat`); `combat_right_click` with the ordering player must answer Attack (`Attack_Refused`) |
 | `Command_Attack_House{settler, workplace}` | right-click on a house with a soldier selected | `combat_right_click_house` must answer Attack |
+| `Command_Declare_War{target}` | none for the human yet; the original's computer player before an attack (0x45f640) | combat present (`No_Combat`); another player 0..7 (`Attack_Refused`); not already hostile to him (`No_Change`). Sets only his own attitude toward the target to the enemy line (30) |
 | `Command_Store_Policy{workplace, good, command, step}` | storage window buttons (limit, required, minimum; Shift = 10) | own standing store (`Not_A_Store`; a foreign store's window has no buttons); step 1 or 10 (`Bad_Step`); `No_Change` at a limit |
 | `Command_Eat{settler, x, y}` | ring 108 (Eat!), then a click on the ground (picking hint 412) | own living settler of a directly controlled type, WalkOn 256: soldiers and scouts (`Not_Controlled`); a walker (`No_Economy`); the cell on the map and passable (`Cannot_Walk`) |
 | `Command_Sleep{settler}` | ring 115 (Sleep!) | controlled type (`Not_Controlled`); not asleep already (`Asleep`) |
@@ -1209,10 +1210,42 @@ archer into the nearest finished tower or headquarters whose trades list his job
 On f_005 (seed 1, 180 minutes) against the run before: score 4748 → 5028, alive 40/80/40/46/64 →
 44/80/53/46/70, no one starved. The spear workshops were staffed (36-53 spears made where there
 were none). Player 4 armed 6 recruits. Player 1's barracks holds 34 spears but no leather armour.
-13 archers went into towers and headquarters. No promotion happened: only the Mayans make gold, and
-their barracks got no carrier [O: autoplay]. Promotion is covered by
-`script_promotes_in_the_barracks_and_stations_archers_in_towers` and the barracks smoke. Computer
-players attack only intruders near their houses; the missions' AI Attack tasks are not built.
+13 archers went into towers and headquarters. No promotion happened at first: the Mayans hold 10-15
+gold, but every man worked and a food house always waited, so their barracks never got a carrier
+[O: autoplay, debug print]. Now when the barracks has no free man and gold is there for a rank, it
+takes the worker of a non-food workshop he may leave (`ai_barracks_carrier_from_work`). Only for gold:
+also doing it for a kit carrier cost players 0 and 4 about a fifth of their people on seeds 2 and 3.
+With it the Mayans promoted 4-6 soldiers per run (seeds 1-3), and their soldiers at rank III (the
+highest) went from 2 to 4.
+
+**Peace treaty and attacks (the user's rule).** The original's computer player attacks only where
+the mission gives it AI Attack tasks (research/ai/computer_player.md §5.3); the user asked instead for
+a 30-minute peace treaty after which the computer players attack each other when they believe they
+are strong enough. The `attack` action (every 3 s, `default.per`) does nothing before
+`peace-minutes` (30) of game time. After it, every 10 s, his fit free soldiers on the map (not in a
+house, no errand, food and rest at least half) except the `defend-keep` (2) nearest home form an army
+if there are `attack-min` (4) of them. Its strength is their ranks summed (I = 1, II = 2, III = 3;
+the tribes' warriors 1) [A]. For each other player who is not a friend (his own attitude below 70, so
+the mission's alliances hold) and has a house he can see, the defence he can see is that player's
+soldiers on the map by rank (their look shows it) plus `tower-strength` (3) for each finished
+defended house, where archers may stand unseen [A]. The army goes for the weakest player it is
+`attack-ratio` (150) percent as strong as, nearer first on a tie. Before attacking a player he is not
+already hostile to, he declares war (`Command_Declare_War`: his own attitude falls to 30, as the
+original does at 0x45f640). Each soldier then attacks a soldier of the target or a hostile one within
+18 cells of him (the Attack task's reach), else the target's house nearest his base. An order is
+given again only when its target changes, it was refused, or it ended on its own (the view shows
+whether a soldier is still on an attack, `fighting`). A soldier who goes hungry or tired, enters a
+house, takes another order, or whose order ended 5 times over without him on it [A] leaves the army. At half its starting strength, or with one
+man, the army falls back home and the next waits 2 minutes [A]. When the target has no house left
+the army goes home. Defend, beer, promotion and stationing leave an army's soldiers alone.
+`script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy` covers the treaty, a friend left
+alone, the weaker target, the war declaration, no repeated orders and the retreat. On f_005 (180
+minutes, seeds 1-3) nobody is killed before minute 30; the first kill comes at minute 38 every time.
+The Indians (2-4 armies) and the Mayans (1) go for the Vikings of player 0, who are hostile to them by
+the mission's diplomacy and never have a soldier. By minute 180 player 0 has lost 24-36 houses and
+1-3 people killed, and keeps 20-22 alive (40-61 without war). Player 1 declares war once in seeds 1
+and 2 and sends a small army. The total score falls from 4748-5604 to 3303-3806, almost all of it
+player 0's loss [O: autoplay].
 
 ### The bread chain from the start, scaled to what the tribe eats
 

@@ -182,6 +182,7 @@ Script_Action_Kind :: enum u8 {
 	Quarry,
 	Arm_Recruits,
 	Defend,
+	Attack,
 	Seek_Spouses,
 	Give_Births,
 	House_Workers,
@@ -232,6 +233,7 @@ SCRIPT_ACTIONS := [?]Script_Action_Info{
 	{"quarry", .Quarry, .None},
 	{"arm-recruits", .Arm_Recruits, .None},
 	{"defend", .Defend, .None},
+	{"attack", .Attack, .None},
 	{"seek-spouses", .Seek_Spouses, .None},
 	{"give-births", .Give_Births, .None},
 	{"house-workers", .House_Workers, .None},
@@ -269,6 +271,11 @@ Script_Sn :: enum u8 {
 	Land_Growing,      // 1: a gatherer's ground counts its good still growing (young trees)
 	Clay_Ladder,       // (script rules) 1: build a clay-worker's tent and staff clay and stone as a ladder
 	Game_Teardown,     // seconds with no game in a huntsman's reach before release-dead-ground tears his tent down; 0: never
+	Peace_Minutes,     // attack: game minutes of the peace treaty, before which he declares no war and attacks nobody
+	Attack_Ratio,      // attack: his army's strength must be at least this percent of the target's
+	Attack_Min,        // attack: soldiers an army needs at least
+	Defend_Keep,       // attack: fit soldiers that stay home
+	Tower_Strength,    // attack: strength counted for each finished defended house of the target
 }
 
 SCRIPT_SN_NAMES := [Script_Sn]string{
@@ -301,6 +308,11 @@ SCRIPT_SN_NAMES := [Script_Sn]string{
 	.Land_Growing = "land-growing",
 	.Clay_Ladder = "clay-ladder",
 	.Game_Teardown = "game-teardown",
+	.Peace_Minutes = "peace-minutes",
+	.Attack_Ratio = "attack-ratio",
+	.Attack_Min = "attack-min",
+	.Defend_Keep = "defend-keep",
+	.Tower_Strength = "tower-strength",
 }
 
 // The engine side's defaults: the values brains v0-v4 measured (docs/AI.md).
@@ -335,6 +347,13 @@ SCRIPT_SN_DEFAULTS := [Script_Sn]int{
 	.Land_Growing = 1,
 	.Clay_Ladder = 1,
 	.Game_Teardown = 600,
+	// The user's rule: 30 minutes of peace, then an army attacks once it is
+	// half again as strong as what it can see of the target [A for the rest].
+	.Peace_Minutes = 30,
+	.Attack_Ratio = 150,
+	.Attack_Min = 4,
+	.Defend_Keep = 2,
+	.Tower_Strength = 3,
 }
 
 // Good names a script may use in (goods name op value).
@@ -592,7 +611,7 @@ script_read_action :: proc(r: ^Script_Reader, n: ^Script_Node) -> (action: Scrip
 		if action.index < 1 || action.index > SCRIPT_GOALS { return {}, script_fail(r, n.line, "goal %d is not 1-%d", action.index, SCRIPT_GOALS) }
 	case .Enable_Timer, .Disable_Timer:
 		if action.index < 1 || action.index > SCRIPT_TIMERS { return {}, script_fail(r, n.line, "timer %d is not 1-%d", action.index, SCRIPT_TIMERS) }
-	case .Set_Sn, .Disable_Self, .Build, .Build_Far, .Build_Food, .Scale_Bread, .Build_Dwelling, .Build_Clearing, .Build_School, .Build_Barracks, .Build_Workshop, .Build_Path, .Fill_Places, .Release_For_Food, .Staff_Empty_Food, .Staff_Chain_Carriers, .Keep_Staffed, .Feed, .Pioneer, .Enroll_Certificate, .Release_Dead_Ground, .Demolish_Exhausted, .Quarry, .Arm_Recruits, .Defend, .Seek_Spouses, .Give_Births, .House_Workers, .Court_Workers:
+	case .Set_Sn, .Disable_Self, .Build, .Build_Far, .Build_Food, .Scale_Bread, .Build_Dwelling, .Build_Clearing, .Build_School, .Build_Barracks, .Build_Workshop, .Build_Path, .Fill_Places, .Release_For_Food, .Staff_Empty_Food, .Staff_Chain_Carriers, .Keep_Staffed, .Feed, .Pioneer, .Enroll_Certificate, .Release_Dead_Ground, .Demolish_Exhausted, .Quarry, .Arm_Recruits, .Defend, .Attack, .Seek_Spouses, .Give_Births, .House_Workers, .Court_Workers:
 	}
 	return action, true
 }

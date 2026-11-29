@@ -76,6 +76,8 @@ computer_refuse_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Co
 		Command_Clear_Post{settler = foreign_settler, slot = 0},
 		Command_Attack{settler = foreign_settler, target = nobody},
 		Command_Attack_House{settler = foreign_settler, workplace = foreign_house},
+		// War on himself.
+		Command_Declare_War{target = view.player},
 		Command_Store_Policy{workplace = foreign_house, good = GOOD_FOOD, command = .Minimum_Up, step = 1},
 		Command_Change_Trade{settler = nobody, job = CIVILIAN_JOB},
 		Command_Eat{settler = foreign_settler, x = 1, y = 1},
