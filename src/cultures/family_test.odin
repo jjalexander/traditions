@@ -352,13 +352,14 @@ family_barracks_kit_out :: proc(t: ^testing.T) {
 // The tower: a headquarters (food), a defended tower with two archer places,
 // a woodworker tent, three Archer I (0..2) and a spearman (3) of player 0.
 @(private = "file")
-tower_world_lines :: proc() -> [11]Cif_Line {
-	return [11]Cif_Line{
+tower_world_lines :: proc() -> [12]Cif_Line {
+	return [12]Cif_Line{
 		{kind = 1, text = "Control"},
 		{kind = 2, text = "MapFile \"x.map\""},
 		{kind = 1, text = "StartUp"},
 		{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
 		{kind = 2, text = "SetHouse 0 \"tower_house\" 60 40 1"},
+		{kind = 2, text = "SetHouse 0 \"war_tent\" 60 60 1"},
 		{kind = 2, text = "SetHouse 0 \"woodworker_tent\" 20 40 1"},
 		{kind = 2, text = "AddHouseStock 40 40 \"Food\" 250"},
 		{kind = 2, text = "SetCreature 0 79 50 44 1"},
@@ -404,6 +405,11 @@ tower_stations_archers_only_while_it_has_room :: proc(t: ^testing.T) {
 	}
 	// A melee soldier is kept out of a defended house (SPEC 3.8).
 	testing.expect_value(t, check(&world, 3, tower), Command_Refusal.Takes_No_Workplace)
+	// A barracks that is defended too recruits an archer, as any barracks.
+	war_tent := family_place(session, 60, 60)
+	testing.expect(t, house_is_defended(session, war_tent) && house_is_barracks(session, war_tent))
+	testing.expect(t, !command_stations(session, 2, war_tent))
+	testing.expect(t, command_recruits(session, 2, war_tent))
 	// An archer is stationed while the tower has a free place; the third finds it full.
 	testing.expect_value(t, check(&world, 0, tent), Command_Refusal.Takes_No_Workplace)
 	ok, reason := player_command_apply(&world, 0, Command_Assign_Workplace{settler = 0, workplace = tower})

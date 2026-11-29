@@ -2366,6 +2366,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						rl.CloseWindow()
 						os.exit(2)
 					}
+					if !smoke_barracks(&viewer) {
+						fmt.eprintln("SMOKE GAME barracks: recruiting and promoting through the barracks failed")
+						rl.CloseWindow()
+						os.exit(2)
+					}
 					if !smoke_tower(&viewer, "test-tmp/game-tower-arrow.png") {
 						fmt.eprintln("SMOKE GAME tower: a stationed archer did not shoot and hit from inside")
 						rl.CloseWindow()

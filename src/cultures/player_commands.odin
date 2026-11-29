@@ -488,7 +488,10 @@ command_has_walker :: proc(world: ^Player_World, settler: int) -> bool {
 // finished house, so a site takes none).
 command_stations :: proc(session: ^Job_Session, settler, workplace: int) -> bool {
 	if session.workplaces[workplace].building { return false }
-	if !house_is_defended(session, workplace) { return false }
+	// A barracks recruits first (order 0x1e: Stay_in_barracks before Guard_House),
+	// also the tribes' barracks that are defended too (maya_barrack,
+	// eskimoes_barracks, indians_war_tent: State 64 and 128, SPEC 1.4).
+	if house_is_barracks(session, workplace) || !house_is_defended(session, workplace) { return false }
 	return job_is_archer(session.settlers[settler].jobs.job)
 }
 

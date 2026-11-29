@@ -70,6 +70,8 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 		// A defended tower with two archer places (tower_house: State 2 4 128,
 		// Inhabitant 79 80 81; two places here so the test can fill it).
 		{kind = 1, text = "House"}, {kind = 2, text = "Name \"tower_house\""}, {kind = 2, text = "State 2 4 128"}, {kind = 2, text = "Inhabitant 79"}, {kind = 2, text = "NumberOfWorkers 2"}, {kind = 2, text = "ExplorationRadius 20"},
+		// A barracks that is defended too (indians_war_tent: State 64 and 128).
+		{kind = 1, text = "House"}, {kind = 2, text = "Name \"war_tent\""}, {kind = 2, text = "State 2 4 64 128"}, {kind = 2, text = "Inhabitant 79"}, {kind = 2, text = "Stock 0 21 10 0 0 0"},
 	}
 	levels := []Cif_Line{
 		{kind = 1, text = "JobDescription"}, {kind = 2, text = "Job 0"}, {kind = 2, text = "Motivate 0 0"}, {kind = 2, text = "Energy 20"}, {kind = 2, text = "Condition 20"}, {kind = 2, text = "JobEducationValue 20"},

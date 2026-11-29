@@ -1120,6 +1120,94 @@ smoke_combat_house :: proc(viewer: ^Viewer) -> bool {
 		combat.state.houses_destroyed[house.player][LOCAL_PLAYER] >= 1 && fighter.task == .None
 }
 
+// smoke_barracks recruits and promotes through player 0's barracks as the
+// player does: a rank-I swordsman's kit and 2 gold put in its stock, a man sent
+// in with Assign workplace (Stay_in_barracks), then the window's rows Swordsman
+// I and Swordsman II and Leave barracks; the new soldier must then stand
+// outside with his rank's unit bound for combat.
+smoke_barracks :: proc(viewer: ^Viewer) -> bool {
+	jobs := &viewer.jobs
+	combat := &jobs.combat
+	session := &jobs.session
+	economy := &jobs.economy.economy
+	barracks := -1
+	for &place, w in session.workplaces {
+		if place.player != LOCAL_PLAYER || place.destroyed || place.building || !house_is_barracks(session, w) { continue }
+		barracks = w
+		break
+	}
+	if barracks < 0 {
+		// None on the map (c1_10): a finished barracks_house beside the first
+		// house of player 0, where its ground is free.
+		houses := &viewer.map_view.house_set
+		kind := -1
+		for &definition, h in houses.houses { if definition.name == "barracks_house" { kind = h; break } }
+		element, found := construction_footprint(economy, houses, kind)
+		if kind < 0 || !found { fmt.eprintln("SMOKE GAME barracks: no barracks_house type"); return false }
+		near := -1
+		for &place, w in session.workplaces { if place.player == LOCAL_PLAYER && !place.destroyed { near = w; break } }
+		if near < 0 { fmt.eprintln("SMOKE GAME barracks: player 0 has no house"); return false }
+		cx, cy := economy.doors[near][0], economy.doors[near][1]
+		search: for r in 6 ..< 40 {
+			for y in cy - r ..= cy + r {
+				for x in cx - r ..= cx + r {
+					if cell_steps(cx, cy, x, y) != r || !walk_grid_inside(&economy.grid, x, y) { continue }
+					if !construction_extended_free(economy, element, x, y) || construction_base_free(economy, houses, kind, element, x, y) != .None { continue }
+					barracks = economy_add_house(economy, session, houses, LOCAL_PLAYER, kind, x, y, false)
+					break search
+				}
+			}
+		}
+		if barracks < 0 { fmt.eprintln("SMOKE GAME barracks: no free ground for a barracks"); return false }
+		viewer_sync_houses(viewer)
+		fmt.printfln("SMOKE GAME barracks placed barracks_house as workplace %d at %d,%d", barracks, session.workplaces[barracks].x, session.workplaces[barracks].y)
+	}
+	stock := &economy.stocks[barracks]
+	stock_add(stock, GOOD_SWORD, 1)
+	stock_add(stock, GOOD_IRON_ARMOUR, 1)
+	stock_add(stock, GOOD_GOLD, 2)
+	if stock_units(stock, GOOD_SWORD) < 1 || stock_units(stock, GOOD_IRON_ARMOUR) < 1 || stock_units(stock, GOOD_GOLD) < 2 {
+		fmt.eprintln("SMOKE GAME barracks: its stock takes no sword, iron armour or gold"); return false
+	}
+	recruit := -1
+	for &entry, i in session.settlers {
+		if entry.dead || entry.player != LOCAL_PLAYER || settler_is_soldier(session, i) { continue }
+		if !command_recruits(session, i, barracks) { continue }
+		if economy.walker_of_settler[i] < 0 || economy.pool.walkers[economy.walker_of_settler[i]].hidden { continue }
+		recruit = i
+		break
+	}
+	if recruit < 0 { fmt.eprintln("SMOKE GAME barracks: player 0 has no man to recruit"); return false }
+	session.settlers[recruit].needs.food = 10000
+	session.settlers[recruit].needs.sleep = 10000
+	done, reason := viewer_player_command(viewer, LOCAL_PLAYER, Command_Assign_Workplace{settler = recruit, workplace = barracks})
+	if !done { fmt.eprintfln("SMOKE GAME barracks: recruiting refused: %v", reason); return false }
+	inside_at := -1.0
+	start := combat.state.seconds
+	for step := 0; step < 60 * 180 && inside_at < 0; step += 1 {
+		viewer_jobs_sim_step(viewer)
+		if settler_in_barracks(economy, recruit, barracks) { inside_at = combat.state.seconds - start }
+	}
+	if inside_at < 0 { fmt.eprintfln("SMOKE GAME barracks: man %d did not get into barracks %d", recruit, barracks); return false }
+	row :: proc(viewer: ^Viewer, settler, barracks: int, option: Barracks_Option) -> (bool, Command_Refusal) {
+		return viewer_player_command(viewer, LOCAL_PLAYER, Command_Barracks{settler = settler, workplace = barracks, option = int(option)})
+	}
+	armed, armed_reason := row(viewer, recruit, barracks, .Swordsman_1)
+	rank1 := session.settlers[recruit].jobs.job
+	promoted, promoted_reason := row(viewer, recruit, barracks, .Swordsman_2)
+	rank2 := session.settlers[recruit].jobs.job
+	left, left_reason := row(viewer, recruit, barracks, .Leave)
+	for _ in 0 ..< 60 { viewer_jobs_sim_step(viewer) }
+	viewer_combat_refresh_settlers(viewer)
+	unit := combat.bodies[recruit].unit
+	unit_name := unit >= 0 ? combat.config.units[unit].name : "none"
+	outside := !economy.pool.walkers[economy.walker_of_settler[recruit]].hidden
+	fmt.printfln("SMOKE GAME barracks man=%d barracks=%d inside at %.2f s; Swordsman I %v (%v) job %d; Swordsman II %v (%v) job %d; Leave %v (%v) outside %v; unit %s; stock sword %d armour %d gold %d",
+		recruit, barracks, inside_at, armed, armed_reason, rank1, promoted, promoted_reason, rank2, left, left_reason, outside, unit_name,
+		stock_units(stock, GOOD_SWORD), stock_units(stock, GOOD_IRON_ARMOUR), stock_units(stock, GOOD_GOLD))
+	return armed && promoted && left && rank1 == 82 && rank2 == 83 && outside && unit >= 0 && unit_name == "soldier_b"
+}
+
 // smoke_tower stations an archer of player 0 in one of his defended houses
 // through Assign workplace (Guard_House), waits until he is inside, puts a
 // hostile adult within the house's radius and checks that he shoots and hits
