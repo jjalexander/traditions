@@ -1680,6 +1680,10 @@ as close to their workplace as possible, so less of their day goes on errands [O
   with room lies 12 or more cells nearer his work (`SCRIPT_REHOME_GAIN`). He doesn't move while his
   wife has a birth order, because the pantry stays behind.
 - **`build-dwelling`**: the new dwelling goes by the workplace of such a worker who needs a home.
+  It is the largest dwelling he can pay for (the user's rule): the window's dwellings by families,
+  most first (`ai_dwelling_rows`), the first one `ai_place` can afford and place. On f_005 (seed 1,
+  240 minutes) player 1 ended with 4 big houses, 2 houses and 2 tents instead of 4 houses and 9
+  tents; f_009 was unchanged [O: autoplay].
 
 Bone Valley (f_010), 180 minutes, totals of the five players' scores:
 

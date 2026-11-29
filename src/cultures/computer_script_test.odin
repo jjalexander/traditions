@@ -383,6 +383,35 @@ script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(orders), 0)
 }
 
+// The user's rule: build-dwelling tries the dwelling with the most families
+// first; ai_place then passes over one he cannot afford.
+@(test)
+script_dwellings_are_tried_largest_first :: proc(t: ^testing.T) {
+	view: Player_View
+	defer destroy_player_view(&view)
+	append(&view.menu,
+		Player_Menu_House{house = 1, name = "residence_tent", kind = .Dwelling, family_capacity = 1},
+		Player_Menu_House{house = 2, name = "woodworker_tent", kind = .Workshop},
+		Player_Menu_House{house = 3, name = "house_3", kind = .Dwelling, family_capacity = 3},
+		Player_Menu_House{house = 4, name = "house_2", kind = .Dwelling, family_capacity = 2},
+		Player_Menu_House{house = 5, name = "home_house", kind = .Dwelling, family_capacity = 1},
+	)
+	order: [dynamic]int
+	defer delete(order)
+	for row in ai_dwelling_rows(&view) { append(&order, row.house) }
+	testing.expect_value(t, len(order), 4)
+	if len(order) == 4 {
+		testing.expect_value(t, order[0], 3)
+		testing.expect_value(t, order[1], 4)
+		testing.expect_value(t, order[2], 1)
+		testing.expect_value(t, order[3], 5)
+	}
+	// Short of stone for the big ones: the window says so, and ai_place skips them.
+	view.menu[2].needed = {3, 2, 0, 0, 0}
+	view.goods[CONSTRUCTION_SLOT_GOODS[0]] = 10
+	testing.expect(t, !ai_affordable(&view, &view.menu[2]))
+}
+
 // A wall splits the map with one gap at its far end: a spot just beyond the
 // wall is close in a straight line but a long walk round. Without the gap
 // it cannot be reached at all.
