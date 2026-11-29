@@ -249,6 +249,7 @@ draw_game_layer :: proc(viewer: ^Viewer, game_time: f64) -> (fit, source: rl.Rec
 	sharp := pixel_art_begin()
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &draw_camera)
 	draw_map_world(&viewer.map_view, &viewer.assets, &draw_camera, game_time)
+	draw_arrows(viewer, &draw_camera)
 	pixel_art_end(sharp)
 	map_cull_rect = {}
 	if viewer.show_ground {
@@ -1435,6 +1436,7 @@ capture_mission_layer :: proc(viewer: ^Viewer, path: string, pulse_seconds: f64 
 	rl.ClearBackground(rl.Color{12, 16, 18, 255})
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
+	draw_arrows(viewer, &viewer.camera)
 	if viewer.show_ground {
 		draw_unbuildable_ground(viewer, &viewer.camera, view_width, view_height)
 		draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height)
@@ -2361,6 +2363,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 					}
 					if !smoke_combat_house(&viewer) {
 						fmt.eprintln("SMOKE GAME house attack did not reach the forced exit and the fall")
+						rl.CloseWindow()
+						os.exit(2)
+					}
+					if !smoke_tower(&viewer, "test-tmp/game-tower-arrow.png") {
+						fmt.eprintln("SMOKE GAME tower: a stationed archer did not shoot and hit from inside")
 						rl.CloseWindow()
 						os.exit(2)
 					}

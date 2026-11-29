@@ -1119,3 +1119,117 @@ smoke_combat_house :: proc(viewer: ^Viewer) -> bool {
 		ejected >= occupants && references == 0 && drawn_destroyed && survivors_ok && house.destroyed &&
 		combat.state.houses_destroyed[house.player][LOCAL_PLAYER] >= 1 && fighter.task == .None
 }
+
+// smoke_tower stations an archer of player 0 in one of his defended houses
+// through Assign workplace (Guard_House), waits until he is inside, puts a
+// hostile adult within the house's radius and checks that he shoots and hits
+// from inside; test-tmp/game-tower-arrow.png is captured with an arrow halfway.
+smoke_tower :: proc(viewer: ^Viewer, capture: string) -> bool {
+	jobs := &viewer.jobs
+	combat := &jobs.combat
+	session := &jobs.session
+	economy := &jobs.economy.economy
+	if !combat.active { fmt.eprintln("SMOKE GAME tower: no combat for the session"); return false }
+	viewer_combat_refresh_settlers(viewer)
+	viewer_combat_fill_bodies(viewer)
+	// A finished defended house of player 0.
+	house := -1
+	for &place, w in session.workplaces {
+		if place.player != LOCAL_PLAYER || place.destroyed || place.building || !house_is_defended(session, w) { continue }
+		if w < len(combat.state.houses) && combat.state.houses[w].destroyed { continue }
+		house = w
+		break
+	}
+	if house < 0 { fmt.eprintln("SMOKE GAME tower: player 0 has no defended house"); return false }
+	door := economy.doors[house]
+	// An archer of player 0: an Archer I, or an idle man made one.
+	archer := -1
+	for &entry, i in session.settlers {
+		if entry.dead || entry.player != LOCAL_PLAYER || !job_is_archer(entry.jobs.job) { continue }
+		archer = i
+		break
+	}
+	if archer < 0 {
+		for &entry, i in session.settlers {
+			if entry.dead || entry.player != LOCAL_PLAYER || !settler_is_male(session, i) || !settler_is_adult(session, i) || settler_is_soldier(session, i) { continue }
+			if economy.walker_of_settler[i] < 0 || economy.pool.walkers[economy.walker_of_settler[i]].hidden { continue }
+			archer = i
+			break
+		}
+		if archer < 0 { fmt.eprintln("SMOKE GAME tower: player 0 has no archer and no man to make one"); return false }
+		job_session_release(session, archer, LOCAL_PLAYER)
+		job_session_grow(session, archer, 79)
+		viewer_combat_refresh_settlers(viewer)
+	}
+	session.settlers[archer].needs.food = 10000
+	session.settlers[archer].needs.sleep = 10000
+	done, reason := viewer_player_command(viewer, LOCAL_PLAYER, Command_Assign_Workplace{settler = archer, workplace = house})
+	if !done { fmt.eprintfln("SMOKE GAME tower: stationing refused: %v", reason); return false }
+	entered_at := -1.0
+	start := combat.state.seconds
+	for step := 0; step < 60 * 180 && entered_at < 0; step += 1 {
+		viewer_jobs_sim_step(viewer)
+		if combat.bodies[archer].garrison { entered_at = combat.state.seconds - start }
+	}
+	if entered_at < 0 { fmt.eprintfln("SMOKE GAME tower: archer %d did not get into house %d", archer, house); return false }
+	radius := combat.bodies[archer].garrison_radius
+	// A hostile adult a few cells from the door, inside the radius.
+	enemy := -1
+	rules := &combat.config.rules
+	for &body, i in combat.bodies {
+		if combat.state.fighters[i].dead || body.hidden || i == archer { continue }
+		if !combat_can_target(&combat.state, rules, &combat.bodies[archer], &body) { continue }
+		enemy = i
+		break
+	}
+	if enemy < 0 { fmt.eprintln("SMOKE GAME tower: nobody hostile to player 0 on the map"); return false }
+	enemy_walker := economy.walker_of_settler[enemy]
+	placed := false
+	path_search := make_path_search(economy.grid.width, economy.grid.height, context.temp_allocator)
+	path := make([dynamic]Path_Cell, context.temp_allocator)
+	search: for r in 6 ..< min(radius, 14) {
+		for dy in -r ..= r {
+			for dx in -r ..= r {
+				x, y := door[0] + dx, door[1] + dy
+				if cell_steps(door[0], door[1], x, y) != r { continue }
+				if x < 0 || y < 0 || x >= economy.grid.width || y >= economy.grid.height || walk_grid_blocked(&economy.grid, x, y) { continue }
+				if !find_path(&path_search, &economy.grid, x, y, Path_Goal{x = door[0], y = door[1]}, &path) { continue }
+				walker_place(&economy.pool, enemy_walker, x, y)
+				if d := viewer_combat_draw(viewer, enemy); d >= 0 {
+					viewer.map_view.mission_creature_draws[d].x, viewer.map_view.mission_creature_draws[d].y = x, y
+				}
+				placed = true
+				break search
+			}
+		}
+	}
+	if !placed { fmt.eprintln("SMOKE GAME tower: no free cell within the radius"); return false }
+	enemy_life := session.settlers[enemy].life
+	arrows, hits, captured := 0, 0, false
+	for step := 0; step < 60 * 30 && hits < 2; step += 1 {
+		session.settlers[archer].needs.food = 10000
+		session.settlers[archer].needs.sleep = 10000
+		viewer_jobs_sim_step(viewer)
+		for event in combat.state.events {
+			if event.attacker != archer { continue }
+			if event.kind == .Arrow { arrows += 1 }
+			if event.kind == .Hit { hits += 1 }
+		}
+		if captured { continue }
+		for &arrow in combat.state.arrows {
+			if arrow.attacker != archer || arrow.timer > arrow.flight / 2 { continue }
+			width, height := game_view_size(viewer)
+			mid := map_cell_world(&viewer.map_view, (arrow.from_x + arrow.x) / 2, (arrow.from_y + arrow.y) / 2)
+			viewer.camera = map_focus_camera(mid, 2.0, width, height)
+			capture_mission_layer(viewer, capture)
+			captured = true
+			t := f32(1 - arrow.timer / arrow.flight)
+			at := arrow_point(&viewer.map_view, &viewer.camera, &arrow, t)
+			fmt.printfln("SMOKE GAME tower arrow from %d,%d to %d,%d at %.2f of its flight, drawn at %.0f,%.0f, art %v", arrow.from_x, arrow.from_y, arrow.x, arrow.y, t, at.x, at.y, arrow_art_available(&viewer.map_view, &viewer.assets))
+			break
+		}
+	}
+	fmt.printfln("SMOKE GAME tower archer=%d house=%d door %d,%d radius %d entered at %.2f s enemy=%d arrows=%d hits=%d life %d -> %d capture %s",
+		archer, house, door[0], door[1], radius, entered_at, enemy, arrows, hits, enemy_life, session.settlers[enemy].life, captured ? capture : "none")
+	return radius > 0 && arrows >= 1 && hits >= 1 && session.settlers[enemy].life < enemy_life && captured
+}
