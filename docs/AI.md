@@ -1423,6 +1423,38 @@ their men before the first site, so they never built [O: the user].
   within 20 cells, the anchor test passed 3 that lie on green and the outline test catches 7.
   Untested in an autoplay run; both values are guesses.
 
+### No workshop copies without men and goods
+
+`build-workshop` gives idle men work: with 3 or more free men no open place can take, it places the
+staffable, supplied, affordable workshop he has fewest of. "Supplied" means an input is in stock or
+made by some house of his, so late in a long game it kept adding copies beside workshops that had
+no worker or no goods [O: the user saw the Vikings put up many armourers and swordsmiths, unstaffed
+and without iron]. In autoplay f_005 seed 3 (240 minutes) it added second and third iron smelters,
+toolsmiths, swordsmiths and breweries, and mills beside mills.
+
+Now a row gets no further copy while one of its houses or sites still waits (`ai_copy_waits`): a
+site, a worker place open, not yet measured for a whole window, or short of an input most of the
+last window. Every workshop that takes goods in is sampled like the bread chain's houses
+(`ai_bread_sample`, `SCRIPT_BREAD_WINDOW`, `SCRIPT_BREAD_SHORT_PERCENT`). Goods piled in his stores do
+not count as supply: a trace of seed 3 showed every copy placed beside houses short of ore, iron or
+grain while the stores held 26 ore, 11-20 iron and about 100 grain. The smith fetches each bar
+himself, so the goods arrive too slowly; another copy waits on the same deliveries. A test of the
+moment (house empty and stores empty) let 15-16 copies through, since some ore or iron usually lay
+in a store.
+
+Measured, 240 minutes, f_005, Vikings (player 0), duplicate workshops besides bakeries, wells and
+woodcutters:
+
+| Seed | Before | After | Vikings' score before/after |
+|---|---|---|---|
+| 2 | none | 2 mills | 840 / 908 |
+| 3 | 3 smelters, 3 breweries, 3 mills, 2 toolsmiths, 2 swordsmiths | none | 988 / 936 |
+| 4 | 2 smelters, 2 mills | 2 smelters, 2 mills, 2 swordsmiths | 972 / 1066 |
+
+Not yet right: the inputs pile up in stores because these smithies have no carrier;
+`staff-chain-carriers` gives one only to bakeries and mills. Bakeries still multiply (up to 7) through
+`scale-bread`, which this check does not cover.
+
 ### Exhausted houses are torn down
 
 A house that gathers from the land (not a farm) whose good has been gone from within 40 cells of

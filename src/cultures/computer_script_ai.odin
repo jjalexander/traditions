@@ -238,7 +238,8 @@ Script_Ai :: struct {
 }
 
 // Script_Bread: the bread chain as scale-bread watches it. Each bakery's and
-// mill's input rows, sampled every think while it has a worker; per window
+// mill's input rows (and every other workshop's that takes goods in, for
+// build-workshop's ai_copy_waits), sampled every think while it has a worker; per window
 // (SCRIPT_BREAD_WINDOW) the goods it lacked a whole unit of in at least
 // SCRIPT_BREAD_SHORT_PERCENT of the samples (`short`). The food his tribe ate
 // and the food his bakeries baked, per minute, averaged over the windows:
@@ -260,6 +261,8 @@ Script_Bread_House :: struct {
 	samples:   int,
 	lacked:    [GOOD_TYPES]i32,
 	short:     Good_Mask,
+	// Windows closed with samples (a worker in it): `short` is measured.
+	windows:   int,
 }
 
 // computer_player_script loads config/ai/default.per (or `path`) and makes the
@@ -2925,14 +2928,14 @@ ai_bread_sample :: proc(a: ^Script_Ai, view: ^Player_View) {
 	b := &a.bread
 	for &h in view.houses {
 		role := ai_bread_role(ai_menu_row(view, h.house))
-		if !ai_makes_food(&h) && role != .Mill { continue }
+		if !ai_makes_food(&h) && role != .Mill && h.stock.incoming == {} { continue }
 		entry: ^Script_Bread_House
 		for &e in b.houses { if e.workplace == h.workplace { entry = &e } }
 		if entry == nil {
 			append(&b.houses, Script_Bread_House{workplace = h.workplace, made_at = h.stock.made[GOOD_FOOD]})
 			entry = &b.houses[len(b.houses) - 1]
 		}
-		if (role == .Bakery || role == .Mill) && h.workers > 0 {
+		if h.stock.incoming != {} && h.workers > 0 {
 			entry.samples += 1
 			for good in h.stock.incoming { if h.stock.tenths[good] < 10 { entry.lacked[good] += 1 } }
 		}
@@ -2955,6 +2958,7 @@ ai_bread_sample :: proc(a: ^Script_Ai, view: ^Player_View) {
 			for good in 0 ..< GOOD_TYPES {
 				if int(e.lacked[good]) * 100 >= SCRIPT_BREAD_SHORT_PERCENT * e.samples { e.short += {good} }
 			}
+			e.windows += 1
 		}
 		e.samples, e.lacked = 0, {}
 	}
@@ -3067,23 +3071,28 @@ ai_build_workshop :: proc(a: ^Script_Ai, view: ^Player_View) {
 }
 
 // ai_copy_waits: one of his houses or sites of this row is not yet working
-// at full: still being built, a worker place open, or out of an input his
-// stores hold none of either. Another copy would only stand empty or share
-// the same trickle [O: the user saw the Vikings, late in a long game, put up
-// many armourers and swordsmiths with nobody in them and no iron; autoplay
-// f_005 seed 3, build-workshop added second iron smelters, toolsmiths,
-// swordsmiths and breweries beside first ones that had no ore, iron or
-// grain]. Water is left out: a well holds none, its drawer fetches it when
-// needed (economy_wells.odin).
+// at full: still being built, a worker place open, not yet measured for a
+// whole window (ai_bread_sample), or short of an input most of last window.
+// Another copy would only stand empty or wait on the same goods [O: the user
+// saw the Vikings, late in a long game, put up many armourers and swordsmiths
+// with nobody in them and no iron; autoplay f_005 seed 3, build-workshop
+// added second iron smelters, toolsmiths, swordsmiths and breweries beside
+// first ones that had no ore, iron or grain]. Goods piled in his stores do
+// not count as supply: in that run every copy went up beside houses short of
+// ore, iron or grain while the stores held 26 ore, 11-20 iron and about 100
+// grain; the smith fetches each himself (no carrier), so the goods came too
+// slowly, not too few were made. Water is left out: a well holds none, its
+// drawer fetches it when needed (economy_wells.odin).
 ai_copy_waits :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	for &s in view.sites { if s.house == row.house { return true } }
 	for &h in view.houses {
 		if h.house != row.house { continue }
 		if h.workers + ai_queued(a, h.workplace) < h.places { return true }
-		for good in 0 ..< GOOD_TYPES {
-			if good not_in h.stock.incoming || good == GOOD_FOOD || good == GOOD_WATER { continue }
-			if h.stock.tenths[good] < 10 && view.goods[good] <= 0 { return true }
-		}
+		if h.stock.incoming == {} { continue }
+		entry: ^Script_Bread_House
+		for &e in a.bread.houses { if e.workplace == h.workplace { entry = &e } }
+		if entry == nil || entry.windows == 0 { return true }
+		if entry.short - {GOOD_FOOD, GOOD_WATER} != {} { return true }
 	}
 	return false
 }
