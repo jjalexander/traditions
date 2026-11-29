@@ -572,6 +572,52 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	testing.expect_value(t, a.retreats, 1)
 }
 
+// The user's rule: a boy who grows up while the staffed food houses feed more
+// people than there are goes to a barracks holding a kit; not when the food
+// would not feed one more, nor when the barracks has no kit to spare.
+@(test)
+script_drafts_new_adults_when_the_food_feeds_more :: proc(t: ^testing.T) {
+	drafted :: proc(fishers, spears: int, people: int) -> (sent: int, count: int) {
+		script, _, _ := script_parse("(defrule (food-short) => (feed))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		fisher := Player_House_View{workplace = 0, house = 1, name = "fisher_tent", kind = .Workshop, places = 3, workers = fishers, x = 5}
+		fisher.stock.outgoing = {GOOD_FOOD}
+		barracks := Player_House_View{workplace = 1, house = 2, name = "barracks_house", kind = .Barracks, places = 5, workers = 1, x = 20}
+		barracks.stock.tenths[GOOD_SPEAR] = 10 * spears
+		barracks.stock.tenths[GOOD_LEATHER_ARMOUR] = 20
+		append(&view.houses, fisher, barracks)
+		boy := Player_Settler_View{settler = 1, workplace = -1, home = -1, partner = -1, in_house = -1}
+		append(&view.settlers, boy)
+		for i in 1 ..< people {
+			append(&view.settlers, Player_Settler_View{settler = 100 + i, job = 19, workplace = 0, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true})
+		}
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		view.seconds = 100
+		script_think(a, &view)
+		// He grows up: a civilian with no workplace.
+		view.settlers[0].adult, view.settlers[0].job, view.settlers[0].takes_workplace = true, CIVILIAN_JOB, true
+		view.seconds = 101
+		for order in script_think(a, &view) {
+			if c, ok := order.(Command_Assign_Workplace); ok && c.settler == 1 { sent = c.workplace }
+		}
+		return sent, a.drafted
+	}
+	// Two fishers feed 20, the barracks holds 2 kits: drafted.
+	sent, count := drafted(2, 2, 10)
+	testing.expect_value(t, sent, 1)
+	testing.expect_value(t, count, 1)
+	// One fisher feeds 15, there are 15 people: not drafted.
+	sent, count = drafted(1, 2, 15)
+	testing.expect_value(t, count, 0)
+	// No spear, no kit: not drafted.
+	sent, count = drafted(2, 0, 10)
+	testing.expect_value(t, count, 0)
+}
+
 // A rank-I archer goes to the barracks that holds two gold, is promoted and
 // sent out; a rank-III archer goes into the tower with room.
 @(test)

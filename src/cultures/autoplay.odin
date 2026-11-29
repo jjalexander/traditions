@@ -471,6 +471,24 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 	fmt.sbprint(&line, " |")
 	if ai.name == "script" && ai.memory != nil {
 		sa := (^Script_Ai)(ai.memory)
+		// The give-births gates: food healthy, the staffed food capacity against
+		// the people (soldiers included) and the births ordered, and what keeps
+		// each woman from a birth.
+		women, homeless, single, barren, ordered, low_pantry, ready := 0, 0, 0, 0, 0, 0, 0
+		for &s in view.settlers {
+			if !s.adult || !s.female { continue }
+			women += 1
+			switch {
+			case !s.has_home: homeless += 1
+			case !s.has_partner: single += 1
+			case !s.fertile: barren += 1
+			case s.birth_order != 0: ordered += 1
+			case:
+				home := ai_house(view, s.home)
+				if home == nil || stock_units(&home.stock, GOOD_FOOD) < sa.sn[.Birth_Pantry] { low_pantry += 1 } else { ready += 1 }
+			}
+		}
+		fmt.sbprintf(&line, " births: healthy=%v capacity=%d people=%d ordered=%d women=%d homeless=%d single=%d barren=%d pending=%d pantry_low=%d ready=%d |", ai_food_healthy(sa, view), ai_staffed_capacity(sa, view), len(view.settlers), ai_births_ordered(view), women, homeless, single, barren, ordered, low_pantry, ready)
 		for &row in view.menu {
 			short := ""
 			if !ai_affordable(view, &row) { short = "unaffordable" }
@@ -1144,7 +1162,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 			}
 		}
 		fmt.printfln("AUTOPLAY end chain %d:%s", view.player, strings.to_string(chain))
-		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, ai_food_workers(sa, view), strings.to_string(acted))
+		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory
 	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }

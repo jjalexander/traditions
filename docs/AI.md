@@ -1218,6 +1218,19 @@ also doing it for a kit carrier cost players 0 and 4 about a fifth of their peop
 With it the Mayans promoted 4-6 soldiers per run (seeds 1-3), and their soldiers at rank III (the
 highest) went from 2 to 4.
 
+**New adults to the army (the user's rule).** A boy who grows up (a civilian, job 0) while the
+staffed food houses feed one more than the people and births ordered (`ai_feeds_more`, the
+birth-capacity fact) and no food house waits for staff is sent to a barracks with a carrier that
+holds more full kits than recruits inside or on their way (`ai_draft`, at the top of each turn,
+before any staffing rule sees him). Otherwise, or after 60 s (`SCRIPT_DRAFT_WAIT` [A]), he is left
+to the staffing rules. Autoplay prints `drafted`. On f_005, f_009 and f_010 (seed 1, 240 minutes) it
+drafted only on f_010 player 4 (9 men), who armed 10 recruits as before: the kits, not the men,
+were short. The births trace (`--trace-sites`, `births:`) shows why the rule rarely fires: births
+stop because the staffed capacity (15 for a food house's first worker, 5 for each other) is at or
+below the people while the food stock keeps rising (f_010 player 2, the one with about 19 kits:
+capacity 25 for 40 people, food stored 98 → 200 over the game), and at the population limit of 80
+(f_005 player 1, f_010 player 4) [O: autoplay].
+
 **Peace treaty and attacks (the user's rule).** The original's computer player attacks only where
 the mission gives it AI Attack tasks (research/ai/computer_player.md §5.3); the user asked instead for
 a 30-minute peace treaty after which the computer players attack each other when they believe they

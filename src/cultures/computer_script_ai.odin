@@ -215,6 +215,10 @@ Script_Ai :: struct {
 	kits:     [dynamic]Script_Kit,
 	war:      Script_War,
 	reserved: [dynamic]int,
+	// The boys seen as children, and the men who grew up since, each with the
+	// time until which the army may still take him (ai_draft).
+	boys:       [dynamic]int,
+	new_adults: [dynamic]Script_Rest,
 	// The builder crew: up to `builders` men kept for building, who carry at a
 	// store while nothing is being built (ai_builders).
 	crew:     [dynamic]int,
@@ -237,6 +241,8 @@ Script_Ai :: struct {
 	acted:    [Script_Action_Kind]int,
 	fired:    int,
 	staffed, births, searches, homes, recruits, kitted, promoted, stationed: int,
+	// New adults sent to the barracks (ai_draft; counted in recruits too).
+	drafted: int,
 	// Armies sent out, wars declared, armies that fell back, and the attack
 	// orders given.
 	armies, wars, retreats, attacks: int,
@@ -332,6 +338,8 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.kits)
 	delete(a.war.soldiers)
 	delete(a.reserved)
+	delete(a.boys)
+	delete(a.new_adults)
 	delete(a.crew)
 	delete(a.kept)
 	delete(a.disabled)
@@ -354,6 +362,8 @@ script_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Command {
 	ai_note_refusals(a, view)
 	ai_resolve_pending(a, view)
 	ai_reserve_builders(a, view)
+	// Before any staffing rule sees a new adult.
+	ai_draft(a, view)
 	if view.seconds >= a.next_ground {
 		a.next_ground = view.seconds + SCRIPT_GROUND_PERIOD
 		ai_update_ground(a, view)
@@ -1626,6 +1636,12 @@ ai_staffed_capacity :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	return n
 }
 
+// ai_feeds_more: the staffed food houses feed one more than his people (the
+// soldiers included) and the births ordered (birth-capacity).
+ai_feeds_more :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	return ai_staffed_capacity(a, view) >= len(view.settlers) + ai_births_ordered(view) + 1
+}
+
 ai_food_target :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	return len(view.settlers) + a.sn[.Food_Margin] + ai_births_ordered(view)
 }
@@ -2861,7 +2877,7 @@ ai_fact :: proc(a: ^Script_Ai, view: ^Player_View, f: ^Script_Fact) -> bool {
 		}
 		return false
 	case .Clearing_Waiting: return len(player_view_clearings(view)) > 0
-	case .Birth_Capacity: return ai_staffed_capacity(a, view) >= len(view.settlers) + ai_births_ordered(view) + 1
+	case .Birth_Capacity: return ai_feeds_more(a, view)
 	case .Births_Ordered: return num(f, ai_births_ordered(view))
 	case .House_Count: return num(f, ai_count_name(view, f.arg))
 	case .Houses_Built:
@@ -3680,6 +3696,66 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 			break
 		}
 	}
+}
+
+// A man who grew up may be sent to the army for this long [A].
+SCRIPT_DRAFT_WAIT :: 60.0
+
+// draft: the user's rule. While the staffed food houses feed more people than
+// he has (ai_feeds_more) and no food house waits for staff, a boy who grows up
+// is sent to a barracks with a carrier and more kits than recruits inside or
+// on their way, before any staffing rule sees him. Otherwise, or after
+// SCRIPT_DRAFT_WAIT, he is left to them.
+@(private = "file")
+ai_draft :: proc(a: ^Script_Ai, view: ^Player_View) {
+	for i := len(a.boys) - 1; i >= 0; i -= 1 {
+		s := ai_settler(view, a.boys[i])
+		if s != nil && !s.adult { continue }
+		if s != nil { append(&a.new_adults, Script_Rest{settler = s.settler, until = view.seconds + SCRIPT_DRAFT_WAIT}) }
+		unordered_remove(&a.boys, i)
+	}
+	for &s in view.settlers {
+		if s.adult || s.female || slice.contains(a.boys[:], s.settler) { continue }
+		append(&a.boys, s.settler)
+	}
+	for i := len(a.new_adults) - 1; i >= 0; i -= 1 {
+		s := ai_settler(view, a.new_adults[i].settler)
+		if s == nil || view.seconds > a.new_adults[i].until || s.female || s.job != CIVILIAN_JOB || (s.workplace >= 0 && s.slot != .Visitor) {
+			unordered_remove(&a.new_adults, i)
+			continue
+		}
+		if !ai_available(a, s) || !ai_feeds_more(a, view) || ai_food_staffing_open(view) { continue }
+		barracks := ai_draft_barracks(a, view)
+		if barracks < 0 { continue }
+		append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = barracks})
+		a.recruits += 1
+		a.drafted += 1
+		unordered_remove(&a.new_adults, i)
+	}
+}
+
+// ai_draft_barracks: a barracks of his with a carrier that holds more full
+// kits than recruits inside it or sent to it; -1 when none.
+@(private = "file")
+ai_draft_barracks :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
+	for &h in view.houses {
+		if h.kind != .Barracks || h.workers == 0 { continue }
+		kits := 0
+		for option in ([]Barracks_Option{.Swordsman_1, .Spearman_1, .Archer_1}) {
+			row := BARRACKS_ROWS[option]
+			n := max(int)
+			for k in 0 ..< 2 {
+				if row.good[k] >= 0 && row.count[k] > 0 { n = min(n, stock_units(&h.stock, row.good[k]) / row.count[k]) }
+			}
+			if n != max(int) { kits += n }
+		}
+		waiting := ai_queued(a, h.workplace)
+		for &s in view.settlers {
+			if s.in_house == h.workplace && s.class != .Soldier && s.workplace != h.workplace { waiting += 1 }
+		}
+		if kits > waiting { return h.workplace }
+	}
+	return -1
 }
 
 @(private = "file")
