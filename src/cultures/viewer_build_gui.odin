@@ -221,6 +221,41 @@ draw_clearings :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	}
 }
 
+BUILD_STEEP_FILL :: rl.Color{150, 80, 210, 95}
+BUILD_STEEP_EDGE :: rl.Color{195, 140, 255, 170}
+
+// draw_steep_ground marks, with the houses' ground overlay (G), every visible
+// buildable cell where no house the local player can build may be anchored
+// because of the slope (construction_cell_steep: the build preview's height
+// test, each house with its own footprint and BuildGroundDeltaHeight) [O: the
+// user: "pressing G should also show unbuildable hexes because of the
+// slope"]. Cells already off buildable ground (water, cliffs) are left
+// unmarked; so is everything for a spectator, who has no build menu.
+draw_steep_ground :: proc(viewer: ^Viewer, camera: ^Map_Camera, view_width, view_height: int) {
+	jobs := &viewer.jobs
+	if !jobs.economy.active || !viewer.map_view.has_house_set { return }
+	economy := &jobs.economy.economy
+	houses := &viewer.map_view.house_set
+	grid := &economy.grid
+	local := viewer_local_player(viewer)
+	if local < 0 || local >= MAX_JOB_PLAYERS { return }
+	menu := make([dynamic]int, context.temp_allocator)
+	construction_menu(economy, &jobs.session, houses, local, &menu)
+	if len(menu) == 0 { return }
+	left, top := map_cell_at_layer(rl.Vector2{0, 0}, camera)
+	right, bottom := map_cell_at_layer(rl.Vector2{f32(view_width), f32(view_height)}, camera)
+	// Raised ground stands higher on the screen than its flat place: rows below
+	// the bottom edge may show.
+	bottom += MAP_PICK_LIFT_ROWS
+	for y in max(top - 1, 0) ..= min(bottom, grid.height - 1) {
+		for x in max(left - 1, 0) ..= min(right + 1, grid.width - 1) {
+			if grid.flags[y * grid.width + x] & WALK_UNBUILDABLE != 0 { continue }
+			if !construction_cell_steep(economy, houses, menu[:], x, y) { continue }
+			draw_ground_tile(&viewer.map_view, camera, x, y, BUILD_STEEP_FILL, BUILD_STEEP_EDGE)
+		}
+	}
+}
+
 // WAITING_PICK_ROWS: a click this many rows above a waiting site's ground
 // still hits it, since its ghost rises above the ground it stands on.
 WAITING_PICK_ROWS :: 6

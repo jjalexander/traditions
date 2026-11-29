@@ -257,8 +257,17 @@ construction_placement_checks_each_rule :: proc(t: ^testing.T) {
 	// (21, 40) lies between points (10, 20) and (11, 20).
 	f.heights[20 * 40 + 11] = 100
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 20, 40), Command_Refusal.Too_Steep)
+	// The ground overlay's per-cell mark: with only the tent to build, the
+	// anchor it is too steep for is marked, flat ground is not, and no menu
+	// marks nothing.
+	tent := []int{CONSTRUCTION_TENT}
+	testing.expect(t, !construction_slope_fits(economy, houses, CONSTRUCTION_TENT, 20, 40))
+	testing.expect(t, construction_cell_steep(economy, houses, tent, 20, 40))
+	testing.expect(t, !construction_cell_steep(economy, houses, tent, 30, 40))
+	testing.expect(t, !construction_cell_steep(economy, houses, {}, 20, 40))
 	f.heights[20 * 40 + 11] = 40
 	testing.expect_value(t, check(&f, 0, CONSTRUCTION_TENT, 20, 40), Command_Refusal.None)
+	testing.expect(t, !construction_cell_steep(economy, houses, tent, 20, 40))
 	// A well needs ground water 10 round it, or ground its site can dig water
 	// holes in (the user's rule): refused only where no hole may go (every
 	// cell marked, as a road).

@@ -32,7 +32,8 @@ there** (another player's settler, or anything behind the chart, takes no
 order; a right-click on a creature never sends anyone walking: it selects your
 own, has a selected soldier attack an enemy, and otherwise does nothing), WASD or right-drag to pan, the wheel to zoom, Home to recentre, `+`/`-`
 to change the game speed (x0.25 to x16, Backspace back to x1), `G` to
-show each house's footprint, clear ring and door, `F9` to switch the map's pixel art
+show each house's footprint, clear ring and door, and in purple the ground too
+steep for any house you can build, `F9` to switch the map's pixel art
 between sharp (even square pixels, the default) and smooth (stair steps drawn as
 diagonals), and Escape to go back a
 screen. A selected creature shows the original's heart above its head; a

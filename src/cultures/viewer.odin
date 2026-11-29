@@ -251,7 +251,10 @@ draw_game_layer :: proc(viewer: ^Viewer, game_time: f64) -> (fit, source: rl.Rec
 	draw_map_world(&viewer.map_view, &viewer.assets, &draw_camera, game_time)
 	pixel_art_end(sharp)
 	map_cull_rect = {}
-	if viewer.show_ground { draw_house_ground(&viewer.map_view, &draw_camera, layer_width, layer_height) }
+	if viewer.show_ground {
+		draw_steep_ground(viewer, &draw_camera, layer_width, layer_height)
+		draw_house_ground(&viewer.map_view, &draw_camera, layer_width, layer_height)
+	}
 	draw_selected_work_area(viewer, &draw_camera)
 	draw_clearings(viewer, &draw_camera)
 	draw_build_preview(viewer, &draw_camera)
@@ -1432,7 +1435,10 @@ capture_mission_layer :: proc(viewer: ^Viewer, path: string, pulse_seconds: f64 
 	rl.ClearBackground(rl.Color{12, 16, 18, 255})
 	draw_map_terrain(&viewer.map_view, &viewer.assets, &viewer.camera)
 	draw_map_world(&viewer.map_view, &viewer.assets, &viewer.camera, 0)
-	if viewer.show_ground { draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height) }
+	if viewer.show_ground {
+		draw_steep_ground(viewer, &viewer.camera, view_width, view_height)
+		draw_house_ground(&viewer.map_view, &viewer.camera, view_width, view_height)
+	}
 	draw_selected_work_area(viewer, &viewer.camera)
 	draw_clearings(viewer, &viewer.camera)
 	// raylib keeps its geometry queued; reading or unbinding the target first would export an

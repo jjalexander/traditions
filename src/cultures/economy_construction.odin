@@ -461,6 +461,38 @@ construction_base_free :: proc(economy: ^Economy, houses: ^House_Set, house, ele
 	return test.steep ? .Too_Steep : .Area_Blocked
 }
 
+// construction_slope_fits: the house anchored at x, y passes the height part
+// of construction_base_free: every BaseArea cell within ±BuildGroundDeltaHeight
+// of the anchor's height.
+construction_slope_fits :: proc(economy: ^Economy, houses: ^House_Set, house, x, y: int) -> bool {
+	element, found := construction_footprint(economy, houses, house)
+	if !found { return false }
+	delta := economy.config.construction.ground_delta_default
+	if definition := &houses.houses[house]; definition.has_ground_delta { delta = definition.ground_delta }
+	h0 := construction_cell_height(economy, x, y)
+	low, high := max(h0 - delta, 0), min(h0 + delta, 255)
+	for run in landscape_area(economy.landscape, economy.landscape.elements[element].base_area) {
+		for offset_x in run.x ..< run.x + run.count {
+			cx, cy := footprint_cell(x, y, offset_x, run.row)
+			if !walk_grid_inside(&economy.grid, cx, cy) { return false }
+			h := construction_cell_height(economy, cx, cy)
+			if h < low || h > high { return false }
+		}
+	}
+	return true
+}
+
+// construction_cell_steep: no house of `menu` anchored at x, y passes the
+// height test (construction_slope_fits): too steep for anything the player
+// can build there, whatever else stands on it. False for an empty menu.
+construction_cell_steep :: proc(economy: ^Economy, houses: ^House_Set, menu: []int, x, y: int) -> bool {
+	if len(menu) == 0 { return false }
+	for house in menu {
+		if construction_slope_fits(economy, houses, house, x, y) { return false }
+	}
+	return true
+}
+
 // construction_own_creature_near: one of the player's living settlers stands
 // within vicinity_cells (0x436abd(player, cell, 40); the manual's "an order is
 // heard only when one of your Vikings is nearby"). Walkers inside houses count
