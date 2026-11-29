@@ -403,6 +403,10 @@ needs_shipped_config_equals_the_defaults :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(reader.warnings), 0)
 	for warning in reader.warnings { testing.expect_value(t, warning, "") }
 	defaults := needs_default_config()
+	// The shipped file halves every food loss (the user's rule); the default
+	// keeps the original's 100 the needs tests measure.
+	testing.expect_value(t, loaded.food_loss_percent, 50)
+	loaded.food_loss_percent = defaults.food_loss_percent
 	// The periods are written to 3 decimals.
 	testing.expect(t, math.abs(loaded.needs_period_seconds - defaults.needs_period_seconds) < 1e-6)
 	testing.expect(t, math.abs(loaded.talk_seconds - defaults.talk_seconds) < 1e-6)

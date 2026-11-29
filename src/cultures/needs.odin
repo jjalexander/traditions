@@ -78,7 +78,8 @@ Needs_Config :: struct {
 	// Passive tick R1.
 	food_drain:                int,
 	// Percent of every food loss (needs tick, walking, work) actually taken;
-	// 100 is the original's (needs_lose_food).
+	// 100 is the original's (needs_lose_food); config/needs.yaml ships 50,
+	// the user's halving.
 	food_loss_percent:         int,
 	sleep_drain:               int,
 	social_drain:              int,
