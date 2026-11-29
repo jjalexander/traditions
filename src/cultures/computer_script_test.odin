@@ -438,3 +438,24 @@ script_named_settler_has_one_owner_per_turn :: proc(t: ^testing.T) {
 	testing.expect(t, !ai_named(a, 7))
 	testing.expect_value(t, ai_command_settler(Command_Place_Site{house = 1}), -1)
 }
+
+@(test)
+script_keeps_one_workshop_per_military_good :: proc(t: ^testing.T) {
+	// The user's rule: one house per military good's row, a site counting.
+	view: Player_View
+	defer destroy_player_view(&view)
+	swords := Player_Menu_House{house = 3, name = "swords", kind = .Workshop, places = 1, outgoing = {GOOD_SWORD}}
+	tools := Player_Menu_House{house = 4, name = "tools", kind = .Workshop, places = 1, outgoing = {13}}
+	testing.expect(t, !ai_one_only(&view, &swords))
+	append(&view.sites, Player_Site_View{house = 3, name = "swords"})
+	testing.expect(t, ai_one_only(&view, &swords))
+	clear(&view.sites)
+	append(&view.houses, Player_House_View{house = 3, name = "swords", kind = .Workshop})
+	testing.expect(t, ai_one_only(&view, &swords))
+	append(&view.houses, Player_House_View{house = 4, name = "tools", kind = .Workshop})
+	testing.expect(t, !ai_one_only(&view, &tools))
+	// The brewery too: beer is a soldier's provisions only.
+	brewery := Player_Menu_House{house = 5, name = "brewery", kind = .Workshop, places = 1, outgoing = {GOOD_BEER}}
+	append(&view.houses, Player_House_View{house = 5, name = "brewery", kind = .Workshop})
+	testing.expect(t, ai_one_only(&view, &brewery))
+}

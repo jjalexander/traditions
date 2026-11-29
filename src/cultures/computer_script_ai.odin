@@ -2186,6 +2186,24 @@ Place_Refusal :: enum {
 	No_Site,      // no free place found
 	Room_Left,    // a food house of the row with live ground has a free place
 	Planned,      // a spot of the row is reserved while its trees are cleared
+	One_Only,     // a military workshop of the row stands or is being built
+}
+
+// SCRIPT_MILITARY_GOODS: goods only the barracks takes: a soldier's kit
+// (archer bow + tunic, swordsman sword + iron armour, spearman spear +
+// leather armour [V 0x4ab0c8, research/combat/data.md]) and beer, his
+// provisions ("Support with beer"; only a soldier drinks it, needs_beer). No
+// need or production uses them. A brewery also takes the grain and water a
+// bakery needs, so more than one could starve the tribe [O: the user]. Gold
+// is not among them.
+SCRIPT_MILITARY_GOODS :: Good_Mask{GOOD_SPEAR, GOOD_BOW, GOOD_SWORD, GOOD_IRON_ARMOUR, GOOD_LEATHER_ARMOUR, GOOD_TUNIC, GOOD_BEER}
+
+// ai_one_only: the row makes a military good and he already has a house or
+// site of it. A computer player keeps one workshop per military good [O: the
+// user: "the buildings creating these should be limited to only one
+// instance"].
+ai_one_only :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	return row.outgoing & SCRIPT_MILITARY_GOODS != {} && ai_count_type(view, row.house) > 0
 }
 
 // ai_food_room: an own food house of the row, with live ground, has a free
@@ -2331,6 +2349,7 @@ ai_build_clearing :: proc(a: ^Script_Ai, view: ^Player_View, name: string) {
 // again for site-retry seconds.
 ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil) -> bool {
 	if row == nil { a.refused[.No_Row] += 1; return false }
+	if ai_one_only(view, row) { a.refused[.One_Only] += 1; return false }
 	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if ai_planned(a, view, row.house) { a.refused[.Planned] += 1; return false }
@@ -3064,7 +3083,7 @@ ai_build_workshop :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &row in view.menu {
 		if row.kind != .Workshop || row.places <= 0 { continue }
 		if ai_retrying(a, view, row.house) || !ai_affordable(view, &row) || !ai_supplied(view, &row) || !ai_can_staff(a, view, &row) || ai_food_room(a, view, &row) { continue }
-		if ai_copy_waits(a, view, &row) { continue }
+		if ai_copy_waits(a, view, &row) || ai_one_only(view, &row) { continue }
 		if n := ai_count_type(view, row.house); n < best_n { best, best_n = &row, n }
 	}
 	ai_place(a, view, best)
@@ -3091,8 +3110,7 @@ ai_copy_waits :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House
 		if h.stock.incoming == {} { continue }
 		entry: ^Script_Bread_House
 		for &e in a.bread.houses { if e.workplace == h.workplace { entry = &e } }
-		if entry == nil || entry.windows == 0 { return true }
-		if entry.short - {GOOD_FOOD, GOOD_WATER} != {} { return true }
+		if entry == nil || entry.windows == 0 || ai_input_short(a, &h) { return true }
 	}
 	return false
 }
@@ -3170,6 +3188,13 @@ ai_staff_empty_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 // carrying his product away: the nearest free man, else a worker of a surplus
 // non-food workshop. One man per call. [O: autoplay f_010 seed 1, a lone
 // baker made 9 food in 80 minutes while his mill held 20 flour.]
+//
+// Then, while food is not wanted, any other staffed workshop that was short
+// of an input most of the last window (ai_bread_sample) gets a free man as
+// its carrier; no worker leaves another house for it [O: autoplay f_005 seed
+// 3, smelters, smithies and breweries stood empty of ore, iron and grain while
+// the stores held 26 ore, 11-20 iron and about 100 grain: the smith fetched
+// each himself].
 @(private = "file")
 ai_staff_chain_carriers :: proc(a: ^Script_Ai, view: ^Player_View) {
 	carrier: Job_Set
@@ -3178,11 +3203,15 @@ ai_staff_chain_carriers :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// What the player's food workshops take in (flour, water).
 	food_inputs: Good_Mask
 	for &h in view.houses { if ai_makes_food(&h) { food_inputs += h.stock.incoming } }
+	wants_food := ai_food_wanted(a, view)
+	for tier in 0 ..< 2 {
 	for &h in view.houses {
 		if h.kind != .Workshop || !h.takes_carrier || h.carriers > 0 || h.workers == 0 || h.stock.incoming == {} { continue }
-		if !ai_makes_food(&h) && h.stock.outgoing & food_inputs == {} { continue }
+		chain := ai_makes_food(&h) || h.stock.outgoing & food_inputs != {}
+		if tier == 0 && !chain { continue }
+		if tier == 1 && (chain || wants_food || !ai_input_short(a, &h)) { continue }
 		if ai_queued(a, h.workplace) > 0 { continue }
-		for pass in 0 ..< 2 {
+		for pass in 0 ..< 2 - tier {
 			best: ^Player_Settler_View
 			best_d := max(int)
 			for &s in view.settlers {
@@ -3199,6 +3228,16 @@ ai_staff_chain_carriers :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if best != nil && ai_send(a, view, best, h.workplace, carrier) { return }
 		}
 	}
+	}
+}
+
+// ai_input_short: the house lacked a whole unit of an input (water aside, a
+// well holds none) in most of last window's samples (ai_bread_sample).
+ai_input_short :: proc(a: ^Script_Ai, h: ^Player_House_View) -> bool {
+	for &e in a.bread.houses {
+		if e.workplace == h.workplace { return e.short - {GOOD_FOOD, GOOD_WATER} != {} }
+	}
+	return false
 }
 
 // feed: the food house with live ground and a free place with the fewest

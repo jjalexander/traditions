@@ -1451,9 +1451,33 @@ woodcutters:
 | 3 | 3 smelters, 3 breweries, 3 mills, 2 toolsmiths, 2 swordsmiths | none | 988 / 936 |
 | 4 | 2 smelters, 2 mills | 2 smelters, 2 mills, 2 swordsmiths | 972 / 1066 |
 
-Not yet right: the inputs pile up in stores because these smithies have no carrier;
-`staff-chain-carriers` gives one only to bakeries and mills. Bakeries still multiply (up to 7) through
-`scale-bread`, which this check does not cover.
+Bakeries still multiply (up to 7) through `scale-bread`, which this check does not cover.
+
+**Carriers for every workshop short of an input.** Every workshop with an input store takes one
+carrier besides its worker [M 16.3: "max. 1"; `house_takes_carrier`]; gatherers' huts, mines and the
+shepherd, fruit and mushroom huts take none. `staff-chain-carriers` filled that place only at
+bakeries, mills and the houses feeding them. After them it now gives a free man as carrier to any
+other staffed workshop that was short of an input most of the last window, while food is not
+wanted; no worker leaves another house for it. 240 minutes, f_005, all players:
+
+| Seed | Carriers before/after | Total score before/after | Examples (player 0, made) |
+|---|---|---|---|
+| 2 | 22 / 27 | 5134 / 4979 | potter 50 / 100, breweries 20 / 88 |
+| 3 | 23 / 42 | 5569 / 6089 | joiner 134 / 203, shoemaker 37 / 59, brewery 0 / 67 |
+| 4 | 23 / 32 | 5425 / 5155 | iron smelter 38 / 59 |
+
+Goods made rise; the score, which counts people and stores too, moves either way.
+
+**One workshop per military good.** Spears, bows, swords, iron armour, leather armour and tunics go
+only into a soldier's kit at the barracks [V 0x4ab0c8, research/combat/data.md], and beer only into
+his provisions ("Support with beer"; only soldiers drink it, `needs_beer`). A computer player keeps
+at most one house or site of each row that makes one (`SCRIPT_MILITARY_GOODS`, `ai_one_only`,
+checked in `ai_place` for every rule; refusal `One_Only`) [O: the user: "the buildings creating these
+should be limited to only one instance"]. The brewery counts too: it takes the grain and water the
+bakeries need, so several breweries could starve the tribe [O: the user]; seed 2 above had four.
+Gold is not counted. With workshop carriers, 240 minutes, seeds 2-4: before the cap two tribes had
+2 and 3 breweries, after it no tribe has two of any military workshop; total score 4979 / 4995,
+6089 / 6069, 5155 / 5155, food made within 3 % per tribe.
 
 ### Exhausted houses are torn down
 
