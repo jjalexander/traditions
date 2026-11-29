@@ -508,10 +508,19 @@ combat_damage :: proc(rules: ^Combat_Rules, attack, defence: int) -> int {
 	return max(effective * (rules.damage_divisor - defence) / rules.damage_divisor, 0)
 }
 
+// combat_peace: the peace treaty still holds (rules.peace_minutes of combat
+// time from the mission's start).
+combat_peace :: proc(state: ^Combat_State, rules: ^Combat_Rules) -> bool {
+	return state.seconds < f64(rules.peace_minutes) * 60
+}
+
 // combat_hostile: player a counts b as an enemy (0x41c270). Players outside
-// 0..5 (critters, 255) are never hostile nor hostile-to.
+// 0..5 (critters, 255) are never hostile nor hostile-to. Nobody is during the
+// peace treaty (the user's rule), so no order, idle-cycle search, tower or
+// blow finds an enemy.
 combat_hostile :: proc(state: ^Combat_State, rules: ^Combat_Rules, a, b: int) -> bool {
 	if a == b || a < 0 || b < 0 || a >= COMBAT_PLAYERS || b >= COMBAT_PLAYERS { return false }
+	if combat_peace(state, rules) { return false }
 	return state.attitude[a][b] <= rules.enemy_at_most
 }
 
@@ -519,6 +528,7 @@ combat_hostile :: proc(state: ^Combat_State, rules: ^Combat_Rules, a, b: int) ->
 @(private = "file")
 combat_side_ok :: proc(state: ^Combat_State, rules: ^Combat_Rules, attacker, victim: ^Combat_Body) -> bool {
 	if attacker.player == victim.player { return rules.target_own_side }
+	if combat_peace(state, rules) { return false }
 	return rules.target_non_hostile || combat_hostile(state, rules, attacker.player, victim.player)
 }
 

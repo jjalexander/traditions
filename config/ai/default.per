@@ -194,7 +194,8 @@
 	(defend)
 	(enable-timer defend-timer 10))
 
-; War: peace for the first peace-minutes (30) of game time; after it, an
+; War: nothing during the game's peace treaty (combat.yaml peace_minutes,
+; 30 minutes, for every player); after it, an
 ; army of his free soldiers attacks the weakest player it is attack-ratio
 ; percent as strong as. Every 3 s, the original's per-soldier loop.
 (defrule

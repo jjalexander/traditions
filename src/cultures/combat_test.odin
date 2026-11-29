@@ -64,6 +64,8 @@ ARCHER_TEST_BOBS :: []int{12, 14, 16, 18, 19, 19, 19, 20, 21, 22, 23, 24, 25, 26
 combat_test_world :: proc(world: ^Combat_Test_World, config_text := "") {
 	world.reader = Config_Reader{file = "test"}
 	world.config = load_combat_config(config_text, &world.reader)
+	// The fights here start at once: no peace treaty (its own test below).
+	world.config.rules.peace_minutes = 0
 	combat_test_animations(&world.animations, "BaseCharacter_Attack_Infantry", {5555, 5571, 5491, 5507, 5523, 5539}, INFANTRY_TEST_BOBS, 9, COMBAT_EVENT_MELEE)
 	combat_test_animations(&world.animations, "BaseCharacter_Attack_Pikeman", {5750, 5767, 5682, 5699, 5716, 5733}, PIKEMAN_TEST_BOBS, 2, COMBAT_EVENT_PIKE)
 	combat_test_animations(&world.animations, "BaseCharacter_Attack_Archer", {6288, 6318, 6168, 6198, 6228, 6258}, ARCHER_TEST_BOBS, 8, COMBAT_EVENT_ARROW)

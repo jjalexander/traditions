@@ -3753,7 +3753,7 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 }
 
 // attack: the user's rule. No war and no attack during the peace treaty
-// (peace-minutes of game time). After it, every 10 s, his fit soldiers on
+// (the game's, combat.yaml peace_minutes; view.peace). After it, every 10 s, his fit soldiers on
 // the map except the defend-keep nearest home form an army when there are
 // attack-min of them; its strength is their ranks summed. Against each other
 // player with a house he can see, the defence he can see is that player's
@@ -3768,7 +3768,7 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 // home, and the next army waits SCRIPT_WAR_REST.
 @(private = "file")
 ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
-	if view.seconds < f64(a.sn[.Peace_Minutes]) * 60 || view.player < 0 || view.player >= COMBAT_PLAYERS { return }
+	if view.peace || view.player < 0 || view.player >= COMBAT_PLAYERS { return }
 	bx, by, has_base := ai_base(view)
 	if !has_base { return }
 	if a.war.active { ai_war_step(a, view, bx, by); return }

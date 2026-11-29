@@ -56,6 +56,31 @@ fixture_turn :: proc(f: ^Brain_Fixture, ai: ^Computer_Player, view: ^Player_View
 	computer_player_turn(ai, view, fixture_apply, &f.world)
 }
 
+// The peace treaty (combat.yaml peace_minutes, 30 by default): nobody is
+// hostile until 30 minutes of combat time have passed, whatever the
+// attitudes say; then the attitudes rule again.
+@(test)
+peace_treaty_holds_hostility_off_for_30_minutes :: proc(t: ^testing.T) {
+	reader := Config_Reader{file = "test"}
+	defer destroy_config_reader(&reader)
+	config := load_combat_config("", &reader)
+	defer destroy_combat_config(&config)
+	rules := &config.rules
+	testing.expect_value(t, rules.peace_minutes, 30)
+	state: Combat_State
+	defer destroy_combat_state(&state)
+	begin_combat_state(&state, &config, nil, 0)
+	combat_set_attitude(&state, 1, 2, 0)
+	testing.expect(t, combat_peace(&state, rules))
+	testing.expect(t, !combat_hostile(&state, rules, 0, 1))
+	testing.expect(t, !combat_hostile(&state, rules, 1, 2))
+	state.seconds = 30 * 60
+	testing.expect(t, !combat_peace(&state, rules))
+	testing.expect(t, combat_hostile(&state, rules, 0, 1))
+	testing.expect(t, combat_hostile(&state, rules, 1, 2))
+	testing.expect(t, !combat_hostile(&state, rules, 2, 1))
+}
+
 @(test)
 fair_start_gives_no_player_the_local_attitudes :: proc(t: ^testing.T) {
 	reader := Config_Reader{file = "test"}

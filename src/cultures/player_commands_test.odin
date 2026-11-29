@@ -207,6 +207,11 @@ player_command_attacks_follow_the_right_click :: proc(t: ^testing.T) {
 	combat_add_house(&state, &config.rules, 0, 24, 20, 24, 21, 0)
 	combat_add_house(&state, &config.rules, 1, 40, 42, 40, 43, 0)
 	w.combat_state, w.combat_config, w.bodies = &state, &config, bodies
+	// During the peace treaty every attack and war is refused.
+	expect_refusal(t, w, 0, Command_Attack{settler = 2, target = 4}, .Peace_Treaty)
+	expect_refusal(t, w, 0, Command_Attack_House{settler = 2, workplace = 3}, .Peace_Treaty)
+	expect_refusal(t, w, 1, Command_Declare_War{target = 2}, .Peace_Treaty)
+	state.seconds = f64(config.rules.peace_minutes) * 60
 	// A non-soldier, an own target, another player's soldier: refused.
 	expect_refusal(t, w, 0, Command_Attack{settler = 0, target = 4}, .Attack_Refused)
 	expect_refusal(t, w, 0, Command_Attack{settler = 2, target = 1}, .Attack_Refused)

@@ -184,6 +184,8 @@ Player_View :: struct {
 	// Whether he is hostile to each player (his attitude at most combat's
 	// enemy line): his soldiers may attack that player.
 	hostile_to:     [COMBAT_PLAYERS]bool,
+	// The peace treaty still holds (combat_peace): nobody may attack.
+	peace:          bool,
 	// The tribe's mastered trades (what his school can teach).
 	mastered:       Job_Set,
 	// His tribe (tribes.cif id; the lobby and the house window name it).
@@ -305,6 +307,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 	view.goods = {}
 	view.seconds = economy != nil ? economy.seconds : 0
 	view.eliminated = economy != nil && player >= 0 && player < MAX_JOB_PLAYERS && economy.needs.eliminated[player]
+	view.peace = combat != nil && rules != nil && combat_peace(combat, rules)
 	for &value, b in view.attitude {
 		value = 50
 		view.hostile_to[b] = false

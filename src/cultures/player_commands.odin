@@ -243,6 +243,8 @@ Command_Refusal :: enum u8 {
 	No_Economy,
 	No_Combat,
 	Attack_Refused,
+	// The peace treaty's first minutes (combat_peace): no attack, no war.
+	Peace_Treaty,
 	// Eat! and Sleep! are offered only to directly controlled types (WalkOn
 	// 256: soldiers and scouts); Sleep! not while Sleep runs.
 	Not_Controlled,
@@ -643,16 +645,19 @@ player_command_check :: proc(world: ^Player_World, player: int, command: Player_
 		if refusal := own_settler(session, player, c.settler); refusal != .None { return refusal }
 		if world.combat_state == nil || world.combat_config == nil { return .No_Combat }
 		if c.target < 0 || c.target >= len(session.settlers) { return .No_Settler }
+		if combat_peace(world.combat_state, &world.combat_config.rules) { return .Peace_Treaty }
 		if combat_right_click(world.combat_state, world.combat_config, world.bodies, player, c.settler, c.target) != .Attack { return .Attack_Refused }
 	case Command_Attack_House:
 		if refusal := own_settler(session, player, c.settler); refusal != .None { return refusal }
 		if world.combat_state == nil || world.combat_config == nil { return .No_Combat }
 		if c.workplace < 0 || c.workplace >= len(world.combat_state.houses) { return .No_House }
+		if combat_peace(world.combat_state, &world.combat_config.rules) { return .Peace_Treaty }
 		if combat_right_click_house(world.combat_state, world.combat_config, world.bodies, player, c.settler, c.workplace) != .Attack { return .Attack_Refused }
 	case Command_Declare_War:
 		if world.combat_state == nil || world.combat_config == nil { return .No_Combat }
 		if player < 0 || player >= COMBAT_PLAYERS { return .No_Combat }
 		if c.target == player || c.target < 0 || c.target >= COMBAT_PLAYERS { return .Attack_Refused }
+		if combat_peace(world.combat_state, &world.combat_config.rules) { return .Peace_Treaty }
 		if combat_hostile(world.combat_state, &world.combat_config.rules, player, c.target) { return .No_Change }
 	case Command_Store_Policy:
 		if world.economy == nil { return .No_Economy }

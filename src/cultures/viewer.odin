@@ -229,6 +229,25 @@ scaled_map_camera :: proc(camera: Map_Camera, scale: f32) -> Map_Camera {
 // are scaled once, by the camera zoom times the window's scale, instead of
 // drawn at 800x600 and stretched again; sharp bilinear sampling keeps the art
 // pixels even at any zoom (render_sharp.odin).
+// draw_game_notices: the peace treaty's time left at the top of the screen
+// while it holds (the user's rule), and the last notice under it for its
+// three seconds.
+draw_game_notices :: proc(viewer: ^Viewer) {
+	width := rl.GetScreenWidth()
+	y := i32(12)
+	combat := &viewer.jobs.combat
+	if combat.active && combat_peace(&combat.state, &combat.config.rules) {
+		left := max(f64(combat.config.rules.peace_minutes) * 60 - combat.state.seconds, 0)
+		text := fmt.ctprintf("Peace treaty  %d:%02d", int(left) / 60, int(left) % 60)
+		rl.DrawText(text, (width - rl.MeasureText(text, HUD_TEXT_SIZE)) / 2, y, HUD_TEXT_SIZE, rl.RAYWHITE)
+		y += HUD_TEXT_SIZE + 6
+	}
+	if viewer.game_notice != "" && rl.GetTime() < viewer.game_notice_until {
+		text := fmt.ctprintf("%s", viewer.game_notice)
+		rl.DrawText(text, (width - rl.MeasureText(text, HUD_TEXT_SIZE)) / 2, y, HUD_TEXT_SIZE, rl.ORANGE)
+	}
+}
+
 draw_game_layer :: proc(viewer: ^Viewer, game_time: f64) -> (fit, source: rl.Rectangle) {
 	view_width, view_height := game_view_size(viewer)
 	fit = aspect_cover_rect(int(rl.GetScreenWidth()), int(rl.GetScreenHeight()), view_width, view_height)
@@ -2471,6 +2490,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				// shows black bars around the play area.
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
 				draw_viewer_jobs(&viewer, rl.GetScreenWidth(), rl.GetScreenHeight())
+				draw_game_notices(&viewer)
 				viewer.map_view.walker_alpha = 1
 			} else {
 				rl.DrawText("No mission map is loaded.", 24, 100, HUD_TEXT_SIZE, rl.ORANGE)

@@ -138,7 +138,7 @@ player 0.
 | `Command_Clear_Post{settler, slot}` | ring 160/161 | merchant; slot set (`No_Post`) |
 | `Command_Attack{settler, target}` | right-click on a creature with a soldier selected | combat running (`No_Combat`); `combat_right_click` with the ordering player must answer Attack (`Attack_Refused`) |
 | `Command_Attack_House{settler, workplace}` | right-click on a house with a soldier selected | `combat_right_click_house` must answer Attack |
-| `Command_Declare_War{target}` | none for the human yet; the original's computer player before an attack (0x45f640) | combat present (`No_Combat`); another player 0..7 (`Attack_Refused`); not already hostile to him (`No_Change`). Sets only his own attitude toward the target to the enemy line (30) |
+| `Command_Declare_War{target}` | none for the human yet; the original's computer player before an attack (0x45f640) | combat present and he is player 0..5 (`No_Combat`); another player 0..5 (`Attack_Refused`); not during the peace treaty (`Peace_Treaty`, also for the two attack orders); not already hostile to him (`No_Change`). Sets only his own attitude toward the target to the enemy line (30) |
 | `Command_Store_Policy{workplace, good, command, step}` | storage window buttons (limit, required, minimum; Shift = 10) | own standing store (`Not_A_Store`; a foreign store's window has no buttons); step 1 or 10 (`Bad_Step`); `No_Change` at a limit |
 | `Command_Eat{settler, x, y}` | ring 108 (Eat!), then a click on the ground (picking hint 412) | own living settler of a directly controlled type, WalkOn 256: soldiers and scouts (`Not_Controlled`); a walker (`No_Economy`); the cell on the map and passable (`Cannot_Walk`) |
 | `Command_Sleep{settler}` | ring 115 (Sleep!) | controlled type (`Not_Controlled`); not asleep already (`Asleep`) |
@@ -1221,8 +1221,8 @@ highest) went from 2 to 4.
 **Peace treaty and attacks (the user's rule).** The original's computer player attacks only where
 the mission gives it AI Attack tasks (research/ai/computer_player.md §5.3); the user asked instead for
 a 30-minute peace treaty after which the computer players attack each other when they believe they
-are strong enough. The `attack` action (every 3 s, `default.per`) does nothing before
-`peace-minutes` (30) of game time. After it, every 10 s, his fit free soldiers on the map (not in a
+are strong enough. The treaty is the game's, for every player (docs/COMBAT.md "Peace treaty"); the
+`attack` action (every 3 s, `default.per`) does nothing while it holds (`view.peace`). After it, every 10 s, his fit free soldiers on the map (not in a
 house, no errand, food and rest at least half) except the `defend-keep` (2) nearest home form an army
 if there are `attack-min` (4) of them. Its strength is their ranks summed (I = 1, II = 2, III = 3;
 the tribes' warriors 1) [A]. For each other player who is not a friend (his own attitude below 70, so

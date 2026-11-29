@@ -266,6 +266,18 @@ window draws a minimal barracks section (`viewer_barracks_gui.odin`): the recrui
 offered to the chosen one and the kit in stock, at [A] positions. Eat! and Sleep! for soldiers and
 scouts are commands too (the ring's 108 and 115).
 
+## Peace treaty (the user's rule, not the original)
+
+For the first `hostility.peace_minutes` (30) minutes of combat time from the mission's start nobody is
+hostile to anybody (`combat_peace`, `combat_hostile`), whatever the attitudes say, for human and
+computer players alike. No order, idle-cycle search, tower scan or blow finds an enemy, so nothing
+is attacked. Attack, Attack house and Declare war are refused with `Peace_Treaty`. The human sees the
+time left at the top of the screen, and a notice when his right-click attack is refused. Hunting
+(animals, no player) is not affected. It holds on every map, campaign missions included: a mission
+whose enemies strike at once waits 30 minutes too. `peace_minutes: 0` turns it off. The game smoke
+checks it at c1_10's start (at peace, not hostile, the attack refused) and then lifts it for its
+fights; the tests that fight at once set it to 0.
+
 ## Towers and stationed archers
 
 Assign workplace on a finished defended house (State 128) that is no barracks, such as a tower or

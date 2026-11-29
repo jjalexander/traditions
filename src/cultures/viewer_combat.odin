@@ -271,8 +271,18 @@ viewer_combat_draw :: proc(viewer: ^Viewer, settler: int) -> int {
 // on a creature (0x434eb2): refused for a non-soldier or a target he may not
 // attack. A running walk order on him ends where he is.
 viewer_order_attack :: proc(viewer: ^Viewer, attacker, target: int) -> bool {
-	ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Attack{settler = attacker, target = target})
+	ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Attack{settler = attacker, target = target})
+	if reason == .Peace_Treaty { viewer_peace_notice(viewer) }
 	return ok
+}
+
+// viewer_peace_notice tells the human why his attack did nothing: the peace
+// treaty's minutes left (the user's rule; the original has none).
+viewer_peace_notice :: proc(viewer: ^Viewer) {
+	combat := &viewer.jobs.combat
+	if !combat.active { return }
+	left := max(f64(combat.config.rules.peace_minutes) * 60 - combat.state.seconds, 0)
+	viewer_notice(viewer, fmt.tprintf("Peace treaty: no attacks for %d:%02d more", int(left) / 60, int(left) % 60))
 }
 
 // viewer_combat_prepare_orders brings every settler's combat body up to date
@@ -571,7 +581,8 @@ viewer_destroy_house :: proc(viewer: ^Viewer, workplace: int) -> int {
 // viewer_order_attack_house is the right-click attack order of the selected
 // soldier on a house (0x434f77, task 44).
 viewer_order_attack_house :: proc(viewer: ^Viewer, attacker, house: int) -> bool {
-	ok, _ := viewer_player_command(viewer, viewer_local_player(viewer), Command_Attack_House{settler = attacker, workplace = house})
+	ok, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Attack_House{settler = attacker, workplace = house})
+	if reason == .Peace_Treaty { viewer_peace_notice(viewer) }
 	return ok
 }
 
@@ -722,6 +733,11 @@ smoke_combat :: proc(viewer: ^Viewer, capture: string) -> bool {
 	reloaded := viewer_combat_reload_if_changed(viewer)
 	fmt.printfln("SMOKE GAME combat config reload=%v reloads=%d", reloaded, combat.reloads)
 	if !reloaded { return false }
+	// The peace treaty holds at the mission's start: nobody is hostile and an
+	// attack order is refused. The smoke's fights then lift it.
+	peace := combat.config.rules.peace_minutes
+	at_peace := combat_peace(&combat.state, &combat.config.rules)
+	combat.config.rules.peace_minutes = 0
 	attacker, target := -1, -1
 	for &settler, i in session.settlers {
 		if settler.jobs.job != 82 { continue }
@@ -729,6 +745,12 @@ smoke_combat :: proc(viewer: ^Viewer, capture: string) -> bool {
 		if settler.player != LOCAL_PLAYER && target < 0 && combat_hostile(&combat.state, &combat.config.rules, LOCAL_PLAYER, settler.player) { target = i }
 	}
 	if attacker < 0 || target < 0 { fmt.eprintfln("SMOKE GAME combat: no hostile swordsmen I (attacker %d, target %d)", attacker, target); return false }
+	combat.config.rules.peace_minutes = peace
+	_, treaty := viewer_player_command(viewer, LOCAL_PLAYER, Command_Attack{settler = attacker, target = target})
+	hostile_at_peace := combat_hostile(&combat.state, &combat.config.rules, LOCAL_PLAYER, session.settlers[target].player)
+	combat.config.rules.peace_minutes = 0
+	fmt.printfln("SMOKE GAME combat peace treaty %d min: at peace %v, hostile %v, attack %v; lifted for the smoke", peace, at_peace, hostile_at_peace, treaty)
+	if peace > 0 && (!at_peace || hostile_at_peace || treaty != .Peace_Treaty) { return false }
 	economy := &jobs.economy.economy
 	attacker_walker := economy.walker_of_settler[attacker]
 	target_walker := economy.walker_of_settler[target]

@@ -531,9 +531,11 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 		return
 	}
 	view.seconds = 29 * 60
+	view.peace = true
 	war, houses, creatures, home := count(script_think(a, &view))
 	testing.expect_value(t, war + houses + creatures, 0)
 	testing.expect(t, !a.war.active)
+	view.peace = false
 	// Player 3 a friend (the mission's 70): nobody weak enough is left.
 	for &value in view.attitude { value = 50 }
 	view.attitude[3] = SCRIPT_FRIEND_AT_LEAST

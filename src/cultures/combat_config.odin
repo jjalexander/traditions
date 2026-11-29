@@ -127,6 +127,9 @@ Combat_Rules :: struct {
 	attitude_drop_per_hit:      int,
 	attitude_min:               int,
 	attitude_max:               int,
+	// The user's peace treaty: nobody is hostile to anybody for this many game
+	// minutes from the mission's start (not in the original).
+	peace_minutes:              int,
 	target_children:            bool,
 	target_babies:              bool,
 	target_animals:             bool,
@@ -208,6 +211,7 @@ combat_default_rules :: proc() -> Combat_Rules {
 		attitude_drop_per_hit = 100,
 		attitude_min = 0,
 		attitude_max = 100,
+		peace_minutes = 30,
 		blow_lands_on = .Captured_Cell,
 		// The original's blow is purely positional (SPEC 2.3): no reach test.
 		miss_out_of_reach = false,
@@ -387,7 +391,8 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 		config_int(reader, node, "max", &rules.max_life, 1, 100000)
 	}
 	if node, found := yaml_get(doc, "hostility"); found {
-		config_keys(reader, node, {"enemy_at_most", "self", "default", "local_vs_computer", "drop_per_hit", "min", "max"})
+		config_keys(reader, node, {"enemy_at_most", "self", "default", "local_vs_computer", "drop_per_hit", "min", "max", "peace_minutes"})
+		config_int(reader, node, "peace_minutes", &rules.peace_minutes, 0, 100000)
 		config_int(reader, node, "enemy_at_most", &rules.enemy_at_most, -1000, 1000)
 		config_int(reader, node, "self", &rules.attitude_self, -1000, 1000)
 		config_int(reader, node, "default", &rules.attitude_default, -1000, 1000)
@@ -892,6 +897,9 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  # Attitudes are clamped to this range when a hit lowers them (0x41c1f9).")
 	w(&b, "  min: %d", r.attitude_min)
 	w(&b, "  max: %d", r.attitude_max)
+	w(&b, "  # The peace treaty (the user's rule, not the original): for this many game minutes from the")
+	w(&b, "  # mission's start nobody is hostile to anybody, so no soldier or tower attacks; 0 = none.")
+	w(&b, "  peace_minutes: %d", r.peace_minutes)
 	w(&b, "")
 	w(&b, "targets:")
 	w(&b, "  # Who a blow or an attack order may hit. The original hits only adult humans of hostile")

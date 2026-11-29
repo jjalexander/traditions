@@ -32,6 +32,9 @@ hostility:
   # Attitudes are clamped to this range when a hit lowers them (0x41c1f9).
   min: 0
   max: 100
+  # The peace treaty (the user's rule, not the original): for this many game minutes from the
+  # mission's start nobody is hostile to anybody, so no soldier or tower attacks; 0 = none.
+  peace_minutes: 30
 
 targets:
   # Who a blow or an attack order may hit. The original hits only adult humans of hostile

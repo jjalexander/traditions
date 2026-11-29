@@ -58,6 +58,11 @@ also shows its capacity. A school lists the trades it teaches (the wheel or the
 arrows scroll it). The close box or Escape closes the window and clears the
 selection.
 
+**Peace treaty.** For the first 30 game minutes nobody can attack anybody,
+you included; the time left shows at the top of the screen
+(`config/combat.yaml`, `peace_minutes`). After it the computer players attack
+whoever they think they can beat.
+
 **Soldiers.** Assign a man (not a carrier) or a soldier to a barracks to send
 him in; its house window then offers the rows his kit allows. A bow and a tunic
 make an Archer I, a sword and iron armour a Swordsman I, a spear and leather

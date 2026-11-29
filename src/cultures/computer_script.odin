@@ -271,7 +271,6 @@ Script_Sn :: enum u8 {
 	Land_Growing,      // 1: a gatherer's ground counts its good still growing (young trees)
 	Clay_Ladder,       // (script rules) 1: build a clay-worker's tent and staff clay and stone as a ladder
 	Game_Teardown,     // seconds with no game in a huntsman's reach before release-dead-ground tears his tent down; 0: never
-	Peace_Minutes,     // attack: game minutes of the peace treaty, before which he declares no war and attacks nobody
 	Attack_Ratio,      // attack: his army's strength must be at least this percent of the target's
 	Attack_Min,        // attack: soldiers an army needs at least
 	Defend_Keep,       // attack: fit soldiers that stay home
@@ -308,7 +307,6 @@ SCRIPT_SN_NAMES := [Script_Sn]string{
 	.Land_Growing = "land-growing",
 	.Clay_Ladder = "clay-ladder",
 	.Game_Teardown = "game-teardown",
-	.Peace_Minutes = "peace-minutes",
 	.Attack_Ratio = "attack-ratio",
 	.Attack_Min = "attack-min",
 	.Defend_Keep = "defend-keep",
@@ -347,9 +345,8 @@ SCRIPT_SN_DEFAULTS := [Script_Sn]int{
 	.Land_Growing = 1,
 	.Clay_Ladder = 1,
 	.Game_Teardown = 600,
-	// The user's rule: 30 minutes of peace, then an army attacks once it is
-	// half again as strong as what it can see of the target [A for the rest].
-	.Peace_Minutes = 30,
+	// The user's rule: after the peace treaty (combat.yaml), an army attacks
+	// once it is half again as strong as what it can see of the target [A].
 	.Attack_Ratio = 150,
 	.Attack_Min = 4,
 	.Defend_Keep = 2,
