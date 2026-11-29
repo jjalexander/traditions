@@ -1213,18 +1213,33 @@ minutes or more.
   at once, and the farm, mill, bakery and well rules come before the food tents in the build pass.
 - The first mill, bakery and well are placed as soon as the build window offers them, before they
   can be paid for (`ai_first_mill`).
-- `scale-bread` (`ai_scale_bread`) grows the chain. Every think it samples each bakery's and mill's
-  input rows while it has a worker; every 120 s (`SCRIPT_BREAD_WINDOW`) an input counts as short at
-  a house that lacked a whole unit of it in at least half the samples
-  (`SCRIPT_BREAD_SHORT_PERCENT`). It also counts the food the tribe ate (food made by all its houses
-  minus the change in its food stock) and the food its bakeries baked, per minute, averaged over the
-  windows. While the bakeries bake less than the tribe eats it places one house, walking down the
-  chain: a mill when most bakeries lack flour and the tribe holds less flour than one a bakery; a
-  farm instead when most mills also lack grain and the tribe holds less grain than one a mill, once
-  every farm has its men; a well when most bakeries lack water and there are fewer wells than
-  bakeries; otherwise a bakery. Nothing while a chain house stands unstaffed, a chain site or
-  reservation stands, or within 360 s of the last one (`SCRIPT_BREAD_SETTLE`). All three values are
+- `scale-bread` (`ai_scale_bread`) grows the chain from the trend of the tribe's total stocks of
+  food, flour and grain (all its houses, pantries included) [O: the user: "use the trend in the total
+  stock of a grain/flour/food to decide if a new building of a certain type needs to be built"].
+  Every 120 s (`SCRIPT_BREAD_WINDOW`) it takes each stock's change per minute, averaged with the trend
+  before, and which inputs each workshop lacked a whole unit of in at least half its samples
+  (`SCRIPT_BREAD_SHORT_PERCENT`). Grain runs low (with a mill standing) and flour runs low when the
+  stock falls and would be gone within 30 minutes (`SCRIPT_BREAD_RUNOUT`), or when it is under one a
+  house and most houses taking it lacked it (a stock held at 0 has no trend). Food runs low while its
+  stock does not rise. One house a pass, highest step first: a farm for grain (once every farm has
+  its men), a mill for flour, then for food a well when most bakeries lack water and there are fewer
+  wells than bakeries, else a bakery. Nothing while a chain house stands unstaffed, a chain site or
+  reservation stands, or within 360 s of the last one (`SCRIPT_BREAD_SETTLE`). All these values are
   guesses (docs/TO_MEASURE.md).
+- Before 2026-11-29 the trigger was the food baked against the food eaten (food made minus the
+  stock's change). A first trend version built a bakery only when the food stock would run out
+  within 30 minutes: births wait for a healthy stock, so the tribe grows only as fast as food
+  allows, the stock hardly falls, and each tribe kept one bakery. 240 minutes, f_005, all tribes
+  (eating against baking / food falling / food not rising):
+
+  | Seed | Score | Alive | Food made | Bakeries | Mills | Farms | Starved |
+  |---|---|---|---|---|---|---|---|
+  | 2 | 4995 / 4345 / 5045 | 271 / 249 / 270 | 1822 / 1321 / 2030 | 16 / 5 / 15 | 6 / 6 / 7 | 5 / 7 / 7 | 1 / 1 / 3 |
+  | 3 | 6069 / 4978 / 5136 | 321 / 269 / 264 | 2206 / 1706 / 1941 | 17 / 5 / 13 | 8 / 6 / 8 | 7 / 8 / 9 | 0 / 0 / 1 |
+  | 4 | 5155 / 4420 / 5770 | 261 / 238 / 290 | 2017 / 1526 / 2393 | 15 / 5 / 19 | 6 / 6 / 10 | 5 / 11 / 10 | 1 / 1 / 1 |
+
+  "Not rising" is kept: over the three seeds 5 % more food made, 2 % less score and 3 % fewer
+  alive than eating against baking, with wide swings per seed; more mills and farms.
 - Flour or grain lying in a store does not count as lacking: in autoplay the Native Americans' four
   bakeries baked 0.4 food a minute with 40 flour in stock, and the Vikings' mill lacked grain with
   99 in stock. The inputs are fetched too slowly, not made too slowly, and another bakery or mill

@@ -241,23 +241,25 @@ Script_Ai :: struct {
 // mill's input rows (and every other workshop's that takes goods in, for
 // build-workshop's ai_copy_waits), sampled every think while it has a worker; per window
 // (SCRIPT_BREAD_WINDOW) the goods it lacked a whole unit of in at least
-// SCRIPT_BREAD_SHORT_PERCENT of the samples (`short`). The food his tribe ate
-// and the food his bakeries baked, per minute, averaged over the windows:
-// eaten = food made by every house - the change in his food stock.
+// SCRIPT_BREAD_SHORT_PERCENT of the samples (`short`). The trend of his total
+// stock of food, flour and grain (BREAD_STOCK_GOODS, over all his houses,
+// pantries included): goods a minute, the last window's change averaged with
+// the trend before.
 Script_Bread :: struct {
 	houses:    [dynamic]Script_Bread_House,
 	window_at: f64,
 	windows:   int,
-	food_at:   int,
-	eaten:     f64,
-	baked:     f64,
+	stock_at:  [len(BREAD_STOCK_GOODS)]int,
+	trend:     [len(BREAD_STOCK_GOODS)]f64,
 	placed_at: f64,
 }
 
+// BREAD_STOCK_GOODS: the stocks scale-bread follows, each the product of one
+// step of the chain: the bakery's food, the mill's flour, the farm's grain.
+BREAD_STOCK_GOODS :: [3]int{GOOD_FOOD, GOOD_FLOUR, GOOD_GRAIN}
+
 Script_Bread_House :: struct {
 	workplace: int,
-	// Food made (tenths) at the window's start, or when first seen.
-	made_at:   int,
 	samples:   int,
 	lacked:    [GOOD_TYPES]i32,
 	short:     Good_Mask,
@@ -2939,19 +2941,18 @@ ai_bread_row :: proc(view: ^Player_View, role: Bread_Role) -> ^Player_Menu_House
 	return nil
 }
 
-// ai_bread_sample, every think: each bakery's and mill's input rows while it
-// has a worker; at each window's end, which inputs were short and how much
-// food his tribe ate and his bakeries baked.
+// ai_bread_sample, every think: each workshop's input rows while it has a
+// worker; at each window's end, which inputs were short and the trend of his
+// food, flour and grain stocks.
 @(private = "file")
 ai_bread_sample :: proc(a: ^Script_Ai, view: ^Player_View) {
 	b := &a.bread
 	for &h in view.houses {
-		role := ai_bread_role(ai_menu_row(view, h.house))
-		if !ai_makes_food(&h) && role != .Mill && h.stock.incoming == {} { continue }
+		if h.stock.incoming == {} { continue }
 		entry: ^Script_Bread_House
 		for &e in b.houses { if e.workplace == h.workplace { entry = &e } }
 		if entry == nil {
-			append(&b.houses, Script_Bread_House{workplace = h.workplace, made_at = h.stock.made[GOOD_FOOD]})
+			append(&b.houses, Script_Bread_House{workplace = h.workplace})
 			entry = &b.houses[len(b.houses) - 1]
 		}
 		if h.stock.incoming != {} && h.workers > 0 {
@@ -2963,15 +2964,10 @@ ai_bread_sample :: proc(a: ^Script_Ai, view: ^Player_View) {
 	minutes := (view.seconds - b.window_at) / 60
 	first := b.window_at == 0 && b.windows == 0
 	b.window_at = view.seconds
-	made, baked := 0, 0
 	for i := len(b.houses) - 1; i >= 0; i -= 1 {
 		e := &b.houses[i]
 		h := ai_house(view, e.workplace)
 		if h == nil { unordered_remove(&b.houses, i); continue }
-		now := h.stock.made[GOOD_FOOD]
-		made += now - e.made_at
-		if ai_bread_role(ai_menu_row(view, h.house)) == .Bakery { baked += now - e.made_at }
-		e.made_at = now
 		e.short = {}
 		if e.samples > 0 {
 			for good in 0 ..< GOOD_TYPES {
@@ -2981,14 +2977,28 @@ ai_bread_sample :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 		e.samples, e.lacked = 0, {}
 	}
-	food := view.goods[GOOD_FOOD]
-	if !first && minutes > 0 {
-		eaten := (f64(made) / 10 - f64(food - b.food_at)) / minutes
-		baked_now := f64(baked) / 10 / minutes
-		if b.windows == 0 { b.eaten, b.baked = eaten, baked_now } else { b.eaten, b.baked = (b.eaten + eaten) / 2, (b.baked + baked_now) / 2 }
-		b.windows += 1
+	for good, i in BREAD_STOCK_GOODS {
+		now := view.goods[good]
+		if !first && minutes > 0 {
+			rate := f64(now - b.stock_at[i]) / minutes
+			b.trend[i] = b.windows == 0 ? rate : (b.trend[i] + rate) / 2
+		}
+		b.stock_at[i] = now
 	}
-	b.food_at = food
+	if !first && minutes > 0 { b.windows += 1 }
+}
+
+// SCRIPT_BREAD_RUNOUT: a stock counts as running low when, at its trend, it
+// would be gone within this many minutes. Guessed (docs/TO_MEASURE.md).
+SCRIPT_BREAD_RUNOUT :: 30.0
+
+// ai_bread_falling: his stock of BREAD_STOCK_GOODS[i] falls and would be gone
+// within SCRIPT_BREAD_RUNOUT minutes at its trend.
+@(private = "file")
+ai_bread_falling :: proc(a: ^Script_Ai, view: ^Player_View, i: int) -> bool {
+	goods := BREAD_STOCK_GOODS
+	t := a.bread.trend[i]
+	return t < 0 && f64(view.goods[goods[i]]) < -t * SCRIPT_BREAD_RUNOUT
 }
 
 // ai_bread_short: most of his houses of this role lacked the good last window.
@@ -3021,12 +3031,19 @@ ai_bread_staffable :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_
 
 // scale-bread: the bakery is the only food that never runs out, so its chain
 // grows with what his tribe eats [O: the user: "The number of buildings should
-// be scaled up to match the food consumption of the faction"]. While his
-// bakeries bake less than his tribe eats, one house a pass, walking down the
-// chain: a mill when most bakeries lack flour and his houses hold less than
-// one a bakery; then a farm instead when most mills also lack grain and his
-// houses hold less than one a mill, once every farm has its men; a well when
-// most bakeries lack water and he has fewer wells than bakeries; otherwise a
+// be scaled up to match the food consumption of the faction"], read from the
+// trend of his total stocks [O: the user: "use the trend in the total stock of
+// a grain/flour/food to decide if a new building of a certain type needs to
+// be built"]. Food runs low while its stock does not rise: births wait for a
+// healthy stock, so the tribe grows only as fast as food allows and a test for
+// a falling food stock almost never fired (one bakery a tribe, 25 % less food
+// made, f_005 seeds 2-4). Flour and grain run low when the stock falls and
+// would be gone within SCRIPT_BREAD_RUNOUT minutes (ai_bread_falling), or
+// when it is under one a house and most of the houses taking it lacked it
+// last window (a stock held at 0 has no trend). One house a pass, the step
+// highest up the chain that runs low: a farm for grain (once every farm has
+// its men; with a mill standing), a mill for flour, then, for food, a well
+// when most bakeries lack water and he has fewer wells than bakeries, else a
 // bakery. Nothing while a chain house stands unstaffed, a chain site or
 // reservation stands, or within SCRIPT_BREAD_SETTLE of the last one placed.
 @(private = "file")
@@ -3046,26 +3063,29 @@ ai_scale_bread :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 	for &s in view.sites { if ai_bread_role(ai_menu_row(view, s.house)) != .None { return } }
 	for c in player_view_clearings(view) { if ai_bread_role(ai_menu_row(view, c.house)) != .None { return } }
-	if bakeries == 0 || b.baked >= b.eaten { return }
+	if bakeries == 0 { return }
 	mills := 0
 	for &h in view.houses { if ai_bread_role(ai_menu_row(view, h.house)) == .Mill { mills += 1 } }
-	// An input counts as lacking only while his houses hold less of it than one
-	// a house: flour or grain piled in a store or at the mill is fetched too
-	// slowly, not made too slowly, and another bakery or mill brings its own
-	// carrier [O: autoplay f_005 seed 1, the Native Americans' four bakeries
-	// baked 0.4 food a minute with 40 flour in stock; the Vikings' mill lacked
-	// grain with 99 in stock].
-	role := Bread_Role.Bakery
+	// Flour or grain piled in a store or at the mill is fetched too slowly, not
+	// made too slowly: the house-row test counts only while his houses hold
+	// less than one a house [O: autoplay f_005 seed 1, the Native Americans'
+	// four bakeries baked 0.4 food a minute with 40 flour in stock; the
+	// Vikings' mill lacked grain with 99 in stock].
+	food_low := b.trend[0] <= 0
+	flour_low := ai_bread_falling(a, view, 1) || (view.goods[GOOD_FLOUR] < bakeries && ai_bread_short(a, view, .Bakery, GOOD_FLOUR))
+	grain_low := mills > 0 && (ai_bread_falling(a, view, 2) || (view.goods[GOOD_GRAIN] < mills && ai_bread_short(a, view, .Mill, GOOD_GRAIN)))
+	role: Bread_Role
 	switch {
-	case ai_bread_short(a, view, .Bakery, GOOD_FLOUR) && view.goods[GOOD_FLOUR] < bakeries:
-		grain_short := ai_bread_short(a, view, .Mill, GOOD_GRAIN) && view.goods[GOOD_GRAIN] < max(mills, 1)
-		role = grain_short ? .Farm : .Mill
-	case ai_bread_short(a, view, .Bakery, GOOD_WATER) && wells < bakeries:
+	case grain_low: role = .Farm
+	case flour_low: role = .Mill
+	case food_low && ai_bread_short(a, view, .Bakery, GOOD_WATER) && wells < bakeries:
 		// A well holds no water: the baker or his carrier draws it when he
 		// needs it, so the row reads empty most of the time even with water
 		// enough [O: autoplay f_005, the Inuit put up four wells by one
 		// bakery]. One well a bakery.
 		role = .Well
+	case food_low: role = .Bakery
+	case: return
 	}
 	// More farmers before another farm: keep-staffed fills its free places.
 	if role == .Farm && farm_open { return }
