@@ -459,14 +459,17 @@ windows and the computer players use the same checks.
      BaseArea (`Ground_Blocked`).
   6. Every BaseArea cell is in no BaseArea or ExtendedArea (`Area_Blocked`),
      and within BuildGroundDeltaHeight (default 20) of the anchor's height
-     (`Too_Steep`). The ground overlay (G) marks in purple every buildable
-     cell where no house of the local player's build window passes this
-     height test as its anchor (`construction_cell_steep`, each house with its
-     own BaseArea; every house's BuildGroundDeltaHeight is 20 [D]) [O: the
-     user].
+     (`Too_Steep`); every house's BuildGroundDeltaHeight is 20 [D].
   7. One of the player's own creatures is within 40 cells (`Too_Far`) [I].
   8. No spot reserved for another house touches it (`Area_Blocked`;
      economy_clearing.odin).
+
+  **The ground overlay (G)** (`draw_unbuildable_ground`) marks in grey every
+  cell the map marks not buildable (`WALK_UNBUILDABLE`: water, cliffs and the
+  rest without the map's buildable bit, the ground check 5 refuses), and in
+  purple every buildable cell where no house of the local player's build
+  window passes check 6's height test as its anchor (`construction_cell_steep`,
+  each house with its own BaseArea) [O: the user].
 
   **Sites on what can be gathered** (the user's rule, not the original's, which
   refuses such a spot) [O: the user]. When checks 4-6 refuse only because of
