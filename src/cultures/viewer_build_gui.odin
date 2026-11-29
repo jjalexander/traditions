@@ -221,33 +221,20 @@ draw_clearings :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	}
 }
 
-BUILD_STEEP_FILL :: rl.Color{150, 80, 210, 95}
-BUILD_STEEP_EDGE :: rl.Color{195, 140, 255, 170}
 BUILD_BLOCKED_FILL :: rl.Color{15, 15, 20, 150}
 BUILD_BLOCKED_EDGE :: rl.Color{190, 190, 200, 140}
 
 // draw_unbuildable_ground marks, with the houses' ground overlay (G), every
-// visible cell no house may stand on:
-// - grey: ground the map marks not buildable (WALK_UNBUILDABLE: water, cliffs
-//   and the rest without the map's buildable bit), for every viewer [O: the
-//   user: "the G overlay should show all unbuildable hexes", meaning
-//   non-buildable ground];
-// - purple: buildable cells where no house the local player can build may be
-//   anchored because of the slope (construction_cell_steep: the build
-//   preview's height test, each house with its own footprint and
-//   BuildGroundDeltaHeight) [O: the user]. A spectator has no build menu and
-//   sees none.
+// visible cell the map marks not buildable (WALK_UNBUILDABLE: the map's sfgm
+// bit 1 clear, water, cliffs and the border), the same for every viewer [O:
+// the user: "the G overlay should show all unbuildable hexes"; "i care about
+// the tiles themselves, not about which building anchor can be placed on
+// it"]. Slope is no property of a tile: it is tested only against a house's
+// anchor (construction_base_free).
 draw_unbuildable_ground :: proc(viewer: ^Viewer, camera: ^Map_Camera, view_width, view_height: int) {
 	jobs := &viewer.jobs
 	if !jobs.economy.active { return }
-	economy := &jobs.economy.economy
-	grid := &economy.grid
-	menu := make([dynamic]int, context.temp_allocator)
-	houses: ^House_Set = viewer.map_view.has_house_set ? &viewer.map_view.house_set : nil
-	local := viewer_local_player(viewer)
-	if houses != nil && local >= 0 && local < MAX_JOB_PLAYERS {
-		construction_menu(economy, &jobs.session, houses, local, &menu)
-	}
+	grid := &jobs.economy.economy.grid
 	left, top := map_cell_at_layer(rl.Vector2{0, 0}, camera)
 	right, bottom := map_cell_at_layer(rl.Vector2{f32(view_width), f32(view_height)}, camera)
 	// Raised ground stands higher on the screen than its flat place: rows below
@@ -257,8 +244,6 @@ draw_unbuildable_ground :: proc(viewer: ^Viewer, camera: ^Map_Camera, view_width
 		for x in max(left - 1, 0) ..= min(right + 1, grid.width - 1) {
 			if grid.flags[y * grid.width + x] & WALK_UNBUILDABLE != 0 {
 				draw_ground_tile(&viewer.map_view, camera, x, y, BUILD_BLOCKED_FILL, BUILD_BLOCKED_EDGE)
-			} else if len(menu) > 0 && construction_cell_steep(economy, houses, menu[:], x, y) {
-				draw_ground_tile(&viewer.map_view, camera, x, y, BUILD_STEEP_FILL, BUILD_STEEP_EDGE)
 			}
 		}
 	}

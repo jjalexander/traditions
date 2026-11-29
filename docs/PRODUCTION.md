@@ -465,11 +465,10 @@ windows and the computer players use the same checks.
      economy_clearing.odin).
 
   **The ground overlay (G)** (`draw_unbuildable_ground`) marks in grey every
-  cell the map marks not buildable (`WALK_UNBUILDABLE`: water, cliffs and the
-  rest without the map's buildable bit, the ground check 5 refuses), and in
-  purple every buildable cell where no house of the local player's build
-  window passes check 6's height test as its anchor (`construction_cell_steep`,
-  each house with its own BaseArea) [O: the user].
+  tile the map marks not buildable (`WALK_UNBUILDABLE`: `sfgm` bit 1 clear,
+  water, cliffs and the border; the ground check 5 refuses), the same for
+  every viewer [O: the user]. Slope is no property of a tile, only of a house
+  against its anchor (check 6), so the overlay does not show it.
 
   **Sites on what can be gathered** (the user's rule, not the original's, which
   refuses such a spot) [O: the user]. When checks 4-6 refuse only because of
