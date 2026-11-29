@@ -46,7 +46,6 @@ clearing_update :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House
 		c := economy.clearings[i]
 		if !c.auto || construction_check_place(economy, session, houses, c.player, c.house, c.x, c.y) != .None { i += 1; continue }
 		ordered_remove(&economy.clearings, i)
-		clearing_mark_all(economy, houses)
 		economy_add_house(economy, session, houses, c.player, c.house, c.x, c.y, true)
 		economy.clearings_placed += 1
 	}
@@ -111,28 +110,11 @@ clearing_find :: proc(economy: ^Economy, player, x, y: int) -> int {
 	return -1
 }
 
-// clearing_mark_all sets WALK_PLANNED on every reserved spot's ExtendedArea
-// and nowhere else.
-clearing_mark_all :: proc(economy: ^Economy, houses: ^House_Set) {
-	grid := &economy.grid
-	for &f in grid.flags { f &~= WALK_PLANNED }
-	if economy.landscape == nil { return }
-	cells := make([dynamic][2]int, context.temp_allocator)
-	for &c in economy.clearings {
-		element, found := construction_footprint(economy, houses, c.house)
-		if !found { continue }
-		clear(&cells)
-		clearing_area_cells(economy.landscape, element, c.x, c.y, false, &cells)
-		for p in cells {
-			if walk_grid_inside(grid, p[0], p[1]) { grid.flags[p[1] * grid.width + p[0]] |= WALK_PLANNED }
-		}
-	}
-}
-
-// clearing_add carries out a checked Command_Plan_Site.
+// clearing_add carries out a checked Command_Plan_Site. Seedlings may still
+// take the spot (trees do not keep to people's plans, the user's rule); a
+// woodcutter cuts them as he clears it.
 clearing_add :: proc(economy: ^Economy, houses: ^House_Set, player, house, x, y: int, auto := false) {
 	append(&economy.clearings, Site_Clearing{player = player, house = house, x = x, y = y, since = economy.seconds, auto = auto})
-	clearing_mark_all(economy, houses)
 }
 
 // clearing_remove drops the player's reservation at x, y, if any.
@@ -140,7 +122,6 @@ clearing_remove :: proc(economy: ^Economy, houses: ^House_Set, player, x, y: int
 	i := clearing_find(economy, player, x, y)
 	if i < 0 { return }
 	ordered_remove(&economy.clearings, i)
-	clearing_mark_all(economy, houses)
 }
 
 // clearing_target is, for a woodcutter of the player working from `door`

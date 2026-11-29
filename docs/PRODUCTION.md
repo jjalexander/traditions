@@ -221,8 +221,9 @@ experience or tools [M 11.10.3.1.1].
   fruit gatherer the ripe bush); for a woodcutter: every tree or log whose
   BaseArea meets the house's ExtendedArea, or whose ExtendedArea meets its BaseArea (the test the
   placement check makes), nearest his door first. While none on the spot is within his reach (deep
-  in a forest), he fells the reachable one nearest the spot, so he cuts his way in. Seedlings do not
-  take root on a reserved spot (`WALK_PLANNED`). The walk grid counts per cell how many of its
+  in a forest), he fells the reachable one nearest the spot, so he cuts his way in. Seedlings still
+  take root on a reserved spot (trees do not keep to people's plans, the user's rule); the
+  woodcutter cuts them as he clears it. The walk grid counts per cell how many of its
   covers and ExtendedAreas are trees' or logs' (`tree_covers`, `tree_extended`), so the placement
   check can leave them out (`construction_check_place`, `Clear_Mode`). A grown tree, a falling one
   and a log count, and so do saplings: on a reserved spot a woodcutter also cuts down seedlings and
@@ -395,12 +396,13 @@ Research: wells_growth_planting.md §4.
   ExtendedArea and whose water and nutrition fit the seedling's ranges [V].
   Mushrooms (no ReproduceData) never spread. Berries regrow through their
   event-1 chain.
-- **Trees ignore houses' ExtendedAreas (a departure, at the user's request:
-  "trees do not conform to human rules").** The original blocks a seedling on
-  every ExtendedArea cell. Here `Economy.house_extended` counts houses' (and
-  sites') ExtendedArea cells (`economy_stamp_house`) and `growth_cell_fits`
-  leaves those out, so plants seed right up to a house. Plants' own
-  ExtendedAreas, roads, a house's own cell and door, and planned sites still
+- **Trees ignore houses' ExtendedAreas and reserved spots (a departure, at the
+  user's request: "trees do not conform to human rules").** The original blocks
+  a seedling on every ExtendedArea cell. Here `Economy.house_extended` counts
+  houses' (and sites') ExtendedArea cells (`economy_stamp_house`) and
+  `growth_cell_fits` leaves those out, so plants seed right up to a house; a
+  spot reserved for a house while it is cleared does not stop them either.
+  Plants' own ExtendedAreas, roads, and a house's own cell and door still
   block a seedling. Grown trees can therefore narrow or close the walkable
   ring round a house.
 - **Farmer**: with no ripe grain in reach he sows: a random `grain` Seedling
@@ -470,8 +472,8 @@ windows and the computer players use the same checks.
   grid's `gather_covers` and `gather_extended`). The click reserves the spot
   (an `auto` Site_Clearing): the player's gatherers whose good stands on it
   take that first (a woodcutter the trees and logs, a stone collector the rock;
-  see "Woodcutters clear reserved spots before anything"), no seedling roots
-  there, and once a second the engine places the site as soon as the plain
+  see "Woodcutters clear reserved spots before anything"; seedlings may still
+  root there and are cut too), and once a second the engine places the site as soon as the plain
   check passes (`clearing_update`). While placing, such anchors are shaded
   yellow and the pointer reads "build here once cleared". A waiting site shows
   its BaseArea shaded yellow and the house's ghost, its picture faint, over it

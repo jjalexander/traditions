@@ -1273,8 +1273,8 @@ fisher or farm, which go where their land is) searches as if no trees or logs st
 preview with `clear_trees` and the walk flood through cells only trees cover
 (`player_view_walk_flood`'s `through_trees`, used for the score only). When the best spot is free
 already and his men can walk to its door, the site goes down at once. Otherwise he reserves it
-(`Command_Plan_Site`): his woodcutters clear it before any other work (docs/PRODUCTION.md), seedlings
-stay off it, and every second `ai_tend_plans` places the site once the preview takes the spot with
+(`Command_Plan_Site`): his woodcutters clear it before any other work, seedlings that root there
+included (docs/PRODUCTION.md), and every second `ai_tend_plans` places the site once the preview takes the spot with
 the trees as they stand and the normal walk reaches its door. Reserved spots have their own cap,
 `SCRIPT_MAX_PLANS` (2), not max-sites: a reservation takes no builder or material, and counted among
 the sites it held the Mayans' bakery back (Site_Limit refusals 165 → 276). A reserved spot stops its
