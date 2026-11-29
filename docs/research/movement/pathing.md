@@ -93,6 +93,13 @@ cell is open on the walk grid (headquarters at 258,216 from 10 steps: 12 waypoin
   through a house when open ground leads round, and cannot run on through water or a forest
   joined to the house. Once on open ground it never steps back onto blocked ground, the target
   aside. If every open cell that near is cut off from the goal, the walk fails.
+- **A new goal while a path waits is searched again** (engine bug, fixed 2026-11-29): a walker
+  still mid-step keeps a path that has already arrived until his step ends. If a task sent him
+  elsewhere in that moment, `walker_send` cleared the path but returned early because he was
+  still marked waiting, so he was in neither the search queue nor the running search and stood
+  waiting for ever [O: autoplay f_005 seed 2, the Inuit miller sent on a spouse search stood
+  from about minute 55 to the end]. `walker_send` now queues him again (and drops a search still
+  running for the old goal).
 - **Still not covered**: animals the player orders walk straight; an economy or combat walk
   whose goal is itself a blocked cell (Eat! onto a picked cell, a combat walk onto a cell) still
   steps onto that one cell at the end, and the capture check exempted goal cells, so it does not

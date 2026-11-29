@@ -402,7 +402,11 @@ Research: wells_growth_planting.md §4.
   0x41dbe3, flag bit 0x04 set by 0x41f8c8, research/production/construction.md].
   A spot a player has only reserved for a house while it is cleared does not
   (`Command_Plan_Site`, economy_clearing.odin); the woodcutter clearing it cuts
-  any seedling that roots there.
+  any seedling that roots there. As in the original, only the seedling's own
+  cell is tested and growth has no footprint test [V 0x41e34f], so a tree
+  seeded just outside a house's ExtendedArea can grow over it. (A rule keeping
+  every growth form off houses' ground was tried and dropped at the user's
+  word.)
 - **Farmer**: with no ripe grain in reach he sows: a random `grain` Seedling
   on the nearest cell within JobWalkRange of his door that fits its ranges and
   holds nothing but a replaceable element; ThrowOut plays and the seedling
