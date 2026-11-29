@@ -405,6 +405,9 @@ Growth_Ground :: struct {
 	layer:     ^Ground_Layer,
 	grid:      ^Walk_Grid,
 	landscape: ^Landscape_Set,
+	// Per cell, how many of the grid's ExtendedArea covers are houses'
+	// (Economy.house_extended); seedlings ignore those. Nil ignores none.
+	house_extended: []u8,
 	every_ticks:  int,
 	cell_divisor: int,
 }
@@ -510,13 +513,19 @@ resource_reproduce :: proc(field: ^Resource_Field, ground: Growth_Ground, elemen
 
 // growth_cell_fits: a seedling may take the cell: on the map, not a road, not
 // blocked by any ExtendedArea, no house's door or own cell, and water and
-// nutrition in its ranges (0x423b2d..).
+// nutrition in its ranges (0x423b2d..). Our departure, at the user's request:
+// houses' ExtendedAreas do not block it ("trees do not conform to human
+// rules"); the original counts every ExtendedArea.
 growth_cell_fits :: proc(ground: Growth_Ground, seed: ^Landscape_Element, x, y: int) -> bool {
 	if grid := ground.grid; grid != nil {
 		if !walk_grid_inside(grid, x, y) { return false }
 		i := y * grid.width + x
 		if grid.flags[i] & (WALK_ROAD | WALK_HOUSE | WALK_PLANNED) != 0 { return false }
-		if len(grid.extended) > i && grid.extended[i] > 0 { return false }
+		if len(grid.extended) > i {
+			n := int(grid.extended[i])
+			if len(ground.house_extended) > i { n -= int(ground.house_extended[i]) }
+			if n > 0 { return false }
+		}
 	}
 	if ground.layer != nil && !ground_fits(ground.layer, seed, x, y) { return false }
 	return true

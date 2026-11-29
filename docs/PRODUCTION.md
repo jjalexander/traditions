@@ -395,6 +395,14 @@ Research: wells_growth_planting.md §4.
   ExtendedArea and whose water and nutrition fit the seedling's ranges [V].
   Mushrooms (no ReproduceData) never spread. Berries regrow through their
   event-1 chain.
+- **Trees ignore houses' ExtendedAreas (a departure, at the user's request:
+  "trees do not conform to human rules").** The original blocks a seedling on
+  every ExtendedArea cell. Here `Economy.house_extended` counts houses' (and
+  sites') ExtendedArea cells (`economy_stamp_house`) and `growth_cell_fits`
+  leaves those out, so plants seed right up to a house. Plants' own
+  ExtendedAreas, roads, a house's own cell and door, and planned sites still
+  block a seedling. Grown trees can therefore narrow or close the walkable
+  ring round a house.
 - **Farmer**: with no ripe grain in reach he sows: a random `grain` Seedling
   on the nearest cell within JobWalkRange of his door that fits its ranges and
   holds nothing but a replaceable element; ThrowOut plays and the seedling

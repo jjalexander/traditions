@@ -763,6 +763,31 @@ growth_spreads_one_seedling_on_one_ring_and_respects_blocked_cells :: proc(t: ^t
 }
 
 @(test)
+a_seedling_ignores_a_houses_extended_area :: proc(t: ^testing.T) {
+	// Trees do not keep to people's rules (the user's departure): a cell under
+	// a house's ExtendedArea takes a seedling, one under a plant's does not.
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("residence_tent", 0)
+	bush_x, bush_y := hex_step(12, 10, 0)
+	placements := []Trades_Placement{{bush_x, bush_y, "bush"}}
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 40, water = 6, food = 4, placements = placements}))
+	economy := &f.economy
+	grid := &economy.grid
+	testing.expect(t, walk_grid_extended(grid, 12, 10))
+	seed, _ := find_landscape(&f.landscape, "meadow seed")
+	element := &f.landscape.elements[seed]
+	ground := Growth_Ground{layer = &economy.ground, grid = grid, landscape = &f.landscape}
+	testing.expect(t, !growth_cell_fits(ground, element, 12, 10))
+	// The same cover counted as a house's.
+	house := make([]u8, grid.width * grid.height, context.temp_allocator)
+	i := 10 * grid.width + 12
+	house[i] = grid.extended[i]
+	ground.house_extended = house
+	testing.expect(t, growth_cell_fits(ground, element, 12, 10))
+}
+
+@(test)
 growth_applies_the_event_one_step_with_its_chance :: proc(t: ^testing.T) {
 	f: Trades_Fixture
 	defer destroy_trades_fixture(&f)
