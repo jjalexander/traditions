@@ -3052,7 +3052,7 @@ ai_scale_bread :: proc(a: ^Script_Ai, view: ^Player_View) {
 }
 
 // build-workshop: the staffable, supplied, affordable menu workshop with the
-// fewest own copies.
+// fewest own copies, none of which still waits (ai_copy_waits).
 @(private = "file")
 ai_build_workshop :: proc(a: ^Script_Ai, view: ^Player_View) {
 	best: ^Player_Menu_House
@@ -3060,9 +3060,32 @@ ai_build_workshop :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &row in view.menu {
 		if row.kind != .Workshop || row.places <= 0 { continue }
 		if ai_retrying(a, view, row.house) || !ai_affordable(view, &row) || !ai_supplied(view, &row) || !ai_can_staff(a, view, &row) || ai_food_room(a, view, &row) { continue }
+		if ai_copy_waits(a, view, &row) { continue }
 		if n := ai_count_type(view, row.house); n < best_n { best, best_n = &row, n }
 	}
 	ai_place(a, view, best)
+}
+
+// ai_copy_waits: one of his houses or sites of this row is not yet working
+// at full: still being built, a worker place open, or out of an input his
+// stores hold none of either. Another copy would only stand empty or share
+// the same trickle [O: the user saw the Vikings, late in a long game, put up
+// many armourers and swordsmiths with nobody in them and no iron; autoplay
+// f_005 seed 3, build-workshop added second iron smelters, toolsmiths,
+// swordsmiths and breweries beside first ones that had no ore, iron or
+// grain]. Water is left out: a well holds none, its drawer fetches it when
+// needed (economy_wells.odin).
+ai_copy_waits :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	for &s in view.sites { if s.house == row.house { return true } }
+	for &h in view.houses {
+		if h.house != row.house { continue }
+		if h.workers + ai_queued(a, h.workplace) < h.places { return true }
+		for good in 0 ..< GOOD_TYPES {
+			if good not_in h.stock.incoming || good == GOOD_FOOD || good == GOOD_WATER { continue }
+			if h.stock.tenths[good] < 10 && view.goods[good] <= 0 { return true }
+		}
+	}
+	return false
 }
 
 // fill-places: each workshop with a free place takes one more free man. A man
