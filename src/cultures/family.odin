@@ -55,6 +55,20 @@ house_is_barracks :: proc(session: ^Job_Session, workplace: int) -> bool {
 	return jobs != nil && jobs.state & HOUSE_STATE_BARRACKS != 0
 }
 
+// house_is_defended: the house type's State has bit 128 (0x80): archers may be
+// stationed in it (Guard_House, task 47; SPEC 1.4, 3.8): the tower, the
+// warehouses and headquarters, and the other tribes' towers and barracks.
+house_is_defended :: proc(session: ^Job_Session, workplace: int) -> bool {
+	jobs := family_house_jobs(session, workplace)
+	return jobs != nil && jobs.state & HOUSE_STATE_DEFENDED != 0
+}
+
+// job_is_archer: the archer class that stationing accepts (0x415d09): the
+// Indian (40) and Eskimo (44) archers and the Viking Archer I..III (79..81).
+job_is_archer :: proc(job: int) -> bool {
+	return job == 40 || job == 44 || (job >= 79 && job <= 81)
+}
+
 // dwelling_capacity is how many families a dwelling holds (0x418a3f); 0 for
 // a house that is no dwelling.
 dwelling_capacity :: proc(session: ^Job_Session, workplace: int) -> int {

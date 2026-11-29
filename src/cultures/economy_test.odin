@@ -49,6 +49,8 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"baby_female\""}, {kind = 2, text = "MasterJob 5"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 8 32"},
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"spearman_1\""}, {kind = 2, text = "MasterJob 85"}, {kind = 2, text = "JobLevel 9"}, {kind = 2, text = "MasterType 2 4 128"}, {kind = 2, text = "WalkOn 256"},
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"spearman_2\""}, {kind = 2, text = "MasterJob 86"}, {kind = 2, text = "JobLevel 9"}, {kind = 2, text = "MasterType 2 4 128"}, {kind = 2, text = "WalkOn 256"},
+		// The tower tests (family_test.odin): an Archer I.
+		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"archer_1\""}, {kind = 2, text = "MasterJob 79"}, {kind = 2, text = "JobLevel 9"}, {kind = 2, text = "MasterType 2 4 128"}, {kind = 2, text = "WalkOn 256"},
 	}
 	houses := []Cif_Line{
 		{kind = 1, text = "House"}, {kind = 2, text = "Name \"residence_tent\""}, {kind = 2, text = "Stock 0 2 5 0 0 0"},
@@ -65,6 +67,9 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 		{kind = 1, text = "House"}, {kind = 2, text = "Name \"home_house\""}, {kind = 2, text = "State 1"}, {kind = 2, text = "Level 3"}, {kind = 2, text = "Stock 0 2 10 0 0 0"},
 		{kind = 1, text = "House"}, {kind = 2, text = "Name \"kit_barracks\""}, {kind = 2, text = "State 2 64"},
 		{kind = 2, text = "Stock 0 20 10 0 0 0"}, {kind = 2, text = "Stock 0 14 10 0 0 0"}, {kind = 2, text = "Stock 0 11 10 0 0 0"}, {kind = 2, text = "Stock 0 26 10 0 0 0"},
+		// A defended tower with two archer places (tower_house: State 2 4 128,
+		// Inhabitant 79 80 81; two places here so the test can fill it).
+		{kind = 1, text = "House"}, {kind = 2, text = "Name \"tower_house\""}, {kind = 2, text = "State 2 4 128"}, {kind = 2, text = "Inhabitant 79"}, {kind = 2, text = "NumberOfWorkers 2"}, {kind = 2, text = "ExplorationRadius 20"},
 	}
 	levels := []Cif_Line{
 		{kind = 1, text = "JobDescription"}, {kind = 2, text = "Job 0"}, {kind = 2, text = "Motivate 0 0"}, {kind = 2, text = "Energy 20"}, {kind = 2, text = "Condition 20"}, {kind = 2, text = "JobEducationValue 20"},

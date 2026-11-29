@@ -334,6 +334,24 @@ viewer_combat_fill_bodies :: proc(viewer: ^Viewer) {
 		body.walk_failed = walker.path_failed
 		// A soldier in the idle cycle takes his decisions from combat's selector.
 		walker.combat_idle = combat.config.rules.idle_engage && body.unit >= 0 && body.flags & MASTER_TYPE_SOLDIER != 0 && !body.workplace
+		// An archer inside the defended house he is stationed in (the
+		// economy's Guard role): Guard_House shoots from its entry cell.
+		body.garrison = false
+		economy := &viewer.jobs.economy.economy
+		if walker.hidden && !walker.dead && walker.task.role == .Guard && walker.inside == entry.workplace && entry.workplace >= 0 && entry.workplace < len(economy.doors) {
+			place := &viewer.jobs.session.workplaces[entry.workplace]
+			body.garrison = true
+			body.garrison_house = entry.workplace
+			body.garrison_radius = 0
+			if viewer.map_view.has_house_set && place.house >= 0 && place.house < len(viewer.map_view.house_set.houses) {
+				body.garrison_radius = viewer.map_view.house_set.houses[place.house].exploration_radius
+			}
+			door := economy.doors[entry.workplace]
+			body.x, body.y = door[0], door[1]
+			body.moving = false
+			body.heading = -1
+			continue
+		}
 		if body.ordered {
 			body.x, body.y = draw.x, draw.y
 			body.moving = true

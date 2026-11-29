@@ -120,6 +120,12 @@ Combat_Body :: struct {
 	asleep:      bool,
 	// His latest walk found no way (walker.path_failed).
 	walk_failed: bool,
+	// Stationed inside a defended house (Guard_House, task 47): the house, and
+	// its ExplorationRadius, the radius of his scans (SPEC 3.8). His x, y is
+	// the house's entry cell, where an occupant stands.
+	garrison:        bool,
+	garrison_house:  int,
+	garrison_radius: int,
 }
 
 // combat_life reads a body's life; a body without one counts as dead.
@@ -180,6 +186,9 @@ Combat_Idle :: enum u8 {
 	Errand,
 	// Inside a house or not drawn.
 	Hidden,
+	// Stationed in a defended house: Guard_House's scans and shots
+	// (combat_garrison); brain_timer counts down to the next scan.
+	Garrison,
 }
 
 // The task states the brain runs, one per tick.
@@ -253,6 +262,10 @@ Combat_Arrow :: struct {
 	x, y:     int,
 	attack:   int,
 	timer:    f64,
+	// Where it left (the shooter's cell) and its whole flight (s), for the
+	// draw (SPEC 4.1); kind 2, an arrow, or a snowball for an Eskimo shooter.
+	from_x, from_y: int,
+	flight:         f64,
 }
 
 Combat_Order_Kind :: enum u8 {
@@ -801,6 +814,17 @@ combat_step :: proc(state: ^Combat_State, config: ^Combat_Config, attacks: []Com
 			if fighter.task != .None { combat_cancel(state, i) }
 			continue
 		}
+		// Stationed in a defended house: Guard_House shoots from inside.
+		if body.garrison && unit.ranged {
+			combat_garrison(state, config, &attacks[body.unit], unit, bodies, i, seconds)
+			continue
+		}
+		if fighter.idle == .Garrison {
+			// Out of his house (a need, the house closed or fallen, called off):
+			// the shot in hand is dropped and the selector takes him on.
+			combat_cancel(state, i)
+			fighter.idle = .Hidden
+		}
 		if body.hidden {
 			if fighter.task != .None { combat_cancel(state, i) }
 			fighter.idle = .Hidden
@@ -988,7 +1012,7 @@ combat_idle :: proc(state: ^Combat_State, config: ^Combat_Config, unit: ^Combat_
 	body := &bodies[i]
 	if !rules.idle_engage || body.workplace || body.flags & MASTER_TYPE_SOLDIER == 0 { return }
 	switch fighter.idle {
-	case .None, .Hidden, .Task:
+	case .None, .Hidden, .Task, .Garrison:
 		// An empty stack: the selector runs next tick.
 		combat_schedule(fighter, .Selector, rules.state_ticks, 0)
 		return
@@ -1413,6 +1437,64 @@ combat_fight_house :: proc(state: ^Combat_State, config: ^Combat_Config, attack:
 	}
 }
 
+// combat_garrison is Guard_House (task 47, SPEC 3.8) for an archer inside a
+// defended house: state 1 scans from his cell (the entry cell) within the
+// house's ExplorationRadius, not his own AttackRange, for the nearest hostile
+// soldier, else the nearest hostile adult, his own cell included (an archer).
+// Found: he plays his attack animation at the cell he stored, unseen inside,
+// and the arrow leaves on its impact frame (event 135) with his own attack, so
+// the refuge's 2-per-12-ticks budget does not apply. After the animation,
+// state 2 (the needs, which the economy checks) and state 1 again, one tick
+// each. Nobody found: he waits garrison_wait_ticks.
+@(private = "file")
+combat_garrison :: proc(state: ^Combat_State, config: ^Combat_Config, attack: ^Combat_Attack, unit: ^Combat_Unit, bodies: []Combat_Body, i: int, seconds: f64) {
+	rules := &config.rules
+	fighter := &state.fighters[i]
+	body := &bodies[i]
+	if fighter.idle != .Garrison {
+		// State 0's Goto_Workhouse is over: he is in; state 1 runs next tick.
+		combat_cancel(state, i)
+		fighter.idle = .Garrison
+		fighter.brain_timer = original_ticks_to_seconds(f64(rules.state_ticks))
+		return
+	}
+	if fighter.task == .Attack && fighter.phase == .Swing {
+		fighter.elapsed += seconds
+		for fighter.impacts_done < attack.impact_count && fighter.elapsed + COMBAT_EPSILON >= combat_impact_seconds(attack, fighter.impacts_done) {
+			fighter.impacts_done += 1
+			combat_blow(state, config, unit, bodies, i)
+		}
+		if fighter.elapsed + COMBAT_EPSILON < attack.swing_seconds { return }
+		fighter.swings += 1
+		over := fighter.elapsed - attack.swing_seconds
+		fighter.task = .None
+		fighter.target = -1
+		// State 2, then state 1.
+		fighter.brain_timer = original_ticks_to_seconds(f64(2 * rules.state_ticks)) - over
+		return
+	}
+	fighter.brain_timer -= seconds
+	if fighter.brain_timer > COMBAT_EPSILON { return }
+	over := -fighter.brain_timer
+	target := combat_find_enemy(state, rules, bodies, i, body.garrison_radius, true)
+	if target < 0 {
+		fighter.brain_timer = original_ticks_to_seconds(f64(rules.garrison_wait_ticks)) - over
+		return
+	}
+	victim := &bodies[target]
+	fighter.task = .Attack
+	fighter.guard = true
+	fighter.target = target
+	fighter.house = -1
+	fighter.cell_x, fighter.cell_y = victim.x, victim.y
+	fighter.facing = combat_facing(body.x, body.y, victim.x, victim.y)
+	fighter.phase = .Swing
+	fighter.elapsed = over
+	fighter.impacts_done = 0
+	append(&state.events, Combat_Event{kind = .Engage, attacker = i, victim = target, house = body.garrison_house, seconds = state.seconds})
+	append(&state.events, Combat_Event{kind = .Swing, attacker = i, victim = target, house = body.garrison_house, seconds = state.seconds})
+}
+
 // combat_aim_house takes the house's position as the attack cell, faces it
 // (turning first when needed, 0x423c7b) and swings.
 @(private = "file")
@@ -1476,7 +1558,8 @@ combat_blow :: proc(state: ^Combat_State, config: ^Combat_Config, unit: ^Combat_
 	house := fighter.task == .Attack_House ? fighter.house : -1
 	if unit.ranged {
 		d := cell_steps(body.x, body.y, fighter.cell_x, fighter.cell_y)
-		append(&state.arrows, Combat_Arrow{attacker = i, target = target, house = house, x = fighter.cell_x, y = fighter.cell_y, attack = body.attack, timer = combat_arrow_seconds(rules, d)})
+		flight := combat_arrow_seconds(rules, d)
+		append(&state.arrows, Combat_Arrow{attacker = i, target = target, house = house, x = fighter.cell_x, y = fighter.cell_y, attack = body.attack, timer = flight, from_x = body.x, from_y = body.y, flight = flight})
 		append(&state.events, Combat_Event{kind = .Arrow, attacker = i, victim = target, house = house, seconds = state.seconds})
 		return
 	}

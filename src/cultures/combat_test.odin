@@ -724,6 +724,101 @@ combat_archer_arrow_lands_after_its_flight :: proc(t: ^testing.T) {
 	testing.expect_value(t, world.lives[runner], 200)
 }
 
+// combat_test_x_at is the x on row y that lies d cell steps east of (x0, y).
+@(private = "file")
+combat_test_x_at :: proc(x0, y, d: int) -> int {
+	for x in x0 ..< x0 + 4 * d + 4 {
+		if cell_steps(x0, y, x, y) == d { return x }
+	}
+	return -1
+}
+
+@(test)
+combat_garrison_archer_shoots_within_the_house_radius :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world, "engage:\n  idle_engage: false\n")
+	defer combat_test_destroy(&world)
+	// An Archer I (AttackRange 8) stationed in a tower (ExplorationRadius 20):
+	// the house's radius, not his own, decides (SPEC 3.8).
+	archer := combat_test_add(&world, "archer_a", 0, 10, 10)
+	near := combat_test_add(&world, "", 1, combat_test_x_at(10, 10, 19), 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	far := combat_test_add(&world, "", 1, combat_test_x_at(10, 20, 21), 20, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	_ = far
+	testing.expect(t, world.bodies[archer].reach < 19)
+	combat_test_begin(&world)
+	combat_set_attitude(&world.state, 0, 1, 0)
+	body := &world.bodies[archer]
+	body.hidden = true
+	body.workplace = true
+	body.garrison = true
+	body.garrison_house = 3
+	body.garrison_radius = 20
+	// The far one alone: never shot at.
+	world.bodies[near].hidden = true
+	for _ in 0 ..< 60 * 10 {
+		combat_test_step(&world)
+		for event in world.state.events { testing.expect(t, event.kind != .Arrow, "no arrow at 21 cells") }
+	}
+	// The near one comes out: shot at the next scan (at most 52 ticks), the
+	// arrow lands on him with the archer's own attack (15 against defence 0).
+	world.bodies[near].hidden = false
+	arrows, hits := 0, 0
+	first := -1.0
+	for _ in 0 ..< 60 * 10 {
+		combat_test_step(&world)
+		for event in world.state.events {
+			if event.kind == .Arrow { arrows += 1; if first < 0 { first = event.seconds } }
+			if event.kind == .Hit && event.victim == near { hits += 1 }
+		}
+	}
+	testing.expect(t, arrows >= 2, "several arrows in 10 s")
+	testing.expect_value(t, hits, arrows - (world.state.arrows != nil ? len(world.state.arrows) : 0))
+	testing.expect_value(t, world.lives[near], 200 - 15 * hits)
+	attack := &world.attacks[body.unit]
+	testing.expect(t, first > 10 && first - 10 <= original_ticks_to_seconds(52) + combat_impact_seconds(attack, 0) + SIM_STEP + 1e-9)
+	// Arrows follow each other one animation and two states apart.
+	testing.expect(t, arrows <= int(10 / (attack.swing_seconds + 2 * COMBAT_TEST_TICK)) + 1)
+}
+
+@(test)
+combat_garrison_scan_waits_52_ticks_when_nobody_is_near :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world, "engage:\n  idle_engage: false\n")
+	defer combat_test_destroy(&world)
+	archer := combat_test_add(&world, "archer_a", 0, 10, 10)
+	enemy := combat_test_add(&world, "", 1, 14, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	combat_set_attitude(&world.state, 0, 1, 0)
+	body := &world.bodies[archer]
+	body.hidden, body.workplace, body.garrison, body.garrison_radius = true, true, true, 20
+	world.bodies[enemy].hidden = true
+	// In at 0; state 1 one tick later finds nobody; the next scan is 52 ticks
+	// on. The enemy appears just after the first scan.
+	steps := 0
+	for steps < 10 {
+		combat_test_step(&world)
+		steps += 1
+	}
+	world.bodies[enemy].hidden = false
+	swung := -1.0
+	for _ in 0 ..< 60 * 6 {
+		combat_test_step(&world)
+		for event in world.state.events {
+			if event.kind == .Swing && swung < 0 { swung = event.seconds }
+		}
+		if swung >= 0 { break }
+	}
+	// Entered at step 1 (SIM_STEP); first scan 1 tick later; second 52 ticks
+	// after it.
+	want := SIM_STEP + original_ticks_to_seconds(1) + original_ticks_to_seconds(52)
+	testing.expectf(t, combat_test_near(swung, want), "second scan at %v s, want %v s", swung, want)
+	// He leaves the house: the garrison state ends and a shot in hand is dropped.
+	body.garrison = false
+	combat_test_step(&world)
+	testing.expect(t, world.state.fighters[archer].idle != .Garrison)
+	testing.expect_value(t, world.state.fighters[archer].task, Combat_Task.None)
+}
+
 @(test)
 combat_blow_lands_on_the_captured_cell_and_its_ring :: proc(t: ^testing.T) {
 	// The cells in the original's order: centre, then E SE SW W NW NE on the

@@ -480,7 +480,6 @@ release_workplace :: proc(session: ^Job_Session, settler: ^Job_Settler) {
 }
 
 // workplace_has_room: the house has a free place of the kind the settler takes.
-@(private = "file")
 workplace_has_room :: proc(session: ^Job_Session, place: ^Job_Workplace, slot: Workplace_Slot) -> bool {
 	house := &session.book.houses[place.house]
 	#partial switch slot {

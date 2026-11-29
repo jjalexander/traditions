@@ -306,9 +306,9 @@ family_barracks_kit_out :: proc(t: ^testing.T) {
 	testing.expect_value(t, reason, Command_Refusal.Not_Offered)
 	_, reason = row(&world, man, barracks, .Spearman_2)
 	testing.expect_value(t, reason, Command_Refusal.Not_Offered)
-	// The archer's job is not in this book; without the spear, no spearman.
+	// No bow or tunic in this barracks; without the spear, no spearman.
 	_, reason = row(&world, man, barracks, .Archer_1)
-	testing.expect_value(t, reason, Command_Refusal.Bad_Option)
+	testing.expect_value(t, reason, Command_Refusal.Missing_Goods)
 	stock_take(stock, GOOD_SPEAR, 1)
 	_, reason = row(&world, man, barracks, .Spearman_1)
 	testing.expect_value(t, reason, Command_Refusal.Missing_Goods)
@@ -347,6 +347,83 @@ family_barracks_kit_out :: proc(t: ^testing.T) {
 	testing.expect(t, !family_recruit_inside(&fixture))
 	_, reason = row(&world, man, barracks, .Leave)
 	testing.expect_value(t, reason, Command_Refusal.Not_Inside)
+}
+
+// The tower: a headquarters (food), a defended tower with two archer places,
+// a woodworker tent, three Archer I (0..2) and a spearman (3) of player 0.
+@(private = "file")
+tower_world_lines :: proc() -> [11]Cif_Line {
+	return [11]Cif_Line{
+		{kind = 1, text = "Control"},
+		{kind = 2, text = "MapFile \"x.map\""},
+		{kind = 1, text = "StartUp"},
+		{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+		{kind = 2, text = "SetHouse 0 \"tower_house\" 60 40 1"},
+		{kind = 2, text = "SetHouse 0 \"woodworker_tent\" 20 40 1"},
+		{kind = 2, text = "AddHouseStock 40 40 \"Food\" 250"},
+		{kind = 2, text = "SetCreature 0 79 50 44 1"},
+		{kind = 2, text = "SetCreature 0 79 52 44 1"},
+		{kind = 2, text = "SetCreature 0 79 54 44 1"},
+		{kind = 2, text = "SetCreature 0 85 56 44 1"},
+	}
+}
+
+@(private = "file")
+tower_guard_inside :: proc(fixture: ^Economy_World_Fixture) -> bool {
+	economy := &fixture.base.economy
+	w := economy.walker_of_settler[0]
+	walker := &economy.pool.walkers[w]
+	return walker.hidden && walker.inside == family_place(&fixture.base.session, 60, 40) && walker.task.role == .Guard
+}
+
+@(private = "file")
+tower_guard_out :: proc(fixture: ^Economy_World_Fixture) -> bool {
+	economy := &fixture.base.economy
+	return !economy.pool.walkers[economy.walker_of_settler[0]].hidden
+}
+
+@(test)
+tower_stations_archers_only_while_it_has_room :: proc(t: ^testing.T) {
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := tower_world_lines()
+	testing.expect(t, build_economy_world(&fixture, lines[:], {}))
+	session := &fixture.base.session
+	economy := &fixture.base.economy
+	economy.needs.active = true
+	for &entry in session.settlers { family_full_needs(&entry) }
+	world := Player_World{session = session, economy = economy}
+	tower := family_place(session, 60, 40)
+	tent := family_place(session, 20, 40)
+	headquarters := family_place(session, 40, 40)
+	testing.expect(t, house_is_defended(session, tower))
+	testing.expect(t, house_is_defended(session, headquarters))
+	testing.expect(t, !house_is_defended(session, tent))
+	check :: proc(world: ^Player_World, settler, workplace: int) -> Command_Refusal {
+		return player_command_check(world, 0, Command_Assign_Workplace{settler = settler, workplace = workplace})
+	}
+	// A melee soldier is kept out of a defended house (SPEC 3.8).
+	testing.expect_value(t, check(&world, 3, tower), Command_Refusal.Takes_No_Workplace)
+	// An archer is stationed while the tower has a free place; the third finds it full.
+	testing.expect_value(t, check(&world, 0, tent), Command_Refusal.Takes_No_Workplace)
+	ok, reason := player_command_apply(&world, 0, Command_Assign_Workplace{settler = 0, workplace = tower})
+	testing.expect(t, ok && reason == .None)
+	testing.expect_value(t, session.settlers[0].workplace, tower)
+	ok, reason = player_command_apply(&world, 0, Command_Assign_Workplace{settler = 1, workplace = tower})
+	testing.expect(t, ok && reason == .None)
+	testing.expect_value(t, check(&world, 2, tower), Command_Refusal.Full)
+	// The Guard role walks him in, and he stays.
+	testing.expect(t, family_run_until(&fixture, 120, tower_guard_inside))
+	for _ in 0 ..< 10 * 60 { economy_step(&fixture.base.economy, session, &fixture.base.jobs.houses, &fixture.landscape) }
+	testing.expect(t, tower_guard_inside(&fixture))
+	// Hungry, he comes out at his next boundary.
+	session.settlers[0].needs.food = economy.needs.config.eat_below - 1
+	testing.expect(t, family_run_until(&fixture, 10, tower_guard_out))
+	// Called out by Detach workplace: the place is free for the third archer.
+	ok, reason = player_command_apply(&world, 0, Command_Detach_Workplace{settler = 1})
+	testing.expect(t, ok && reason == .None)
+	testing.expect_value(t, session.settlers[1].workplace, -1)
+	testing.expect_value(t, check(&world, 2, tower), Command_Refusal.None)
 }
 
 @(private = "file")

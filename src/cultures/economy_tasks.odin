@@ -80,6 +80,10 @@ Walker_Role :: enum u8 {
 	// and one sent to repair a house (task 8; task.workplace is that house).
 	Builder,
 	Repairer,
+	// An archer stationed in a defended house (Guard_House, task 47; SPEC 3.8):
+	// he walks in and stays inside, where combat runs his shots
+	// (combat_garrison); his needs bring him out as any worker's.
+	Guard,
 }
 
 Task_Phase :: enum u8 {
@@ -277,6 +281,12 @@ walker_role :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 	case .Carrier:
 		return .Workshop_Carrier, entry.workplace
 	case .Worker:
+		// A soldier holding a worker place is an archer stationed there
+		// (0x45abe3: a soldier with a non-barracks house runs Guard_House).
+		if settler_is_soldier(session, settler) {
+			if house_is_defended(session, entry.workplace) { return .Guard, entry.workplace }
+			return .None, -1
+		}
 		if stock.storage {
 			if job_is_carrier(&session.book, entry.jobs.job) { return .Storage_Carrier, entry.workplace }
 			return .None, -1
@@ -1043,6 +1053,10 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 	case .Housekeeper:
 		task_housekeeper_decide(economy, session, index)
 	case .None, .Merchant, .Builder, .Repairer:
+	case .Guard:
+		// Guard_House state 2: inside until food or rest calls him out.
+		if task_guard_leaves(economy, session, index) { return }
+		task_wait_inside(walker, TASK_RETRY_SECONDS)
 	case .Hunter, .Fisher, .Shepherd:
 		// Any full output row stops him. A huntsman's kill fills two rows
 		// (Pelt and Food, trade_deposit), so either full one stops him and is

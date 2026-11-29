@@ -143,6 +143,9 @@ Combat_Rules :: struct {
 	free_cell_rings:            int,
 	// The hungry message repeats at most this often (s).
 	hungry_message_seconds:     f64,
+	// Guard_House (task 47): ticks a stationed archer waits after a scan that
+	// found nobody, 0x452dbb(4) = 12 x 4 + 4 (SPEC 3.7, 3.8; [P] Q4).
+	garrison_wait_ticks:        int,
 	follow:                     bool,
 	give_up_seconds:            f64,
 	repath_seconds:             f64,
@@ -212,6 +215,7 @@ combat_default_rules :: proc() -> Combat_Rules {
 		state_ticks = 1,
 		free_cell_rings = COMBAT_FREE_CELL_RINGS,
 		hungry_message_seconds = 3.0,
+		garrison_wait_ticks = 52,
 		follow = true,
 		give_up_seconds = 0,
 		repath_seconds = 3 * ATTACK_FRAME_SECONDS,
@@ -407,11 +411,12 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 		config_bool(reader, node, "miss_out_of_reach", &rules.miss_out_of_reach)
 	}
 	if node, found := yaml_get(doc, "engage"); found {
-		config_keys(reader, node, {"idle_engage", "state_ticks", "free_cell_rings", "hungry_message_seconds"})
+		config_keys(reader, node, {"idle_engage", "state_ticks", "free_cell_rings", "hungry_message_seconds", "garrison_wait_ticks"})
 		config_bool(reader, node, "idle_engage", &rules.idle_engage)
 		config_int(reader, node, "state_ticks", &rules.state_ticks, 1, 1000)
 		config_int(reader, node, "free_cell_rings", &rules.free_cell_rings, 1, 255)
 		config_float(reader, node, "hungry_message_seconds", &rules.hungry_message_seconds, 0, 86400)
+		config_int(reader, node, "garrison_wait_ticks", &rules.garrison_wait_ticks, 1, 100000)
 	}
 	if node, found := yaml_get(doc, "chase"); found {
 		config_keys(reader, node, {"follow", "give_up_seconds", "repath_seconds"})
@@ -926,6 +931,10 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  free_cell_rings: %d", r.free_cell_rings)
 	w(&b, "  # The selector's hungry message (food below 2500, no beer) repeats at most this often (s).")
 	w(&b, "  hungry_message_seconds: %.3f", r.hungry_message_seconds)
+	w(&b, "  # An archer stationed in a defended house (Guard_House, SPEC 3.8) scans the house's")
+	w(&b, "  # ExplorationRadius; finding nobody he waits this many ticks: 0x452dbb(4), 12 x 4 + 4.")
+	w(&b, "  # [P] the off-by-one is not settled (SPEC 7 Q4).")
+	w(&b, "  garrison_wait_ticks: %d", r.garrison_wait_ticks)
 	w(&b, "")
 	w(&b, "chase:")
 	w(&b, "  # Follow a target that moves out of reach (Soldier_Attack_Creature follow mode, SPEC 3.4).")

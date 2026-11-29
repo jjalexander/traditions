@@ -520,6 +520,34 @@ task_birth_done :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	task_need_end(economy, session, index)
 }
 
+// task_guard_leaves is Guard_House's state 2 (task 47, SPEC 3.8) at a
+// boundary inside his house: food or rest below the line takes him out
+// (message 0x12 when food is the low one). Out, the soldier's selector part
+// runs as for a soldier with a house (findings 1): his beer first; low rest
+// starts Sleep (a nap near the door); still hungry, he waits outside and goes
+// in again, to leave again, as the original's selector sends him back to
+// Guard_House. True when he left.
+task_guard_leaves :: proc(economy: ^Economy, session: ^Job_Session, index: int) -> bool {
+	walker := &economy.pool.walkers[index]
+	entry := &session.settlers[walker.settler]
+	config := &economy.needs.config
+	if !economy.needs.active || entry.dead || !entry.needs.tracked { return false }
+	hungry := entry.needs.food < config.eat_below
+	tired := entry.needs.sleep < config.sleep_below
+	if !hungry && !tired { return false }
+	if hungry { needs_note(&economy.needs, .Barracks_Hungry, walker.settler, entry.needs.food) }
+	walker_go_outside(walker)
+	if hungry { needs_beer(config, &entry.needs) }
+	if tired {
+		task_need_start(economy, session, index, .Sleep)
+		if walker.task.need == .Sleep { return true }
+	}
+	walker.task.phase = .Idle
+	walker.task.action = 0
+	walker.task.timer = TASK_RETRY_SECONDS
+	return true
+}
+
 // task_barracks_stay is task 51 inside: out when the barracks fell or is
 // closed, or his food or sleep fell below the line (food: message 0x12).
 task_barracks_stay :: proc(economy: ^Economy, session: ^Job_Session, index: int) {

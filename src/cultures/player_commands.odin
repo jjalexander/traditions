@@ -371,6 +371,15 @@ player_command_apply :: proc(world: ^Player_World, player: int, command: Player_
 		if c.job == session.settlers[c.settler].jobs.job { return true, .None }
 		if !job_session_change_trade(session, c.settler, c.job, player) { return false, .Not_Offered }
 	case Command_Assign_Workplace:
+		if command_stations(session, c.settler, c.workplace) {
+			// Stationing (0x415d09): his workplace is the house; the economy's
+			// Guard role walks him in (task 47 state 0) and combat takes his
+			// shots from inside. Whatever he was doing ends.
+			result := job_session_assign(session, c.settler, c.workplace, player)
+			if result != .Assigned { return false, assign_refusal(result) }
+			combat_begin_errand(world.combat_state, c.settler)
+			return true, .None
+		}
 		if command_recruits(session, c.settler, c.workplace) {
 			// Recruiting (0x415c1f, order 0x1e for a soldier): his workplace is
 			// cleared and he stays in the barracks (task 51).
@@ -474,6 +483,15 @@ command_has_walker :: proc(world: ^Player_World, settler: int) -> bool {
 	return index >= 0 && index < len(economy.pool.walkers) && !economy.pool.walkers[index].dead
 }
 
+// command_stations: Assign workplace on a finished defended house stations an
+// archer there (0x415d09: the archer class, State 0x80; entering needs the
+// finished house, so a site takes none).
+command_stations :: proc(session: ^Job_Session, settler, workplace: int) -> bool {
+	if session.workplaces[workplace].building { return false }
+	if !house_is_defended(session, workplace) { return false }
+	return job_is_archer(session.settlers[settler].jobs.job)
+}
+
 // command_recruits: Assign workplace on a barracks recruits him (0x419c75
 // cases 2 and 3): a soldier, or a man who is not a carrier (a carrier becomes
 // the barracks' worker, job_session_assign).
@@ -535,11 +553,23 @@ player_command_check :: proc(world: ^Player_World, player: int, command: Player_
 		return .Not_Offered
 	case Command_Assign_Workplace:
 		if refusal := own_settler(session, player, c.settler); refusal != .None { return refusal }
-		// The ring offers Assign workplace to soldiers too; only a barracks
-		// takes them (0x419c75 case 2).
+		// The ring offers Assign workplace to soldiers too: a barracks takes
+		// them (0x419c75 case 2), and a defended house (State 128) takes an
+		// archer while it has a free place (stationing, 0x415d09; SPEC 3.8).
+		// Melee soldiers are kept out of defended houses (SPEC 3.8, Q19).
 		soldier := settler_class(book, session.settlers[c.settler].jobs.job) == .Soldier
 		if soldier {
 			if refusal := own_house(session, player, c.workplace); refusal != .None { return refusal }
+			if command_stations(session, c.settler, c.workplace) {
+				if !command_has_walker(world, c.settler) { return .No_Economy }
+				entry := &session.settlers[c.settler]
+				place := &session.workplaces[c.workplace]
+				slot := workplace_slot(book, &entry.jobs, &book.houses[place.house])
+				if slot == .None { return .Wrong_Trade }
+				if entry.workplace == c.workplace { return .None }
+				if !workplace_has_room(session, place, slot) { return .Full }
+				return .None
+			}
 			if !house_is_barracks(session, c.workplace) { return .Takes_No_Workplace }
 		}
 		if !soldier && !settler_takes_workplaces(book, session.settlers[c.settler].jobs.job) { return .Takes_No_Workplace }
@@ -560,7 +590,9 @@ player_command_check :: proc(world: ^Player_World, player: int, command: Player_
 		}
 	case Command_Detach_Workplace:
 		if refusal := own_settler(session, player, c.settler); refusal != .None { return refusal }
-		if !settler_takes_workplaces(book, session.settlers[c.settler].jobs.job) { return .Takes_No_Workplace }
+		// A stationed archer is called out of his house the same way.
+		stationed := settler_is_soldier(session, c.settler) && session.settlers[c.settler].workplace >= 0
+		if !stationed && !settler_takes_workplaces(book, session.settlers[c.settler].jobs.job) { return .Takes_No_Workplace }
 		if session.settlers[c.settler].workplace < 0 { return .No_Workplace }
 	case Command_Enroll:
 		if refusal := own_settler(session, player, c.settler); refusal != .None { return refusal }

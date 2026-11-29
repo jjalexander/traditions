@@ -70,6 +70,10 @@ engage:
   free_cell_rings: 60
   # The selector's hungry message (food below 2500, no beer) repeats at most this often (s).
   hungry_message_seconds: 3.000
+  # An archer stationed in a defended house (Guard_House, SPEC 3.8) scans the house's
+  # ExplorationRadius; finding nobody he waits this many ticks: 0x452dbb(4), 12 x 4 + 4.
+  # [P] the off-by-one is not settled (SPEC 7 Q4).
+  garrison_wait_ticks: 52
 
 chase:
   # Follow a target that moves out of reach (Soldier_Attack_Creature follow mode, SPEC 3.4).
