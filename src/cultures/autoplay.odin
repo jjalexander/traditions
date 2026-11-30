@@ -1233,6 +1233,16 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 			}
 		}
 		fmt.printfln("AUTOPLAY end chain %d:%s", view.player, strings.to_string(chain))
+		// The warriors: those alive by job, the recruits armed by kit, and the
+		// kits drawn and set aside (pursue-kit).
+		alive_jobs: map[int]int
+		alive_jobs.allocator = context.temp_allocator
+		for &s in view.settlers { if s.class == .Soldier { alive_jobs[s.job] += 1 } }
+		soldiers := strings.builder_make(context.temp_allocator)
+		for job in 0 ..< 256 { if n, ok := alive_jobs[job]; ok { fmt.sbprintf(&soldiers, " %d:%d", job, n) } }
+		armed := strings.builder_make(context.temp_allocator)
+		for option in SCRIPT_KITS { fmt.sbprintf(&armed, " %v=%d", option, sa.kitted_as[option]) }
+		fmt.printfln("AUTOPLAY end warriors %d: alive_by_job:%s armed:%s picks=%d stalls=%d", view.player, strings.to_string(soldiers), strings.to_string(armed), sa.kit.picks, sa.kit.stalls)
 		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d stormed=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.stormed, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory

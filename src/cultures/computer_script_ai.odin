@@ -260,6 +260,8 @@ Script_Ai :: struct {
 	acted:    [Script_Action_Kind]int,
 	fired:    int,
 	staffed, births, searches, homes, recruits, kitted, promoted, stationed: int,
+	// Recruits armed, by the kit they were armed with.
+	kitted_as: [Barracks_Option]int,
 	// New adults sent to the barracks (ai_draft; counted in recruits too).
 	drafted: int,
 	// Attack orders on a manned hostile house a soldier stood by (ai_storm_towers).
@@ -3919,6 +3921,7 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 			// ai_beer gives him beer and sends him out once he is a soldier.
 			append(&a.kits, Script_Kit{settler = s.settler, barracks = h.workplace, since = view.seconds})
 			a.kitted += 1
+			a.kitted_as[option] += 1
 			// Armed as decided: the next warrior is decided afresh.
 			if a.kit.chosen && option == a.kit.target { a.kit.chosen = false }
 			break
