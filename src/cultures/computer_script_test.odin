@@ -718,6 +718,76 @@ script_drafts_new_adults_when_the_food_feeds_more :: proc(t: ^testing.T) {
 	testing.expect_value(t, count, 0)
 }
 
+// An empty food house nobody of his can work does not hold back the barracks'
+// carrier; one a free man can work does (food first).
+@(test)
+script_barracks_gets_its_carrier_past_a_food_house_nobody_can_work :: proc(t: ^testing.T) {
+	sent_to_barracks :: proc(berry_trade: bool) -> bool {
+		script, _, _ := script_parse("(defrule (true) => (arm-recruits))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		berries := Player_House_View{workplace = 0, house = 1, name = "berrycollector_house", kind = .Workshop, places = 1, x = 5}
+		berries.stock.outgoing = {GOOD_FOOD}
+		job_set_insert(&berries.jobs, 23)
+		spears := Player_House_View{workplace = 1, house = 2, name = "weaponsmithery_spears_house", kind = .Workshop, places = 1, workers = 1, x = 10}
+		spears.stock.outgoing = {GOOD_SPEAR}
+		barracks := Player_House_View{workplace = 2, house = 3, name = "barracks_house", kind = .Barracks, places = 5, x = 20}
+		job_set_insert(&barracks.jobs, 60)
+		append(&view.houses, berries, spears, barracks)
+		man := Player_Settler_View{settler = 1, job = 60, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+		if berry_trade { job_set_insert(&man.trades, 23) }
+		append(&view.settlers, man)
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		view.seconds = 100
+		for order in script_think(a, &view) {
+			if c, ok := order.(Command_Assign_Workplace); ok && c.settler == 1 && c.workplace == 2 { return true }
+		}
+		return false
+	}
+	testing.expect(t, sent_to_barracks(false))
+	testing.expect(t, !sent_to_barracks(true))
+}
+
+// staff-empty-food: an empty food house gets the free man with its trade;
+// with none, the worker of a workshop that makes no food and no building
+// material.
+@(test)
+script_staff_empty_food_sends_a_free_man_else_takes_a_worker :: proc(t: ^testing.T) {
+	sent :: proc(free_man: bool) -> (settler: int) {
+		script, _, _ := script_parse("(defrule (true) => (staff-empty-food))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		berries := Player_House_View{workplace = 0, house = 1, name = "berrycollector_house", kind = .Workshop, places = 1, x = 5}
+		berries.stock.outgoing = {GOOD_FOOD}
+		job_set_insert(&berries.jobs, 23)
+		shoes := Player_House_View{workplace = 1, house = 2, name = "cabinetmaker_house", kind = .Workshop, places = 1, workers = 1, x = 10}
+		shoes.stock.outgoing = {GOOD_FURNITURE}
+		append(&view.houses, berries, shoes)
+		worker := Player_Settler_View{settler = 1, job = 30, workplace = 1, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+		job_set_insert(&worker.trades, 23)
+		append(&view.settlers, worker)
+		if free_man {
+			man := Player_Settler_View{settler = 2, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+			job_set_insert(&man.trades, 23)
+			append(&view.settlers, man)
+		}
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		view.seconds = 100
+		for order in script_think(a, &view) {
+			if c, ok := order.(Command_Assign_Workplace); ok && c.workplace == 0 { return c.settler }
+		}
+		return -1
+	}
+	testing.expect_value(t, sent(true), 2)
+	testing.expect_value(t, sent(false), 1)
+}
+
 // A rank-I archer goes to the barracks that holds two gold, is promoted and
 // sent out; a rank-III archer goes into the tower with room.
 @(test)

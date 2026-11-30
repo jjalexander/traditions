@@ -1800,16 +1800,70 @@ ai_food_short :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 	return ai_food_workers(a, view) * a.sn[.Fed_Per_Worker] < people
 }
 
-// ai_food_staffing_open: an own food house stands without workers, or a food
-// site stands that will need one.
-ai_food_staffing_open :: proc(view: ^Player_View) -> bool {
+// ai_food_staffing_open: an own food house stands without workers that
+// staff-empty-food can fill, or a food site stands that will need one.
+ai_food_staffing_open :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	return ai_food_places_waiting(a, view) > 0
+}
+
+// ai_food_places_waiting: the own food houses standing without workers that
+// staff-empty-food can still fill (ground left, no man sent there yet, and a
+// free man with the trade or a worker it may take who is not already named:
+// ai_food_staffer), and the food sites, one each. A food house nobody can be
+// sent to does not count: the Vikings' empty berry collector's house held
+// their barracks without a carrier all game [O: the user: "a carrier is not
+// being assigned to the vikings' barracks"].
+ai_food_places_waiting :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
+	n := 0
 	for &h in view.houses {
-		if ai_makes_food(&h) && h.places > 0 && h.workers == 0 { return true }
+		if !ai_makes_food(&h) || h.places <= 0 || h.workers > 0 || ai_ground_dead(a, view, h.workplace) || ai_queued(a, h.workplace) > 0 { continue }
+		if staffer, ok := ai_food_staffer(a, view, &h); ok && staffer != nil { n += 1 }
 	}
 	for &s in view.sites {
-		if row := ai_menu_row(view, s.house); row != nil && GOOD_FOOD in row.outgoing { return true }
+		if row := ai_menu_row(view, s.house); row != nil && GOOD_FOOD in row.outgoing { n += 1 }
 	}
-	return false
+	return n
+}
+
+// ai_food_holds_free_men: the food places waiting would take every free man
+// he has, so none goes to a barracks. With more free men than places, the
+// rest may go: the Vikings' bakery site, its builders waiting for materials,
+// held 6-14 free men from their barracks [O: autoplay f_005 seed 1].
+ai_food_holds_free_men :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	waiting := ai_food_places_waiting(a, view)
+	if waiting == 0 { return false }
+	free := 0
+	for &s in view.settlers { if ai_available(a, &s) { free += 1 } }
+	return free <= waiting
+}
+
+// ai_food_staffer: who staff-empty-food sends to the empty food house h: the
+// nearest free man with its trade (nil when every such man is already named
+// this turn); where no free man has it, a worker of a workshop that makes no
+// food and no building material and is not kept, who has the trade on his
+// list. ok is false when nobody can be sent.
+ai_food_staffer :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> (staffer: ^Player_Settler_View, ok: bool) {
+	nearest_d := max(int)
+	free_man := false
+	for &s in view.settlers {
+		if !ai_free(&s) || ai_reserved(a, s.settler) { continue }
+		if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
+		free_man = true
+		if ai_named(a, s.settler) { continue }
+		if d := ai_distance(s.x, s.y, h.x, h.y); d < nearest_d { staffer, nearest_d = &s, d }
+	}
+	if free_man { return staffer, true }
+	for &s in view.settlers {
+		if !s.takes_workplace || s.workplace < 0 || s.slot != .Worker || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+		if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
+		from := ai_house(view, s.workplace)
+		if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept(a, from) { continue }
+		material := false
+		for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
+		if material { continue }
+		return &s, true
+	}
+	return nil, false
 }
 
 ai_food_healthy :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
@@ -3004,8 +3058,8 @@ ai_fact :: proc(a: ^Script_Ai, view: ^Player_View, f: ^Script_Fact) -> bool {
 	case .Food_Short: return ai_food_short(a, view)
 	case .Food_Healthy: return ai_food_healthy(a, view)
 	case .Food_Wanted: return ai_food_wanted(a, view)
-	case .Food_Stock_Low: return view.goods[GOOD_FOOD] < a.sn[.Food_Stock_Per_Head] * len(view.settlers) && !ai_food_staffing_open(view)
-	case .Food_Staffing_Open: return ai_food_staffing_open(view)
+	case .Food_Stock_Low: return view.goods[GOOD_FOOD] < a.sn[.Food_Stock_Per_Head] * len(view.settlers) && !ai_food_staffing_open(a, view)
+	case .Food_Staffing_Open: return ai_food_staffing_open(a, view)
 	case .Food_Covers_Population: return ai_staffed_capacity(a, view) >= len(view.settlers)
 	case .Food_Search_Failed:
 		for &row in view.menu {
@@ -3432,29 +3486,24 @@ ai_release_for_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
-// staff-empty-food: a food house standing without workers that no free man
-// can staff gets a man from a workshop that makes no food and no building
-// material, sent straight there (brain v2's F2 detached him and left the rest
-// to the staffing pass).
+// staff-empty-food: a food house standing without workers gets the nearest
+// free man who can staff it; where none can, a man from a workshop that makes
+// no food and no building material, sent straight there (brain v2's F2
+// detached him and left the rest to the staffing pass). The free man was once
+// left to fill-places, which waits while a food house stands empty: the
+// Vikings' berry collector's house stood empty all game beside 6-14 free men
+// who could work it, and held their barracks without a carrier [O: the user:
+// "a carrier is not being assigned to the vikings' barracks"; autoplay f_005
+// seed 1].
 @(private = "file")
 ai_staff_empty_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		if !ai_makes_food(&h) || h.workers > 0 || h.places <= 0 || ai_queued(a, h.workplace) > 0 || ai_ground_dead(a, view, h.workplace) { continue }
-		free_man := false
-		for &s in view.settlers {
-			if !ai_free(&s) || ai_reserved(a, s.settler) { continue }
-			if job, _ := ai_trade_for(&s, h.jobs); job >= 0 { free_man = true; break }
-		}
-		if free_man { continue }
-		for &s in view.settlers {
-			if !s.takes_workplace || s.workplace < 0 || s.slot != .Worker || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
-			from := ai_house(view, s.workplace)
-			if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept(a, from) { continue }
-			material := false
-			for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
-			if material { continue }
-			if ai_send(a, view, &s, h.workplace, h.jobs) { return }
-		}
+		staffer, ok := ai_food_staffer(a, view, &h)
+		if !ok || staffer == nil { continue }
+		// A worker taken from his workshop: one a call.
+		taken := !ai_free(staffer)
+		if ai_send(a, view, staffer, h.workplace, h.jobs) && taken { return }
 	}
 }
 
@@ -3798,7 +3847,7 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if h.kind != .Barracks { continue }
 		if h.workers == 0 && h.places > 0 && ai_queued(a, h.workplace) == 0 && (ai_makes_kit(view) || ai_gold_for_ranks(view)) {
 			sent := false
-			if !ai_food_staffing_open(view) {
+			if !ai_food_holds_free_men(a, view) {
 				for &s in view.settlers {
 					if ai_available(a, &s) && ai_send(a, view, &s, h.workplace, h.jobs) { sent = true; break }
 				}
@@ -3862,7 +3911,7 @@ ai_draft :: proc(a: ^Script_Ai, view: ^Player_View) {
 			unordered_remove(&a.new_adults, i)
 			continue
 		}
-		if !ai_available(a, s) || !ai_feeds_more(a, view) || ai_food_staffing_open(view) { continue }
+		if !ai_available(a, s) || !ai_feeds_more(a, view) || ai_food_holds_free_men(a, view) { continue }
 		barracks := ai_draft_barracks(a, view)
 		if barracks < 0 { continue }
 		append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = barracks})

@@ -1205,7 +1205,13 @@ civilian inside with the first full rank-I kit and puts him on the kit list. Eac
 gives a soldier on the list beer if he is short, raises him a rank when the barracks holds two gold
 (`ai_promotion`), and sends him out. It sends the nearest idle soldier in for beer, or for a rank when
 the gold is there. A soldier left inside with no kit is sent out. The barracks gets its carrier also
-when gold is made and a soldier could rise (`ai_gold_for_ranks`). `ai_station` sends each idle, fed
+when gold is made and a soldier could rise (`ai_gold_for_ranks`). Food holds the carrier, and the
+draft, back only while the food places waiting would take every free man (`ai_food_holds_free_men`):
+an empty food house counts only when `staff-empty-food` can send a man to it (`ai_food_staffer`),
+and `staff-empty-food` now sends the nearest free man with the trade itself instead of leaving him
+to `fill-places`, which waits while a food house stands empty [O: the user: "a carrier is not being
+assigned to the vikings' barracks"; their berry collector's house stood empty beside 6-14 free men,
+and a bakery site whose builders waited for materials counted too]. `ai_station` sends each idle, fed
 archer into the nearest finished tower or headquarters whose trades list his job and that has room.
 On f_005 (seed 1, 180 minutes) against the run before: score 4748 → 5028, alive 40/80/40/46/64 →
 44/80/53/46/70, no one starved. The spear workshops were staffed (36-53 spears made where there
