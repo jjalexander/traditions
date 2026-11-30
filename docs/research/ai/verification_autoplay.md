@@ -27,26 +27,49 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify7 | 8669c3e | review fixes: enemy keeps, owed tent sites, brake releases men |
 | verify8 | 96d9109 | a species' last animals not deleted when boxed in |
 
+## Summary
+
+- **The draws follow the shares; the warriors armed do not.** In verify8 the draws split
+  38 / 29 / 32 % (spear / archer / sword) against shares of 40 / 25 / 35. But 75% of the men
+  armed are spearmen, and more players arm one kind only than in verify3.
+- **No kit is drawn that is out of reach** (0 blocked late).
+- **No species dies out** in verify8. Several end at the hunting floor of 2 (see Breeding).
+- **Pelts.** Players ending with no pelt fell from 20 to 11 of 36. Kills and pelts held about
+  tripled, warriors armed doubled, and people rose 3.6%.
+- **One map lost out.** f_001's civilian player armed fewer men than before (see Open).
+
 ## Results
 
-### The warrior draw follows its shares
+### The warrior draw follows its shares; the men armed lean to the spearman
 
 Shares are spearman 40, archer 25, swordsman 35 (`SCRIPT_KIT_SHARES`).
 
 | Run | Draws (spear / archer / sword) | Armed (spear / archer / sword) | Players arming one kind only |
 |---|---|---|---|
 | verify | 422 / 135 / 35 | 101 / 85 / 106 | 17 of 36 |
-| verify3 | 300 / 256 / 285 | 91 / 42 / 76 | 13 |
+| verify3 | 300 / 256 / 285 | 91 / 42 / 76 (44 % spearmen) | 13 |
 | verify4 | 305 / 244 / 273 | 148 / 53 / 67 | 12 |
-| verify8 | 401 / 307 / 334 (38 / 29 / 32 %) | 335 / 60 / 51 | see Open |
+| verify6 | 397 / 311 / 340 | 287 / 60 / 53 | 16 |
+| verify7 | 402 / 306 / 334 | 336 / 60 / 51 | 17 |
+| verify8 | 401 / 307 / 334 (38 / 29 / 32 %) | 335 / 60 / 51 (75 % spearmen) | 18 |
 
 - In verify the swordsman was almost never drawn: its kit was out of reach and the draw was not
   reach-aware.
-- From verify3 on, all three are drawn. The archer comes out above its 25 share and the spearman
-  below 40. A kit set aside after a stall drops out of the first pass, and the spearman's chain
-  (joiner) stalls most often.
-- Kits blocked late in the game: 0 in verify3 and verify4. Once the reach check covered nested
-  locks, no player waited with a kit out of reach.
+- From verify3 on, all three kits are drawn. The archer comes out above its 25 share and the
+  spearman below 40. A kit set aside after a stall drops out of the first pass, and the
+  spearman's chain (joiner) stalls most often.
+- Kits blocked late in the game: 0 in every run from verify3 on. Once the reach check covered
+  nested locks, no player waited with a kit out of reach.
+- **The men armed do not follow the draws.**
+  - In verify8 about 84% of spearman draws end in a man armed with that kit, against about 20%
+    for the archer and 15% for the swordsman. (The armed totals also count men armed off the
+    draw.)
+  - Cause, from the code [V: `ai_kit_option`, `ai_arm_recruits`]: when the barracks lacks the drawn
+    kit, a man is armed with the first complete kit in the fixed order swordsman, spearman, archer,
+    and the draw stays.
+  - The spearman's kit (spear and leather, no iron) is complete most often, more so since the
+    pelt fixes brought leather. The archer's bow and the swordsman's iron come rarely.
+  - How kits are armed is the user's decision; nothing is changed here (see Open).
 
 ### Breeding keeps every species alive
 
@@ -58,9 +81,14 @@ Shares are spearman 40, archer 25, swordsman 35 (`SCRIPT_KIT_SHARES`).
 | verify7 | snow rabbits, f_001 seed 1 (the last two deleted, boxed in, no kill) | 1458 | 1504 |
 | verify8 | none | 1456 | 1502 |
 
-- Births track kills; no species went over its placed count (the map ceiling).
-- In verify4 the f_001 rabbit and bear species end at 2, the hunting floor (`breed_keep`). Those
-  last two are never hunted, so they breed back.
+- Births track kills, though kills now run slightly ahead (1502 against 1456 in verify8). No
+  species went over its placed count (the map ceiling).
+- **Species that end at 2 or fewer:** 4 in verify3, 7 in verify4, 11 in verify8.
+  - In verify8, on f_001 three species end at the floor of 2 in all three seeds: species 179
+    (placed 15), 182 (placed 8) and 181 (placed 2, never hunted).
+  - On f_010 seed 2, species 179 and 182 end at 2.
+- The last two of a species are never hunted, but a herd held at the floor gives no pelts. On
+  the small f_001 map, more hunting brings the herds down to the floor sooner.
 
 ### Pelts: breeding alone did not keep them coming
 
@@ -117,16 +145,20 @@ Every house costs a pelt, and only hunting brings pelts in.
 
 ## Open
 
-- **11 of 36 players end verify8 with no pelt.**
-  - 3 are the f_001 garrison: player 1 has no civilians and cannot hunt.
-  - The other 8 end with nobody hunting and no hold. Either no herd lies within 80 walk steps of
-    the store, the tent row is waiting out a failed search, or nobody can work a tent. Not
-    investigated further.
-- **The kits armed lean to the spearman** (335 / 60 / 51 in verify8), though the draws follow
-  the shares.
-  - The spearman's kit is the cheapest to complete.
-  - When a drawn kit is not complete, `ai_arm_recruits` arms with any complete kit in a fixed
-    order, swordsman, spearman, archer, and the spearman's kit is the one most often complete.
-  - The draw itself is the user's weighted random, which they chose.
+- **11 of 36 players end verify8 with no pelt.** Their `AUTOPLAY end pelts` lines show:
+  - 3 are the f_001 garrison (player 1): no civilians, no tent placed, no hold.
+  - f_005 seed 1 player 3: hold on, 1 tent placed, 9 pelt-workshop men released.
+  - The other 7 (f_005 seeds 1-3 players 0 and 4, f_010 seeds 2 and 3 player 1): no hunting, no
+    hold, 2-3 tents placed each, 0-22 men released.
+  - So supply-pelts did place tents for them, and those tents later lost their game. Why the hold
+    is off at the end is not in the trace. It could be no herd within 80 walk steps, the tent row
+    waiting out a failed search, or nobody able to work a tent [I: not checked].
+- **The army mix** (see the draw section): the draws follow the user's weighted random, but the
+  men armed are 75% spearmen, because `ai_kit_option` arms off the draw in a fixed order. Changing
+  that (for example, arming only the drawn kit, or the complete kit furthest below its share)
+  is the user's decision.
+- **f_001's civilian player (player 0) armed fewer men.** Swordsmen across the three seeds
+  went 15 / 27 / 16 in verify3 and 10 / 15 / 6 in verify8. Three of its species end at the floor,
+  so its hunting and pelts are capped; not investigated further.
 - **The trace's game bands count fish.** On f_010 they overstate the land game. Left as is, so
   the runs stay comparable.
