@@ -7,7 +7,8 @@ import "core:fmt"
 // - The map loader draws one creature per `SetCreature` line. The economy
 //   creates n animals for a line's count (economy_animals.odin): the first
 //   keeps the line's draw, the others get copies, and a rabbit the hunter tents
-//   bring back gets a draw of its own (source -1). An animal the economy did
+//   bring back or a young born on the map gets a draw of its own (source -1),
+//   built from its type. An animal the economy did
 //   not create (a fish off water) or that left the map is hidden.
 // - Each step every moving animal's draw follows it as a walker's does: its
 //   cell, the walk animation of its direction, interpolated between steps; a
@@ -210,7 +211,7 @@ viewer_animals_sim_step :: proc(viewer: ^Viewer) {
 	for i in 0 ..< len(world.animals) {
 		animal := &world.animals[i]
 		if i >= len(ve.animal_draws) {
-			// A rabbit the hunter tents brought back.
+			// A rabbit the hunter tents brought back, or a young born on the map.
 			append(&ve.animal_draws, viewer_new_animal_draw(viewer, -1, animal.job, animal.x, animal.y))
 			append(&ve.animal_cells, [2]int{animal.x, animal.y})
 		}

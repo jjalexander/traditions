@@ -39,6 +39,18 @@ animals:
   wander_steps: 8
   anchor_range: 10
   sheep_regrow_one_in: 12
+  # Wild animal breeding: our rule at the user's request; the original has none, only the hunter
+  # tents' rabbits (off above in `hunting`). Every `breed_ticks` (0 turns breeding off) each land
+  # game animal (AnimalHuntable, not a fish: rabbits, boars, bears, bison) with a mate of its
+  # species within `breed_mate_range` steps has one young next to it, while fewer than
+  # `breed_density_cap` of its species stand within `breed_density_range` steps and its species
+  # has fewer than `breed_map_percent` % of the mission's count alive. A pair breeds once a pass.
+  # All guessed (docs/TO_MEASURE.md).
+  breed_ticks: 7200
+  breed_mate_range: 4
+  breed_density_range: 8
+  breed_density_cap: 6
+  breed_map_percent: 100
 
 hunting:
   # Search radius JobWalkRange / search_divisor; the target stands still for freeze_ticks; he

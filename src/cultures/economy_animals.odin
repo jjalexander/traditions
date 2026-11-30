@@ -15,7 +15,8 @@ package cultures
 //   10 of where it was placed; pick a direction and walk those steps; with no
 //   step anywhere it is deleted without a corpse (0x411203(id, 0)).
 //
-// Animals never eat, breed, age, attack or flee (2.4). They leave the map by a
+// Animals never eat, breed, age, attack or flee (2.4); the breeding in
+// economy_animal_breeding.odin is ours, at the user's request. They leave the map by a
 // hunter's kill (which leaves the type's `Corpse`), a catch of a `fish 01`, a
 // wander with no step, nothing else. The region a huntable animal stands in
 // counts it (record +0xc): +1 when placed, -1 when removed.
@@ -51,6 +52,9 @@ Animal_Type :: struct {
 	corpse:   int,
 	// Seconds per cell step (walk_step_seconds of its walk style).
 	step_seconds: f32,
+	// How many of it the mission placed (begin_animals): the base of the
+	// breeding's map ceiling (economy_animal_breeding.odin).
+	placed:       int,
 }
 
 Animal_State :: enum u8 {
@@ -80,7 +84,7 @@ Animal :: struct {
 	steps_left: int,
 	walk_clock: f32,
 	// The mission placement it came from (Mission_Definition.creatures), -1 for
-	// a rabbit the tents brought back.
+	// a rabbit the tents brought back or a young born on the map.
 	source:     int,
 	// Its type changed (sheared, regrown, a fish level less): the viewer
 	// refreshes its look.
@@ -88,7 +92,8 @@ Animal :: struct {
 }
 
 Animal_Counts :: struct {
-	placed, dropped, removed, kills, catches, shorn, regrown, spawned: int,
+	// spawned: rabbits from the hunter tents; born: young from breeding.
+	placed, dropped, removed, kills, catches, shorn, regrown, spawned, born: int,
 }
 
 Animal_World :: struct {
@@ -97,6 +102,7 @@ Animal_World :: struct {
 	types:   []Animal_Type,
 	random:  u32,
 	respawn_clock: f64,
+	breed_clock:   f64,
 	counts:  Animal_Counts,
 }
 
@@ -169,7 +175,9 @@ begin_animals :: proc(economy: ^Economy, types: []Animal_Type, spawns: []Animal_
 	copy(world.types, types)
 	world.random = 0x1d872b41
 	for spawn in spawns {
-		for _ in 0 ..< max(spawn.count, 1) { animal_add(economy, spawn.job, spawn.x, spawn.y, spawn.source) }
+		for _ in 0 ..< max(spawn.count, 1) {
+			if animal_add(economy, spawn.job, spawn.x, spawn.y, spawn.source) >= 0 { world.types[spawn.job].placed += 1 }
+		}
 	}
 }
 
@@ -331,10 +339,19 @@ update_animal :: proc(economy: ^Economy, index: int, seconds: f64) {
 	}
 }
 
-// update_animals runs every animal, then the rabbit respawn's clock.
+// update_animals runs every animal, then the breeding's clock (ours, the
+// user's rule; economy_animal_breeding.odin), then the rabbit respawn's clock.
 update_animals :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, seconds: f64) {
 	world := &economy.animals
 	for i in 0 ..< len(world.animals) { update_animal(economy, i, seconds) }
+	breed := original_ticks_to_seconds(f64(economy.config.trades.animal_breed_ticks))
+	if breed > 0 {
+		world.breed_clock += seconds
+		for world.breed_clock >= breed - 1e-9 {
+			world.breed_clock -= breed
+			animals_breed(economy)
+		}
+	}
 	period := original_ticks_to_seconds(f64(economy.config.trades.rabbit_respawn_ticks))
 	if period <= 0 { return }
 	world.respawn_clock += seconds

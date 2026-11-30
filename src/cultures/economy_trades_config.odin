@@ -32,6 +32,17 @@ Trades_Config :: struct {
 	animal_wander_steps:     int,
 	animal_anchor_range:     int,
 	sheep_regrow_one_in:     int,
+	// Wild animal breeding (the user's rule, the original has none; all [A];
+	// economy_animal_breeding.odin): a pass every animal_breed_ticks (0: off);
+	// an animal of a land game species breeds with a same-species mate within
+	// animal_breed_mate_range steps while fewer than animal_breed_density_cap of
+	// its species stand within animal_breed_density_range steps and its species
+	// has fewer than animal_breed_map_percent % of the mission's count alive.
+	animal_breed_ticks:         int,
+	animal_breed_mate_range:    int,
+	animal_breed_density_range: int,
+	animal_breed_density_cap:   int,
+	animal_breed_map_percent:   int,
 	// hunting: search radius JobWalkRange / hunt_search_divisor; the target is
 	// stopped hunt_freeze_ticks; he strikes or throws below hex distance
 	// hunt_throw_below, else walks again; hunt_retries per hunt; the spear flies
@@ -93,6 +104,11 @@ trades_default_config :: proc() -> Trades_Config {
 		animal_wander_steps = 8,
 		animal_anchor_range = 10,
 		sheep_regrow_one_in = 12,
+		animal_breed_ticks = 7200,
+		animal_breed_mate_range = 4,
+		animal_breed_density_range = 8,
+		animal_breed_density_cap = 6,
+		animal_breed_map_percent = 100,
 		hunt_search_divisor = 1,
 		hunt_freeze_ticks = 240,
 		hunt_throw_below = 16,
@@ -143,13 +159,18 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 		config_int(reader, node, "cell_divisor", &config.growth_cell_divisor, 1, BIG)
 	}
 	if node, found := yaml_get(doc, "animals"); found && node.kind == .Map {
-		config_keys(reader, node, {"stand_one_in", "stand_units_mask", "stand_unit_ticks", "wander_steps", "anchor_range", "sheep_regrow_one_in"})
+		config_keys(reader, node, {"stand_one_in", "stand_units_mask", "stand_unit_ticks", "wander_steps", "anchor_range", "sheep_regrow_one_in", "breed_ticks", "breed_mate_range", "breed_density_range", "breed_density_cap", "breed_map_percent"})
 		config_int(reader, node, "stand_one_in", &config.animal_stand_one_in, 1, BIG)
 		config_int(reader, node, "stand_units_mask", &config.animal_stand_units_mask, 0, 0xffff)
 		config_int(reader, node, "stand_unit_ticks", &config.animal_stand_unit_ticks, 1, BIG)
 		config_int(reader, node, "wander_steps", &config.animal_wander_steps, 0, 64)
 		config_int(reader, node, "anchor_range", &config.animal_anchor_range, 0, 255)
 		config_int(reader, node, "sheep_regrow_one_in", &config.sheep_regrow_one_in, 1, BIG)
+		config_int(reader, node, "breed_ticks", &config.animal_breed_ticks, 0, BIG)
+		config_int(reader, node, "breed_mate_range", &config.animal_breed_mate_range, 1, 64)
+		config_int(reader, node, "breed_density_range", &config.animal_breed_density_range, 0, 64)
+		config_int(reader, node, "breed_density_cap", &config.animal_breed_density_cap, 1, 255)
+		config_int(reader, node, "breed_map_percent", &config.animal_breed_map_percent, 0, 10000)
 	}
 	if node, found := yaml_get(doc, "hunting"); found && node.kind == .Map {
 		config_keys(reader, node, {"search_divisor", "freeze_ticks", "throw_below", "retries", "spear_flight_min_ticks", "spear_flight_ticks_per_cell", "spear_flight_add_ticks", "rabbit_respawn_ticks", "rabbit_respawn_tents", "rabbit_respawn_near", "rabbit_respawn_far"})

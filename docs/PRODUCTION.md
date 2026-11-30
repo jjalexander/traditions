@@ -334,12 +334,40 @@ Research: animal_trades.md §2.
   within 10 steps of where it was placed. With no step anywhere it is deleted,
   without a corpse [V]. The direction is drawn evenly [A]; a step takes the
   type's walk step time [I]. Park-Miller random numbers, one generator per world.
-- Animals do not breed, eat or age [V by absence]. Rabbits come back: every
+- In the original animals do not breed, eat or age [V by absence:
+  [animal_trades.md §2.4-2.5](research/production/animal_trades.md)]. Ours
+  breed (below); they still do not eat or age. Rabbits come back: every
   3600 ticks each player's first 3 manned hunter tents with no game on a
   9-round probe get one rabbit 5..8 steps north-west where nothing stands [V].
   **Off in this game:** `rabbit_respawn_tents` is 0 (built in and in
   `config/economy.yaml`), since the user does not want rabbits appearing out of
-  nowhere [O: the user]; 3 restores the original. Game that is hunted out stays gone.
+  nowhere [O: the user]; 3 restores the original.
+- **Wild animals breed (our rule, economy_animal_breeding.odin)** [O: the user:
+  "create a system of wild animal reproduction"], so that hunted game, and the
+  pelts for leather armour, does not run out over a long game. The original has
+  nothing like it (above). Every `breed_ticks` (7200 ticks, 597.6 s [A]; 0 turns
+  it off) one pass goes over the animals in order. An animal breeds when:
+  - it is land game: its type has `AnimalHuntable` and does not swim. That is
+    the rabbits, snow rabbits, boar, both bears and bison. Fish do not breed,
+    since a fish creature is a stock level (`fish 05` is five catches, a catch
+    takes one level), not a head; sheep and the mule are herded animals, not
+    game; butterflies and mosquitoes are scenery;
+  - its species (same MasterJob) has fewer alive on the map than
+    `breed_map_percent` (100 % [A]) of what the mission placed: breeding
+    replaces hunted game and does not grow a species past its start;
+  - another of its species in its region, not yet paired in the pass, stands
+    within `breed_mate_range` (4 [A]) steps;
+  - fewer than `breed_density_cap` (6 [A]) of its species, itself included,
+    stand within `breed_density_range` (8 [A]) steps;
+  - a cell next to it is free (its region, open land, no animal on it).
+
+  The pair has one young on one of the free neighbouring cells, drawn evenly
+  with the animals' generator, created as the rabbit spawner creates its rabbit
+  and with its parent's anchor, so it wanders the same home range. Both parents
+  are done for the pass; the young counts toward the caps at once and breeds from
+  the next pass. A species down to one animal on the map, or with its last two
+  in different regions, does not come back. The keys are in `config/economy.yaml`
+  under `animals:`; the values are guessed (TO_MEASURE.md).
 - Animals are drawn from the map's creature draws (one per animal; a line with
   n > 1 gets copies) and re-sorted into the world order as they cross cells.
 
