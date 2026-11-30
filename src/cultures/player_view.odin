@@ -224,6 +224,8 @@ Player_Unlock :: struct {
 	// What the house takes in and makes, as its building help shows (empty
 	// when the house set is not known).
 	incoming, outgoing: Good_Mask,
+	// The jobs that work the house (its inhabitants), as a menu row's.
+	jobs: Job_Set,
 }
 
 // Player_Menu_House is one build window row as the window and the building
@@ -492,6 +494,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 					entry.house = house_logic_name(houses, index)
 					stock := house_stock_for(houses, index, economy != nil ? &economy.config : nil)
 					entry.incoming, entry.outgoing = stock.incoming, stock.outgoing
+					if index < len(book.houses) { for job in book.houses[index].inhabitants { job_set_insert(&entry.jobs, job) } }
 				}
 				append(&view.unlocks, entry)
 			}

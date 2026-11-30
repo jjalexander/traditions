@@ -754,7 +754,7 @@ script_barracks_gets_its_carrier_past_a_food_house_nobody_can_work :: proc(t: ^t
 // How near a kit's goods are (ai_kit_good_steps): a staffed spear workshop,
 // a leather workshop in the window, nothing that makes tunics. Only the
 // spearman's kit is within reach, so he is drawn; with no kit within reach,
-// the nearest.
+// none (he waits).
 @(test)
 script_picks_the_warrior_whose_kit_is_nearest :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (pursue-kit))")
@@ -909,6 +909,24 @@ script_a_dead_food_house_lets_its_man_go :: proc(t: ^testing.T) {
 	testing.expect(t, ai_may_leave(a, &view, &view.houses[0], 1))
 	s := ai_kit_worker(a, &view, shoe_jobs, 5)
 	testing.expect(t, s != nil && s.settler == 1)
+	// He counts as able for a house of his trade (ai_anyone_for); a live food
+	// house's man does not (no mover takes him).
+	testing.expect(t, ai_anyone_for(a, &view, shoe_jobs))
+	a.ground[0].seen = view.seconds
+	view.houses[0].workers = 2
+	testing.expect(t, !ai_anyone_for(a, &view, shoe_jobs))
+	view.houses[0].workers = 1
+	a.ground[0].seen = view.seconds - f64(a.sn[.Ground_Memory]) - 1
+	// As a replacement for a lone farmer: yes; not while another rule keeps
+	// his dead tent (keep-staffed would not take him).
+	farm := Player_House_View{workplace = 2, house = 3, name = "farmer_tent", kind = .Workshop, places = 3, workers = 1}
+	job_set_insert(&farm.jobs, 30)
+	append(&view.houses, farm)
+	job_set_insert(&view.settlers[0].trades, 30)
+	append(&view.settlers, Player_Settler_View{settler = 2, workplace = 2, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true})
+	testing.expect(t, ai_may_leave(a, &view, &view.houses[1], 2))
+	append(&a.kept, Script_Kept{name = "hunter_tent", rule = SCRIPT_KIT_RULE, want = 1})
+	testing.expect(t, !ai_may_leave(a, &view, &view.houses[1], 2))
 }
 
 // A kit counts as within reach only when its whole chain is (ai_kit_reachable):
@@ -962,6 +980,34 @@ script_reach_follows_the_whole_chain :: proc(t: ^testing.T) {
 	view.goods[GOOD_PELT] = 1
 	visited = {}
 	testing.expect(t, ai_kit_reachable(&view, GOOD_LEATHER_ARMOUR, 0, &visited))
+
+	// Two locks deep: a leather workshop locked by the shoemaker master,
+	// whose workshop is locked by the hunter master, whose tent stands. The
+	// trade house of the first lock is the locked workshop (ai_kit_trade_house)
+	// and the chain is within reach; with no hunter's tent, out of reach.
+	{
+		JOB_SHOEMAKER_MASTER :: 26
+		JOB_HUNTER_MASTER :: 12
+		JOB_SHOEMAKER :: 65
+		deep: Player_View
+		defer destroy_player_view(&deep)
+		shoes := Player_Unlock{job = JOB_HUNTER_MASTER, house = "shoemaker_house", incoming = {}, outgoing = {GOOD_FURNITURE}}
+		job_set_insert(&shoes.jobs, JOB_SHOEMAKER)
+		job_set_insert(&shoes.jobs, JOB_SHOEMAKER_MASTER)
+		append(&deep.unlocks, Player_Unlock{job = JOB_SHOEMAKER_MASTER, house = "coatcutter_house", outgoing = {GOOD_LEATHER_ARMOUR}}, shoes)
+		testing.expect_value(t, ai_kit_trade_house(&deep, JOB_SHOEMAKER_MASTER), "shoemaker_house")
+		v: Good_Mask
+		testing.expect(t, !ai_kit_reachable(&deep, GOOD_LEATHER_ARMOUR, 0, &v))
+		hunter := Player_House_View{workplace = 0, house = 1, name = "hunter_tent", kind = .Workshop, places = 3, workers = 1}
+		job_set_insert(&hunter.jobs, JOB_HUNTER_MASTER)
+		append(&deep.houses, hunter)
+		v = {}
+		testing.expect(t, ai_kit_reachable(&deep, GOOD_LEATHER_ARMOUR, 0, &v))
+		// Hunter master made but the shoemaker's workshop still not offered:
+		// no way through.
+		job_set_insert(&deep.mastered, JOB_HUNTER_MASTER)
+		testing.expect_value(t, ai_kit_trade_house(&deep, JOB_SHOEMAKER_MASTER), "")
+	}
 
 	// Spears held, pelts gone again: the spearman's chain is broken, the
 	// swordsman's (iron armour held) is whole, so he alone is drawn.

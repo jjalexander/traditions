@@ -424,10 +424,14 @@ the_hunter_spares_a_species_last_animals :: proc(t: ^testing.T) {
 	economy.config.trades.animal_breed_ticks = 0 // no young during the test
 	world := &economy.animals
 	testing.expect_value(t, world.types[180].alive, 3)
-	// Breeding off: the floor is off too (nothing could breed back).
+	testing.expect(t, !animal_hunt_kept(economy, &world.animals[0]))
+	// With 2 alive they are kept; with breeding off, not (nothing could
+	// breed back).
+	world.types[180].alive = 2
 	testing.expect(t, !animal_hunt_kept(economy, &world.animals[0]))
 	economy.config.trades.animal_breed_ticks = 1_000_000_000
-	testing.expect(t, !animal_hunt_kept(economy, &world.animals[0]))
+	testing.expect(t, animal_hunt_kept(economy, &world.animals[0]))
+	world.types[180].alive = 3
 	run_trades(&f, 600)
 	testing.expect_value(t, world.counts.kills, 1)
 	testing.expect_value(t, world.types[180].alive, 2)

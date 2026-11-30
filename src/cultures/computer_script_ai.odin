@@ -318,6 +318,8 @@ Script_Kit_Focus :: struct {
 	last_pass: f64,
 	// The latest pass's order freed a workshop's man (ai_kit_free_input).
 	freed:     bool,
+	// Why each kit was out of reach at the latest draw (trace).
+	why:       [Barracks_Option]Kit_Reach_Why,
 }
 
 // Kit_Step: what the latest pursue-kit pass did, or why it stopped, at
@@ -730,14 +732,20 @@ ai_school_with_seat :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settle
 
 @(private = "file")
 ai_staff :: proc(a: ^Script_Ai, view: ^Player_View) {
+	// The chain of the kit decided on (pursue-kit), whose houses are staffed
+	// (or a man schooled for them) though their inputs are not made yet.
+	chain: Good_Mask
+	masters: [dynamic]string
+	if a.kit.chosen { chain, masters = ai_kit_chain(view, a.kit.target) }
 	for pass in 0 ..< 2 {
 		for &h in view.houses {
 			if ai_makes_food(&h) != (pass == 0) { continue }
-			// Nobody into a workshop with none of its inputs anywhere, as
-			// fill-places: pursue-kit frees such a house's man for the kit's
-			// chain, and refilling it every pass undid that [O: verification
-			// runs, f_005/f_010: staffed and Pursue_Kit counts matched one to one].
-			if pass == 1 && ai_inputs_gone(view, &h) { continue }
+			// Nobody into a workshop outside that chain with none of its
+			// inputs anywhere, as fill-places: pursue-kit frees such a house's
+			// man for the chain, and refilling it every pass undid that [O:
+			// verification runs, f_005/f_010: staffed and Pursue_Kit counts
+			// matched one to one].
+			if pass == 1 && ai_inputs_gone(view, &h) && h.stock.outgoing & chain == {} && !slice.contains(masters[:], h.name) { continue }
 			// Nobody into a food house whose game or fish is gone (release-dead-ground
 			// empties a fished-out tent), nor a hunter more than its game.
 			open := ai_open_places(a, view, &h)
@@ -2059,8 +2067,12 @@ ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View
 		if s.workplace < 0 || s.workplace == from.workplace || s.slot != .Worker { continue }
 		other := ai_house(view, s.workplace)
 		if other == nil { continue }
-		// The man of a dead food house may replace him (ai_dead_food).
-		if ai_dead_food(a, view, other) { return true }
+		// The man of a dead food house may replace him (ai_dead_food), unless
+		// another rule keeps that house (keep-staffed would not take him).
+		if ai_dead_food(a, view, other) {
+			if !ai_kept(a, other) || ai_kept_spare(a, other) { return true }
+			continue
+		}
 		if other.kind != .Workshop || other.workers < 2 || ai_makes_food(other) { continue }
 		if !ai_kept(a, other) || ai_kept_spare(a, other) { return true }
 		// Up the same ladder: the farmer master in a full farm follows the
@@ -3696,7 +3708,9 @@ ai_pioneer :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 			from := ai_house(view, s.workplace)
 			if from == nil || ai_kept(a, from) || !ai_may_leave(a, view, from, s.settler) { continue }
-			if a.sn[.Keep_Food_Men] != 0 && ai_makes_food(from) { continue }
+			// A dead food house's man may pioneer (ai_dead_food): ai_anyone_for
+			// counts him as able, so certificate-wanted trains nobody else.
+			if a.sn[.Keep_Food_Men] != 0 && ai_makes_food(from) && !ai_dead_food(a, view, from) { continue }
 			if job, now := ai_trade_for(&s, h.jobs); job < 0 || now { continue }
 			if ai_send(a, view, &s, h.workplace, h.jobs) { return }
 		}
@@ -4193,11 +4207,16 @@ ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for option in SCRIPT_KITS {
 		row := BARRACKS_ROWS[option]
 		reach[option] = true
+		a.kit.why[option] = {}
 		for k in 0 ..< 2 {
 			if row.good[k] < 0 { continue }
 			n := ai_kit_good_steps(view, row.good[k])
 			visited: Good_Mask
-			if n >= SCRIPT_KIT_UNREACHABLE || !ai_kit_reachable(view, row.good[k], 0, &visited) { reach[option] = false }
+			ai_kit_reach_why = {}
+			if n >= SCRIPT_KIT_UNREACHABLE || !ai_kit_reachable(view, row.good[k], 0, &visited) {
+				if reach[option] { a.kit.why[option] = n >= SCRIPT_KIT_UNREACHABLE ? Kit_Reach_Why{.No_Producer, row.good[k]} : ai_kit_reach_why }
+				reach[option] = false
+			}
 		}
 	}
 	best, found := SCRIPT_KITS[0], false
@@ -4305,8 +4324,28 @@ ai_kit_reachable :: proc(view: ^Player_View, good, depth: int, visited: ^Good_Ma
 	if good < 0 || good >= GOOD_TYPES || depth > SCRIPT_KIT_DEPTH || good in visited^ || view.goods[good] > 0 { return true }
 	visited^ += {good}
 	name, ok := ai_kit_producer(view, good)
-	if !ok { return false }
-	return ai_kit_house_reachable(view, name, depth, visited)
+	if !ok { ai_kit_why(.No_Producer, good); return false }
+	if !ai_kit_house_reachable(view, name, depth, visited) {
+		ai_kit_why(.House, good)
+		// A lock names no good of its own: the good its house makes.
+		if ai_kit_reach_why.good < 0 { ai_kit_reach_why.good = good }
+		return false
+	}
+	return true
+}
+
+// Kit_Reach_Why: where ai_kit_reachable last found a chain broken, for the
+// trace (the deepest link first): the good and what failed there.
+Kit_Reach_Fail :: enum u8 { None, No_Producer, House, Site_Material, Row_Material, Locked_No_Trade, Locked_Trade, Mastered_Not_Offered, Input }
+Kit_Reach_Why :: struct {
+	fail: Kit_Reach_Fail,
+	good: int,
+}
+@(thread_local) ai_kit_reach_why: Kit_Reach_Why
+
+// ai_kit_why records the first (deepest) break of the current reach test.
+ai_kit_why :: proc(fail: Kit_Reach_Fail, good: int) {
+	if ai_kit_reach_why.fail == .None { ai_kit_reach_why = {fail, good} }
 }
 
 // ai_kit_house_reachable: the house `name` within reach, in the order
@@ -4334,7 +4373,7 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, vis
 			for slot in 0 ..< CONSTRUCTION_SLOTS {
 				material := CONSTRUCTION_SLOT_GOODS[slot]
 				if s.needed[slot] - s.delivered[slot] - s.used[slot] <= 0 || view.goods[material] > 0 { continue }
-				if !ai_kit_reachable(view, material, depth + 1, visited) { return false }
+				if !ai_kit_reachable(view, material, depth + 1, visited) { ai_kit_why(.Site_Material, material); return false }
 			}
 		}
 		if !building {
@@ -4347,26 +4386,31 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, vis
 						for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
 						material := CONSTRUCTION_SLOT_GOODS[slot]
 						if view.goods[material] - owed >= r.needed[slot] { continue }
-						if !ai_kit_reachable(view, material, depth + 1, visited) { return false }
+						if !ai_kit_reachable(view, material, depth + 1, visited) { ai_kit_why(.Row_Material, material); return false }
 					}
 				}
 			} else {
-				locked := false
+				locked, rows, mastered := false, 0, 0
 				for &u in view.unlocks {
-					if u.house != name || job_set_has(view.mastered, u.job) { continue }
+					if u.house != name { continue }
+					rows += 1
+					if job_set_has(view.mastered, u.job) { mastered += 1; continue }
 					trade := ai_kit_trade_house(view, u.job)
 					if trade == "" || trade == name { continue }
-					if depth < SCRIPT_KIT_DEPTH && !ai_kit_house_reachable(view, trade, depth + 1, visited) { return false }
+					if depth < SCRIPT_KIT_DEPTH && !ai_kit_house_reachable(view, trade, depth + 1, visited) { ai_kit_why(.Locked_Trade, -1); return false }
 					locked = true
 					incoming += u.incoming
 					break
 				}
-				if !locked { return false }
+				if !locked {
+					ai_kit_why(mastered > 0 && mastered == rows ? .Mastered_Not_Offered : .Locked_No_Trade, -1)
+					return false
+				}
 			}
 		}
 	}
 	for input in incoming - {GOOD_FOOD, GOOD_WATER} {
-		if !ai_kit_reachable(view, input, depth + 1, visited) { return false }
+		if !ai_kit_reachable(view, input, depth + 1, visited) { ai_kit_why(.Input, input); return false }
 	}
 	return true
 }
@@ -4512,6 +4556,12 @@ ai_kit_worker :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set, to: int)
 ai_kit_trade_house :: proc(view: ^Player_View, job: int) -> string {
 	for &h in view.houses { if ai_kit_producer_kind(h.kind) && job_set_has(h.jobs, job) { return h.name } }
 	for &r in view.menu { if ai_kit_producer_kind(r.kind) && job_set_has(r.jobs, job) { return r.name } }
+	// A house still locked itself, by a master of its own (the iron
+	// smelter's works behind the iron miner master, the shoemaker's workshop
+	// behind the hunter master): pursue-kit follows that lock in turn [O:
+	// verification runs f_005, the Vikings' armourer's forge and leather
+	// workshop sat two locks deep and counted as out of reach all game].
+	for &u in view.unlocks { if job_set_has(u.jobs, job) && !job_set_has(view.mastered, u.job) { return u.house } }
 	return ""
 }
 

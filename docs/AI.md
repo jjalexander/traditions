@@ -1213,8 +1213,12 @@ would, every house of it must stand, be built (the materials its sites lack held
 or be offered (the materials it cannot be paid for within reach), or be locked with the first
 master not yet made learning at a trade house itself within reach, and every good it takes in, food
 and water aside, must be held or within reach the same way [O: in the user's game every player drew the swordsman again and again
-while his sword workshop's master had no trade house to learn in, step Blocked]) and not set aside; with all of those set aside, among those within reach; with none within
-reach, the kit whose goods take the fewest steps (spearman, archer, swordsman on a tie). He keeps
+while his sword workshop's master had no trade house to learn in, step Blocked]; a master's trade
+house may itself be locked, and then its own master's is followed, as deep as `SCRIPT_KIT_DEPTH`:
+the leather workshop behind the shoemaker master, his workshop behind the hunter master [O:
+verification runs f_005, the Vikings' kits all sat two locks deep and counted as out of reach all
+game]) and not set aside; with all of those set aside, among those within reach; with none within
+reach, none (see below). He keeps
 that choice until a recruit is armed with it; arm-recruits arms with it whenever the barracks holds
 it. A kit that does not move on for `SCRIPT_KIT_STUCK` (300 s [A]) is set aside for
 `SCRIPT_KIT_ASIDE` (900 s [A]) and another drawn [O: the Vikings chased leather armour for hours

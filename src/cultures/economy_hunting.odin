@@ -373,8 +373,13 @@ task_trade_update :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 		if !task.hunt.fired && task.action_seconds - task.timer >= task.hunt.event_at - 1e-9 {
 			task.hunt.fired = true
 			// The first huntable animal on the target cell dies (0x45b0d9).
-			// Not one of its species' last (animal_hunt_kept).
-			if victim := animal_at(economy, task.hunt.x, task.hunt.y, true); victim >= 0 && !animal_hunt_kept(economy, &world.animals[victim]) { animal_kill(economy, landscape, victim) }
+			// Of those, the first not one of its species' last (animal_hunt_kept).
+			for &animal, i in world.animals {
+				if animal.state == .Gone || !animal_huntable(world, &animal) || animal_hunt_kept(economy, &animal) { continue }
+				if x, y := animal_cell(&animal); x != task.hunt.x || y != task.hunt.y { continue }
+				animal_kill(economy, landscape, i)
+				break
+			}
 		}
 		if task.timer > 0 { return }
 		// State 4: walk to the target cell and pick up a piece, if one lies there.

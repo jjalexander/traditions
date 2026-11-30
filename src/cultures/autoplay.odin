@@ -556,7 +556,12 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 		// None decided (no kit within reach, or before the first pass): target=none.
 		if sa.kit.chosen || sa.kit.last_pass > 0 {
 			target := sa.kit.chosen ? fmt.tprintf("%v", sa.kit.target) : "none"
-			fmt.sbprintf(&line, " kit: target=%s step=%v house=%s good=%d picks=%d stalls=%d |", target, sa.kit.step, sa.kit.house, sa.kit.good, sa.kit.picks, sa.kit.stalls)
+			fmt.sbprintf(&line, " kit: target=%s step=%v house=%s good=%d picks=%d stalls=%d", target, sa.kit.step, sa.kit.house, sa.kit.good, sa.kit.picks, sa.kit.stalls)
+			// Why each kit was out of reach at the latest draw.
+			for option in SCRIPT_KITS {
+				if w := sa.kit.why[option]; w.fail != .None { fmt.sbprintf(&line, " out_%v=%v:%d", option, w.fail, w.good) }
+			}
+			fmt.sbprint(&line, " |")
 		}
 		fmt.sbprintf(&line, " births: healthy=%v capacity=%d people=%d ordered=%d women=%d homeless=%d single=%d barren=%d pending=%d pantry_low=%d ready=%d |", ai_food_healthy(sa, view), ai_staffed_capacity(sa, view), len(view.settlers), ai_births_ordered(view), women, homeless, single, barren, ordered, low_pantry, ready)
 		for &row in view.menu {
@@ -1247,6 +1252,15 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		armed := strings.builder_make(context.temp_allocator)
 		for option in SCRIPT_KITS { fmt.sbprintf(&armed, " %v=%d", option, sa.kitted_as[option]) }
 		fmt.printfln("AUTOPLAY end warriors %d: alive_by_job:%s armed:%s picks=%d stalls=%d", view.player, strings.to_string(soldiers), strings.to_string(armed), sa.kit.picks, sa.kit.stalls)
+		// What the build window offers, the masters he has, and the locked
+		// houses with the master who unlocks each (* made).
+		offered := strings.builder_make(context.temp_allocator)
+		for &row in view.menu { fmt.sbprintf(&offered, " %s", row.name) }
+		masters := strings.builder_make(context.temp_allocator)
+		for job in 0 ..= MAX_JOB_NUMBER { if job_set_has(view.mastered, job) { fmt.sbprintf(&masters, " %d", job) } }
+		locks := strings.builder_make(context.temp_allocator)
+		for &u in view.unlocks { fmt.sbprintf(&locks, " %s<-%d%s(trade=%s)", u.house, u.job, job_set_has(view.mastered, u.job) ? "*" : "", ai_kit_trade_house(view, u.job)) }
+		fmt.printfln("AUTOPLAY end offer %d: menu:%s | mastered:%s | locked:%s", view.player, strings.to_string(offered), strings.to_string(masters), strings.to_string(locks))
 		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d stormed=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.stormed, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory
