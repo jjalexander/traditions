@@ -212,6 +212,51 @@ combat_spare_harmless_seeks_soldiers_only :: proc(t: ^testing.T) {
 	testing.expect_value(t, combat_find_enemy(&world.state, rules, world.bodies[:], attacker, 6, false), enemy)
 }
 
+// The user's rule (targets.neutral_soldiers): neutral players' soldiers seek
+// each other out and fight, their civilians are left alone, a tower's archer
+// shoots only enemies, and the hits keep both sides neutral.
+@(test)
+combat_neutral_soldiers_fight_but_stay_neutral :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	rules := &world.config.rules
+	rules.spare_harmless, rules.neutral_soldiers = true, true
+	a := combat_test_add(&world, "soldier_a", 0, 10, 10)
+	b := combat_test_add(&world, "soldier_a", 1, 11, 10)
+	civilian := combat_test_add(&world, "", 1, 10, 12, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	combat_test_begin(&world)
+	combat_set_attitude(&world.state, 0, 1, 50)
+	combat_set_attitude(&world.state, 1, 0, 50)
+	testing.expect(t, combat_neutral(&world.state, rules, 0, 1))
+	testing.expect(t, !combat_hostile(&world.state, rules, 0, 1))
+	testing.expect_value(t, combat_find_enemy(&world.state, rules, world.bodies[:], a, 6, false), b)
+	testing.expect(t, !combat_can_target(&world.state, rules, &world.bodies[a], &world.bodies[civilian]))
+	// A friend's soldier is not fought.
+	combat_set_attitude(&world.state, 0, 1, 70)
+	testing.expect_value(t, combat_find_enemy(&world.state, rules, world.bodies[:], a, 6, false), -1)
+	combat_set_attitude(&world.state, 0, 1, 50)
+	// An archer in a tower shoots only enemies.
+	world.bodies[a].garrison = true
+	testing.expect_value(t, combat_find_enemy(&world.state, rules, world.bodies[:], a, 6, false), -1)
+	world.bodies[a].garrison = false
+	// They fight; every hit leaves the struck side neutral.
+	hits := 0
+	for _ in 0 ..< 60 * 30 {
+		combat_test_step_walking(&world)
+		for event in world.state.events { if event.kind == .Hit { hits += 1 } }
+		if hits >= 2 { break }
+	}
+	testing.expect(t, hits >= 2)
+	testing.expect_value(t, world.state.attitude[0][1], rules.enemy_at_most + 1)
+	testing.expect_value(t, world.state.attitude[1][0], rules.enemy_at_most + 1)
+	testing.expect(t, combat_neutral(&world.state, rules, 0, 1) && combat_neutral(&world.state, rules, 1, 0))
+	testing.expect_value(t, world.lives[civilian], 200)
+	// Off: neutral soldiers leave each other alone.
+	rules.neutral_soldiers = false
+	testing.expect_value(t, combat_find_enemy(&world.state, rules, world.bodies[:], a, 6, false), -1)
+}
+
 // The soldier-count treaty (combat.yaml peace_soldiers, the user's rule): it
 // holds until one player has that many living soldiers, whatever the clock
 // says, and stays over once it ends.

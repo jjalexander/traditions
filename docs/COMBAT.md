@@ -295,6 +295,18 @@ original hits the first hostile house, then the first hostile adult on the cells
 (`combat_scan_cells`). An explicit attack order on a civilian or a house still works. `false` gives
 the original's targeting; the combat tests that check it set it so.
 
+## Neutral players' soldiers fight (the user's rule, not the original)
+
+A player is an enemy at attitude 30 or below (`hostility.enemy_at_most`), a friend from 70
+(`hostility.friend_at_least`, ChangeDiplomacy's friend line), and neutral between. The original
+fights only enemies. With `targets.neutral_soldiers: true` (the default) a soldier also may attack,
+seek out and hit a neutral player's soldier (`combat_neutral_soldiers` in `combat_side_ok`): so
+neutral warriors fight each other while their civilians and houses are left alone (those stay for
+enemies). A tower's archers shoot only enemies, so a neutral soldier is never shot where he cannot
+strike back. Every hit still lowers the victim's attitude (`drop_per_hit`), but a hit between neutral
+players' soldiers stops at 31, one above the enemy line: only a declared war (`Command_Declare_War`)
+makes them enemies. Nothing of this during the peace treaty.
+
 ## Towers and stationed archers
 
 Assign workplace on a finished defended house (State 128) that is no barracks, such as a tower or

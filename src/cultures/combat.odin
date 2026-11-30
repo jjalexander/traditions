@@ -554,12 +554,29 @@ combat_hostile :: proc(state: ^Combat_State, rules: ^Combat_Rules, a, b: int) ->
 	return state.attitude[a][b] <= rules.enemy_at_most
 }
 
+// combat_neutral: player a counts b as neither enemy nor friend (attitude
+// above enemy_at_most, below friend_at_least). Nobody during the peace treaty.
+combat_neutral :: proc(state: ^Combat_State, rules: ^Combat_Rules, a, b: int) -> bool {
+	if a == b || a < 0 || b < 0 || a >= COMBAT_PLAYERS || b >= COMBAT_PLAYERS { return false }
+	if combat_peace(state, rules) { return false }
+	return state.attitude[a][b] > rules.enemy_at_most && state.attitude[a][b] < rules.friend_at_least
+}
+
+// combat_neutral_soldiers: the user's rule (rules.neutral_soldiers): two
+// soldiers of neutral players fight each other. A tower's archers shoot only
+// enemies, so a neutral soldier is never shot where he cannot strike back.
+combat_neutral_soldiers :: proc(state: ^Combat_State, rules: ^Combat_Rules, attacker, victim: ^Combat_Body) -> bool {
+	if !rules.neutral_soldiers || attacker.garrison { return false }
+	if attacker.flags & MASTER_TYPE_SOLDIER == 0 || victim.flags & MASTER_TYPE_SOLDIER == 0 { return false }
+	return combat_neutral(state, rules, attacker.player, victim.player)
+}
+
 // combat_side_ok: the victim's side is one the attacker may fight.
 @(private = "file")
 combat_side_ok :: proc(state: ^Combat_State, rules: ^Combat_Rules, attacker, victim: ^Combat_Body) -> bool {
 	if attacker.player == victim.player { return rules.target_own_side }
 	if combat_peace(state, rules) { return false }
-	return rules.target_non_hostile || combat_hostile(state, rules, attacker.player, victim.player)
+	return rules.target_non_hostile || combat_hostile(state, rules, attacker.player, victim.player) || combat_neutral_soldiers(state, rules, attacker, victim)
 }
 
 // combat_can_target: the attacker may attack or hit the victim (0x415b8c).
@@ -1655,7 +1672,11 @@ combat_hit :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: []Comba
 	damage := combat_damage(rules, attack, bodies[victim].defence)
 	a, v := bodies[attacker].player, bodies[victim].player
 	if a >= 0 && v >= 0 && a < COMBAT_PLAYERS && v < COMBAT_PLAYERS && a != v {
+		// The user's rule: a hit between neutral players' soldiers keeps the
+		// victim's side neutral (only a declared war makes enemies).
+		keep_neutral := combat_neutral_soldiers(state, rules, &bodies[victim], &bodies[attacker])
 		state.attitude[v][a] = clamp(state.attitude[v][a] - rules.attitude_drop_per_hit, rules.attitude_min, rules.attitude_max)
+		if keep_neutral { state.attitude[v][a] = max(state.attitude[v][a], rules.enemy_at_most + 1) }
 	}
 	body := &bodies[victim]
 	// 0x45a2ad: clamp(life - damage, 0, max); 0 is death.

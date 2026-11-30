@@ -37,6 +37,9 @@ hostility:
   peace_minutes: 30
   # Instead, when above 0: the treaty lasts until some player first has this many living soldiers.
   peace_soldiers: 0
+  # A player is a friend from this attitude up (ChangeDiplomacy's 70); between enemy_at_most and
+  # this he is neutral.
+  friend_at_least: 70
 
 targets:
   # Who a blow or an attack order may hit. The original hits only adult humans of hostile
@@ -49,6 +52,9 @@ targets:
   # The user's rule, not the original: a soldier's own search finds only soldiers, and a blow or
   # arrow hits a civilian or a house only when he was ordered to attack it.
   spare_harmless: true
+  # The user's rule: neutral players' soldiers fight each other; their civilians and houses are
+  # left alone, tower archers shoot only enemies, and their hits keep the players neutral.
+  neutral_soldiers: true
 
 blow:
   # captured_cell: the blow lands on the cell the target stood on when the swing started

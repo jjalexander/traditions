@@ -133,7 +133,10 @@ Combat_Rules :: struct {
 	// Instead, when above 0: the treaty lasts until some player has this many
 	// living soldiers (the user's rule).
 	peace_soldiers:             int,
-	target_children:           bool,
+	// A player is a friend from this attitude up (ChangeDiplomacy's 70); between
+	// enemy_at_most and this he is neutral.
+	friend_at_least:            int,
+	target_children:          bool,
 	target_babies:              bool,
 	target_animals:             bool,
 	target_own_side:            bool,
@@ -143,7 +146,11 @@ Combat_Rules :: struct {
 	// ordered to attack (the original falls back to any hostile adult and hits
 	// the first hostile house on the cells).
 	spare_harmless:             bool,
-	blow_lands_on:             Combat_Blow_Target,
+	// The user's rule: neutral players' soldiers fight each other (their
+	// civilians and houses are left alone, tower archers shoot only enemies),
+	// and their hits keep the players neutral.
+	neutral_soldiers:           bool,
+	blow_lands_on:            Combat_Blow_Target,
 	miss_out_of_reach:          bool,
 	// The idle cycle runs (Waiting and Soldier_Guard); off, idle soldiers stand.
 	idle_engage:                bool,
@@ -220,7 +227,9 @@ combat_default_rules :: proc() -> Combat_Rules {
 		attitude_min = 0,
 		attitude_max = 100,
 		peace_minutes = 30,
+		friend_at_least = 70,
 		spare_harmless = true,
+		neutral_soldiers = true,
 		blow_lands_on = .Captured_Cell,
 		// The original's blow is purely positional (SPEC 2.3): no reach test.
 		miss_out_of_reach = false,
@@ -400,7 +409,8 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 		config_int(reader, node, "max", &rules.max_life, 1, 100000)
 	}
 	if node, found := yaml_get(doc, "hostility"); found {
-		config_keys(reader, node, {"enemy_at_most", "self", "default", "local_vs_computer", "drop_per_hit", "min", "max", "peace_minutes", "peace_soldiers"})
+		config_keys(reader, node, {"enemy_at_most", "self", "default", "local_vs_computer", "drop_per_hit", "min", "max", "peace_minutes", "peace_soldiers", "friend_at_least"})
+		config_int(reader, node, "friend_at_least", &rules.friend_at_least, -1000, 1000)
 		config_int(reader, node, "peace_minutes", &rules.peace_minutes, 0, 100000)
 		config_int(reader, node, "peace_soldiers", &rules.peace_soldiers, 0, 100000)
 		config_int(reader, node, "enemy_at_most", &rules.enemy_at_most, -1000, 1000)
@@ -412,8 +422,9 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 		config_int(reader, node, "max", &rules.attitude_max, -1000, 1000)
 	}
 	if node, found := yaml_get(doc, "targets"); found {
-		config_keys(reader, node, {"children", "babies", "animals", "own_side", "non_hostile", "spare_harmless"})
+		config_keys(reader, node, {"children", "babies", "animals", "own_side", "non_hostile", "spare_harmless", "neutral_soldiers"})
 		config_bool(reader, node, "spare_harmless", &rules.spare_harmless)
+		config_bool(reader, node, "neutral_soldiers", &rules.neutral_soldiers)
 		config_bool(reader, node, "children", &rules.target_children)
 		config_bool(reader, node, "babies", &rules.target_babies)
 		config_bool(reader, node, "animals", &rules.target_animals)
@@ -913,6 +924,9 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  peace_minutes: %d", r.peace_minutes)
 	w(&b, "  # Instead, when above 0: the treaty lasts until some player first has this many living soldiers.")
 	w(&b, "  peace_soldiers: %d", r.peace_soldiers)
+	w(&b, "  # A player is a friend from this attitude up (ChangeDiplomacy's 70); between enemy_at_most and")
+	w(&b, "  # this he is neutral.")
+	w(&b, "  friend_at_least: %d", r.friend_at_least)
 	w(&b, "")
 	w(&b, "targets:")
 	w(&b, "  # Who a blow or an attack order may hit. The original hits only adult humans of hostile")
@@ -925,6 +939,9 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  # The user's rule, not the original: a soldier's own search finds only soldiers, and a blow or")
 	w(&b, "  # arrow hits a civilian or a house only when he was ordered to attack it.")
 	w(&b, "  spare_harmless: %v", r.spare_harmless)
+	w(&b, "  # The user's rule: neutral players' soldiers fight each other; their civilians and houses are")
+	w(&b, "  # left alone, tower archers shoot only enemies, and their hits keep the players neutral.")
+	w(&b, "  neutral_soldiers: %v", r.neutral_soldiers)
 	w(&b, "")
 	w(&b, "blow:")
 	w(&b, "  # captured_cell: the blow lands on the cell the target stood on when the swing started")
