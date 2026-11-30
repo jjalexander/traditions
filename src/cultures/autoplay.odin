@@ -286,6 +286,26 @@ autoplay_trace_needs :: proc(session: ^Job_Session, economy: ^Economy, minute: i
 	fmt.printfln("AUTOPLAY minute %d steps by errand:%s", minute, strings.to_string(line))
 }
 
+// autoplay_trace_animals prints the wild game that breeds (animal_breeds):
+// per species (MasterJob) alive/placed by the mission, then the young born,
+// the kills and the tent rabbits so far.
+autoplay_trace_animals :: proc(economy: ^Economy, minute: int) {
+	if economy == nil || !economy.has_world { return }
+	world := &economy.animals
+	alive := make([]int, len(world.types), context.temp_allocator)
+	for &animal in world.animals {
+		if animal.state != .Gone && animal.job >= 0 && animal.job < len(alive) { alive[animal.job] += 1 }
+	}
+	line := strings.builder_make(context.temp_allocator)
+	for &kind, job in world.types {
+		if kind.placed <= 0 && alive[job] <= 0 { continue }
+		if !animal_breeds(world, job) { continue }
+		fmt.sbprintf(&line, " %d:%d/%d", job, alive[job], kind.placed)
+	}
+	c := world.counts
+	fmt.printfln("AUTOPLAY minute %d animals:%s born=%d kills=%d spawned=%d", minute, strings.to_string(line), c.born, c.kills, c.spawned)
+}
+
 // autoplay_trace_sites prints, per player, each standing site (steps, goods
 // used) and each of its builders: his task phase, the good in his hands and
 // the good he fetches.
@@ -905,6 +925,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 				autoplay_trace_needs(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				autoplay_trace_sites(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				autoplay_trace_chain(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
+				autoplay_trace_animals(economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				for p in 0 ..< MAX_JOB_PLAYERS {
 					if !present[p] { continue }
 					player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)

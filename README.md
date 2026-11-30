@@ -17,6 +17,19 @@ odin test src/cultures
 ./bin/traditions.exe --game "D:/GOG Games/Cultures" --smoke-test game      # mission: select a creature, order it to walk, drive the job system; the lobby's all-computer game
 ```
 
+**Headless games.** `--autoplay MAP --minutes N --seed S --ai script` plays a mission with no
+window, every player a computer, as fast as the processor allows: its simulation steps run back
+to back with no clock (the window's game speed stops at x16). For those runs build with
+`-o:speed`. The default build is about ten times slower (f_005, seed 1, 30 game minutes: 6.9 s
+real, 4.4 game minutes a second, against 0.3-0.5 for the default build over longer runs):
+
+```sh
+odin build src -collection:traditions=src -out:bin/traditions-fast.exe -o:speed
+./bin/traditions-fast.exe --game "D:/GOG Games/Cultures" --autoplay data_m/f_005.map --minutes 240 --seed 1 --ai script
+```
+
+Several runs can go side by side, one per processor core.
+
 Double-click a tutorial row to start it. A double-click on a beginner scenario or a
 free game opens the **lobby** (player selection): one row per player of the
 mission; click a row's icon to switch it between Human (helmet) and Computer, at
