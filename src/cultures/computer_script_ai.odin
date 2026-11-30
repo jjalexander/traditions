@@ -153,8 +153,10 @@ Script_Warrior :: struct {
 	target:  int,
 	// Times the same order was given again after it ended on its own.
 	tries:   int,
-	// Where he stood when last seen on a walk, to tell a stalled walk.
+	// Where he stood when last seen on a walk, and the looks since that found
+	// him not moving, to tell a stalled walk.
 	x, y:    int,
+	stalls:  int,
 }
 
 // Script_War: the army out on an attack (ai_attack): the target player, the
@@ -171,6 +173,15 @@ Script_War :: struct {
 	rally:       [2]int,
 	has_rally:   bool,
 	leg_since:   f64,
+	// The walking distances to the goal (player_view_walk_flood from it), its
+	// cell and when they are flooded again; the map width, 0 for none.
+	goal_steps:  [dynamic]i32,
+	goal_queue:  [dynamic][2]int,
+	goal_from:   [2]int,
+	goal_at:     f64,
+	goal_width:  int,
+	// Until when each player counts as out of his armies' walking reach.
+	unreachable: [COMBAT_PLAYERS]f64,
 }
 
 // Script_Walk: one store door's walking distances (ai_walk_from).
@@ -254,6 +265,8 @@ Script_Ai :: struct {
 	// Armies sent out, wars declared, armies that fell back, and the attack
 	// orders given.
 	armies, wars, retreats, attacks: int,
+	// Walks to a rally point ordered, and refused (ai_war_march).
+	marches, marches_refused: int,
 	courted, rehoused: int,
 	// Why placing a site failed, by reason (ai_place), and why a build-path
 	// goal was passed over (ai_next_path_row).
@@ -345,6 +358,8 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.green_spots)
 	delete(a.kits)
 	delete(a.war.soldiers)
+	delete(a.war.goal_steps)
+	delete(a.war.goal_queue)
 	delete(a.reserved)
 	delete(a.boys)
 	delete(a.new_adults)
@@ -600,7 +615,8 @@ ai_note_refusals :: proc(a: ^Script_Ai, view: ^Player_View) {
 		// A refused walk to the rally point counts as a try (ai_war_step).
 		case Command_Go_To:
 			if ai_in_army(a, settler) {
-				for &w in a.war.soldiers { if w.settler == settler { w.order = .None; w.tries += 1 } }
+				for &w in a.war.soldiers { if w.settler == settler { w.order = .None } }
+				a.marches_refused += 1
 				continue
 			}
 		case Command_Eat, Command_Sleep: continue
@@ -3950,7 +3966,7 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 	best, best_d, best_def := -1, max(int), max(int)
 	for p in 0 ..< COMBAT_PLAYERS {
 		// A friend (the mission's diplomacy, 70) is never attacked.
-		if p == view.player || view.attitude[p] >= SCRIPT_FRIEND_AT_LEAST { continue }
+		if p == view.player || view.attitude[p] >= SCRIPT_FRIEND_AT_LEAST || view.seconds < a.war.unreachable[p] { continue }
 		house := ai_target_house(view, p, bx, by)
 		if house < 0 { continue }
 		// What the army would meet: his soldiers and stationed archers within
@@ -4051,7 +4067,14 @@ ai_war_step :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 		w.has_rally = false
 		return
 	}
-	ai_war_march(a, view, cx, cy, goal_x, goal_y)
+	if !ai_war_march(a, view, cx, cy, goal_x, goal_y) {
+		// No way there on foot: home, and that player is left alone a while.
+		w.unreachable[w.target] = view.seconds + SCRIPT_WAR_UNREACHABLE
+		for s in w.soldiers { append(&a.orders, Command_Go_To{settler = s.settler, x = bx, y = by}) }
+		clear(&w.soldiers)
+		w.active, w.has_rally = false, false
+		w.next_decide = view.seconds + SCRIPT_WAR_REST
+	}
 }
 
 // SCRIPT_WAR_GROUP: the cells round the rally point within which a soldier
@@ -4085,7 +4108,8 @@ ai_war_fight :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) {
 			}
 		}
 		if target < 0 { continue }
-		same := warrior.order == order && warrior.target == target
+		// A refused order (ai_note_refusals clears it) counts as the same.
+		same := warrior.target == target && (warrior.order == order || warrior.order == .None)
 		if same && s.fighting { continue }
 		warrior.tries = same ? warrior.tries + 1 : 0
 		if order == .Creature {
@@ -4098,59 +4122,96 @@ ai_war_fight :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) {
 	}
 }
 
-// ai_war_march: the army moves as one, leg by leg. It first gathers at its
-// middle; once every soldier stands within SCRIPT_WAR_GROUP of the rally point
-// (or after SCRIPT_WAR_LEG_WAIT for the slowest), the next rally point is
-// SCRIPT_WAR_LEG cells on toward the goal. A soldier not there yet is sent
-// there; one whose walk stalled is sent again, counted in tries.
+// A soldier found not moving on this many looks (3 s apart) is sent again;
+// a player out of an army's walking reach is left alone this long [A].
+SCRIPT_WAR_STALL :: 2
+SCRIPT_WAR_UNREACHABLE :: 600.0
+
+// ai_war_march: the army moves as one, leg by leg, along the walking way to the
+// goal (the walking distances flooded from it, again for a new goal or every
+// SCRIPT_WAR_LEG_WAIT). It first gathers at the soldier nearest its middle;
+// once two thirds of it stand within SCRIPT_WAR_GROUP of the rally point (or
+// after SCRIPT_WAR_LEG_WAIT for the slowest), the next rally point is the cell
+// within SCRIPT_WAR_LEG of that soldier that is fewest steps from the goal. A
+// soldier not there is sent there once; one whose walk was refused, or found
+// stalled SCRIPT_WAR_STALL times, is sent again, counted in tries for this
+// leg (tries over SCRIPT_WAR_TRIES drop him, ai_war_step). False when no
+// soldier can walk to the goal [O: autoplay f_010 seed 1, before this the
+// rally points were straight lines toward the goal; 264 of an Inuit army's 280
+// walks were refused, its soldiers were sent again every 3 s and never
+// arrived, and the game slowed].
 @(private = "file")
-ai_war_march :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy, gx, gy: int) {
+ai_war_march :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy, gx, gy: int) -> bool {
 	w := &a.war
-	all_there := w.has_rally
-	if w.has_rally {
+	if w.goal_width == 0 || w.goal_from != {gx, gy} || view.seconds >= w.goal_at {
+		w.goal_from, w.goal_at = {gx, gy}, view.seconds + SCRIPT_WAR_LEG_WAIT
+		w.goal_width = player_view_walk_flood(view, gx, gy, &w.goal_steps, &w.goal_queue)
+	}
+	steps_to_goal := proc(w: ^Script_War, x, y: int) -> i32 {
+		if w.goal_width == 0 { return 0 }
+		if x < 0 || y < 0 || x >= w.goal_width { return -1 }
+		i := y * w.goal_width + x
+		return i < len(w.goal_steps) ? w.goal_steps[i] : -1
+	}
+	there := 0
+	for &warrior in w.soldiers {
+		s := ai_settler(view, warrior.settler)
+		if w.has_rally && max(abs(s.x - w.rally[0]), abs(s.y - w.rally[1])) <= SCRIPT_WAR_GROUP { there += 1 }
+	}
+	if !w.has_rally || there * 3 >= len(w.soldiers) * 2 || view.seconds - w.leg_since > SCRIPT_WAR_LEG_WAIT {
+		// The soldier nearest the army's middle.
+		lx, ly, best_d := cx, cy, max(int)
 		for &warrior in w.soldiers {
 			s := ai_settler(view, warrior.settler)
-			if max(abs(s.x - w.rally[0]), abs(s.y - w.rally[1])) > SCRIPT_WAR_GROUP { all_there = false }
+			if d := ai_distance(s.x, s.y, cx, cy); d < best_d { lx, ly, best_d = s.x, s.y, d }
 		}
-	}
-	if !w.has_rally || all_there || view.seconds - w.leg_since > SCRIPT_WAR_LEG_WAIT {
-		tx, ty := cx, cy
-		if w.has_rally {
-			tx, ty = gx, gy
-			if d := max(abs(gx - cx), abs(gy - cy)); d > SCRIPT_WAR_LEG {
-				tx, ty = cx + (gx - cx) * SCRIPT_WAR_LEG / d, cy + (gy - cy) * SCRIPT_WAR_LEG / d
+		rally := [2]int{lx, ly}
+		if w.goal_width == 0 {
+			// No map (the tests): straight toward the goal.
+			if w.has_rally {
+				rally = {gx, gy}
+				if d := max(abs(gx - lx), abs(gy - ly)); d > SCRIPT_WAR_LEG {
+					rally = {lx + (gx - lx) * SCRIPT_WAR_LEG / d, ly + (gy - ly) * SCRIPT_WAR_LEG / d}
+				}
 			}
+		} else {
+			best_s := max(i32)
+			for dy in -SCRIPT_WAR_LEG ..= SCRIPT_WAR_LEG {
+				for dx in -SCRIPT_WAR_LEG ..= SCRIPT_WAR_LEG {
+					s := steps_to_goal(w, lx + dx, ly + dy)
+					if s < 0 { continue }
+					if !w.has_rally {
+						// Gathering: the reachable cell nearest him.
+						s = i32(max(abs(dx), abs(dy)))
+					}
+					if s < best_s { rally, best_s = {lx + dx, ly + dy}, s }
+				}
+			}
+			if best_s == max(i32) { return false }
 		}
-		w.rally = ai_walk_spot(view, tx, ty)
+		w.rally = rally
 		w.has_rally, w.leg_since = true, view.seconds
 	}
 	cell := w.rally[1] * 65536 + w.rally[0]
 	for &warrior in w.soldiers {
 		s := ai_settler(view, warrior.settler)
 		if max(abs(s.x - w.rally[0]), abs(s.y - w.rally[1])) <= SCRIPT_WAR_GROUP { continue }
-		same := warrior.order == .Walk && warrior.target == cell
-		if same && (s.x != warrior.x || s.y != warrior.y) {
-			warrior.x, warrior.y = s.x, s.y
-			continue
+		new_leg := warrior.target != cell || (warrior.order != .Walk && warrior.order != .None)
+		if !new_leg && warrior.order == .Walk {
+			if s.x != warrior.x || s.y != warrior.y {
+				warrior.x, warrior.y, warrior.stalls = s.x, s.y, 0
+				continue
+			}
+			warrior.stalls += 1
+			if warrior.stalls < SCRIPT_WAR_STALL { continue }
 		}
-		warrior.tries = same ? warrior.tries + 1 : 0
+		warrior.tries = new_leg ? 0 : warrior.tries + 1
+		warrior.stalls = 0
 		append(&a.orders, Command_Go_To{settler = warrior.settler, x = w.rally[0], y = w.rally[1]})
 		warrior.order, warrior.target, warrior.x, warrior.y = .Walk, cell, s.x, s.y
+		a.marches += 1
 	}
-}
-
-// ai_walk_spot: the cell nearest (x, y) a creature may stand on, within 4
-// cells; (x, y) itself without a map or such a cell.
-ai_walk_spot :: proc(view: ^Player_View, x, y: int) -> [2]int {
-	for r in 0 ..= 4 {
-		for dy in -r ..= r {
-			for dx in -r ..= r {
-				if max(abs(dx), abs(dy)) != r { continue }
-				if player_view_walkable(view, x + dx, y + dy) { return {x + dx, y + dy} }
-			}
-		}
-	}
-	return {x, y}
+	return true
 }
 
 // defend: each soldier on the map with no order this turn attacks the nearest

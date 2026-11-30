@@ -517,6 +517,21 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 			}
 			fmt.sbprintf(&line, " promote: gold=%d on_kit=%d stationed=%d inside=%d errand=%d unfit=%d[%s] army=%d free=%d |", gold, on_kit, stationed, inside, errand, unfit, strings.to_string(unfit_list), army, free)
 		}
+		// The army out: its target, rally point, middle, the soldiers within 4
+		// cells of the rally point, the most tries, the walks ordered and refused.
+		if w := &sa.war; w.active {
+			cx, cy, there, tries := 0, 0, 0, 0
+			for &warrior in w.soldiers {
+				if s := ai_settler(view, warrior.settler); s != nil {
+					cx += s.x
+					cy += s.y
+					if max(abs(s.x - w.rally[0]), abs(s.y - w.rally[1])) <= SCRIPT_WAR_GROUP { there += 1 }
+				}
+				tries = max(tries, warrior.tries)
+			}
+			if n := len(w.soldiers); n > 0 { cx, cy = cx / n, cy / n }
+			fmt.sbprintf(&line, " war: target=%d rally=%v(%v) middle=%d,%d there=%d/%d tries=%d marches=%d/%d attacks=%d |", w.target, w.rally, w.has_rally, cx, cy, there, len(w.soldiers), tries, sa.marches, sa.marches_refused, sa.attacks)
+		}
 		fmt.sbprintf(&line, " births: healthy=%v capacity=%d people=%d ordered=%d women=%d homeless=%d single=%d barren=%d pending=%d pantry_low=%d ready=%d |", ai_food_healthy(sa, view), ai_staffed_capacity(sa, view), len(view.settlers), ai_births_ordered(view), women, homeless, single, barren, ordered, low_pantry, ready)
 		for &row in view.menu {
 			short := ""
@@ -1195,7 +1210,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 			}
 		}
 		fmt.printfln("AUTOPLAY end chain %d:%s", view.player, strings.to_string(chain))
-		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, ai_food_workers(sa, view), strings.to_string(acted))
+		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory
 	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }

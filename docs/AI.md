@@ -1272,17 +1272,26 @@ already hostile to, he declares war (`Command_Declare_War`: his own attitude fal
 original does at 0x45f640). The army moves as one, and goes only for what can hurt it (the user's
 rule): the target's soldiers (or any hostile one) and his houses with archers in them, never his
 other people or houses; a player with nothing of the kind near the house it would go for is not
-attacked at all. It first gathers at its middle; once every soldier stands within 4 cells of the
-rally point, or after 60 s for the slowest, the next rally point is 12 cells on toward the nearest
-such target within 25 cells of that house [A] (`ai_war_march`; a rally point is moved to the nearest
-cell one can stand on). When one is within 18 cells of the army's middle (the Attack task's reach),
-each soldier attacks the nearest of the target's soldiers there, else the nearest house with archers
-(`ai_war_fight`), and afterwards it gathers again. An order is given again only when its target
-changes, it was refused, or it ended on its own (the view shows whether a soldier is still on an
-attack, `fighting`; a walk counts as ended when he has not moved since the last look). A soldier who
-goes hungry or tired, enters a house, takes another order, or whose order ended 5 times over without
-him on it [A] leaves the army. At half its starting strength, or with one man, the army falls back
+attacked at all. The march follows the walking way to the goal, the nearest such target within 25
+cells of that house: the walking distances are flooded from the goal (again for a new goal or every
+60 s). The army first gathers at the soldier nearest its middle; once two thirds of it stand within
+4 cells of the rally point, or after 60 s for the slowest, the next rally point is the cell within 12
+cells of that soldier that is fewest steps from the goal [A] (`ai_war_march`). When no soldier can
+walk to the goal, the army goes home and that player is left alone for 10 minutes [A]. When one is
+within 18 cells of the army's middle (the Attack task's reach), each soldier attacks the nearest of
+the target's soldiers there, else the nearest house with archers (`ai_war_fight`), and afterwards it
+gathers again. An order is given again only when its target changes, it was refused, or it ended on
+its own (the view shows whether a soldier is still on an attack, `fighting`; a walk counts as ended
+when he was found not moving on two looks, 6 s). A soldier who goes hungry or tired, enters a house,
+takes another order, or whose order ended or was refused more than 5 times for the same target or
+rally point [A] leaves the army. At half its starting strength, or with one man, the army falls back
 home and the next waits 2 minutes [A]. When nothing that can hurt it is left there it goes home too.
+The first version aimed its rally points along a straight line and counted a refused order as new,
+so a soldier whose walk was refused was sent again every 3 s for ever, each time with a path search
+over the whole map: in the user's game on f_005 an army of 16 stood gathered at its base from minute
+33 to past minute 138 without an attack while the game slowed [O: the game-state API]; in autoplay
+f_010 an Inuit army's walks were refused 264 times of 280. On f_005 (seed 1, 140 minutes) the army of
+17 now marches from its base to the Inuit by minute 36 with 2 walks refused, and attacks [O: autoplay].
 The engine's own targeting spares the harmless as well (docs/COMBAT.md, `spare_harmless`). Defend,
 beer, promotion and stationing leave an army's soldiers alone. On f_010 (seed 1, 240 minutes, truce
 until 30 soldiers, ended at 77:37) against the armies before: killed 90 → 37, the killed now the

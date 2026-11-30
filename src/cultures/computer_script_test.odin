@@ -586,7 +586,11 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	war, houses, creatures, home = count(script_think(a, &view))
 	testing.expect_value(t, home, 4)
 	testing.expect_value(t, a.war.rally, [2]int{25, 12})
-	// Not there yet and not moving: no new leg, the stalled walks are given again.
+	// Not there yet and not moving: no new leg; after two looks the stalled
+	// walks are given again.
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, home, 0)
 	view.seconds += 3
 	war, houses, creatures, home = count(script_think(a, &view))
 	testing.expect_value(t, home, 4)
