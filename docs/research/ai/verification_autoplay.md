@@ -27,6 +27,7 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify7 | 8669c3e | review fixes: enemy keeps, owed tent sites, brake releases men |
 | verify8 | 96d9109 | a species' last animals not deleted when boxed in |
 | verify9 | de65c25 | review fixes: release waits a ground-memory, stranded workshop pelts used, no hold while a tent site waits, boxed-in kept animals move to an open cell |
+| verify10 | c33a213 | the shepherd's working area flooded from the door, new traces (kit_chains_verify9.md) |
 
 ## Summary
 

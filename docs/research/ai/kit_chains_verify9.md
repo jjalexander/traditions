@@ -143,7 +143,44 @@ in a verify9 trace, [V] read in our code (line numbers are as of commit 9f53c41)
 - "Bow progress is invisible under the scarcer-good rule": by design, and harmless in the traces.
 - "Setting a kit aside restarts its chain from zero": at most one trainee's progress is at risk.
 
-## What the traces cannot show (gaps)
+## Settled after the investigation (new traces, Nov 30)
+
+New autoplay lines (`sheep:`, `shepherds P:`, `barracks P:`, `end recruits P:`, the kit line's
+`age=`) answered the open questions.
+
+- **Why no shepherd made wool: the search area** [O][V]. sheep_find flooded its working area from
+  the house's placement cell, which the house's own cells wall in. On f_001 seed 1 that area held 7
+  cells and none of the 4 sheep, while the same flood from the door held 2140 cells and all 4.
+  Every search (109 of 109 in 12 minutes) found nothing. The flood came in with commit 42326cb
+  (Nov 28); every other trade floods from the door, as that commit meant. Fixed in c33a213: the
+  area is flooded from the door. f_001's shepherd then sheared 8 sheep in 5 minutes. The one f_005
+  site that worked before (80,252) must have had an open cell beside its placement cell [I].
+- **f_001's shepherd was moved into the webmill** [O][V]. At minute 5 the weaver left for the new
+  farm (staff-empty-food), and keep-staffed pass 2, staffing the webmill for pursue-kit, took the
+  only shepherd: pass 2 may take the only worker of an unkept workshop that makes no food or
+  building material. Fixed in 451a4fd: it never takes him from a house that makes what the kept
+  house takes in. In 40 minutes f_001 then made 42 wool and 31 tunics, against none before.
+- **Recruits are not lost, they are re-ordered** [O, verify10]. 894 recruit orders went to 457
+  distinct men: while a recruit walks to the barracks he still counts as free, and the 30 s loop
+  orders the same man again. Of the 457: 281 soldiers at the end, 122 dead, 43 working elsewhere
+  (taken by a staffing rule on the way), 6 free, 5 in a barracks. So about 9% leak; the rest of the
+  sent-versus-armed gap is repeat orders and men killed.
+- **The limit after the wool fix is men, not goods** [O, verify10]. At minute 300 the barracks of
+  f_001 player 0 held 10 / 8 / 23 full kits and his stores 262-345 tunics, with no free man and the
+  people at the cap.
+
+verify10 (c33a213, the search-area fix alone) against verify9 [O]:
+
+| | verify9 | verify10 |
+|---|---|---|
+| Tunics made (webmill made=) | 89 (f_005_2/3 P1) | 1145 (f_001 x3, f_005_2, f_010 x3) |
+| Archers armed | 60 (all from starting stock) | 99 |
+| Spearmen / swordsmen armed | 310 / 54 | 253 / 51 |
+| Warriors armed | 424 | 403 |
+| People | 2652 | 2654 |
+| Players ending with no pelt | 11 | 11 |
+
+## What the verify9 traces could not show (gaps; all traced since c33a213)
 
 - Barracks stock per minute (the chain line skips houses with no output row; barracks appear only at
   the end), the miner and the shepherd's house (no input row).
