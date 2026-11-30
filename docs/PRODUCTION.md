@@ -405,7 +405,12 @@ product's row not full; with nothing found he waits there and looks again.
   removed) and he carries 1 Food home. Empty water offers no shore cell [V].
 - **Shepherd** (shepherd_house): one of the 2 nearest woolly sheep within
   JobWalkRange, stopped 240 ticks; on its cell Shear plays and at frame 230 it
-  becomes `sheepnude` (193) and he carries 1 Wool home [V].
+  becomes `sheepnude` (193) and he carries 1 Wool home [V]. "Nearest" counts
+  from the placement cell; the working area is flooded from the door like every
+  other. Flooded from the placement cell, the house's own cells walled it in:
+  f_001's area was 7 cells with none of its 4 sheep, and no shepherd in the
+  verify autoplays made wool until this was fixed [O: autoplay f_001 seed 1;
+  docs/research/ai/kit_chains_verify9.md].
 - After a failed try he goes home before the next [I]. Experience is credited
   per good brought home, as for gatherers.
 

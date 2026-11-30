@@ -179,13 +179,17 @@ fish_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int,
 }
 
 // sheep_find is the shepherd's search (0x4561de): of the woolly sheep nearest
-// the house within `range`, the first `candidates`, one at random.
-sheep_find :: proc(economy: ^Economy, centre_x, centre_y, range, candidates: int, player := -1) -> int {
+// the house's placement cell (centre) within his working area, the first
+// `candidates`, one at random. The area is flooded from the door, as every
+// working area is (economy_work_area.odin): from the placement cell the
+// house's own cells wall it in [O: autoplay f_001 seed 1, 7 cells and none of
+// the 4 sheep from the placement cell, 2140 cells and all 4 from the door].
+sheep_find :: proc(economy: ^Economy, centre_x, centre_y, door_x, door_y, range, candidates: int, player := -1) -> int {
 	Hit :: struct { animal, distance: int }
 	hits: [8]Hit
 	count := 0
 	want := clamp(candidates, 1, len(hits))
-	area := work_area_build(economy, centre_x, centre_y, range)
+	area := work_area_build(economy, door_x, door_y, range)
 	for &animal, i in economy.animals.animals {
 		if animal.state == .Gone || animal.job != ANIMAL_SHEEP { continue }
 		x, y := animal_cell(&animal)
@@ -278,7 +282,11 @@ task_trade_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 		return true
 	case .Shepherd:
 		place := &session.workplaces[workplace]
-		sheep := sheep_find(economy, place.x, place.y, job_search_steps(timing, config.shear_search_divisor), config.shear_candidates, player)
+		sheep := sheep_find(economy, place.x, place.y, door[0], door[1], job_search_steps(timing, config.shear_search_divisor), config.shear_candidates, player)
+		if c := economy_shear_counts(economy, workplace); c != nil {
+			c.searches += 1
+			if sheep < 0 { c.none += 1 }
+		}
 		if sheep < 0 { return false }
 		animal_freeze(economy, sheep, config.shear_freeze_ticks)
 		x, y := animal_cell(&economy.animals.animals[sheep])
@@ -412,10 +420,20 @@ task_trade_update :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 		task_send_home(economy, session, index)
 	case .Shear_Walk:
 		if walker.motion != .Standing { return }
-		if !walker.arrived { economy.counts.path_failures += 1; task_send_home(economy, session, index); return }
+		counts := economy_shear_counts(economy, task.workplace)
+		if !walker.arrived {
+			economy.counts.path_failures += 1
+			if counts != nil { counts.path_failures += 1 }
+			task_send_home(economy, session, index)
+			return
+		}
 		// A woolly sheep on his own cell, or the try fails.
 		sheep := animal_at(economy, walker.x, walker.y, false, ANIMAL_SHEEP)
-		if sheep < 0 { task_send_home(economy, session, index); return }
+		if sheep < 0 {
+			if counts != nil { counts.gone += 1 }
+			task_send_home(economy, session, index)
+			return
+		}
 		sheep_timing := job_timing(economy, ANIMAL_SHEEP)
 		animal_work(economy, sheep, sheep_timing.work_seconds)
 		task.hunt.animal = sheep
@@ -434,6 +452,7 @@ task_trade_update :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 				world.animals[sheep].state = .Deciding
 				world.animals[sheep].timer = 0
 				world.counts.shorn += 1
+				if c := economy_shear_counts(economy, task.workplace); c != nil { c.shorn += 1 }
 				task.carry = GOOD_WOOL
 				economy.counts.gathered[GOOD_WOOL] += 1
 				economy.counts.trips += 1

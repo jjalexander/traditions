@@ -264,6 +264,9 @@ Script_Ai :: struct {
 	kitted_as: [Barracks_Option]int,
 	// New adults sent to the barracks (ai_draft; counted in recruits too).
 	drafted: int,
+	// Every man sent to a barracks as a recruit, once each (for the trace: what
+	// became of them).
+	recruited: [dynamic]int,
 	// Attack orders on a manned hostile house a soldier stood by (ai_storm_towers).
 	stormed: int,
 	// Armies sent out, wars declared, armies that fell back, and the attack
@@ -416,6 +419,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.war.goal_queue)
 	delete(a.reserved)
 	delete(a.boys)
+	delete(a.recruited)
 	delete(a.new_adults)
 	delete(a.crew)
 	delete(a.kept)
@@ -4268,6 +4272,7 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if !ai_available(a, &s) || s.job != CIVILIAN_JOB { continue }
 			append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = h.workplace})
 			a.recruits += 1
+			ai_note_recruit(a, s.settler)
 			break
 		}
 	}
@@ -4925,8 +4930,14 @@ ai_draft :: proc(a: ^Script_Ai, view: ^Player_View) {
 		append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = barracks})
 		a.recruits += 1
 		a.drafted += 1
+		ai_note_recruit(a, s.settler)
 		unordered_remove(&a.new_adults, i)
 	}
+}
+
+// ai_note_recruit records a man sent to a barracks, once (a.recruited).
+ai_note_recruit :: proc(a: ^Script_Ai, settler: int) {
+	if !slice.contains(a.recruited[:], settler) { append(&a.recruited, settler) }
 }
 
 // ai_draft_barracks: a barracks of his with a carrier that holds more full

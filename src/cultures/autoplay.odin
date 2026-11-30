@@ -306,6 +306,96 @@ autoplay_trace_animals :: proc(economy: ^Economy, minute: int) {
 	fmt.printfln("AUTOPLAY minute %d animals:%s born=%d kills=%d spawned=%d", minute, strings.to_string(line), c.born, c.kills, c.spawned)
 }
 
+// autoplay_trace_sheep prints the sheep, which do not breed and so are not on
+// the animals line: woolly alive/placed, nude alive, and the shorn, regrown and
+// removed (any animal deleted without a kill) so far.
+autoplay_trace_sheep :: proc(economy: ^Economy, minute: int) {
+	if economy == nil || !economy.has_world { return }
+	world := &economy.animals
+	woolly, nude := 0, 0
+	for &animal in world.animals {
+		if animal.state == .Gone { continue }
+		if animal.job == ANIMAL_SHEEP { woolly += 1 } else if animal.job == ANIMAL_SHEEP_NUDE { nude += 1 }
+	}
+	placed := 0
+	if kind := animal_type(world, ANIMAL_SHEEP); kind != nil { placed = kind.placed }
+	c := world.counts
+	fmt.printfln("AUTOPLAY minute %d sheep: woolly=%d/%d nude=%d shorn=%d regrown=%d removed=%d", minute, woolly, placed, nude, c.shorn, c.regrown, c.removed)
+}
+
+// autoplay_trace_shepherds prints, per player, each shepherd's house: its
+// working area as sheep_find floods it from the door (cells, woolly and nude
+// sheep in it), the nearest woolly sheep's cell steps from the placement cell,
+// the wool it holds and made, and each worker's settler, job, education and
+// task phase; then the player's shear counters (Shear_Counts).
+autoplay_trace_shepherds :: proc(session: ^Job_Session, economy: ^Economy, minute: int) {
+	if economy == nil || !economy.has_world { return }
+	// The shepherd trainee's job (job-data.md); the master's range is the same.
+	SHEPHERD_TRAINEE :: 63
+	range := job_search_steps(job_timing(economy, SHEPHERD_TRAINEE), economy.config.trades.shear_search_divisor)
+	for p in 0 ..< MAX_JOB_PLAYERS {
+		line := strings.builder_make(context.temp_allocator)
+		any := false
+		for &place, w in session.workplaces {
+			if place.player != p || place.destroyed || place.building || w >= len(economy.stocks) { continue }
+			stock := &economy.stocks[w]
+			if stock.incoming != {} || GOOD_WOOL not_in stock.outgoing { continue }
+			any = true
+			door := economy.doors[w]
+			area := work_area_build(economy, door[0], door[1], range)
+			cells := 0
+			for d in area.dist { if d >= 0 { cells += 1 } }
+			woolly, nude, nearest := 0, 0, -1
+			for &animal in economy.animals.animals {
+				if animal.state == .Gone || (animal.job != ANIMAL_SHEEP && animal.job != ANIMAL_SHEEP_NUDE) { continue }
+				x, y := animal_cell(&animal)
+				if work_area_has(&area, x, y) {
+					if animal.job == ANIMAL_SHEEP { woolly += 1 } else { nude += 1 }
+				}
+				if animal.job != ANIMAL_SHEEP { continue }
+				if d := cell_steps(place.x, place.y, x, y); nearest < 0 || d < nearest { nearest = d }
+			}
+			fmt.sbprintf(&line, " %s@%d,%d(area=%d woolly=%d nude=%d nearest=%d out9=%d made=%d", place.name, place.x, place.y, cells, woolly, nude, nearest, stock_units(stock, GOOD_WOOL), stock.made[GOOD_WOOL] / 10)
+			for &walker in economy.pool.walkers {
+				if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) || session.settlers[walker.settler].workplace != w { continue }
+				entry := &session.settlers[walker.settler]
+				fmt.sbprintf(&line, " [%d job=%d edu=%d %v %v]", walker.settler, entry.jobs.job, education_percent(&entry.jobs), walker.task.role, walker.task.phase)
+			}
+			fmt.sbprint(&line, ")")
+		}
+		c := economy.counts.shear[p]
+		if !any && c.searches == 0 { continue }
+		fmt.printfln("AUTOPLAY minute %d shepherds %d:%s searches=%d none=%d path_failures=%d gone=%d shorn=%d", minute, p, strings.to_string(line), c.searches, c.none, c.path_failures, c.gone, c.shorn)
+	}
+}
+
+// autoplay_trace_barracks prints a player's barracks: workers/places and the
+// kit goods it holds (leather armour, tunic, spear, bow, sword, iron armour);
+// the men on their way to a barracks or inside one who are not soldiers yet;
+// and the kit goods he holds in all.
+autoplay_trace_barracks :: proc(view: ^Player_View, minute: int) {
+	KIT_GOODS :: [6]int{GOOD_LEATHER_ARMOUR, GOOD_TUNIC, GOOD_SPEAR, GOOD_BOW, GOOD_SWORD, GOOD_IRON_ARMOUR}
+	line := strings.builder_make(context.temp_allocator)
+	any := false
+	for &h in view.houses {
+		if h.kind != .Barracks { continue }
+		any = true
+		fmt.sbprintf(&line, " %s@%d,%d(%d/%d", h.name, h.x, h.y, h.workers, h.places)
+		for good in KIT_GOODS { fmt.sbprintf(&line, " in%d=%d", good, stock_units(&h.stock, good)) }
+		fmt.sbprint(&line, ")")
+	}
+	walking, inside := 0, 0
+	for &s in view.settlers {
+		if s.class == .Soldier || s.errand != .Barracks { continue }
+		h := ai_house(view, s.in_house)
+		if h != nil && h.kind == .Barracks { inside += 1 } else { walking += 1 }
+	}
+	if !any && walking == 0 && inside == 0 { return }
+	fmt.sbprintf(&line, " recruits: walking=%d inside=%d held:", walking, inside)
+	for good in KIT_GOODS { fmt.sbprintf(&line, " %d=%d", good, view.goods[good]) }
+	fmt.printfln("AUTOPLAY minute %d barracks %d:%s", minute, view.player, strings.to_string(line))
+}
+
 // autoplay_trace_sites prints, per player, each standing site (steps, goods
 // used) and each of its builders: his task phase, the good in his hands and
 // the good he fetches.
@@ -556,7 +646,9 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 		// None decided (no kit within reach, or before the first pass): target=none.
 		if sa.kit.chosen || sa.kit.last_pass > 0 {
 			target := sa.kit.chosen ? fmt.tprintf("%v", sa.kit.target) : "none"
-			fmt.sbprintf(&line, " kit: target=%s step=%v house=%s good=%d picks=%d stalls=%d", target, sa.kit.step, sa.kit.house, sa.kit.good, sa.kit.picks, sa.kit.stalls)
+			// age: seconds since pursue-kit last ran (it waits while food is
+			// short; the step shown is then that old).
+			fmt.sbprintf(&line, " kit: target=%s step=%v house=%s good=%d picks=%d stalls=%d age=%.0f", target, sa.kit.step, sa.kit.house, sa.kit.good, sa.kit.picks, sa.kit.stalls, view.seconds - sa.kit.last_pass)
 			// Why each kit was out of reach at the latest draw.
 			for option in SCRIPT_KITS {
 				if w := sa.kit.why[option]; w.fail != .None { fmt.sbprintf(&line, " out_%v=%v:%d", option, w.fail, w.good) }
@@ -935,12 +1027,15 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 				autoplay_trace_sites(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				autoplay_trace_chain(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				autoplay_trace_animals(economy, step / AUTOPLAY_STEPS_PER_MINUTE)
+				autoplay_trace_sheep(economy, step / AUTOPLAY_STEPS_PER_MINUTE)
+				autoplay_trace_shepherds(session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 				for p in 0 ..< MAX_JOB_PLAYERS {
 					if !present[p] { continue }
 					player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 					autoplay_trace_menu(&view, &players[p], step / AUTOPLAY_STEPS_PER_MINUTE)
 					autoplay_trace_bread(&view, step / AUTOPLAY_STEPS_PER_MINUTE)
 					autoplay_trace_ground(&view, &players[p], step / AUTOPLAY_STEPS_PER_MINUTE)
+					autoplay_trace_barracks(&view, step / AUTOPLAY_STEPS_PER_MINUTE)
 				}
 			}
 		}
@@ -1253,6 +1348,25 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		for option in SCRIPT_KITS { fmt.sbprintf(&armed, " %v=%d", option, sa.kitted_as[option]) }
 		fmt.printfln("AUTOPLAY end warriors %d: alive_by_job:%s armed:%s picks=%d stalls=%d", view.player, strings.to_string(soldiers), strings.to_string(armed), sa.kit.picks, sa.kit.stalls)
 		fmt.printfln("AUTOPLAY end pelts %d: spare=%d hold=%v hunting_live=%v tents_placed=%d held_back=%d released=%d", view.player, ai_pelts_spare(view), ai_pelt_hold(sa, view), ai_hunting_live(sa, view), sa.pelt_sites, sa.refused[.Pelt_Reserve], sa.pelt_released)
+		// What became of the men sent to a barracks: soldiers now, still on the
+		// barracks errand, working (with the jobs), free, or gone (dead).
+		{
+			soldier, errand, working, free, gone := 0, 0, 0, 0, 0
+			jobs := strings.builder_make(context.temp_allocator)
+			for id in sa.recruited {
+				s := ai_settler(view, id)
+				switch {
+				case s == nil: gone += 1
+				case s.class == .Soldier: soldier += 1
+				case s.errand == .Barracks: errand += 1
+				case s.workplace >= 0 && s.slot != .Visitor:
+					working += 1
+					fmt.sbprintf(&jobs, " %d", s.job)
+				case: free += 1
+				}
+			}
+			fmt.printfln("AUTOPLAY end recruits %d: sent=%d unique=%d soldier=%d barracks=%d working=%d[%s] free=%d gone=%d", view.player, sa.recruits, len(sa.recruited), soldier, errand, working, strings.to_string(jobs), free, gone)
+		}
 		// What the build window offers, the masters he has, and the locked
 		// houses with the master who unlocks each (* made).
 		offered := strings.builder_make(context.temp_allocator)

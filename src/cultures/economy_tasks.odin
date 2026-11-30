@@ -216,6 +216,22 @@ Economy_Counts :: struct {
 	// Water holes dug for wells (economy_digging.odin).
 	water_holes:     int,
 	refunded:        [GOOD_TYPES]int,
+	// The shepherds' tries, by player (for the autoplay trace).
+	shear:           [MAX_JOB_PLAYERS]Shear_Counts,
+}
+
+// Shear_Counts: a player's shepherd searches (task_trade_decide), those that
+// found no woolly sheep, walks that failed, arrivals with no woolly sheep on
+// his cell, and sheep shorn.
+Shear_Counts :: struct {
+	searches, none, path_failures, gone, shorn: int,
+}
+
+// economy_shear_counts: the player's shear counters, nil for no player.
+economy_shear_counts :: proc(economy: ^Economy, workplace: int) -> ^Shear_Counts {
+	player := economy_workplace_player(economy, workplace)
+	if player < 0 || player >= MAX_JOB_PLAYERS { return nil }
+	return &economy.counts.shear[player]
 }
 
 // house_gathers_from_land: a house whose product a gatherer finds lying in the

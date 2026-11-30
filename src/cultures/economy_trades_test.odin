@@ -572,6 +572,40 @@ the_shepherd_shears_a_sheep_on_its_cell :: proc(t: ^testing.T) {
 	testing.expect_value(t, economy.animals.counts.shorn, 1)
 }
 
+// The working area is flooded from the door (economy_work_area.odin), so a
+// placement cell walled in by the house's own cells does not hide the flock
+// [O: autoplay f_001 seed 1, the shepherd's area flooded from his house's
+// placement cell held 7 cells and no sheep, from the door 2140 cells and all
+// 4 sheep; 109 searches found nothing].
+@(test)
+the_shepherd_searches_from_his_door_not_his_walled_in_house_cell :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("shepherd_house", 63)
+	spawns := []Animal_Spawn{{job = 185, x = 23, y = 24, count = 1, source = 7}}
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns}))
+	economy := &f.economy
+	economy.config.trades.animal_stand_one_in = 1
+	economy.config.trades.sheep_regrow_one_in = 1 << 20
+	place := &f.session.workplaces[0]
+	// The fixture's door is the placement cell; a real house's lies outside
+	// its cells (f_001: house 42,140, door 40,141).
+	dx, dy := hex_step(place.x, place.y, 1)
+	dx, dy = hex_step(dx, dy, 1)
+	economy.doors[0] = {dx, dy}
+	// The placement cell and its ring are the house's (blocked).
+	for d in -1 ..< 6 {
+		x, y := place.x, place.y
+		if d >= 0 { x, y = hex_step(place.x, place.y, d) }
+		testing.expect(t, x != dx || y != dy)
+		economy.grid.flags[y * economy.grid.width + x] |= WALK_BLOCKED
+	}
+	run_trades(&f, 120, proc(f: ^Trades_Fixture) -> bool { return f.economy.counts.deliveries >= 1 })
+	testing.expect_value(t, economy.animals.counts.shorn, 1)
+	testing.expect_value(t, economy.counts.shear[0].shorn, 1)
+	testing.expect_value(t, economy.stocks[0].tenths[GOOD_WOOL], 10)
+}
+
 @(test)
 a_shorn_sheep_regrows_on_one_idle_decision_in_twelve :: proc(t: ^testing.T) {
 	f: Trades_Fixture
