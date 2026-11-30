@@ -683,3 +683,48 @@ script_promotes_in_the_barracks_and_stations_archers_in_towers :: proc(t: ^testi
 	}
 	testing.expect_value(t, a.promoted, 1)
 }
+
+// A barracks sends for as many soldiers as its gold raises a rank: a free
+// rank-I spearman at 40 % food (fed enough for the walk, under the kit
+// fitness) first, then a rank-I archer stationed in a tower; never a rank-III
+// one. With gold for one rank, only the free one goes.
+@(test)
+script_promotes_as_many_as_the_gold_covers_stationed_archers_too :: proc(t: ^testing.T) {
+	sent_for :: proc(gold: int) -> (sent: map[int]int) {
+		script, _, _ := script_parse("(defrule (food-short) => (feed))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		tower := Player_House_View{workplace = 0, house = 1, name = "tower_house", kind = .Other, places = 2, workers = 1, stations = true, x = 10}
+		for job in 79 ..= 81 { job_set_insert(&tower.jobs, job) }
+		barracks := Player_House_View{workplace = 1, house = 2, name = "barracks_house", kind = .Barracks, places = 5, workers = 1, x = 20}
+		barracks.stock.tenths[GOOD_GOLD] = 10 * gold
+		append(&view.houses, tower, barracks)
+		soldier := Player_Settler_View{class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, beer = SCRIPT_BEER_BELOW}
+		for &need in soldier.needs { need = 100 }
+		spearman, archer, veteran := soldier, soldier, soldier
+		spearman.settler, spearman.job, spearman.x = 1, 85, 30
+		spearman.needs[.Food] = 40
+		archer.settler, archer.job, archer.x = 2, 79, 10
+		archer.workplace, archer.inside, archer.in_house = 0, true, 0
+		veteran.settler, veteran.job, veteran.x = 3, 87, 21
+		append(&view.settlers, spearman, archer, veteran)
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		view.seconds = 100
+		for order in script_think(a, &view) {
+			if c, ok := order.(Command_Assign_Workplace); ok { sent[c.settler] = c.workplace }
+		}
+		return
+	}
+	sent := sent_for(4)
+	testing.expect_value(t, len(sent), 2)
+	testing.expect_value(t, sent[1], 1)
+	testing.expect_value(t, sent[2], 1)
+	delete(sent)
+	sent = sent_for(2)
+	testing.expect_value(t, len(sent), 1)
+	testing.expect_value(t, sent[1], 1)
+	delete(sent)
+}

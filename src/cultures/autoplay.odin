@@ -495,6 +495,9 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 		for &h in view.houses { if h.kind == .Barracks { gold = max(gold, stock_units(&h.stock, GOOD_GOLD)) } }
 		if gold >= 2 {
 			on_kit, stationed, inside, errand, unfit, army, free := 0, 0, 0, 0, 0, 0, 0
+			// Each unfit one's job, food and sleep bars and whether his needs
+			// are tracked.
+			unfit_list := strings.builder_make(context.temp_allocator)
 			for &s in view.settlers {
 				if _, ok := ai_promotion(s.job); !ok || s.class != .Soldier { continue }
 				switch {
@@ -502,12 +505,14 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 				case s.workplace >= 0: stationed += 1
 				case s.inside: inside += 1
 				case s.errand != .None: errand += 1
-				case s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT: unfit += 1
+				case s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT:
+					unfit += 1
+					fmt.sbprintf(&unfit_list, " %d:%d/%d%s", s.job, s.needs[.Food], s.needs[.Sleep], s.tracked ? "" : "u")
 				case ai_in_army(sa, s.settler): army += 1
 				case: free += 1
 				}
 			}
-			fmt.sbprintf(&line, " promote: gold=%d on_kit=%d stationed=%d inside=%d errand=%d unfit=%d army=%d free=%d |", gold, on_kit, stationed, inside, errand, unfit, army, free)
+			fmt.sbprintf(&line, " promote: gold=%d on_kit=%d stationed=%d inside=%d errand=%d unfit=%d[%s] army=%d free=%d |", gold, on_kit, stationed, inside, errand, unfit, strings.to_string(unfit_list), army, free)
 		}
 		fmt.sbprintf(&line, " births: healthy=%v capacity=%d people=%d ordered=%d women=%d homeless=%d single=%d barren=%d pending=%d pantry_low=%d ready=%d |", ai_food_healthy(sa, view), ai_staffed_capacity(sa, view), len(view.settlers), ai_births_ordered(view), women, homeless, single, barren, ordered, low_pantry, ready)
 		for &row in view.menu {

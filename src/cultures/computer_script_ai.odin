@@ -994,7 +994,6 @@ ai_food_in_reach :: proc(view: ^Player_View, x, y: int) -> bool {
 	return false
 }
 
-@(private = "file")
 ai_on_kit :: proc(a: ^Script_Ai, settler: int) -> bool {
 	for k in a.kits { if k.settler == settler { return true } }
 	return false
@@ -1051,26 +1050,68 @@ ai_beer :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if ai_on_kit(a, s.settler) || ai_named(a, s.settler) { continue }
 		append(&a.orders, Command_Barracks{settler = s.settler, workplace = s.in_house, option = int(Barracks_Option.Leave)})
 	}
+	// Each barracks takes as many soldiers at once as its gold raises a rank
+	// (every one on his way or inside counts for a rank's gold), or one for
+	// beer alone. A soldier goes when he would not stop at once to eat or
+	// sleep (ai_rank_fit), the free ones first, then archers stationed in a
+	// tower, who leave it (command_recruits) and are stationed again after.
 	for &h in view.houses {
 		if h.kind != .Barracks { continue }
 		beer := stock_units(&h.stock, GOOD_BEER) > 0
-		gold := stock_units(&h.stock, GOOD_GOLD) >= BARRACKS_ROWS[.Archer_2].count[0]
-		if !beer && !gold { continue }
-		busy := false
-		for k in a.kits { if k.barracks == h.workplace { busy = true } }
-		if busy { continue }
-		best, best_d := -1, max(int)
-		for &s in view.settlers {
-			if s.class != .Soldier || s.inside || s.errand != .None || s.workplace >= 0 { continue }
-			_, promotable := ai_promotion(s.job)
-			if !(beer && s.beer < SCRIPT_BEER_BELOW) && !(gold && promotable) { continue }
-			if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT || ai_named(a, s.settler) || ai_on_kit(a, s.settler) || ai_in_army(a, s.settler) { continue }
-			if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = s.settler, d }
+		rank_gold := BARRACKS_ROWS[.Archer_2].count[0]
+		going := 0
+		for k in a.kits { if k.barracks == h.workplace { going += 1 } }
+		ranks := stock_units(&h.stock, GOOD_GOLD) / rank_gold - going
+		slots := max(ranks, 0)
+		if slots == 0 && beer && going == 0 { slots = 1 }
+		for _ in 0 ..< slots {
+			best, best_d := -1, max(int)
+			for &s in view.settlers {
+				if s.class != .Soldier || s.errand != .None || !ai_rank_fit(&s) { continue }
+				if ai_named(a, s.settler) || ai_on_kit(a, s.settler) || ai_in_army(a, s.settler) { continue }
+				_, promotable := ai_promotion(s.job)
+				gold := ranks > 0 && promotable
+				d := ai_distance(s.x, s.y, h.x, h.y)
+				switch {
+				case s.workplace < 0 && !s.inside:
+					if !(beer && s.beer < SCRIPT_BEER_BELOW) && !gold { continue }
+				case s.workplace >= 0 && gold:
+					tower := ai_house(view, s.workplace)
+					if tower == nil || !tower.stations { continue }
+					// After every free one.
+					d += SCRIPT_STATIONED_LAST
+				case:
+					continue
+				}
+				if d < best_d { best, best_d = s.settler, d }
+			}
+			if best < 0 { break }
+			append(&a.orders, Command_Assign_Workplace{settler = best, workplace = h.workplace})
+			append(&a.kits, Script_Kit{settler = best, barracks = h.workplace, since = view.seconds})
+			ranks -= 1
 		}
-		if best < 0 { continue }
-		append(&a.orders, Command_Assign_Workplace{settler = best, workplace = h.workplace})
-		append(&a.kits, Script_Kit{settler = best, barracks = h.workplace, since = view.seconds})
 	}
+}
+
+// ai_rank_fit: fed and rested enough for a walk to the barracks: he would not
+// stop at once to eat or sleep (ai_soldier_needs). The kit fitness (50 %) kept
+// every free soldier home: they eat below 30 % and a meal brings them only to
+// about 50 % [O: autoplay f_005 seed 1, the Mayans' 7 free soldiers at 30-49 %
+// food for 160 minutes while their barracks' gold grew from 2 to 59].
+ai_rank_fit :: proc(s: ^Player_Settler_View) -> bool {
+	return s.needs[.Food] >= SCRIPT_EAT_BELOW && s.needs[.Sleep] >= SCRIPT_SLEEP_BELOW
+}
+
+// A squared distance past any on the map: a stationed archer is chosen after
+// every free soldier.
+SCRIPT_STATIONED_LAST :: 1 << 40
+
+// ai_rank_waiting: a barracks of his holds the gold to raise a soldier a rank.
+ai_rank_waiting :: proc(view: ^Player_View) -> bool {
+	for &h in view.houses {
+		if h.kind == .Barracks && stock_units(&h.stock, GOOD_GOLD) >= BARRACKS_ROWS[.Archer_2].count[0] { return true }
+	}
+	return false
 }
 
 // ai_promotion: the barracks row that raises a soldier of this job one rank
@@ -1092,6 +1133,8 @@ ai_station :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &s in view.settlers {
 		if s.class != .Soldier || !job_is_archer(s.job) || s.inside || s.errand != .None || s.workplace >= 0 { continue }
 		if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT || ai_named(a, s.settler) || ai_on_kit(a, s.settler) || ai_in_army(a, s.settler) { continue }
+		// One who can rise a rank goes to the barracks first (ai_beer).
+		if _, promotable := ai_promotion(s.job); promotable && ai_rank_waiting(view) { continue }
 		best, best_d := -1, max(int)
 		for &h in view.houses {
 			// Only a house that lists his job takes him (workplace_slot): the

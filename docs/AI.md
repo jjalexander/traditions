@@ -1218,6 +1218,17 @@ also doing it for a kit carrier cost players 0 and 4 about a fifth of their peop
 With it the Mayans promoted 4-6 soldiers per run (seeds 1-3), and their soldiers at rank III (the
 highest) went from 2 to 4.
 
+Still their barracks' gold grew to 59 by minute 240 with 14 soldiers at rank I. The trace
+(`--trace-sites`, `promote:`) showed why: 7 were rank-I archers stationed in towers, which the
+promotion skipped, and the other 7 stayed between 30 and 49 % food, under the 50 % kit fitness, since
+they eat below 30 % and a meal brings them to about 50 % [O: autoplay f_005 seed 1]. Now a barracks
+sends for as many soldiers at once as its gold raises a rank (each on his way counts for 2 gold),
+one for beer alone; a soldier goes when he would not stop at once to eat or sleep (`ai_rank_fit`:
+food 30 %, sleep 25 %), the free ones first, then a stationed archer, who leaves his tower for the
+barracks and is stationed again after. `ai_station` keeps a promotable archer out of the towers
+while a barracks holds gold for him. On the same run the gold stays at 0-3 and the stationed rank-I
+archers are gone by minute 209.
+
 **New adults to the army (the user's rule).** A boy who grows up (a civilian, job 0) while the
 staffed food houses feed one more than the people and births ordered (`ai_feeds_more`, the
 birth-capacity fact) and no food house waits for staff is sent to a barracks with a carrier that
