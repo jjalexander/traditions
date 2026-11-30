@@ -345,6 +345,7 @@ Kit_Step :: enum u8 {
 	Material,  // the house cannot be paid for and its materials could not be pursued
 	Retrying,  // the house's site search failed lately
 	Blocked,   // no house makes the good, in the window or unlockable
+	Stocked,   // SCRIPT_KIT_BUFFER full kits of the warrior are held: nothing pursued
 }
 
 // Script_Bread: the bread chain as scale-bread watches it. Each bakery's and
@@ -4338,6 +4339,15 @@ ai_pursue_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 	if !a.kit.chosen { ai_pick_kit(a, view) }
 	if !a.kit.chosen { return }
+	// His kit in stock: the warrior stays decided on (arm-recruits arms with
+	// his kit), but nothing is made for it and its houses keep nobody; the
+	// wait is for recruits, no stall.
+	if ai_kit_stocked(view, a.kit.target) {
+		a.kit.house, a.kit.step, a.kit.good = "", .Stocked, -1
+		for i := len(a.kept) - 1; i >= 0; i -= 1 { if a.kept[i].rule == SCRIPT_KIT_RULE { ordered_remove(&a.kept, i) } }
+		a.kit.moved_at = view.seconds
+		return
+	}
 	row := BARRACKS_ROWS[a.kit.target]
 	goods := [2]int{row.good[0], row.good[1]}
 	if ai_kit_held(view, goods[1]) < ai_kit_held(view, goods[0]) { goods[0], goods[1] = goods[1], goods[0] }
@@ -4509,7 +4519,20 @@ ai_kit_free_input :: proc(a: ^Script_Ai, view: ^Player_View, input: int) -> bool
 ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 	shares := SCRIPT_KIT_SHARES
 	reach: [Barracks_Option]bool
+	// A rank-I kit goes to a man who is no soldier (BARRACKS_ANY_CIVILIAN):
+	// when every man of his is a soldier (a garrison), no kit is within reach.
+	civilian, men := false, 0
+	for &s in view.settlers {
+		if s.female { continue }
+		men += 1
+		if s.class != .Soldier { civilian = true; break }
+	}
+	if men == 0 { civilian = true }
 	for option in SCRIPT_KITS {
+		if !civilian {
+			a.kit.why[option] = Kit_Reach_Why{.No_Workers, -1}
+			continue
+		}
 		row := BARRACKS_ROWS[option]
 		reach[option] = true
 		a.kit.why[option] = {}
@@ -4524,17 +4547,21 @@ ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 			}
 		}
 	}
+	// Kits already in stock (ai_kit_stocked) are drawn only when every kit
+	// within reach is: their goods are made, the barracks waits for recruits.
+	stocked: [Barracks_Option]bool
+	for option in SCRIPT_KITS { stocked[option] = ai_kit_stocked(view, option) }
 	best, found := SCRIPT_KITS[0], false
-	for pass in 0 ..< 2 {
+	for pass in 0 ..< 3 {
 		total := 0
 		for option, i in SCRIPT_KITS {
-			if !reach[option] || (pass == 0 && a.kit.aside[option] > view.seconds) { continue }
+			if !reach[option] || (pass == 0 && a.kit.aside[option] > view.seconds) || (pass < 2 && stocked[option]) { continue }
 			total += shares[i]
 		}
 		if total <= 0 { continue }
 		draw := ai_roll(a) * total / 100
 		for option, i in SCRIPT_KITS {
-			if !reach[option] || (pass == 0 && a.kit.aside[option] > view.seconds) { continue }
+			if !reach[option] || (pass == 0 && a.kit.aside[option] > view.seconds) || (pass < 2 && stocked[option]) { continue }
 			if draw < shares[i] {
 				best, found = option, true
 				break
@@ -4556,6 +4583,25 @@ ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 	a.kit.picks += 1
 	a.kit.moved_at = view.seconds
 	a.kit.scarce = ai_kit_scarce(view, best)
+}
+
+// SCRIPT_KIT_BUFFER: full kits of a warrior held (stores and barracks) at
+// which his goods count as in stock (ai_kit_stocked). Guessed
+// (docs/TO_MEASURE.md).
+SCRIPT_KIT_BUFFER :: 3
+
+// ai_kit_stocked: he holds SCRIPT_KIT_BUFFER full kits of the option. Its
+// goods are not pursued: the barracks waits for recruits, not goods [O:
+// verify9, barracks ended with 13-25 full kits of the warrior pursue-kit was
+// still chasing, freeing workshops' men for it, while no recruit came;
+// docs/research/ai/kit_chains_verify9.md].
+ai_kit_stocked :: proc(view: ^Player_View, option: Barracks_Option) -> bool {
+	row := BARRACKS_ROWS[option]
+	kits := max(int)
+	for k in 0 ..< 2 {
+		if row.good[k] >= 0 && row.count[k] > 0 { kits = min(kits, ai_kit_held(view, row.good[k]) / row.count[k]) }
+	}
+	return kits != max(int) && kits >= SCRIPT_KIT_BUFFER
 }
 
 // ai_kit_full: the stock holds the option's goods.
@@ -4622,26 +4668,34 @@ ai_kit_producer :: proc(view: ^Player_View, good: int) -> (name: string, ok: boo
 // (ai_kit_producer) that ai_kit_house_reachable finds within reach [O: the
 // Mayans, Vikings and Native Americans drew the swordsman again and again
 // while his sword workshop's unlock had no trade house to learn it in, step
-// Blocked; the user: "fix the chain check too"]. A good met again on the
-// way, or past SCRIPT_KIT_DEPTH, counts as within reach (pursue-kit would
-// not follow it further either).
-ai_kit_reachable :: proc(view: ^Player_View, good, depth: int, visited: ^Good_Mask) -> bool {
-	if good < 0 || good >= GOOD_TYPES || depth > SCRIPT_KIT_DEPTH || good in visited^ || view.goods[good] > 0 { return true }
-	visited^ += {good}
+// Blocked; the user: "fix the chain check too"]. A good past
+// SCRIPT_KIT_DEPTH counts as within reach (pursue-kit would not follow it
+// further either), and so does one already found within reach (`proven`: the
+// sword workshop and the smelter both take wood). A good met again on its own
+// path (`path`) is a loop that holds none of it, out of reach: the hunter's
+// tent costs the pelt it would bring [O: verification runs, the f_001
+// garrison (no civilians, no wood, no pelt) drew every kit 42 times a game,
+// each set aside at Material hunter_tent].
+ai_kit_reachable :: proc(view: ^Player_View, good, depth: int, proven: ^Good_Mask, path: Good_Mask = {}) -> bool {
+	if good < 0 || good >= GOOD_TYPES || depth > SCRIPT_KIT_DEPTH || good in proven^ || view.goods[good] > 0 { return true }
+	if good in path { ai_kit_why(.Cycle, good); return false }
 	name, ok := ai_kit_producer(view, good)
 	if !ok { ai_kit_why(.No_Producer, good); return false }
-	if !ai_kit_house_reachable(view, name, depth, visited) {
+	if !ai_kit_house_reachable(view, name, depth, proven, path + {good}) {
 		ai_kit_why(.House, good)
 		// A lock names no good of its own: the good its house makes.
 		if ai_kit_reach_why.good < 0 { ai_kit_reach_why.good = good }
 		return false
 	}
+	proven^ += {good}
 	return true
 }
 
 // Kit_Reach_Why: where ai_kit_reachable last found a chain broken, for the
-// trace (the deepest link first): the good and what failed there.
-Kit_Reach_Fail :: enum u8 { None, No_Producer, House, Site_Material, Row_Material, Locked_No_Trade, Locked_Trade, Mastered_Not_Offered, Input }
+// trace (the deepest link first): the good and what failed there. Cycle: the
+// good is needed on its own way (none held); No_Workers: he has no man who
+// could take a barracks' kit (ai_pick_kit).
+Kit_Reach_Fail :: enum u8 { None, No_Producer, House, Site_Material, Row_Material, Locked_No_Trade, Locked_Trade, Mastered_Not_Offered, Input, Cycle, No_Workers }
 Kit_Reach_Why :: struct {
 	fail: Kit_Reach_Fail,
 	good: int,
@@ -4661,8 +4715,8 @@ ai_kit_why :: proc(fail: Kit_Reach_Fail, good: int) {
 // made has a trade house (ai_kit_trade_house, not the house itself) within
 // reach (a made master whose house the window still does not offer leaves it
 // out of reach). And every good the house takes in (food and water aside) is
-// within reach.
-ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, visited: ^Good_Mask) -> bool {
+// within reach. `proven` and `path` as ai_kit_reachable's.
+ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, proven: ^Good_Mask, path: Good_Mask = {}) -> bool {
 	standing := false
 	incoming: Good_Mask
 	for &h in view.houses {
@@ -4678,7 +4732,10 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, vis
 			for slot in 0 ..< CONSTRUCTION_SLOTS {
 				material := CONSTRUCTION_SLOT_GOODS[slot]
 				if s.needed[slot] - s.delivered[slot] - s.used[slot] <= 0 || view.goods[material] > 0 { continue }
-				if !ai_kit_reachable(view, material, depth + 1, visited) { ai_kit_why(.Site_Material, material); return false }
+				// The first wood gatherer's site: its builders bring fallen
+				// logs (ai_first_wood_hut).
+				if material == GOOD_WOOD && ai_first_wood_site(view, r) { continue }
+				if !ai_kit_reachable(view, material, depth + 1, proven, path) { ai_kit_why(.Site_Material, material); return false }
 			}
 		}
 		if !building {
@@ -4691,7 +4748,7 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, vis
 						for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
 						material := CONSTRUCTION_SLOT_GOODS[slot]
 						if ai_material_held(view, material) - owed >= r.needed[slot] { continue }
-						if !ai_kit_reachable(view, material, depth + 1, visited) { ai_kit_why(.Row_Material, material); return false }
+						if !ai_kit_reachable(view, material, depth + 1, proven, path) { ai_kit_why(.Row_Material, material); return false }
 					}
 				}
 			} else {
@@ -4702,7 +4759,7 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, vis
 					if job_set_has(view.mastered, u.job) { mastered += 1; continue }
 					trade := ai_kit_trade_house(view, u.job)
 					if trade == "" || trade == name { continue }
-					if depth < SCRIPT_KIT_DEPTH && !ai_kit_house_reachable(view, trade, depth + 1, visited) { ai_kit_why(.Locked_Trade, -1); return false }
+					if depth < SCRIPT_KIT_DEPTH && !ai_kit_house_reachable(view, trade, depth + 1, proven, path) { ai_kit_why(.Locked_Trade, -1); return false }
 					locked = true
 					incoming += u.incoming
 					break
@@ -4715,7 +4772,19 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, vis
 		}
 	}
 	for input in incoming - {GOOD_FOOD, GOOD_WATER} {
-		if !ai_kit_reachable(view, input, depth + 1, visited) { ai_kit_why(.Input, input); return false }
+		if !ai_kit_reachable(view, input, depth + 1, proven, path) { ai_kit_why(.Input, input); return false }
+	}
+	return true
+}
+
+// ai_first_wood_site: the row gathers wood and no house of his that does
+// stands (its site's builders bring fallen logs, ai_first_wood_hut).
+ai_first_wood_site :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	if good, gathers := player_view_land_good(view, row); !gathers || good != GOOD_WOOD { return false }
+	for &h in view.houses {
+		if other := ai_menu_row(view, h.house); other != nil {
+			if good, gathers := player_view_land_good(view, other); gathers && good == GOOD_WOOD { return false }
+		}
 	}
 	return true
 }

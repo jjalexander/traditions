@@ -1170,6 +1170,85 @@ script_reach_follows_the_whole_chain :: proc(t: ^testing.T) {
 	}
 }
 
+// The reach test and the draw:
+// - a staffed leather workshop whose pelts only a hunter's tent he cannot pay
+//   for (it costs a pelt) would bring: a loop, out of reach (Cycle);
+// - a good two houses take in (wood for the smelter and the sword workshop)
+//   counts within reach both times;
+// - every man of his a soldier: no kit is drawn (No_Workers);
+// - three full spearman's kits held: the spearman is drawn only when no other
+//   kit is within reach, and then nothing is pursued for him (Stocked).
+@(test)
+script_reach_refuses_loops_and_the_draw_skips_kits_in_stock :: proc(t: ^testing.T) {
+	view: Player_View
+	defer destroy_player_view(&view)
+	coat := Player_House_View{workplace = 0, house = 1, name = "coatcutter_house", kind = .Workshop, places = 1, workers = 1}
+	coat.stock.outgoing, coat.stock.incoming = {GOOD_LEATHER_ARMOUR}, {GOOD_PELT}
+	append(&view.houses, coat)
+	tent := Player_Menu_House{house = 2, name = "hunter_tent", kind = .Workshop, outgoing = {GOOD_PELT}}
+	for slot in 0 ..< CONSTRUCTION_SLOTS { if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_PELT { tent.needed[slot] = 1 } }
+	append(&view.menu, tent)
+	proven: Good_Mask
+	ai_kit_reach_why = {}
+	testing.expect(t, !ai_kit_reachable(&view, GOOD_LEATHER_ARMOUR, 0, &proven))
+	testing.expect_value(t, ai_kit_reach_why.fail, Kit_Reach_Fail.Cycle)
+	// One pelt held: the tent can be paid for.
+	view.goods[GOOD_PELT] = 1
+	proven = {}
+	testing.expect(t, ai_kit_reachable(&view, GOOD_LEATHER_ARMOUR, 0, &proven))
+	view.goods[GOOD_PELT] = 0
+
+	// Wood for both the smelter and the sword workshop, from a woodcutter's
+	// tent; ore from a miner.
+	{
+		// Goods 10 iron ore, 19 iron (spec_production.md).
+		GOOD_IRON_ORE :: 10
+		GOOD_IRON :: 19
+		iron: Player_View
+		defer destroy_player_view(&iron)
+		wood := Player_House_View{workplace = 0, house = 1, name = "woodworker_tent", kind = .Workshop, places = 3, workers = 1}
+		wood.stock.outgoing = {GOOD_WOOD}
+		mine := Player_House_View{workplace = 1, house = 2, name = "miner_house", kind = .Workshop, places = 3, workers = 1}
+		mine.stock.outgoing = {GOOD_IRON_ORE}
+		smelter := Player_House_View{workplace = 2, house = 3, name = "iron_smelter_house", kind = .Workshop, places = 1, workers = 1}
+		smelter.stock.incoming, smelter.stock.outgoing = {GOOD_WOOD, GOOD_IRON_ORE}, {GOOD_IRON}
+		swords := Player_House_View{workplace = 3, house = 4, name = "weaponsmithery_swords_house", kind = .Workshop, places = 1, workers = 1}
+		swords.stock.incoming, swords.stock.outgoing = {GOOD_WOOD, GOOD_IRON}, {GOOD_SWORD}
+		append(&iron.houses, wood, mine, smelter, swords)
+		p: Good_Mask
+		testing.expect(t, ai_kit_reachable(&iron, GOOD_SWORD, 0, &p))
+	}
+
+	// The draw: leather armour and spears held, archer and swordsman kits
+	// within reach (their goods held one each).
+	script, _, _ := script_parse("(defrule (true) => (pursue-kit))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view.goods[GOOD_BOW], view.goods[GOOD_TUNIC], view.goods[GOOD_SWORD], view.goods[GOOD_IRON_ARMOUR] = 1, 1, 1, 1
+	view.goods[GOOD_SPEAR], view.goods[GOOD_LEATHER_ARMOUR] = SCRIPT_KIT_BUFFER, SCRIPT_KIT_BUFFER
+	soldier := Player_Settler_View{settler = 1, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true}
+	append(&view.settlers, soldier)
+	ai_pick_kit(a, &view)
+	testing.expect(t, !a.kit.chosen)
+	testing.expect_value(t, a.kit.why[.Spearman_1].fail, Kit_Reach_Fail.No_Workers)
+	// A civilian man: kits are drawn, never the spearman's in stock.
+	view.settlers[0].class = .Man
+	for _ in 0 ..< 40 {
+		a.kit.chosen = false
+		ai_pick_kit(a, &view)
+		testing.expect(t, a.kit.chosen && a.kit.target != .Spearman_1)
+	}
+	// The others out of reach: the spearman, and nothing is pursued for him.
+	view.goods[GOOD_BOW], view.goods[GOOD_SWORD] = 0, 0
+	a.kit.chosen = false
+	view.seconds = 100
+	orders := script_think(a, &view)
+	testing.expect(t, a.kit.chosen && a.kit.target == .Spearman_1)
+	testing.expect_value(t, a.kit.step, Kit_Step.Stocked)
+	testing.expect_value(t, len(orders), 0)
+}
+
 // A kit is set aside after SCRIPT_KIT_STUCK without moving on. The spearman's
 // kit, spears held, leather armour from a staffed leather workshop, a pass
 // every 5 s for twice SCRIPT_KIT_STUCK:

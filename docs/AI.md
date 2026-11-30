@@ -1217,8 +1217,18 @@ while his sword workshop's master had no trade house to learn in, step Blocked];
 house may itself be locked, and then its own master's is followed, as deep as `SCRIPT_KIT_DEPTH`:
 the leather workshop behind the shoemaker master, his workshop behind the hunter master [O:
 verification runs f_005, the Vikings' kits all sat two locks deep and counted as out of reach all
-game]) and not set aside; with all of those set aside, among those within reach; with none within
-reach, none (see below). He keeps
+game]; a good met again on its own way back holds none of it and is a loop, out of reach: the
+hunter's tent costs the pelt it would bring, the f_001 garrison drew every kit through that loop
+[O: verify9, 127 draws, `docs/research/ai/kit_chains_verify9.md`]; a good already found within
+reach on another branch stays within reach, wood for both the smelter and the sword workshop; the
+first wood gatherer's site needs no wood, its builders bring fallen logs) and not set aside; kits
+already in stock (`SCRIPT_KIT_BUFFER`, 3 full kits held [A], `ai_kit_stocked`) are drawn only
+when every kit within reach is, since their barracks waits for recruits, not goods [O: verify9,
+barracks ended with 13-25 full kits of the warrior pursue-kit still chased, freeing workshops' men
+for it]; with all of those set aside, among those within reach; with none within reach, none (see
+below). While the warrior decided on is in stock, nothing is made for him and pursue-kit keeps no
+house (step `Stocked`); he stays decided on, so arm-recruits arms with his kit, and the wait is no
+stall. He keeps
 that choice until a recruit is armed with it; arm-recruits arms with it whenever the barracks holds
 it. A kit that does not move on for `SCRIPT_KIT_STUCK` (300 s [A]) is set aside for
 `SCRIPT_KIT_ASIDE` (900 s [A]) and another drawn [O: the Vikings chased leather armour for hours
@@ -1251,8 +1261,10 @@ fetching the good into the empty house (`ai_kit_free_input`, step `Freed`).
 is to be had (`ai_inputs_gone`), so the man is not sent back [O: verification runs, f_005 and
 f_010: `ai_staff` refilled the freed house every pass, one to one with pursue-kit's frees]; and a
 pass whose only order was such a free is no step toward the kit for the stall clock. With no kit
-within reach he decides none and waits (`target=none`, step `Blocked`), drawing again each pass [O:
-verification runs, f_001 player 1, a garrison with no civilians, drew the spearman 42 times].
+within reach he decides none and waits (`target=none`, step `Blocked`), drawing again each pass.
+When every man he has is a soldier, no kit is within reach (a rank-I kit goes to a man who is no
+soldier) [O: verification runs, f_001 player 1, a garrison with no civilians, drew every kit about
+42 times a game until the loop rule and this test].
 
 The man of a food house whose ground is dead (no game or fish seen for the ground memory,
 `ai_dead_food`) may go where a workshop's man may: `ai_may_leave` lets him leave and counts him as
