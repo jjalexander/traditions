@@ -1208,7 +1208,12 @@ each kit weighted by `SCRIPT_KIT_SHARES` (spearman 40, archer 25, swordsman 35 [
 within reach (spearman: spear and leather armour; archer: bow and tunic; swordsman: sword and iron
 armour; out of reach: a good of it at 9 steps by `ai_kit_good_steps`: held 0, made by a staffed
 house 1, a house without workers or a site 2, in the build window 3, unlocked by a master 4, else
-9) and not set aside; with all of those set aside, among those within reach; with none within
+9; or a good whose chain breaks further back, `ai_kit_reachable`: followed back as pursue-kit
+would, every house of it must stand, be built (the materials its sites lack held or within reach)
+or be offered (the materials it cannot be paid for within reach), or be locked with the first
+master not yet made learning at a trade house itself within reach, and every good it takes in, food
+and water aside, must be held or within reach the same way [O: in the user's game every player drew the swordsman again and again
+while his sword workshop's master had no trade house to learn in, step Blocked]) and not set aside; with all of those set aside, among those within reach; with none within
 reach, the kit whose goods take the fewest steps (spearman, archer, swordsman on a tie). He keeps
 that choice until a recruit is armed with it; arm-recruits arms with it whenever the barracks holds
 it. A kit that does not move on for `SCRIPT_KIT_STUCK` (300 s [A]) is set aside for

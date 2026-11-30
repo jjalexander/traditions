@@ -4146,7 +4146,8 @@ ai_kit_free_input :: proc(a: ^Script_Ai, view: ^Player_View, input: int) -> bool
 // three kinds without an even split [O: the user: "i didn't want the bot to
 // create only one type of fighter", "i don't want perfect balance either",
 // and chose weighted random]. The draw is among the kits within reach (no
-// good of it SCRIPT_KIT_UNREACHABLE) and not set aside; with every kit set
+// good of it SCRIPT_KIT_UNREACHABLE, and the whole chain of each good within
+// reach, ai_kit_reachable) and not set aside; with every kit set
 // aside or out of reach, among those within reach; with none within reach,
 // the kit whose goods take the fewest steps to hand (ai_kit_good_steps), the
 // first of SCRIPT_KITS on a tie.
@@ -4161,7 +4162,8 @@ ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if row.good[k] < 0 { continue }
 			n := ai_kit_good_steps(view, row.good[k])
 			steps[option] += n
-			if n >= SCRIPT_KIT_UNREACHABLE { reach[option] = false }
+			visited: Good_Mask
+			if n >= SCRIPT_KIT_UNREACHABLE || !ai_kit_reachable(view, row.good[k], 0, &visited) { reach[option] = false }
 		}
 	}
 	best, found := SCRIPT_KITS[0], false
@@ -4251,6 +4253,83 @@ ai_kit_producer :: proc(view: ^Player_View, good: int) -> (name: string, ok: boo
 	for &r in view.menu { if ai_kit_producer_kind(r.kind) && good in r.outgoing { return r.name, true } }
 	for &u in view.unlocks { if good in u.outgoing { return u.house, true } }
 	return "", false
+}
+
+// ai_kit_reachable: pursue-kit can work its way to the good, the whole chain
+// followed back as ai_pursue_good would: held, or made by a house
+// (ai_kit_producer) that ai_kit_house_reachable finds within reach [O: the
+// Mayans, Vikings and Native Americans drew the swordsman again and again
+// while his sword workshop's unlock had no trade house to learn it in, step
+// Blocked; the user: "fix the chain check too"]. A good met again on the
+// way, or past SCRIPT_KIT_DEPTH, counts as within reach (pursue-kit would
+// not follow it further either).
+ai_kit_reachable :: proc(view: ^Player_View, good, depth: int, visited: ^Good_Mask) -> bool {
+	if good < 0 || good >= GOOD_TYPES || depth > SCRIPT_KIT_DEPTH || good in visited^ || view.goods[good] > 0 { return true }
+	visited^ += {good}
+	name, ok := ai_kit_producer(view, good)
+	if !ok { return false }
+	return ai_kit_house_reachable(view, name, depth, visited)
+}
+
+// ai_kit_house_reachable: the house `name` within reach, in the order
+// ai_pursue_house takes it: it stands; or it is being built and every
+// material its sites still lack is held or within reach; or the build window
+// offers it and every material it cannot be paid for is within reach
+// (ai_kit_build); or, locked, the first master who unlocks it and is not yet
+// made has a trade house (ai_kit_trade_house, not the house itself) within
+// reach (a made master whose house the window still does not offer leaves it
+// out of reach). And every good the house takes in (food and water aside) is
+// within reach.
+ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, visited: ^Good_Mask) -> bool {
+	standing := false
+	incoming: Good_Mask
+	for &h in view.houses {
+		if h.name == name && ai_kit_producer_kind(h.kind) { standing = true; incoming += h.stock.incoming }
+	}
+	if !standing {
+		building := false
+		for &s in view.sites {
+			r := ai_menu_row(view, s.house)
+			if r == nil || r.name != name { continue }
+			building = true
+			incoming += r.incoming
+			for slot in 0 ..< CONSTRUCTION_SLOTS {
+				material := CONSTRUCTION_SLOT_GOODS[slot]
+				if s.needed[slot] - s.delivered[slot] - s.used[slot] <= 0 || view.goods[material] > 0 { continue }
+				if !ai_kit_reachable(view, material, depth + 1, visited) { return false }
+			}
+		}
+		if !building {
+			if r := ai_menu_named(view, name); r != nil {
+				incoming += r.incoming
+				if !ai_affordable(view, r) && !ai_first_wood_hut(view, r) {
+					for slot in 0 ..< CONSTRUCTION_SLOTS {
+						owed := 0
+						for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
+						material := CONSTRUCTION_SLOT_GOODS[slot]
+						if view.goods[material] - owed >= r.needed[slot] { continue }
+						if !ai_kit_reachable(view, material, depth + 1, visited) { return false }
+					}
+				}
+			} else {
+				locked := false
+				for &u in view.unlocks {
+					if u.house != name || job_set_has(view.mastered, u.job) { continue }
+					trade := ai_kit_trade_house(view, u.job)
+					if trade == "" || trade == name { continue }
+					if depth < SCRIPT_KIT_DEPTH && !ai_kit_house_reachable(view, trade, depth + 1, visited) { return false }
+					locked = true
+					incoming += u.incoming
+					break
+				}
+				if !locked { return false }
+			}
+		}
+	}
+	for input in incoming - {GOOD_FOOD, GOOD_WATER} {
+		if !ai_kit_reachable(view, input, depth + 1, visited) { return false }
+	}
+	return true
 }
 
 // ai_pursue_good: one step toward the good (the house that makes it); true

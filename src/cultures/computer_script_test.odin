@@ -849,6 +849,72 @@ script_draws_the_next_warrior_by_the_shares :: proc(t: ^testing.T) {
 	testing.expect_value(t, counts[.Swordsman_1], 0)
 }
 
+// A kit counts as within reach only when its whole chain is (ai_kit_reachable):
+// - a sword workshop the window does not offer, unlocked by a master with no
+//   trade house to learn in: out of reach, though its good is 4 steps away;
+// - the same master learnt at a house in the window: within reach;
+// - a staffed leather workshop whose pelts nothing makes: out of reach;
+//   pelts held: within reach.
+// The draw leaves kits out of reach out.
+@(test)
+script_reach_follows_the_whole_chain :: proc(t: ^testing.T) {
+	JOB_SWORD_MASTER :: 30
+	view: Player_View
+	defer destroy_player_view(&view)
+	append(&view.unlocks, Player_Unlock{job = JOB_SWORD_MASTER, house = "weaponsmithery_swords_house", outgoing = {GOOD_SWORD}})
+	visited: Good_Mask
+	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_SWORD), 4)
+	testing.expect(t, !ai_kit_reachable(&view, GOOD_SWORD, 0, &visited))
+	// The master's trade house in the window, but it works pelts nothing
+	// makes: out of reach; pelts held: within reach.
+	smith := Player_Menu_House{house = 7, name = "smithy_house", kind = .Workshop, incoming = {GOOD_PELT}}
+	job_set_insert(&smith.jobs, JOB_SWORD_MASTER)
+	append(&view.menu, smith)
+	visited = {}
+	testing.expect(t, !ai_kit_reachable(&view, GOOD_SWORD, 0, &visited))
+	view.goods[GOOD_PELT] = 1
+	visited = {}
+	testing.expect(t, ai_kit_reachable(&view, GOOD_SWORD, 0, &visited))
+	view.goods[GOOD_PELT] = 0
+	view.menu[0].incoming = {}
+	// A bow workshop in the window that costs a pelt he lacks and nothing
+	// makes: out of reach; that pelt held: within reach.
+	bows := Player_Menu_House{house = 8, name = "weaponsmithery_bows_house", kind = .Workshop, outgoing = {GOOD_BOW}}
+	for slot in 0 ..< CONSTRUCTION_SLOTS { if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_PELT { bows.needed[slot] = 1 } }
+	append(&view.menu, bows)
+	visited = {}
+	testing.expect(t, !ai_kit_reachable(&view, GOOD_BOW, 0, &visited))
+	view.goods[GOOD_PELT] = 1
+	visited = {}
+	testing.expect(t, ai_kit_reachable(&view, GOOD_BOW, 0, &visited))
+	view.goods[GOOD_PELT] = 0
+	visited = {}
+	testing.expect(t, ai_kit_reachable(&view, GOOD_SWORD, 0, &visited))
+
+	coat := Player_House_View{workplace = 0, house = 1, name = "coatcutter_house", kind = .Workshop, places = 1, workers = 1}
+	coat.stock.outgoing, coat.stock.incoming = {GOOD_LEATHER_ARMOUR}, {GOOD_PELT}
+	append(&view.houses, coat)
+	visited = {}
+	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_LEATHER_ARMOUR), 1)
+	testing.expect(t, !ai_kit_reachable(&view, GOOD_LEATHER_ARMOUR, 0, &visited))
+	view.goods[GOOD_PELT] = 1
+	visited = {}
+	testing.expect(t, ai_kit_reachable(&view, GOOD_LEATHER_ARMOUR, 0, &visited))
+
+	// Spears held, pelts gone again: the spearman's chain is broken, the
+	// swordsman's (iron armour held) is whole, so he alone is drawn.
+	view.goods[GOOD_PELT] = 0
+	view.goods[GOOD_SPEAR], view.goods[GOOD_IRON_ARMOUR] = 3, 3
+	script, _, _ := script_parse("(defrule (true) => (pursue-kit))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	for _ in 0 ..< 30 {
+		ai_pick_kit(a, &view)
+		testing.expect_value(t, a.kit.target, Barracks_Option.Swordsman_1)
+	}
+}
+
 // A kit is set aside after SCRIPT_KIT_STUCK without moving on. The spearman's
 // kit, spears held, leather armour from a staffed leather workshop, a pass
 // every 5 s for twice SCRIPT_KIT_STUCK:
