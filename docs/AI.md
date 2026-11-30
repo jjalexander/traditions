@@ -1218,6 +1218,17 @@ also doing it for a kit carrier cost players 0 and 4 about a fifth of their peop
 With it the Mayans promoted 4-6 soldiers per run (seeds 1-3), and their soldiers at rank III (the
 highest) went from 2 to 4.
 
+Still their barracks' gold grew to 59 by minute 240 with 14 soldiers at rank I. The trace
+(`--trace-sites`, `promote:`) showed why: 7 were rank-I archers stationed in towers, which the
+promotion skipped, and the other 7 stayed between 30 and 49 % food, under the 50 % kit fitness, since
+they eat below 30 % and a meal brings them to about 50 % [O: autoplay f_005 seed 1]. Now a barracks
+sends for as many soldiers at once as its gold raises a rank (each on his way counts for 2 gold),
+one for beer alone; a soldier goes when he would not stop at once to eat or sleep (`ai_rank_fit`:
+food 30 %, sleep 25 %), the free ones first, then a stationed archer, who leaves his tower for the
+barracks and is stationed again after. `ai_station` keeps a promotable archer out of the towers
+while a barracks holds gold for him. On the same run the gold stays at 0-3, the Mayans promote 34
+times instead of 6, and all 19 of their soldiers end at rank III (5 before) [O: autoplay].
+
 **New adults to the army (the user's rule).** A boy who grows up (a civilian, job 0) while the
 staffed food houses feed one more than the people and births ordered (`ai_feeds_more`, the
 birth-capacity fact) and no food house waits for staff is sent to a barracks with a carrier that
@@ -1258,13 +1269,35 @@ whole army instead left every army on f_010 too weak to set out (7 against 13-30
 for the weakest player it is
 `attack-ratio` (150) percent as strong as, nearer first on a tie. Before attacking a player he is not
 already hostile to, he declares war (`Command_Declare_War`: his own attitude falls to 30, as the
-original does at 0x45f640). Each soldier then attacks a soldier of the target or a hostile one within
-18 cells of him (the Attack task's reach), else the target's house nearest his base. An order is
-given again only when its target changes, it was refused, or it ended on its own (the view shows
-whether a soldier is still on an attack, `fighting`). A soldier who goes hungry or tired, enters a
-house, takes another order, or whose order ended 5 times over without him on it [A] leaves the army. At half its starting strength, or with one
-man, the army falls back home and the next waits 2 minutes [A]. When the target has no house left
-the army goes home. Defend, beer, promotion and stationing leave an army's soldiers alone.
+original does at 0x45f640). The army moves as one, and goes only for what can hurt it (the user's
+rule): the target's soldiers (or any hostile one) and his houses with archers in them, never his
+other people or houses; a player with nothing of the kind near the house it would go for is not
+attacked at all. The march follows the walking way to the goal, the nearest such target within 25
+cells of that house: the walking distances are flooded from the goal (again for a new goal or every
+60 s). The army first gathers at the soldier nearest its middle; once two thirds of it stand within
+4 cells of the rally point, or after 60 s for the slowest, the next rally point is the cell within 12
+cells of that soldier that is fewest steps from the goal [A] (`ai_war_march`). When no soldier can
+walk to the goal, the army goes home and that player is left alone for 10 minutes [A]. When one is
+within 18 cells of the army's middle (the Attack task's reach), each soldier attacks the nearest of
+the target's soldiers there, else the nearest house with archers (`ai_war_fight`), and afterwards it
+gathers again. An order is given again only when its target changes, it was refused, or it ended on
+its own (the view shows whether a soldier is still on an attack, `fighting`; a walk counts as ended
+when he was found not moving on two looks, 6 s). A soldier who goes hungry or tired, enters a house,
+takes another order, or whose order ended or was refused more than 5 times for the same target or
+rally point [A] leaves the army. At half its starting strength, or with one man, the army falls back
+home and the next waits 2 minutes [A]. When nothing that can hurt it is left there it goes home too.
+The first version aimed its rally points along a straight line and counted a refused order as new,
+so a soldier whose walk was refused was sent again every 3 s for ever, each time with a path search
+over the whole map: in the user's game on f_005 an army of 16 stood gathered at its base from minute
+33 to past minute 138 without an attack while the game slowed [O: the game-state API]; in autoplay
+f_010 an Inuit army's walks were refused 264 times of 280. On f_005 (seed 1, 140 minutes) the army of
+17 now marches from its base to the Inuit by minute 36 with 2 walks refused, and attacks [O: autoplay].
+The engine's own targeting spares the harmless as well (docs/COMBAT.md, `spare_harmless`). Defend,
+beer, promotion and stationing leave an army's soldiers alone. On f_010 (seed 1, 240 minutes, truce
+until 30 soldiers, ended at 77:37) against the armies before: killed 90 → 37, the killed now the
+soldiers the losers had (player 0: 8 of his 8, player 1: 7 of 8); houses lost by players 0 and 1
+31 and 21 → 4 and 6 (demolitions included); player 0 alive 36 → 83; score 1449 → 4776. Player 2
+sent 15 armies, 13 of which fell back [O: autoplay].
 `script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy` covers the treaty, a friend left
 alone, the weaker target, the war declaration, no repeated orders and the retreat. On f_005 (180
 minutes, seeds 1-3) nobody is killed before minute 30; the first kill comes at minute 38 every time.

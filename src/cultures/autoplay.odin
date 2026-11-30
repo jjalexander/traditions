@@ -51,6 +51,9 @@ Autoplay_Options :: struct {
 	// When above 0: the peace treaty lasts until some player has this many
 	// living soldiers (combat.yaml peace_soldiers) instead of its minutes.
 	truce_soldiers: int,
+	// When above 0: the game-state API answers on 127.0.0.1 at this port
+	// (game_api.odin).
+	api_port: int,
 	// A circle of `watch.z` cells round (watch.x, watch.y): its trees counted
 	// every 10 game minutes, and pictured at the start and the end into
 	// `watch_dir` when set (autoplay_watch).
@@ -495,6 +498,9 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 		for &h in view.houses { if h.kind == .Barracks { gold = max(gold, stock_units(&h.stock, GOOD_GOLD)) } }
 		if gold >= 2 {
 			on_kit, stationed, inside, errand, unfit, army, free := 0, 0, 0, 0, 0, 0, 0
+			// Each unfit one's job, food and sleep bars and whether his needs
+			// are tracked.
+			unfit_list := strings.builder_make(context.temp_allocator)
 			for &s in view.settlers {
 				if _, ok := ai_promotion(s.job); !ok || s.class != .Soldier { continue }
 				switch {
@@ -502,12 +508,29 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 				case s.workplace >= 0: stationed += 1
 				case s.inside: inside += 1
 				case s.errand != .None: errand += 1
-				case s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT: unfit += 1
+				case s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT:
+					unfit += 1
+					fmt.sbprintf(&unfit_list, " %d:%d/%d%s", s.job, s.needs[.Food], s.needs[.Sleep], s.tracked ? "" : "u")
 				case ai_in_army(sa, s.settler): army += 1
 				case: free += 1
 				}
 			}
-			fmt.sbprintf(&line, " promote: gold=%d on_kit=%d stationed=%d inside=%d errand=%d unfit=%d army=%d free=%d |", gold, on_kit, stationed, inside, errand, unfit, army, free)
+			fmt.sbprintf(&line, " promote: gold=%d on_kit=%d stationed=%d inside=%d errand=%d unfit=%d[%s] army=%d free=%d |", gold, on_kit, stationed, inside, errand, unfit, strings.to_string(unfit_list), army, free)
+		}
+		// The army out: its target, rally point, middle, the soldiers within 4
+		// cells of the rally point, the most tries, the walks ordered and refused.
+		if w := &sa.war; w.active {
+			cx, cy, there, tries := 0, 0, 0, 0
+			for &warrior in w.soldiers {
+				if s := ai_settler(view, warrior.settler); s != nil {
+					cx += s.x
+					cy += s.y
+					if max(abs(s.x - w.rally[0]), abs(s.y - w.rally[1])) <= SCRIPT_WAR_GROUP { there += 1 }
+				}
+				tries = max(tries, warrior.tries)
+			}
+			if n := len(w.soldiers); n > 0 { cx, cy = cx / n, cy / n }
+			fmt.sbprintf(&line, " war: target=%d rally=%v(%v) middle=%d,%d there=%d/%d tries=%d marches=%d/%d attacks=%d |", w.target, w.rally, w.has_rally, cx, cy, there, len(w.soldiers), tries, sa.marches, sa.marches_refused, sa.attacks)
 		}
 		fmt.sbprintf(&line, " births: healthy=%v capacity=%d people=%d ordered=%d women=%d homeless=%d single=%d barren=%d pending=%d pantry_low=%d ready=%d |", ai_food_healthy(sa, view), ai_staffed_capacity(sa, view), len(view.settlers), ai_births_ordered(view), women, homeless, single, barren, ordered, low_pantry, ready)
 		for &row in view.menu {
@@ -845,9 +868,13 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	run_start := time.tick_now()
 	viewer.sim_running = true
 	battle_best := 0
+	if options.api_port > 0 { game_api_start(&viewer.api, options.api_port) }
+	defer game_api_stop(&viewer.api)
 	for step in 1 ..= total_steps {
 		free_all(context.temp_allocator)
 		viewer_sim_step(&viewer)
+		// Once a game second, between steps (read-only).
+		if step % 60 == 0 { game_api_poll(&viewer.api, &viewer, players[:]) }
 		if combat_state != nil && combat_state.peace_over && !truce_reported {
 			truce_reported = true
 			at := int(combat_state.peace_ended_at)
@@ -1183,7 +1210,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 			}
 		}
 		fmt.printfln("AUTOPLAY end chain %d:%s", view.player, strings.to_string(chain))
-		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, ai_food_workers(sa, view), strings.to_string(acted))
+		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory
 	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }

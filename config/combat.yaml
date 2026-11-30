@@ -46,6 +46,9 @@ targets:
   animals: false
   own_side: false
   non_hostile: false
+  # The user's rule, not the original: a soldier's own search finds only soldiers, and a blow or
+  # arrow hits a civilian or a house only when he was ordered to attack it.
+  spare_harmless: true
 
 blow:
   # captured_cell: the blow lands on the cell the target stood on when the swing started

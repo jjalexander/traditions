@@ -937,10 +937,13 @@ combat_arrow_impact :: proc(state: ^Combat_State, config: ^Combat_Config, bodies
 combat_scan_cells :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: []Combat_Body, attacker, x, y, attack: int, melee: bool) -> bool {
 	rules := &config.rules
 	striker := &bodies[attacker]
+	// With spare_harmless (the user's rule) a house or a civilian is hit only
+	// when it is what he was ordered to attack.
+	fighter := &state.fighters[attacker]
 	for i in 0 ..< COMBAT_BLOW_CELLS {
 		cx, cy := combat_blow_cell(x, y, i)
 		if melee || i == 0 {
-			if h := combat_house_at(state, cx, cy); h >= 0 && combat_hostile(state, rules, striker.player, state.houses[h].player) {
+			if h := combat_house_at(state, cx, cy); h >= 0 && combat_hostile(state, rules, striker.player, state.houses[h].player) && (!rules.spare_harmless || fighter.house == h) {
 				combat_hit_house(state, config, striker.player, attacker, h, attack)
 				return true
 			}
@@ -948,6 +951,7 @@ combat_scan_cells :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: 
 		for &other, j in bodies {
 			if j == attacker || j >= len(state.fighters) || state.fighters[j].dead { continue }
 			if other.x != cx || other.y != cy || !combat_can_target(state, rules, striker, &other) { continue }
+			if rules.spare_harmless && other.flags & MASTER_TYPE_SOLDIER == 0 && fighter.target != j { continue }
 			if rules.miss_out_of_reach && !combat_in_reach(striker, &other, striker.reach) { continue }
 			combat_hit(state, config, bodies, attacker, j, attack)
 			return true
@@ -981,7 +985,8 @@ combat_hit_house :: proc(state: ^Combat_State, config: ^Combat_Config, player, a
 }
 
 // combat_find_enemy is the bucket search 0x4555ab: within `radius` cells, the
-// nearest hostile soldier, else the nearest hostile adult; the own cell only
+// nearest hostile soldier, else the nearest hostile adult (not with
+// rules.spare_harmless, the user's rule: soldiers only); the own cell only
 // with `own_cell` (archers). -1 for none. Ties keep the first in settler
 // order (the original's ring order is not modelled).
 combat_find_enemy :: proc(state: ^Combat_State, rules: ^Combat_Rules, bodies: []Combat_Body, self, radius: int, own_cell: bool) -> int {
@@ -992,6 +997,8 @@ combat_find_enemy :: proc(state: ^Combat_State, rules: ^Combat_Rules, bodies: []
 		d := cell_steps(body.x, body.y, other.x, other.y)
 		if d < (own_cell ? 0 : 1) || d > radius || !combat_can_target(state, rules, body, &other) { continue }
 		soldier := other.flags & MASTER_TYPE_SOLDIER != 0
+		// The user's rule: no civilian is sought out.
+		if rules.spare_harmless && !soldier { continue }
 		if best >= 0 && (best_soldier && !soldier || best_soldier == soldier && d >= best_distance) { continue }
 		best, best_distance, best_soldier = j, d, soldier
 	}

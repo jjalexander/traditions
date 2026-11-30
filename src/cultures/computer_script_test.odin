@@ -577,8 +577,34 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	view.seconds += SCRIPT_WAR_DECIDE
 	war, houses, creatures, home = count(script_think(a, &view))
 	testing.expect_value(t, war, 1)
-	testing.expect_value(t, houses, 4)
 	testing.expect(t, a.war.active && a.war.target == 3 && len(a.war.soldiers) == 4)
+	// The army (x 12-15) first gathers at its middle, where it already stands:
+	// no walk. Then it goes leg by leg, 12 cells each, all to one rally point.
+	testing.expect_value(t, houses + creatures + home, 0)
+	testing.expect_value(t, a.war.rally, [2]int{13, 12})
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, home, 4)
+	testing.expect_value(t, a.war.rally, [2]int{25, 12})
+	// Not there yet and not moving: no new leg; after two looks the stalled
+	// walks are given again.
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, home, 0)
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, home, 4)
+	testing.expect_value(t, a.war.rally, [2]int{25, 12})
+	testing.expect_value(t, a.war.soldiers[0].tries, 1)
+	// Near player 3's soldier: they attack him, never his houses (no archers
+	// in them).
+	for w in a.war.soldiers {
+		for &s in view.settlers { if s.settler == w.settler { s.x, s.y = 70, 12 } }
+	}
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, houses, 0)
+	testing.expect_value(t, creatures, 4)
 	// The same orders are not given again while they hold; one that ended on
 	// its own is.
 	for &s in view.settlers { s.fighting = true }
@@ -588,7 +614,7 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	for &s in view.settlers { if s.settler == a.war.soldiers[0].settler { s.fighting = false } }
 	view.seconds += 3
 	war, houses, creatures, home = count(script_think(a, &view))
-	testing.expect_value(t, houses, 1)
+	testing.expect_value(t, creatures, 1)
 	testing.expect_value(t, a.war.soldiers[0].tries, 1)
 	// Two of the four fall: half the strength is gone, the rest go home.
 	for w in a.war.soldiers[:2] {
@@ -711,4 +737,49 @@ script_promotes_in_the_barracks_and_stations_archers_in_towers :: proc(t: ^testi
 		testing.expect_value(t, options[1], Barracks_Option.Leave)
 	}
 	testing.expect_value(t, a.promoted, 1)
+}
+
+// A barracks sends for as many soldiers as its gold raises a rank: a free
+// rank-I spearman at 40 % food (fed enough for the walk, under the kit
+// fitness) first, then a rank-I archer stationed in a tower; never a rank-III
+// one. With gold for one rank, only the free one goes.
+@(test)
+script_promotes_as_many_as_the_gold_covers_stationed_archers_too :: proc(t: ^testing.T) {
+	sent_for :: proc(gold: int) -> (sent: map[int]int) {
+		script, _, _ := script_parse("(defrule (food-short) => (feed))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		tower := Player_House_View{workplace = 0, house = 1, name = "tower_house", kind = .Other, places = 2, workers = 1, stations = true, x = 10}
+		for job in 79 ..= 81 { job_set_insert(&tower.jobs, job) }
+		barracks := Player_House_View{workplace = 1, house = 2, name = "barracks_house", kind = .Barracks, places = 5, workers = 1, x = 20}
+		barracks.stock.tenths[GOOD_GOLD] = 10 * gold
+		append(&view.houses, tower, barracks)
+		soldier := Player_Settler_View{class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, beer = SCRIPT_BEER_BELOW}
+		for &need in soldier.needs { need = 100 }
+		spearman, archer, veteran := soldier, soldier, soldier
+		spearman.settler, spearman.job, spearman.x = 1, 85, 30
+		spearman.needs[.Food] = 40
+		archer.settler, archer.job, archer.x = 2, 79, 10
+		archer.workplace, archer.inside, archer.in_house = 0, true, 0
+		veteran.settler, veteran.job, veteran.x = 3, 87, 21
+		append(&view.settlers, spearman, archer, veteran)
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		view.seconds = 100
+		for order in script_think(a, &view) {
+			if c, ok := order.(Command_Assign_Workplace); ok { sent[c.settler] = c.workplace }
+		}
+		return
+	}
+	sent := sent_for(4)
+	testing.expect_value(t, len(sent), 2)
+	testing.expect_value(t, sent[1], 1)
+	testing.expect_value(t, sent[2], 1)
+	delete(sent)
+	sent = sent_for(2)
+	testing.expect_value(t, len(sent), 1)
+	testing.expect_value(t, sent[1], 1)
+	delete(sent)
 }

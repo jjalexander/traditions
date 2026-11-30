@@ -66,6 +66,9 @@ combat_test_world :: proc(world: ^Combat_Test_World, config_text := "") {
 	world.config = load_combat_config(config_text, &world.reader)
 	// The fights here start at once: no peace treaty (its own test below).
 	world.config.rules.peace_minutes = 0
+	// The original's targeting: any hostile adult, the first hostile house on
+	// the cells (spare_harmless has its own test below).
+	world.config.rules.spare_harmless = false
 	combat_test_animations(&world.animations, "BaseCharacter_Attack_Infantry", {5555, 5571, 5491, 5507, 5523, 5539}, INFANTRY_TEST_BOBS, 9, COMBAT_EVENT_MELEE)
 	combat_test_animations(&world.animations, "BaseCharacter_Attack_Pikeman", {5750, 5767, 5682, 5699, 5716, 5733}, PIKEMAN_TEST_BOBS, 2, COMBAT_EVENT_PIKE)
 	combat_test_animations(&world.animations, "BaseCharacter_Attack_Archer", {6288, 6318, 6168, 6198, 6228, 6258}, ARCHER_TEST_BOBS, 8, COMBAT_EVENT_ARROW)
@@ -187,6 +190,26 @@ combat_damage_follows_the_original_table :: proc(t: ^testing.T) {
 	life, hits := 200, 0
 	for life > 0 { life = max(life - combat_damage(&rules, 50, 50), 0); hits += 1 }
 	testing.expect_value(t, hits, 8)
+}
+
+// spare_harmless (the user's rule): a soldier's own search passes over a
+// hostile civilian next to him and finds the soldier further off; without it
+// the original's search finds the civilian when no soldier is in range.
+@(test)
+combat_spare_harmless_seeks_soldiers_only :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world)
+	defer combat_test_destroy(&world)
+	attacker := combat_test_add(&world, "", 1, 10, 10)
+	civilian := combat_test_add(&world, "", 2, 11, 10, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE)
+	enemy := combat_test_add(&world, "", 2, 14, 10)
+	combat_test_begin(&world)
+	combat_set_attitude(&world.state, 1, 2, 0)
+	rules := &world.config.rules
+	testing.expect_value(t, combat_find_enemy(&world.state, rules, world.bodies[:], attacker, 2, false), civilian)
+	rules.spare_harmless = true
+	testing.expect_value(t, combat_find_enemy(&world.state, rules, world.bodies[:], attacker, 2, false), -1)
+	testing.expect_value(t, combat_find_enemy(&world.state, rules, world.bodies[:], attacker, 6, false), enemy)
 }
 
 // The soldier-count treaty (combat.yaml peace_soldiers, the user's rule): it
