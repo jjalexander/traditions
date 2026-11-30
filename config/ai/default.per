@@ -355,6 +355,14 @@
 =>
 	(build-food))
 
+; Pelts: every house costs one and only hunting brings them in. While he
+; hunts nowhere, a huntsman's house by the game nearest his store, food
+; wanted or not; meanwhile his last pelts are kept for it.
+(defrule
+	(timer-triggered build-timer)
+=>
+	(supply-pelts))
+
 (defrule
 	(timer-triggered build-timer)
 	(not (food-wanted))

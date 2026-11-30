@@ -874,6 +874,85 @@ script_affordable_ignores_materials_the_row_does_not_take :: proc(t: ^testing.T)
 	testing.expect(t, !ai_affordable(&view, &row))
 }
 
+// A huntsman's house whose game is out of view for a while still counts as
+// live and as room for a hunter; once out of view for SCRIPT_ROOM_DEAD
+// ground-memories, neither, so a new tent may go up. A huntsman's site counts
+// as hunting. The spare pelts are those builders can fetch less what sites
+// owe; a row that costs pelts is held back only while the pelts are kept.
+@(test)
+script_a_long_dead_tent_lets_a_new_one_go_up :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (false) => (supply-pelts))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	tent_row := Player_Menu_House{house = 1, name = "hunter_tent", kind = .Workshop}
+	tent_row.outgoing = {GOOD_PELT, GOOD_FOOD}
+	job_set_insert(&tent_row.jobs, 56)
+	pelt_slot := -1
+	for slot in 0 ..< CONSTRUCTION_SLOTS { if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_PELT { pelt_slot = slot } }
+	tent_row.needed[pelt_slot] = 1
+	append(&view.menu, tent_row)
+	hut_row := Player_Menu_House{house = 2, name = "hut", kind = .Dwelling}
+	hut_row.needed[pelt_slot] = 1
+	append(&view.menu, hut_row)
+	testing.expect(t, ai_hunts(&view.menu[0]))
+	testing.expect(t, !ai_hunts(&view.menu[1]))
+	testing.expect(t, ai_tent_row(&view) == &view.menu[0])
+	testing.expect_value(t, ai_row_pelts(&view.menu[0]), 1)
+	// Nobody hunts: no house, no site.
+	testing.expect(t, !ai_hunting_live(a, &view))
+	tent := Player_House_View{workplace = 0, house = 1, name = "hunter_tent", kind = .Workshop, places = 3}
+	tent.stock.outgoing = {GOOD_PELT, GOOD_FOOD}
+	append(&view.houses, tent)
+	view.seconds = 10000
+	memory := f64(a.sn[.Ground_Memory])
+	append(&a.ground, Script_Ground{workplace = 0, seen = view.seconds, hunts = true})
+	testing.expect(t, ai_hunting_live(a, &view))
+	testing.expect(t, ai_food_room(a, &view, &view.menu[0]))
+	// Out of view a little past the ground memory: still live, still room.
+	a.ground[0].seen = view.seconds - memory - 1
+	testing.expect(t, ai_ground_dead(a, &view, 0))
+	testing.expect(t, ai_hunting_live(a, &view))
+	testing.expect(t, ai_food_room(a, &view, &view.menu[0]))
+	// Out of view for SCRIPT_ROOM_DEAD ground-memories: neither.
+	a.ground[0].seen = view.seconds - f64(SCRIPT_ROOM_DEAD) * memory - 1
+	testing.expect(t, ai_ground_long_dead(a, &view, 0))
+	testing.expect(t, !ai_hunting_live(a, &view))
+	testing.expect(t, !ai_food_room(a, &view, &view.menu[0]))
+	// A huntsman's site is hunting soon.
+	append(&view.sites, Player_Site_View{workplace = 5, house = 1})
+	testing.expect(t, ai_hunting_live(a, &view))
+	clear(&view.sites)
+	// Spare pelts: the store's and the tent's made ones, less a site's debt.
+	store := Player_House_View{workplace = 3, house = 4, kind = .Storage}
+	store.stock.storage = true
+	store.stock.tenths[GOOD_PELT] = 20
+	append(&view.houses, store)
+	view.houses[0].stock.tenths[GOOD_PELT] = 10
+	testing.expect_value(t, ai_pelts_spare(&view), 3)
+	owing := Player_Site_View{workplace = 6, house = 2}
+	owing.needed[pelt_slot] = 1
+	append(&view.sites, owing)
+	testing.expect_value(t, ai_pelts_spare(&view), 2)
+	// Without game in reach (no world here) he keeps nothing back: the hut
+	// is not held, nor a shoemaker's place.
+	shoes := Player_House_View{workplace = 7, house = 8, name = "shoemaker_house", kind = .Workshop, places = 1}
+	shoes.stock.incoming = {GOOD_PELT}
+	append(&view.houses, shoes)
+	testing.expect(t, !ai_pelt_hold(a, &view))
+	testing.expect(t, !ai_pelt_reserve_blocks(a, &view, &view.menu[1]))
+	testing.expect(t, !ai_pelt_user_held(a, &view, &view.houses[2]))
+	// Held (as with game in reach): the hut and the shoemaker wait; the tent
+	// itself never does.
+	a.pelt_hold_at, a.pelt_hold = view.seconds, true
+	testing.expect(t, ai_pelt_reserve_blocks(a, &view, &view.menu[1]))
+	testing.expect(t, !ai_pelt_reserve_blocks(a, &view, &view.menu[0]))
+	testing.expect(t, ai_pelt_user_held(a, &view, &view.houses[2]))
+	testing.expect(t, !ai_pelt_user_held(a, &view, &view.houses[0]))
+}
+
 // The man of a food house whose ground is dead may leave it like a
 // workshop's: ai_may_leave lets him go, ai_kit_worker takes him for a chain
 // house; while the ground lives, neither.

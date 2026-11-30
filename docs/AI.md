@@ -1948,7 +1948,10 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   tent beside their first [O: the user]; in autoplay (seed 2) they stood four within 25 cells, each
   at 1 or 2 men of 3 [O]. A huntsman's tent with a free place now blocks another whether its game
   is in view or not (`ai_food_room`); fisher's tents keep the dead-ground rule, since fish never
-  come back. On Bone Valley seed 1
+  come back. That holds only while the game has been out of view for less than 3 ground-memories
+  (`SCRIPT_ROOM_DEAD` [A], `ai_ground_long_dead`): in the verification autoplays a 0/3 tent with
+  no game seen for 7139 s barred every new tent while 12-35 animals grazed 41-80 steps from the
+  store (f_005 seed 2, minute 120) [O]. See "Pelts are kept for a huntsman's tent" below. On Bone Valley seed 1
   a tent had kept 3 fishers 140 minutes at dead water while it waited for its last food to be
   fetched [O]. No staffing pass (`staff-empty-food`, `fill-places`, the always-on staffing) sends a
   man into a food house whose ground is dead. The `bread` trace line prints each fisher's tent with
@@ -1968,6 +1971,26 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   (`SCRIPT_CREW_MEMORY` [A]), `release-dead-ground` gives the extra men back, one a call. The tent
   itself stays, with its last man. Unit test only
   (`a_huntsman_s_tent_takes_no_more_hunters_than_its_game`), not measured in a game.
+- **Pelts are kept for a huntsman's tent (`supply-pelts`).** Every house costs a pelt and only
+  hunting brings pelts in. In the verification autoplays (f_001/f_005/f_010, seeds 1-3, 300
+  minutes) 20 of 36 players ended with no pelt: their tents' game was gone, no tent was
+  affordable, and nothing could be built, while the herds stood full (breeding keeps them,
+  docs/PRODUCTION.md) [O]. Two rules now:
+  - `supply-pelts` (every build pass, food wanted or not): while he hunts nowhere
+    (`ai_hunting_live`: no huntsman's site, and every huntsman's house's game out of view for
+    3 ground-memories), a huntsman's house by the huntable animal nearest his first store by the
+    walk, within 80 steps (`SCRIPT_PELT_REACH` [A], `ai_pelt_target`), if he can pay for it and
+    staff it. It goes through `ai_place` with that animal as the search centre and the far reach,
+    so the usual tests (game within 15 of the site, his own people within 40) apply.
+  - The reserve (`ai_pelt_hold`): while he hunts nowhere, his spare pelts (those builders can
+    fetch, less what his sites owe, `ai_pelts_spare`) are no more than a tent costs, the tent row
+    is not waiting out a failed search, a man could work the tent, and game is in reach, no other row that costs pelts is
+    placed (`ai_place` refusal `Pelt_Reserve`), and nobody is sent into a workshop making no food
+    that takes pelts in (the always-on staffing, `fill-places`). Without game in reach, or after a
+    failed tent search, he spends them as before, so the reserve never freezes building on its own.
+  The `AUTOPLAY end pelts` line prints spare pelts, the hold, the tents placed and the rows held
+  back. Unit test (`script_a_long_dead_tent_lets_a_new_one_go_up`); measured in the verification
+  matrix (docs/research/verification/).
 - **Young trees (`land-growing`).** A woodcutter's ground counts as live while a tree in any stage of
   growth stands in reach, not only a full-grown one [O: the user]. `player_view_land_growing` follows
   each landscape's `next_grow` chain.
