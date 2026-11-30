@@ -26,6 +26,7 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify6 | e6cb2b7 | hunting judged at the huntsmen's 40-step reach, builders' goods only, pelt brake, herd target, no teardown with pelts |
 | verify7 | 8669c3e | review fixes: enemy keeps, owed tent sites, brake releases men |
 | verify8 | 96d9109 | a species' last animals not deleted when boxed in |
+| verify9 | de65c25 | review fixes: release waits a ground-memory, stranded workshop pelts used, no hold while a tent site waits, boxed-in kept animals move to an open cell |
 
 ## Summary
 
@@ -52,6 +53,7 @@ Shares are spearman 40, archer 25, swordsman 35 (`SCRIPT_KIT_SHARES`).
 | verify6 | 397 / 311 / 340 | 287 / 60 / 53 | 16 |
 | verify7 | 402 / 306 / 334 | 336 / 60 / 51 | 17 |
 | verify8 | 401 / 307 / 334 (38 / 29 / 32 %) | 335 / 60 / 51 (75 % spearmen) | 18 |
+| verify9 | 378 / 298 / 331 (38 / 30 / 33 %) | 310 / 60 / 54 (73 % spearmen) | 14 |
 
 - In verify the swordsman was almost never drawn: its kit was out of reach and the draw was not
   reach-aware.
@@ -80,6 +82,7 @@ Shares are spearman 40, archer 25, swordsman 35 (`SCRIPT_KIT_SHARES`).
 | verify4 | none | 948 | 956 |
 | verify7 | snow rabbits, f_001 seed 1 (the last two deleted, boxed in, no kill) | 1458 | 1504 |
 | verify8 | none | 1456 | 1502 |
+| verify9 | none (10 species at 2 or fewer) | 1511 | 1543 |
 
 - Births track kills, though kills now run slightly ahead (1502 against 1456 in verify8). No
   species went over its placed count (the map ceiling).
@@ -102,6 +105,7 @@ Every house costs a pelt, and only hunting brings pelts in.
 | verify6 | 12 | 18 | 1139 | 1531 | 400 | 2641 |
 | verify7 | 12 | 17 | 1061 | 1501 | 447 | 2653 |
 | verify8 | 11 | 17 | 1062 | 1499 | 446 | 2653 |
+| verify9 | 11 | 15 | 1287 | 1541 | 424 | 2652 |
 
 - In verify3 the herds stood full on f_005, about 200 animals, yet 20 players ended with no pelt.
 - At f_005 seed 2, minute 120, every tribe's hunter's tent had seen no game for up to 7199 s
