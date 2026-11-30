@@ -1197,9 +1197,34 @@ spot it is reserved first and the site follows once they are cleared. On f_005 (
 each tribe reserved or placed its mill within a minute of the window offering it; before, the Mayans
 waited 35 minutes and the Inuit 8 [O: autoplay]. Untested in a real game.
 
+**The next warrior** (`pursue-kit`, `ai_pursue_kit`) [O: the user: "the bot should decide what
+warrior it wants to recruit next and focus on producing the required goods"]. While food is not
+short, he decides which rank-I warrior he trains next, barracks or not (build-barracks waits for a
+kit workshop, which this rule builds; the Vikings and the Inuit on Heirs of Vinland start without
+a barracks): the kit (spearman:
+spear and leather armour; archer: bow and tunic; swordsman: sword and iron armour) whose two goods
+are nearest to hand (`ai_kit_good_steps`: held 0, made by a staffed house 1, a house without
+workers or a site 2, in the build window 3, unlocked by a master 4, else 9; ties go spearman,
+archer, swordsman). He keeps that choice until a recruit is armed with it; arm-recruits arms with
+it whenever the barracks holds it. Every staff tick he takes one step for the scarcer good of the
+kit, else the other: the house that makes it gets a man (`keep-staffed` under a ladder of its own;
+where it finds none, the man with the trade from a workshop that makes no food, no building
+material and no good of the kit, `ai_kit_worker`: the shoemaker master for the leather workshop),
+or is built (searched for out to the far rings), or, while the window does not offer it, the house
+where the master who unlocks it works is pursued the same way (a shoemaker for the leather
+workshop). A standing house's missing inputs (pelts for the leather workshop and the shoemaker,
+iron and wood for the armourer) are followed back, up to `SCRIPT_KIT_DEPTH` (5) links, and so are
+the building materials a house of the chain cannot be paid for: their gatherer takes his full crew,
+and once every house of his row is full and none is being built, another goes up. The rule runs
+while food is wanted (`food-wanted` stayed true for whole games on Heirs of Vinland and held the
+unlock path back [O: autoplay f_005 seed 1]); only `food-short` stops it. It replaces the rule that
+kept one man in every weapon and armour workshop. `--trace-sites` prints each player's `kit:` line
+(target, step, house) and the API's `/player/N` its `kit` object. What it cannot fix: a trade
+nobody can take (the Native Americans' iron miner needs a clay-worker master), pelts once every
+huntsman's ground is dead (tents cost a pelt too), and a forest cut out.
+
 **Soldiers: recruits, ranks and towers.** The original's computer player never trains soldiers;
-ours does, by the human's commands. With a barracks standing, `default.per` keeps one man in each
-leather, spear, bow, sword and armour workshop. Only a joiner master may become a spearmaker, so
+ours does, by the human's commands. Only a joiner master may become a spearmaker, so
 the spear workshop tops the wood ladder (woodcutter, joiner, spearmaker). arm-recruits arms a
 civilian inside with the first full rank-I kit and puts him on the kit list. Each turn `ai_beer`
 gives a soldier on the list beer if he is short, raises him a rank when the barracks holds two gold

@@ -157,21 +157,19 @@
 	(enroll-certificate)
 	(arm-recruits))
 
-; With a barracks standing, one man in each weapon and armour workshop he
-; has, so a full kit reaches it. Only a joiner master may become a
-; spearmaker, so the spear workshop tops the wood ladder above (a joiner
-; climbs into it and a woodcutter master refills the joiner's tent) [O:
-; autoplay f_005 seed 1, the spear workshops stood empty all game, their
-; only possible man kept in the joiner's tent, and no recruit was armed].
+; He decides which warrior he trains next and works toward that warrior's
+; kit: its workshops staffed and built, their inputs and building materials
+; followed back, the master who unlocks a house made (the user's rule). It
+; replaces one man in every weapon and armour workshop. It needs no barracks
+; (build-barracks waits for a kit workshop, which this rule builds), and it
+; runs whether or not food is wanted: only a real food shortage stops it.
+; (Only a joiner master may become a spearmaker, so the spear workshop also
+; tops the wood ladder above.)
 (defrule
 	(timer-triggered staff-timer)
-	(barracks-count > 0)
-	(not (food-staffing-open))
+	(not (food-short))
 =>
-	(keep-staffed coatcutter_house 1)
-	(keep-staffed weaponsmithery_bows_house 1)
-	(keep-staffed weaponsmithery_swords_house 1)
-	(keep-staffed weapon_smithery_armory 1))
+	(pursue-kit))
 
 (defrule
 	(timer-triggered staff-timer)

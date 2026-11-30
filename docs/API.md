@@ -51,8 +51,11 @@ method 405.
   `y`, `workers`, `places`, `stock` (non-zero goods by name).
 - `sites`: `workplace`, `name`, `x`, `y`, `steps`, `build_time`.
 - `script` (only when the script AI plays him): `births`, `recruits`, `drafted`, `kitted`,
-  `promoted`, `stationed`, `armies`, `wars`, `attacks`, `retreats`, `war_active`, `war_target`,
-  `army` (soldiers in the army out now).
+  `promoted`, `stationed`, `armies`, `wars`, `attacks`, `retreats`, `stormed`, `war_active`,
+  `war_target`, `army` (soldiers in the army out now), and `kit`: the warrior he decided to train
+  next (`target`, e.g. `Spearman_1`, empty before the first decision), the latest step toward its
+  kit (`step`: `Staff`, `Build`, `Unstaffed`, `Material`, `Retrying`, `Blocked` or `None`), the
+  `house` and `good` it concerned, and `picks` (decisions made). See docs/AI.md, The next warrior.
 
 ### `/player/N/settlers`
 

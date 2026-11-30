@@ -751,6 +751,162 @@ script_barracks_gets_its_carrier_past_a_food_house_nobody_can_work :: proc(t: ^t
 	testing.expect(t, !sent_to_barracks(true))
 }
 
+// pursue-kit decides the next warrior by how near his kit's goods are: a
+// staffed spear workshop and a leather workshop in the window beat a bow
+// workshop in the window and no tunic at all.
+@(test)
+script_picks_the_warrior_whose_kit_is_nearest :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (pursue-kit))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	spears := Player_House_View{workplace = 0, house = 1, name = "weaponsmithery_spears_house", kind = .Workshop, places = 1, workers = 1}
+	spears.stock.outgoing = {GOOD_SPEAR}
+	append(&view.houses, spears)
+	append(&view.menu, Player_Menu_House{house = 2, name = "coatcutter_house", kind = .Workshop, outgoing = {GOOD_LEATHER_ARMOUR}})
+	append(&view.menu, Player_Menu_House{house = 3, name = "weaponsmithery_bows_house", kind = .Workshop, outgoing = {GOOD_BOW}})
+	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_SPEAR), 1)
+	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_LEATHER_ARMOUR), 3)
+	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_TUNIC), SCRIPT_KIT_UNREACHABLE)
+	ai_pick_kit(a, &view)
+	testing.expect_value(t, a.kit.target, Barracks_Option.Spearman_1)
+	// Bows and tunics held: the archer is nearer.
+	view.goods[GOOD_BOW], view.goods[GOOD_TUNIC] = 1, 1
+	ai_pick_kit(a, &view)
+	testing.expect_value(t, a.kit.target, Barracks_Option.Archer_1)
+	testing.expect_value(t, a.kit.picks, 2)
+}
+
+// pursue-kit's steps toward the spearman's kit (spears held): the leather
+// workshop gets a man; while it is locked, the shoemaker's workshop whose
+// master unlocks it gets one; a staffed leather workshop without pelts gets
+// a huntsman; one the window offers but he cannot pay for gets a woodcutter
+// for its wood, to the woodcutter's full crew.
+@(test)
+script_pursue_kit_works_back_along_the_chain :: proc(t: ^testing.T) {
+	JOB_TANNER :: 70
+	JOB_SHOEMAKER :: 65
+	JOB_SHOEMAKER_MASTER :: 26
+	JOB_HUNTER :: 56
+	JOB_WOODCUTTER :: 50
+	GOOD_SHOES_FOR_TEST :: GOOD_FURNITURE
+	Case :: enum { Staff, Locked, Input, Material, Taken }
+	step :: proc(c: Case) -> (house: string, kit_step: Kit_Step, sent_to: int) {
+		script, _, _ := script_parse("(defrule (true) => (pursue-kit))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		view.goods[GOOD_SPEAR] = 5
+		barracks := Player_House_View{workplace = 0, house = 1, name = "barracks_house", kind = .Barracks, places = 5, x = 30}
+		append(&view.houses, barracks)
+		man := Player_Settler_View{settler = 1, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+		switch c {
+		case .Staff, .Input:
+			coat := Player_House_View{workplace = 1, house = 2, name = "coatcutter_house", kind = .Workshop, places = 1, x = 10}
+			coat.stock.outgoing, coat.stock.incoming = {GOOD_LEATHER_ARMOUR}, {GOOD_PELT}
+			job_set_insert(&coat.jobs, JOB_TANNER)
+			job_set_insert(&man.trades, JOB_TANNER)
+			if c == .Input {
+				coat.workers = 1
+				hunter := Player_House_View{workplace = 2, house = 3, name = "hunter_tent", kind = .Workshop, places = 3, x = 20}
+				hunter.stock.outgoing = {GOOD_PELT, GOOD_FOOD}
+				job_set_insert(&hunter.jobs, JOB_HUNTER)
+				append(&view.houses, hunter)
+				job_set_insert(&man.trades, JOB_HUNTER)
+			}
+			append(&view.houses, coat)
+		case .Locked:
+			append(&view.unlocks, Player_Unlock{job = JOB_SHOEMAKER_MASTER, house = "coatcutter_house", outgoing = {GOOD_LEATHER_ARMOUR}, incoming = {GOOD_PELT}})
+			shoes := Player_House_View{workplace = 1, house = 4, name = "shoemaker_house", kind = .Workshop, places = 1, x = 10}
+			job_set_insert(&shoes.jobs, JOB_SHOEMAKER)
+			job_set_insert(&shoes.jobs, JOB_SHOEMAKER_MASTER)
+			append(&view.houses, shoes)
+			job_set_insert(&man.trades, JOB_SHOEMAKER)
+		case .Taken:
+			// Only the shoemaker master, at his last, may tan.
+			coat := Player_House_View{workplace = 1, house = 2, name = "coatcutter_house", kind = .Workshop, places = 1, x = 10}
+			coat.stock.outgoing = {GOOD_LEATHER_ARMOUR}
+			job_set_insert(&coat.jobs, JOB_TANNER)
+			shoes := Player_House_View{workplace = 2, house = 4, name = "shoemaker_house", kind = .Workshop, places = 1, workers = 1, x = 20}
+			shoes.stock.outgoing = {GOOD_SHOES_FOR_TEST}
+			job_set_insert(&shoes.jobs, JOB_SHOEMAKER_MASTER)
+			append(&view.houses, coat, shoes)
+			man.workplace, man.slot, man.job = 2, .Worker, JOB_SHOEMAKER_MASTER
+			job_set_insert(&man.trades, JOB_TANNER)
+		case .Material:
+			row := Player_Menu_House{house = 2, name = "coatcutter_house", kind = .Workshop, outgoing = {GOOD_LEATHER_ARMOUR}}
+			row.needed = {3, 0, 0, 0, 0}
+			job_set_insert(&row.jobs, JOB_TANNER)
+			append(&view.menu, row)
+			wood := Player_House_View{workplace = 1, house = 5, name = "woodworker_tent", kind = .Workshop, places = 3, workers = 1, x = 10}
+			wood.stock.outgoing = {GOOD_WOOD}
+			job_set_insert(&wood.jobs, JOB_WOODCUTTER)
+			append(&view.houses, wood)
+			job_set_insert(&man.trades, JOB_WOODCUTTER)
+		}
+		append(&view.settlers, man)
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		view.seconds = 100
+		sent_to = -1
+		for order in script_think(a, &view) {
+			if o, ok := order.(Command_Assign_Workplace); ok && o.settler == 1 { sent_to = o.workplace }
+		}
+		// The spearman's kit: spears are held, nothing else is near.
+		if a.kit.target != .Spearman_1 { return "wrong kit", .None, -1 }
+		return a.kit.house, a.kit.step, sent_to
+	}
+	house, kit_step, sent := step(.Staff)
+	testing.expect_value(t, house, "coatcutter_house")
+	testing.expect_value(t, kit_step, Kit_Step.Staff)
+	testing.expect_value(t, sent, 1)
+	house, kit_step, sent = step(.Locked)
+	testing.expect_value(t, house, "shoemaker_house")
+	testing.expect_value(t, kit_step, Kit_Step.Staff)
+	testing.expect_value(t, sent, 1)
+	house, kit_step, sent = step(.Input)
+	testing.expect_value(t, house, "hunter_tent")
+	testing.expect_value(t, kit_step, Kit_Step.Staff)
+	testing.expect_value(t, sent, 2)
+	house, kit_step, sent = step(.Material)
+	testing.expect_value(t, house, "woodworker_tent")
+	testing.expect_value(t, kit_step, Kit_Step.Staff)
+	testing.expect_value(t, sent, 1)
+	house, kit_step, sent = step(.Taken)
+	testing.expect_value(t, house, "coatcutter_house")
+	testing.expect_value(t, kit_step, Kit_Step.Staff)
+	testing.expect_value(t, sent, 1)
+}
+
+// arm-recruits arms a recruit with the warrior decided on when the barracks
+// holds his kit, and the next warrior is decided afresh.
+@(test)
+script_arms_the_warrior_decided_on :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (arm-recruits))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	barracks := Player_House_View{workplace = 0, house = 1, name = "barracks_house", kind = .Barracks, places = 5, workers = 1}
+	barracks.stock.tenths[GOOD_SPEAR], barracks.stock.tenths[GOOD_LEATHER_ARMOUR] = 10, 10
+	barracks.stock.tenths[GOOD_SWORD], barracks.stock.tenths[GOOD_IRON_ARMOUR] = 10, 10
+	append(&view.houses, barracks)
+	append(&view.settlers, Player_Settler_View{settler = 1, workplace = -1, home = -1, partner = -1, in_house = 0, adult = true})
+	a.kit.target, a.kit.chosen = .Spearman_1, true
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view.seconds = 100
+	option := -1
+	for order in script_think(a, &view) {
+		if o, ok := order.(Command_Barracks); ok && o.settler == 1 { option = o.option }
+	}
+	testing.expect_value(t, option, int(Barracks_Option.Spearman_1))
+	testing.expect(t, !a.kit.chosen)
+}
+
 // staff-empty-food: an empty food house gets the free man with its trade;
 // with none, the worker of a workshop that makes no food and no building
 // material.

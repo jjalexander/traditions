@@ -290,6 +290,34 @@ Script_Ai :: struct {
 	outposts:       int,
 	// What scale-bread measures of the bread chain (ai_bread_sample).
 	bread:          Script_Bread,
+	// The warrior he trains next and how pursue-kit works toward his kit
+	// (ai_pursue_kit): the rank-I kit chosen (held until a recruit is armed
+	// with it), how many times one was chosen, and the house and step of the
+	// latest pass.
+	kit:            Script_Kit_Focus,
+}
+
+// Script_Kit_Focus: the next warrior's kit and the step pursue-kit took.
+Script_Kit_Focus :: struct {
+	target: Barracks_Option,
+	chosen: bool,
+	picks:  int,
+	house:  string,
+	step:   Kit_Step,
+	good:   int,
+}
+
+// Kit_Step: what the latest pursue-kit pass did, or why it stopped, at
+// `house` (Script_Kit_Focus).
+Kit_Step :: enum u8 {
+	None,      // nothing to do: the kit's goods are held or being made
+	Making,    // the house stands staffed with its inputs: nothing to do there
+	Staff,     // sent a man to the house
+	Build,     // placed (or reserved) the house's site
+	Unstaffed, // the house, standing or in the window, has nobody who can work it
+	Material,  // the house cannot be paid for and its materials could not be pursued
+	Retrying,  // the house's site search failed lately
+	Blocked,   // no house makes the good, in the window or unlockable
 }
 
 // Script_Bread: the bread chain as scale-bread watches it. Each bakery's and
@@ -3153,6 +3181,7 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	case .Demolish_Exhausted: ai_demolish_exhausted(a, view)
 	case .Quarry: ai_quarry(a, view)
 	case .Arm_Recruits: ai_arm_recruits(a, view)
+	case .Pursue_Kit: ai_pursue_kit(a, view)
 	case .Defend: ai_defend(a, view)
 	case .Attack: ai_attack(a, view)
 	case .Seek_Spouses: ai_seek_spouses(a, view)
@@ -3864,6 +3893,9 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 		option, has_kit := ai_kit_option(&h.stock)
 		if !has_kit { continue }
+		// The warrior he decided on next (pursue-kit), when the barracks holds
+		// his kit; else the first full kit it holds.
+		if a.kit.chosen && ai_kit_full(&h.stock, a.kit.target) { option = a.kit.target }
 		inside := false
 		for &s in view.settlers {
 			if s.in_house != h.workplace || s.class == .Soldier || s.workplace == h.workplace || ai_named(a, s.settler) { continue }
@@ -3872,6 +3904,8 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 			// ai_beer gives him beer and sends him out once he is a soldier.
 			append(&a.kits, Script_Kit{settler = s.settler, barracks = h.workplace, since = view.seconds})
 			a.kitted += 1
+			// Armed as decided: the next warrior is decided afresh.
+			if a.kit.chosen && option == a.kit.target { a.kit.chosen = false }
 			break
 		}
 		if inside || ai_queued(a, h.workplace) > 0 || view.seconds < a.next_recruit { continue }
@@ -3883,6 +3917,288 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 			break
 		}
 	}
+}
+
+// ---------------------------------------------------------------- pursue-kit
+
+// The rank-I kits, in the order a tie between them is broken: the spearman's
+// needs no iron, the archer's no iron either but a weaving mill, the
+// swordsman's the whole iron chain.
+SCRIPT_KITS :: [3]Barracks_Option{.Spearman_1, .Archer_1, .Swordsman_1}
+// How many links of a production chain pursue-kit follows back from a kit's
+// good (the armourer's iron is 2 links from ore, its wood 1).
+SCRIPT_KIT_DEPTH :: 5
+// The rule number pursue-kit's houses are kept under (ai_keep_staffed): a
+// ladder of its own, so the men it places climb no other ladder.
+SCRIPT_KIT_RULE :: -2
+// Steps of a good not yet within reach, by how far it is (ai_kit_good_steps).
+SCRIPT_KIT_UNREACHABLE :: 9
+
+// pursue-kit: the user's rule. He decides which warrior he trains next and
+// works toward that warrior's kit [O: the user: "the bot should decide what
+// warrior it wants to recruit next and focus on producing the required
+// goods"]. The warrior is the rank-I kit whose two goods are nearest to hand
+// (ai_kit_good_steps; ties go spearman, archer, swordsman), held until a
+// recruit is armed with it (arm-recruits). Each call takes one step for the
+// scarcer of its two goods, else the other: its workshop is staffed, built
+// (searched for out to the far rings), or, while the window does not offer
+// it, the workshop of the master who unlocks it is worked; a workshop's
+// missing inputs are followed back the same way, and so are the materials a
+// house of the chain cannot be paid for (their gatherer then takes his full
+// crew, and a second one goes up once his is full). One order a call.
+@(private = "file")
+ai_pursue_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
+	if !a.kit.chosen { ai_pick_kit(a, view) }
+	row := BARRACKS_ROWS[a.kit.target]
+	goods := [2]int{row.good[0], row.good[1]}
+	if ai_kit_held(view, goods[1]) < ai_kit_held(view, goods[0]) { goods[0], goods[1] = goods[1], goods[0] }
+	a.kit.house, a.kit.step, a.kit.good = "", .None, -1
+	visited: Good_Mask
+	for good in goods {
+		if good < 0 { continue }
+		if ai_pursue_good(a, view, good, 0, &visited, false) { return }
+	}
+}
+
+// ai_pick_kit decides the next warrior: the kit whose goods take the fewest
+// steps to hand, the first of SCRIPT_KITS on a tie.
+ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
+	best, best_steps := SCRIPT_KITS[0], max(int)
+	for option in SCRIPT_KITS {
+		row := BARRACKS_ROWS[option]
+		steps := 0
+		for k in 0 ..< 2 { if row.good[k] >= 0 { steps += ai_kit_good_steps(view, row.good[k]) } }
+		if steps < best_steps { best, best_steps = option, steps }
+	}
+	a.kit.target, a.kit.chosen = best, true
+	a.kit.picks += 1
+}
+
+// ai_kit_full: the stock holds the option's goods.
+ai_kit_full :: proc(stock: ^House_Stock, option: Barracks_Option) -> bool {
+	row := BARRACKS_ROWS[option]
+	for k in 0 ..< 2 {
+		if row.good[k] >= 0 && stock_units(stock, row.good[k]) < row.count[k] { return false }
+	}
+	return true
+}
+
+// ai_kit_held: units of the good in his stores and barracks.
+ai_kit_held :: proc(view: ^Player_View, good: int) -> int {
+	if good < 0 || good >= GOOD_TYPES { return 0 }
+	n := view.goods[good]
+	for &h in view.houses { if h.kind == .Barracks { n += stock_units(&h.stock, good) } }
+	return n
+}
+
+// ai_kit_good_steps: how far the good is from hand. 0 held; 1 a house of his
+// with a worker makes it; 2 one stands without workers or is being built; 3
+// the build window offers one; 4 one is unlocked by a master; else
+// SCRIPT_KIT_UNREACHABLE.
+ai_kit_good_steps :: proc(view: ^Player_View, good: int) -> int {
+	if ai_kit_held(view, good) > 0 { return 0 }
+	best := SCRIPT_KIT_UNREACHABLE
+	for &h in view.houses {
+		if !ai_kit_producer_kind(h.kind) || good not_in h.stock.outgoing { continue }
+		best = min(best, h.workers > 0 ? 1 : 2)
+	}
+	for &s in view.sites {
+		if row := ai_menu_row(view, s.house); row != nil && good in row.outgoing { best = min(best, 2) }
+	}
+	for &r in view.menu { if ai_kit_producer_kind(r.kind) && good in r.outgoing { best = min(best, 3) } }
+	for &u in view.unlocks { if good in u.outgoing { best = min(best, 4) } }
+	return best
+}
+
+// ai_kit_producer_kind: houses of this kind make goods (stores, barracks and
+// homes hold them).
+ai_kit_producer_kind :: proc(kind: Player_House_Kind) -> bool {
+	return kind == .Workshop || kind == .Other
+}
+
+// ai_kit_producer: the house that makes the good, by name: the one of his
+// with the most workers, else a site of it, else a row of the build window,
+// else a house a master unlocks.
+ai_kit_producer :: proc(view: ^Player_View, good: int) -> (name: string, ok: bool) {
+	most := -1
+	for &h in view.houses {
+		if !ai_kit_producer_kind(h.kind) || good not_in h.stock.outgoing || h.workers <= most { continue }
+		name, most, ok = h.name, h.workers, true
+	}
+	if ok { return }
+	for &s in view.sites {
+		if row := ai_menu_row(view, s.house); row != nil && good in row.outgoing { return row.name, true }
+	}
+	for &r in view.menu { if ai_kit_producer_kind(r.kind) && good in r.outgoing { return r.name, true } }
+	for &u in view.unlocks { if good in u.outgoing { return u.house, true } }
+	return "", false
+}
+
+// ai_pursue_good: one step toward the good (the house that makes it); true
+// when an order was given. `material`: the good is a building material a
+// house of the chain lacks, so its gatherer takes a full crew, and a second
+// house of his row goes up once that crew is full.
+@(private = "file")
+ai_pursue_good :: proc(a: ^Script_Ai, view: ^Player_View, good, depth: int, visited: ^Good_Mask, material: bool) -> bool {
+	if depth > SCRIPT_KIT_DEPTH || good < 0 || good >= GOOD_TYPES || good in visited^ { return false }
+	visited^ += {good}
+	name, ok := ai_kit_producer(view, good)
+	if !ok {
+		if a.kit.step == .None { a.kit.house, a.kit.step, a.kit.good = "", .Blocked, good }
+		return false
+	}
+	return ai_pursue_house(a, view, name, good, depth, visited, material)
+}
+
+// ai_kit_note records where pursue-kit stopped, the first stop of the pass.
+@(private = "file")
+ai_kit_note :: proc(a: ^Script_Ai, name: string, step: Kit_Step, good: int) {
+	if step == .Staff || step == .Build || a.kit.step == .None { a.kit.house, a.kit.step, a.kit.good = name, step, good }
+}
+
+// ai_pursue_house: one step toward the house `name` making `good`: staff it,
+// supply its inputs, build it, or work the trade that unlocks it.
+@(private = "file")
+ai_pursue_house :: proc(a: ^Script_Ai, view: ^Player_View, name: string, good, depth: int, visited: ^Good_Mask, material: bool) -> bool {
+	// Standing: the house of the row with the most workers.
+	standing: ^Player_House_View
+	for &h in view.houses {
+		if h.name != name || !ai_kit_producer_kind(h.kind) { continue }
+		if standing == nil || h.workers > standing.workers { standing = &h }
+	}
+	if standing != nil {
+		h := standing
+		n := h.workers + ai_queued(a, h.workplace)
+		// A material: every house of the row up to its places; else one man.
+		want := material ? h.places : 1
+		if n < min(want, h.places) || material {
+			before := len(a.orders)
+			ai_keep_staffed(a, view, name, want, SCRIPT_KIT_RULE)
+			if len(a.orders) > before { ai_kit_note(a, name, .Staff, good); return true }
+			if n == 0 {
+				// Nobody keep-staffed may move: the man with the trade from a
+				// workshop that serves no kit (ai_kit_worker).
+				if s := ai_kit_worker(a, view, h.jobs, h.workplace); s != nil && ai_send(a, view, s, h.workplace, h.jobs) {
+					ai_kit_note(a, name, .Staff, good)
+					return true
+				}
+				ai_kit_note(a, name, .Unstaffed, good)
+				return false
+			}
+		}
+		// Its inputs, where neither his stock nor the house holds any.
+		for input in 0 ..< GOOD_TYPES {
+			if input not_in h.stock.incoming || input == GOOD_FOOD || input == GOOD_WATER { continue }
+			if stock_units(&h.stock, input) > 0 || view.goods[input] > 0 { continue }
+			if ai_pursue_good(a, view, input, depth + 1, visited, false) { return true }
+		}
+		// A material still short with every house of the row full and none
+		// being built: another of the row.
+		if material && view.goods[good] <= 0 {
+			room, building := false, false
+			for &o in view.houses { if o.name == name && o.workers + ai_queued(a, o.workplace) < o.places { room = true } }
+			for &s in view.sites { if r := ai_menu_row(view, s.house); r != nil && r.name == name { building = true } }
+			if !room && !building {
+				if row := ai_menu_named(view, name); row != nil && ai_kit_build(a, view, row, good, depth, visited) { return true }
+			}
+		}
+		ai_kit_note(a, name, .Making, good)
+		return false
+	}
+	// Being built: its builders wait for what it still lacks.
+	for &s in view.sites {
+		row := ai_menu_row(view, s.house)
+		if row == nil || row.name != name { continue }
+		for slot in 0 ..< CONSTRUCTION_SLOTS {
+			if s.needed[slot] - s.delivered[slot] - s.used[slot] <= 0 { continue }
+			material_good := CONSTRUCTION_SLOT_GOODS[slot]
+			if view.goods[material_good] > 0 { continue }
+			if ai_pursue_good(a, view, material_good, depth + 1, visited, true) { return true }
+		}
+		return false
+	}
+	if row := ai_menu_named(view, name); row != nil { return ai_kit_build(a, view, row, good, depth, visited) }
+	// Locked: the house where the master who unlocks it is made.
+	for &u in view.unlocks {
+		if u.house != name || job_set_has(view.mastered, u.job) { continue }
+		trade := ai_kit_trade_house(view, u.job)
+		if trade == "" || trade == name { continue }
+		return ai_pursue_house(a, view, trade, -1, depth + 1, visited, false)
+	}
+	ai_kit_note(a, name, .Blocked, good)
+	return false
+}
+
+// ai_kit_worker: a man pursue-kit may move to a house with these jobs when
+// keep-staffed finds none: the nearest-listed free man with one of its
+// trades, else the worker of a workshop that makes no food, no building
+// material and neither good of the kit decided on (the shoemaker master for
+// the leather workshop: he alone may tan, and his shoes are no kit) [O:
+// autoplay f_005 seed 1, the Mayans' leather workshop stood unstaffed from
+// minute 80 while their only shoemaker master stayed at his last]. nil for
+// none.
+ai_kit_worker :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set, to: int) -> ^Player_Settler_View {
+	row := BARRACKS_ROWS[a.kit.target]
+	kit: Good_Mask
+	for k in 0 ..< 2 { if row.good[k] >= 0 { kit += {row.good[k]} } }
+	for &s in view.settlers {
+		if !ai_available(a, &s) { continue }
+		if job, _ := ai_trade_for(&s, jobs); job >= 0 { return &s }
+	}
+	for &s in view.settlers {
+		if !s.takes_workplace || s.studying || s.workplace < 0 || s.workplace == to || s.slot != .Worker { continue }
+		if ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+		if job, _ := ai_trade_for(&s, jobs); job < 0 { continue }
+		from := ai_house(view, s.workplace)
+		if from == nil || from.kind != .Workshop || ai_makes_food(from) || from.stock.outgoing & kit != {} { continue }
+		material := false
+		for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
+		if material { continue }
+		return &s
+	}
+	return nil
+}
+
+// ai_kit_trade_house: a house where the job is worked, his own first, else a
+// row of the build window; "" for none.
+ai_kit_trade_house :: proc(view: ^Player_View, job: int) -> string {
+	for &h in view.houses { if ai_kit_producer_kind(h.kind) && job_set_has(h.jobs, job) { return h.name } }
+	for &r in view.menu { if ai_kit_producer_kind(r.kind) && job_set_has(r.jobs, job) { return r.name } }
+	return ""
+}
+
+// ai_kit_build places a site of the row, out to the far rings; when it cannot
+// be paid for, the materials it lacks are pursued instead, and when its
+// inputs are made nowhere, those.
+@(private = "file")
+ai_kit_build :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, good, depth: int, visited: ^Good_Mask) -> bool {
+	if ai_retrying(a, view, row.house) { ai_kit_note(a, row.name, .Retrying, good); return false }
+	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) {
+		for slot in 0 ..< CONSTRUCTION_SLOTS {
+			owed := 0
+			for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
+			material_good := CONSTRUCTION_SLOT_GOODS[slot]
+			if view.goods[material_good] - owed >= row.needed[slot] { continue }
+			if ai_pursue_good(a, view, material_good, depth + 1, visited, true) { return true }
+		}
+		ai_kit_note(a, row.name, .Material, good)
+		return false
+	}
+	if !ai_supplied(view, row) {
+		made: Good_Mask
+		for &h in view.houses { made += h.stock.outgoing }
+		for input in 0 ..< GOOD_TYPES {
+			if input not_in row.incoming || input == GOOD_FOOD || view.goods[input] > 0 || input in made { continue }
+			if ai_pursue_good(a, view, input, depth + 1, visited, false) { return true }
+		}
+	}
+	if (row.kind == .Workshop || row.kind == .Other) && !ai_anyone_for(a, view, row.jobs) && ai_kit_worker(a, view, row.jobs, -1) == nil {
+		ai_kit_note(a, row.name, .Unstaffed, good)
+		return false
+	}
+	if ai_place(a, view, row, true) { ai_kit_note(a, row.name, .Build, good); return true }
+	ai_kit_note(a, row.name, .Retrying, good)
+	return false
 }
 
 // A man who grew up may be sent to the army for this long [A].

@@ -221,6 +221,9 @@ Player_View :: struct {
 Player_Unlock :: struct {
 	job:   int,
 	house: string,
+	// What the house takes in and makes, as its building help shows (empty
+	// when the house set is not known).
+	incoming, outgoing: Good_Mask,
 }
 
 // Player_Menu_House is one build window row as the window and the building
@@ -484,8 +487,13 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 			for unlock in description.house_unlocks {
 				name := unlock.house
 				if houses == nil { append(&view.unlocks, Player_Unlock{job = unlock.job, house = name}); continue }
-				if index, found := find_house(houses, name); found { name = house_logic_name(houses, index) }
-				append(&view.unlocks, Player_Unlock{job = unlock.job, house = name})
+				entry := Player_Unlock{job = unlock.job, house = name}
+				if index, found := find_house(houses, name); found {
+					entry.house = house_logic_name(houses, index)
+					stock := house_stock_for(houses, index, economy != nil ? &economy.config : nil)
+					entry.incoming, entry.outgoing = stock.incoming, stock.outgoing
+				}
+				append(&view.unlocks, entry)
 			}
 		}
 	}
