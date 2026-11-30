@@ -180,6 +180,23 @@ verify10 (c33a213, the search-area fix alone) against verify9 [O]:
 | People | 2652 | 2654 |
 | Players ending with no pelt | 11 | 11 |
 
+verify11 (513a415: also keep-staffed leaves a supplier alone, loops refused in the reach test, no
+kit for a garrison, kits in stock drawn last) [O]:
+
+| | verify10 | verify11 |
+|---|---|---|
+| Warriors armed (spear / archer / sword) | 403 (253 / 99 / 51) | 420 (285 / 99 / 36) |
+| Tunics made | 1145 | 870 |
+| Full kits left in barracks at minute 300 (spear / archer / sword) | 139 / 101 / 64 | 114 / 90 / 63 |
+| People | 2654 | 2616 |
+| Players ending with no pelt | 11 | 13 |
+| f_001 garrison: kits drawn | 42 a game | none (no man who is no soldier) |
+
+- The swordsman fall is spread over single players whose games diverged (f_010_2 player 0 armed
+  10 swordsmen in verify10 and none in verify11, while f_010_3 player 0 went from no warrior to 18
+  spearmen); no single cause is visible [I].
+- Kits still pile up unused: the limit is men.
+
 ## What the verify9 traces could not show (gaps; all traced since c33a213)
 
 - Barracks stock per minute (the chain line skips houses with no output row; barracks appear only at
