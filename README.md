@@ -72,6 +72,12 @@ Leave are rows too. Assign an archer to your finished tower or headquarters to
 station him there. He shoots at enemies within the house's view, and comes out
 only to eat and sleep. Detach workplace takes him out.
 
+**Game-state API.** Start the game (or an autoplay run) with `--api PORT` and
+it answers read-only JSON on `http://127.0.0.1:PORT/`: `/state` for the time,
+the truce and each player's people, soldiers, food and hostility, `/player/N`
+for his goods, houses and sites, `/player/N/settlers` for each settler. See
+`docs/API.md`.
+
 See `docs/ODIN_FOUNDATION.md` for architecture, viewer controls, and
 diagnostics, `docs/JOB_SYSTEM.md` for the trades and workplaces, `docs/GAME_RULES.md` for the
 original's rules gathered from survival-test, and

@@ -51,6 +51,9 @@ Autoplay_Options :: struct {
 	// When above 0: the peace treaty lasts until some player has this many
 	// living soldiers (combat.yaml peace_soldiers) instead of its minutes.
 	truce_soldiers: int,
+	// When above 0: the game-state API answers on 127.0.0.1 at this port
+	// (game_api.odin).
+	api_port: int,
 	// A circle of `watch.z` cells round (watch.x, watch.y): its trees counted
 	// every 10 game minutes, and pictured at the start and the end into
 	// `watch_dir` when set (autoplay_watch).
@@ -850,9 +853,13 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	run_start := time.tick_now()
 	viewer.sim_running = true
 	battle_best := 0
+	if options.api_port > 0 { game_api_start(&viewer.api, options.api_port) }
+	defer game_api_stop(&viewer.api)
 	for step in 1 ..= total_steps {
 		free_all(context.temp_allocator)
 		viewer_sim_step(&viewer)
+		// Once a game second, between steps (read-only).
+		if step % 60 == 0 { game_api_poll(&viewer.api, &viewer, players[:]) }
 		if combat_state != nil && combat_state.peace_over && !truce_reported {
 			truce_reported = true
 			at := int(combat_state.peace_ended_at)

@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H] [--trace-sites] [--capture-farms DIR] [--capture-battles DIR] [--truce-soldiers N] [--trace-fish DIR] [--watch X,Y,R [--watch-dir DIR]]]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--api PORT] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H] [--trace-sites] [--capture-farms DIR] [--capture-battles DIR] [--truce-soldiers N] [--trace-fish DIR] [--watch X,Y,R [--watch-dir DIR]]]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -43,6 +43,7 @@ main :: proc() {
 	focus := cultures.Map_Focus{}
 	gui_focus := cultures.Gui_Focus{forced_state = -1, campaign_segment = -1, scenario_row = -1}
 	autoplay := cultures.Autoplay_Options{minutes = 30}
+	api_port := 0
 	texture_probe := 0
 
 	args := os.args[1:]
@@ -203,6 +204,16 @@ main :: proc() {
 				os.exit(2)
 			}
 			autoplay.capture_battles = args[index]
+		case "--api":
+			index += 1
+			port, port_ok := u64(0), false
+			if index < len(args) { port, port_ok = strconv.parse_u64(args[index]) }
+			if !port_ok || port == 0 || port > 65535 {
+				fmt.eprintln("--api expects a port from 1 to 65535")
+				os.exit(2)
+			}
+			api_port = int(port)
+			autoplay.api_port = api_port
 		case "--truce-soldiers":
 			index += 1
 			truce, truce_ok := u64(0), false
@@ -309,5 +320,5 @@ main :: proc() {
 		return
 	}
 
-	cultures.run_viewer(&installation, smoke, focus, gui_focus)
+	cultures.run_viewer(&installation, smoke, focus, gui_focus, api_port)
 }

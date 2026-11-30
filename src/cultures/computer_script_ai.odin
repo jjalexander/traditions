@@ -994,6 +994,15 @@ ai_food_in_reach :: proc(view: ^Player_View, x, y: int) -> bool {
 	return false
 }
 
+// ai_dwelling_rows: the build window's dwellings, most families first, then
+// in the window's order (temp memory).
+ai_dwelling_rows :: proc(view: ^Player_View) -> []^Player_Menu_House {
+	rows := make([dynamic]^Player_Menu_House, context.temp_allocator)
+	for &row in view.menu { if row.kind == .Dwelling { append(&rows, &row) } }
+	slice.stable_sort_by(rows[:], proc(x, y: ^Player_Menu_House) -> bool { return x.family_capacity > y.family_capacity })
+	return rows[:]
+}
+
 ai_on_kit :: proc(a: ^Script_Ai, settler: int) -> bool {
 	for k in a.kits { if k.settler == settler { return true } }
 	return false
@@ -2991,8 +3000,10 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 			// By an important worker's workplace when one needs a home near it.
 			at: Maybe([2]int)
 			if x, y, ok := ai_dwelling_anchor(view); ok { at = [2]int{x, y} }
-			for &row in view.menu {
-				if row.kind == .Dwelling && ai_place(a, view, &row, false, at) { break }
+			// The largest dwelling he can pay for first (the user's rule);
+			// ai_place passes over what he cannot afford.
+			for row in ai_dwelling_rows(view) {
+				if ai_place(a, view, row, false, at) { break }
 			}
 		}
 	case .Build_School:
