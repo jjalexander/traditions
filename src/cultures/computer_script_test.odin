@@ -924,6 +924,12 @@ script_a_long_dead_tent_lets_a_new_one_go_up :: proc(t: ^testing.T) {
 	// A huntsman's site is hunting soon.
 	append(&view.sites, Player_Site_View{workplace = 5, house = 1})
 	testing.expect(t, ai_hunting_live(a, &view))
+	// Not while it is still owed its pelt.
+	view.sites[0].needed[pelt_slot] = 1
+	testing.expect(t, ai_site_owes_pelts(&view.sites[0]))
+	testing.expect(t, !ai_hunting_live(a, &view))
+	view.sites[0].delivered[pelt_slot] = 1
+	testing.expect(t, ai_hunting_live(a, &view))
 	clear(&view.sites)
 	// Spare pelts: the store's and the tent's made ones, less a site's debt.
 	store := Player_House_View{workplace = 3, house = 4, kind = .Storage}
@@ -961,7 +967,19 @@ script_a_long_dead_tent_lets_a_new_one_go_up :: proc(t: ^testing.T) {
 	man := Player_Settler_View{settler = 1, job = 65, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
 	job_set_insert(&man.trades, 65)
 	testing.expect(t, !ai_send(a, &view, &man, 7, view.houses[2].jobs))
+	// Its man already there goes (the worker first).
+	worker := Player_Settler_View{settler = 2, job = 65, workplace = 7, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+	append(&view.settlers, worker)
+	clear(&a.orders)
+	ai_pelt_release(a, &view)
+	if testing.expect_value(t, len(a.orders), 1) {
+		d, ok := a.orders[0].(Command_Detach_Workplace)
+		testing.expect(t, ok && d.settler == 2)
+	}
+	clear(&a.orders)
 	a.pelt_brake = false
+	ai_pelt_release(a, &view)
+	testing.expect_value(t, len(a.orders), 0)
 	testing.expect(t, ai_send(a, &view, &man, 7, view.houses[2].jobs))
 	// Pelts in a workshop's input row are not the builders': neither spare
 	// nor affordable.

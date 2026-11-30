@@ -1252,7 +1252,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		armed := strings.builder_make(context.temp_allocator)
 		for option in SCRIPT_KITS { fmt.sbprintf(&armed, " %v=%d", option, sa.kitted_as[option]) }
 		fmt.printfln("AUTOPLAY end warriors %d: alive_by_job:%s armed:%s picks=%d stalls=%d", view.player, strings.to_string(soldiers), strings.to_string(armed), sa.kit.picks, sa.kit.stalls)
-		fmt.printfln("AUTOPLAY end pelts %d: spare=%d hold=%v hunting_live=%v tents_placed=%d held_back=%d", view.player, ai_pelts_spare(view), ai_pelt_hold(sa, view), ai_hunting_live(sa, view), sa.pelt_sites, sa.refused[.Pelt_Reserve])
+		fmt.printfln("AUTOPLAY end pelts %d: spare=%d hold=%v hunting_live=%v tents_placed=%d held_back=%d released=%d", view.player, ai_pelts_spare(view), ai_pelt_hold(sa, view), ai_hunting_live(sa, view), sa.pelt_sites, sa.refused[.Pelt_Reserve], sa.pelt_released)
 		// What the build window offers, the masters he has, and the locked
 		// houses with the master who unlocks each (* made).
 		offered := strings.builder_make(context.temp_allocator)

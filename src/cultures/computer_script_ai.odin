@@ -303,6 +303,7 @@ Script_Ai :: struct {
 	pelt_hold:      bool,
 	pelt_brake:     bool,
 	pelt_sites:     int,
+	pelt_released:  int,
 }
 
 // Script_Kit_Focus: the next warrior's kit and the step pursue-kit took.
@@ -703,6 +704,9 @@ ai_resolve_pending :: proc(a: ^Script_Ai, view: ^Player_View) {
 			continue
 		}
 		if s.studying || s.job == CIVILIAN_JOB || !job_set_has(h.jobs, s.job) { continue }
+		// Not into a pelt workshop while the pelts are kept (ai_pelt_brake):
+		// he waits, and goes once the brake is off or the wait runs out.
+		if ai_pelt_user_held(a, view, h) { continue }
 		ordered_remove(&a.pending, i)
 		if h.workers < h.places {
 			append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = h.workplace})
@@ -2673,10 +2677,15 @@ ai_tent_row :: proc(view: ^Player_View) -> ^Player_Menu_House {
 	return nil
 }
 
-// ai_hunting_live: he hunts somewhere, or soon will: a huntsman's site, or a
-// huntsman's house whose game has not been out of view for long.
+// ai_hunting_live: he hunts somewhere, or soon will: a huntsman's site that
+// has its pelts, or a huntsman's house whose game has not been out of view
+// for long. A site still owed its pelts is not hunting yet: counted, it
+// turned the brake off while the pelt workshops took the pelts it waited
+// for, and it never got them.
 ai_hunting_live :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
-	for &s in view.sites { if ai_hunts(ai_menu_row(view, s.house)) { return true } }
+	for &s in view.sites {
+		if ai_hunts(ai_menu_row(view, s.house)) && !ai_site_owes_pelts(&s) { return true }
+	}
 	for &h in view.houses {
 		if ai_hunts(ai_menu_row(view, h.house)) && !ai_ground_long_dead(a, view, h.workplace) { return true }
 	}
@@ -2692,6 +2701,14 @@ ai_pelts_spare :: proc(view: ^Player_View) -> int {
 		for &s in view.sites { n -= max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
 	}
 	return n
+}
+
+// ai_site_owes_pelts: pelts are still to be brought to the site.
+ai_site_owes_pelts :: proc(s: ^Player_Site_View) -> bool {
+	for slot in 0 ..< CONSTRUCTION_SLOTS {
+		if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_PELT { return s.needed[slot] - s.delivered[slot] - s.used[slot] > 0 }
+	}
+	return false
 }
 
 // ai_row_pelts: the pelts the row's site takes.
@@ -2800,6 +2817,25 @@ ai_pelt_user_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_Vi
 	return h.kind == .Workshop && GOOD_PELT in h.stock.incoming && !ai_makes_food(h) && ai_pelt_brake(a, view)
 }
 
+// ai_pelt_release: while the brake is on (ai_pelt_brake), one man of a pelt
+// workshop goes, the worker first, then the carrier, one a pass: refusing
+// only new men left the staffed ones fetching the last pelts into their
+// input rows. They come back through the staffing once the brake is off.
+ai_pelt_release :: proc(a: ^Script_Ai, view: ^Player_View) {
+	if !ai_pelt_brake(a, view) { return }
+	for &h in view.houses {
+		if !ai_pelt_user_held(a, view, &h) { continue }
+		for slot in ([]Workplace_Slot{.Worker, .Carrier}) {
+			for &s in view.settlers {
+				if s.workplace != h.workplace || s.slot != slot || ai_named(a, s.settler) { continue }
+				append(&a.orders, Command_Detach_Workplace{settler = s.settler})
+				a.pelt_released += 1
+				return
+			}
+		}
+	}
+}
+
 // supply-pelts: while he hunts nowhere (ai_hunting_live), a huntsman's house
 // by the huntable animal nearest his store (ai_pelt_target), if he can pay
 // for it and staff it. Hunting is his only source of pelts, and every house
@@ -2807,6 +2843,7 @@ ai_pelt_user_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_Vi
 // round his stores, where the game is gone [O: autoplay f_005 seed 2, minute
 // 120: every tribe's tent dead, 12-35 animals 41-80 steps from the store].
 ai_supply_pelts :: proc(a: ^Script_Ai, view: ^Player_View) {
+	ai_pelt_release(a, view)
 	row := ai_tent_row(view)
 	if row == nil || ai_hunting_live(a, view) || ai_retrying(a, view, row.house) { return }
 	if !(ai_can_staff(a, view, row) || ai_detachable_for(a, view, row.jobs)) { return }
@@ -3517,7 +3554,11 @@ ai_build_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 		// While he hunts nowhere, supply-pelts puts the huntsman's house by
 		// the game; a search round the store failed there and its retry kept
 		// supply-pelts off for hours [O: verification autoplays, f_005].
-		if ai_hunts(&row) && !ai_hunting_live(a, view) { continue }
+		// Only where supply-pelts has game to go to; else build-food tries
+		// round the store as before.
+		if ai_hunts(&row) && !ai_hunting_live(a, view) {
+			if _, ok := ai_pelt_target(a, view); ok { continue }
+		}
 		if !ai_affordable(view, &row) || !(ai_can_staff(a, view, &row) || ai_detachable_for(a, view, row.jobs)) { continue }
 		if ai_food_room(a, view, &row) { continue rows }
 		n := 0
@@ -4136,7 +4177,7 @@ ai_quarry :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if needed == 0 { return }
 	owed := 0
 	for &s in view.sites { owed += max(s.needed[stone_slot] - s.delivered[stone_slot] - s.used[stone_slot], 0) }
-	if view.goods[CONSTRUCTION_SLOT_GOODS[stone_slot]] - owed >= needed { return }
+	if ai_material_held(view, CONSTRUCTION_SLOT_GOODS[stone_slot]) - owed >= needed { return }
 	for &h in view.houses {
 		if h.kind != .Workshop || CONSTRUCTION_SLOT_GOODS[stone_slot] not_in h.stock.outgoing { continue }
 		if h.workers + ai_queued(a, h.workplace) >= h.places { continue }
@@ -4614,7 +4655,7 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, vis
 						owed := 0
 						for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
 						material := CONSTRUCTION_SLOT_GOODS[slot]
-						if view.goods[material] - owed >= r.needed[slot] { continue }
+						if ai_material_held(view, material) - owed >= r.needed[slot] { continue }
 						if !ai_kit_reachable(view, material, depth + 1, visited) { ai_kit_why(.Row_Material, material); return false }
 					}
 				}
@@ -4806,7 +4847,7 @@ ai_kit_build :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House,
 			owed := 0
 			for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
 			material_good := CONSTRUCTION_SLOT_GOODS[slot]
-			if view.goods[material_good] - owed >= row.needed[slot] { continue }
+			if ai_material_held(view, material_good) - owed >= row.needed[slot] { continue }
 			if ai_pursue_good(a, view, material_good, depth + 1, visited, true) { return true }
 		}
 		ai_kit_note(a, row.name, .Material, good)

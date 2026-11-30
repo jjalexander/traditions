@@ -564,13 +564,17 @@ player_view_game_count :: proc(view: ^Player_View, x, y, range: int) -> int {
 	for placement in economy.resource_list {
 		element := field.element[placement]
 		if element < 0 || int(field.lies_as[element]) != GOOD_CADAVER { continue }
-		if work_area_has(&area, int(field.x[placement]), int(field.y[placement])) { n += 1 }
+		cx, cy := int(field.x[placement]), int(field.y[placement])
+		// Nothing in an enemy's keep: his huntsmen never take it (hunt_find).
+		if economy_near_enemy(economy, view.player, cx, cy) { continue }
+		if work_area_has(&area, cx, cy) { n += 1 }
 	}
 	world := &economy.animals
 	for &animal in world.animals {
 		if animal.state == .Gone || !animal_huntable(world, &animal) || animal_hunt_kept(economy, &animal) { continue }
 		ax, ay := animal_cell(&animal)
 		if walk_grid_inside(&economy.grid, ax, ay) && economy.grid.flags[ay * economy.grid.width + ax] & WALK_WATER != 0 { continue }
+		if economy_near_enemy(economy, view.player, ax, ay) { continue }
 		if work_area_has(&area, ax, ay) { n += 1 }
 	}
 	return n
@@ -650,6 +654,8 @@ player_view_game_spots :: proc(view: ^Player_View, out: ^[dynamic][2]int) {
 	for &animal in economy.animals.animals {
 		if animal.state == .Gone || !animal_huntable(&economy.animals, &animal) || animal_hunt_kept(economy, &animal) { continue }
 		x, y := animal_cell(&animal)
+		// Nor in an enemy's keep: his huntsmen never take it (hunt_find).
+		if economy_near_enemy(economy, view.player, x, y) { continue }
 		append(out, [2]int{x, y})
 	}
 }
