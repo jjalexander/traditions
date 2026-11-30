@@ -222,6 +222,30 @@ recruited when no civilian is free) [O]:
 - Per-player swings of 10-20 warriors between runs of the same seed after any change (verify10-12)
   mean the 9-game matrix cannot resolve mix changes smaller than that.
 
+verify13 (8119cce: also no idle builder recruited, nor a tradesman a site of his trade is being
+built for; kits count as in stock only while a barracks has its carrier) [O]:
+
+| | verify12 | verify13 |
+|---|---|---|
+| Warriors armed (spear / archer / sword) | 435 (316 / 78 / 41) | 427 (294 / 96 / 37) |
+| Tunics made | 654 | 1070 |
+| Full kits left in barracks at minute 300 (spear / archer / sword) | 126 / 86 / 66 | 141 / 123 / 43 |
+| Recruit orders / men sent | 481 / 437 | 563 / 432 |
+| Recruits taken by a staffing rule on the way | 1 | 2 |
+| Recruits who are soldiers at the end | 365 | 358 |
+| People | 2651 | 2662 |
+| Players ending with no pelt (held / fetchable) | 10 / 20 | 13 / 18 |
+
+- Within the run-to-run swing; f_005 seed 3 played out the same in both runs. The two rules close
+  holes the code review found, and the matrix shows no cost.
+- **Repeat recruit orders remain**, most of the rise in one player: f_010_2 player 1 got 87 orders
+  for 10 men (9 became soldiers), while from minute 250 his barracks held 4-8 full archer kits and
+  a recruit walked in only now and then. Seen before: verify12 f_010_2 player 4 got 46 for 28.
+  Likely mechanism [I, code read, not traced]: a recruit counts as one only while his errand is
+  the barracks (`ai_recruit`, the view's errand is the walker's need errand). When hunger or sleep
+  takes over that errand on the way, he has no workplace and counts as free again, so the next
+  30 s pass orders him again. Not fixed.
+
 ## What the verify9 traces could not show (gaps; all traced since c33a213)
 
 - Barracks stock per minute (the chain line skips houses with no output row; barracks appear only at
