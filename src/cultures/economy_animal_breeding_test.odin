@@ -101,6 +101,46 @@ the_young_lands_only_on_the_free_neighbouring_cell :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_young_lands_only_on_open_ground :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	// The mate on neighbour 0, bushes (BaseArea) on 1..4: only neighbour 5 is
+	// open ground.
+	bushes: [4]Trades_Placement
+	for d in 1 ..< 5 {
+		x, y := hex_step(30, 30, d)
+		bushes[d - 1] = {x, y, "bush"}
+	}
+	mx, my := hex_step(30, 30, 0)
+	spawns := []Animal_Spawn{{job = ANIMAL_RABBIT, x = 30, y = 30, count = 1, source = 0}, {job = ANIMAL_RABBIT, x = mx, y = my, count = 1, source = 1}}
+	lines := trades_mission("residence_tent", 0)
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, placements = bushes[:], spawns = spawns}))
+	f.economy.config.trades.animal_breed_map_percent = 10000
+	for b in bushes { testing.expect(t, walk_grid_blocked(&f.economy.grid, b.x, b.y)) }
+	testing.expect_value(t, animals_breed(&f.economy), 1)
+	fx, fy := hex_step(30, 30, 5)
+	world := &f.economy.animals
+	testing.expect_value(t, [2]int{world.animals[2].x, world.animals[2].y}, [2]int{fx, fy})
+}
+
+@(test)
+a_mate_across_water_does_not_count :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	// A water column two cells wide splits the land into two regions.
+	water := make([dynamic][2]int, context.temp_allocator)
+	for y in 0 ..< 50 { append(&water, [2]int{25, y}, [2]int{26, y}) }
+	spawns := []Animal_Spawn{{job = ANIMAL_RABBIT, x = 24, y = 30, count = 1, source = 0}, {job = ANIMAL_RABBIT, x = 27, y = 30, count = 1, source = 1}}
+	lines := trades_mission("residence_tent", 0)
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, water_cells = water[:], spawns = spawns}))
+	f.economy.config.trades.animal_breed_map_percent = 10000
+	world := &f.economy.animals
+	testing.expect(t, world.animals[0].region != world.animals[1].region)
+	testing.expect(t, cell_steps(24, 30, 27, 30) <= f.economy.config.trades.animal_breed_mate_range)
+	testing.expect_value(t, animals_breed(&f.economy), 0)
+}
+
+@(test)
 a_lone_animal_or_one_without_a_mate_in_range_does_not_breed :: proc(t: ^testing.T) {
 	f: Trades_Fixture
 	defer destroy_trades_fixture(&f)
