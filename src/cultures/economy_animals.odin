@@ -276,13 +276,14 @@ animal_decide :: proc(economy: ^Economy, index: int) {
 		if steps[d] > 0 { open += 1 }
 	}
 	if open == 0 {
-		// One of a breeding species' last animals (animal_hunt_kept) stands
-		// instead, and tries again on its next decision: deleted, the
-		// species died out for good though hunters spared it [O: verification
-		// autoplays, f_001 seed 1, the last two snow rabbits went at once at
-		// minute 57 with no kill, a building beside them]. Our rule, with
-		// breeding (docs/PRODUCTION.md).
-		if animal_hunt_kept(economy, animal) {
+		// One of a breeding species' last animals (animal_hunt_kept) moves to
+		// the nearest open cell of its region instead, which becomes its home:
+		// deleted, the species died out for good though hunters spared it [O:
+		// verification autoplays, f_001 seed 1, the last two snow rabbits went
+		// at once at minute 57 with no kill, a building beside them]; left
+		// standing, it could neither move nor breed. Our rule, with breeding
+		// (docs/PRODUCTION.md).
+		if animal_hunt_kept(economy, animal) && animal_refuge(economy, animal, water) {
 			animal.state = .Standing
 			animal.timer += original_ticks_to_seconds(f64(config.animal_stand_unit_ticks))
 			return
@@ -379,6 +380,29 @@ update_animals :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_
 }
 
 // animal_at is the first animal standing on a cell that passes `want` (-1).
+// ANIMAL_REFUGE_RANGE: how far a kept animal with no step looks for an open
+// cell (animal_refuge). Ours, guessed (docs/TO_MEASURE.md).
+ANIMAL_REFUGE_RANGE :: 12
+
+// animal_refuge moves a boxed-in animal to the nearest open cell of its
+// region with no animal on it, within ANIMAL_REFUGE_RANGE, and makes it its
+// anchor. False when there is none.
+@(private = "file")
+animal_refuge :: proc(economy: ^Economy, animal: ^Animal, water: bool) -> bool {
+	for r in 1 ..= ANIMAL_REFUGE_RANGE {
+		for i in 0 ..< 6 * r {
+			x, y := hex_ring_cell(animal.x, animal.y, r, i)
+			if !animal_cell_open(economy, water, animal.region, x, y) || animal_at(economy, x, y, false) >= 0 { continue }
+			animal_stop(animal)
+			animal.x, animal.y, animal.to_x, animal.to_y = x, y, x, y
+			animal.anchor_x, animal.anchor_y = x, y
+			animal.changed = true
+			return true
+		}
+	}
+	return false
+}
+
 animal_at :: proc(economy: ^Economy, x, y: int, huntable_only: bool, job := -1) -> int {
 	world := &economy.animals
 	for &animal, i in world.animals {

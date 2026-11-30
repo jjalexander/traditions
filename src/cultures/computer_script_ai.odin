@@ -302,6 +302,7 @@ Script_Ai :: struct {
 	pelt_hold_at:   f64,
 	pelt_hold:      bool,
 	pelt_brake:     bool,
+	pelt_brake_since: f64,
 	pelt_sites:     int,
 	pelt_released:  int,
 }
@@ -2789,7 +2790,9 @@ ai_pelt_brake :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 ai_pelt_levels :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if a.pelt_hold_at == view.seconds && view.seconds > 0 { return }
 	a.pelt_hold_at = view.seconds
+	was := a.pelt_brake
 	a.pelt_hold, a.pelt_brake = false, false
+	defer if a.pelt_brake && !was { a.pelt_brake_since = view.seconds }
 	row := ai_tent_row(view)
 	if row == nil { return }
 	cost := ai_row_pelts(row)
@@ -2801,7 +2804,21 @@ ai_pelt_levels :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if !(ai_can_staff(a, view, row) || ai_detachable_for(a, view, row.jobs)) { return }
 	if _, ok := ai_pelt_target(a, view); !ok { return }
 	a.pelt_brake = true
-	a.pelt_hold = spare <= cost
+	// Not while his own huntsman's site waits: its pelts are kept already
+	// (ai_pelts_spare takes them off), and no second tent may go up beside
+	// it (ai_food_room), so holding more froze every house for nothing.
+	site := false
+	for &s in view.sites { if ai_hunts(ai_menu_row(view, s.house)) { site = true } }
+	a.pelt_hold = !site && spare <= cost
+}
+
+// ai_pelt_settled: the brake has been on for a ground-memory: the hunting it
+// waits for is not a glimpse of game coming and going [O: verification
+// autoplays, f_001 seed 2: a tent's ground flickered at the long-dead line
+// every 10 minutes, and each flicker sent the bowmaker out and back].
+ai_pelt_settled :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	ai_pelt_levels(a, view)
+	return a.pelt_brake && view.seconds - a.pelt_brake_since >= f64(a.sn[.Ground_Memory])
 }
 
 // ai_pelt_reserve_blocks: placing the row would spend pelts kept for a
@@ -2813,8 +2830,12 @@ ai_pelt_reserve_blocks :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_M
 // ai_pelt_user_held: the house is a workshop making no food that takes pelts
 // in, and the brake is on (ai_pelt_brake): no man is sent into it meanwhile
 // (ai_send refuses, so every mover keeps it).
+// With no pelt left that a builder could fetch, a workshop holding pelts in
+// its input row goes on using them: holding it back keeps nothing for the
+// tent.
 ai_pelt_user_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	return h.kind == .Workshop && GOOD_PELT in h.stock.incoming && !ai_makes_food(h) && ai_pelt_brake(a, view)
+	if h.kind != .Workshop || GOOD_PELT not_in h.stock.incoming || ai_makes_food(h) || !ai_pelt_brake(a, view) { return false }
+	return !(ai_material_held(view, GOOD_PELT) <= 0 && stock_units(&h.stock, GOOD_PELT) > 0)
 }
 
 // ai_pelt_release: while the brake is on (ai_pelt_brake), one man of a pelt
@@ -2822,7 +2843,7 @@ ai_pelt_user_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_Vi
 // only new men left the staffed ones fetching the last pelts into their
 // input rows. They come back through the staffing once the brake is off.
 ai_pelt_release :: proc(a: ^Script_Ai, view: ^Player_View) {
-	if !ai_pelt_brake(a, view) { return }
+	if !ai_pelt_settled(a, view) { return }
 	for &h in view.houses {
 		if !ai_pelt_user_held(a, view, &h) { continue }
 		for slot in ([]Workplace_Slot{.Worker, .Carrier}) {
@@ -2846,6 +2867,8 @@ ai_supply_pelts :: proc(a: ^Script_Ai, view: ^Player_View) {
 	ai_pelt_release(a, view)
 	row := ai_tent_row(view)
 	if row == nil || ai_hunting_live(a, view) || ai_retrying(a, view, row.house) { return }
+	// One tent at a time: a site still waiting for its pelt is coming.
+	for &s in view.sites { if ai_hunts(ai_menu_row(view, s.house)) { return } }
 	if !(ai_can_staff(a, view, row) || ai_detachable_for(a, view, row.jobs)) { return }
 	target, ok := ai_pelt_target(a, view)
 	if !ok { return }

@@ -376,9 +376,10 @@ Research: animal_trades.md §2.
   runs on f_001 and f_010, seeds 1-3, 300 min: with breeding on, snow rabbits
   went 15 to 0 and 11 to 0, ice bears 7 to 1 and 3 to 0, hunted out between
   two passes]. Nor is one of them deleted when it has no free step (0x411a5e
-  deletes such an animal without a corpse): it stands and tries again on its next
-  decision [O: f_001 seed 1, the last two snow rabbits went at once with no kill,
-  boxed in beside a building]. A species the mission placed with 2 or fewer is never hunted. The keys are in `config/economy.yaml`
+  deletes such an animal without a corpse): it moves to the nearest open cell of
+  its region with no animal on it, within 12 steps (`ANIMAL_REFUGE_RANGE` [A]),
+  which becomes its anchor; with none it is deleted as before [O: f_001 seed 1, the
+  last two snow rabbits went at once with no kill, boxed in beside a building]. A species the mission placed with 2 or fewer is never hunted. The keys are in `config/economy.yaml`
   under `animals:`; the values are guessed (TO_MEASURE.md).
 - Animals are drawn from the map's creature draws (one per animal; a line with
   n > 1 gets copies) and re-sorted into the world order as they cross cells.

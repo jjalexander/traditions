@@ -2000,11 +2000,16 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
     fetch, less what his sites owe, `ai_pelts_spare`):
     - at a tent's cost plus 4 or fewer (`SCRIPT_PELT_BUFFER` [A], `ai_pelt_brake`) nobody is sent
       into a workshop making no food that takes pelts in (`ai_send` and the pending trades refuse,
-      so every rule keeps it), and its men leave, the worker first, one a build pass
-      (`ai_pelt_release`). Holding only the last pelt came too late: the workshops had drawn the
-      rest into their input rows [O];
+      so every rule keeps it), and once the brake has been on for a ground-memory its men leave,
+      the worker first, one a build pass (`ai_pelt_release`, `ai_pelt_settled`: a tent's ground
+      flickering at the long-dead line sent a bowmaker out and back every 10 minutes [O]).
+      Holding only the last pelt came too late: the workshops had drawn the rest into their
+      input rows [O]. With no pelt left a builder could fetch, a workshop holding pelts in its
+      input row keeps working them: holding it back keeps nothing for the tent;
     - at a tent's cost or fewer (`ai_pelt_hold`) no other row that costs pelts is placed
-      (`ai_place` refusal `Pelt_Reserve`).
+      (`ai_place` refusal `Pelt_Reserve`), except while his own huntsman's site waits for its
+      pelt: its pelt is kept already and no second tent may go up, so holding more froze every
+      house for nothing. supply-pelts places one tent at a time.
     Without game in reach, or after a failed tent search, he spends them as before, so the
     reserve never freezes building on its own.
   - **Builders' goods only.** `ai_affordable` (and `ai_pelts_spare`) count what he holds less what
