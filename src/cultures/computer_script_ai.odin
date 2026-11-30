@@ -3936,6 +3936,13 @@ ai_war_step :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 		// cannot walk to) leaves the army too.
 		if s == nil || s.class != .Soldier || s.inside || s.workplace >= 0 || s.errand != .None || ai_named(a, s.settler) ||
 		   s.needs[.Food] < SCRIPT_EAT_BELOW || s.needs[.Sleep] < SCRIPT_SLEEP_BELOW || w.soldiers[i].tries > SCRIPT_WAR_TRIES {
+			// A soldier who leaves the army on the enemy's ground (not inside,
+			// not eating or sleeping) goes home now; otherwise he stays there
+			// with no order and the enemy's towers shoot him [O: autoplay, the
+			// Native soldiers stood in the Mayan base after a battle].
+			if s != nil && s.class == .Soldier && !s.inside && s.workplace < 0 && s.errand == .None && !ai_named(a, s.settler) {
+				append(&a.orders, Command_Go_To{settler = s.settler, x = bx, y = by})
+			}
 			ordered_remove(&w.soldiers, i)
 			continue
 		}
