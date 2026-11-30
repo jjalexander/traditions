@@ -6,7 +6,7 @@ import "core:strconv"
 import "core:strings"
 import "traditions:cultures"
 
-USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--api PORT] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H] [--trace-sites] [--capture-farms DIR] [--capture-battles DIR] [--truce-soldiers N] [--trace-fish DIR] [--watch X,Y,R [--watch-dir DIR]]]"
+USAGE :: "Usage: traditions --game PATH_TO_ORIGINAL_INSTALLATION [--check] [--export-combat-config OUT.yaml] [--smoke-test map|sprites|gui|menus|game] [--map-center X,Y] [--map-zoom Z] [--gui-screen NAME] [--gui-pointer X,Y] [--gui-state 0-4] [--campaign-segment N] [--scenario-row N] [--gui-all-screens] [--vsync] [--api PORT] [--truce-soldiers N] [--texture-probe MINUTES] [--autoplay MAP --minutes N [--seed S] [--ai noop|refuse|brain0|brain1|brain2|brain3|brain4] [--out FILE.csv] [--expect REF.csv] [--expect-hash H] [--trace-sites] [--capture-farms DIR] [--capture-battles DIR] [--trace-fish DIR] [--watch X,Y,R [--watch-dir DIR]]]"
 
 usage :: proc() {
 	fmt.eprintln("Cultures (2000) is required to run this engine.")
@@ -320,5 +320,5 @@ main :: proc() {
 		return
 	}
 
-	cultures.run_viewer(&installation, smoke, focus, gui_focus, api_port)
+	cultures.run_viewer(&installation, smoke, focus, gui_focus, api_port, autoplay.truce_soldiers)
 }

@@ -281,8 +281,9 @@ fights; the tests that fight at once set it to 0.
 `hostility.peace_soldiers` above 0 replaces the minutes: the treaty then holds until some player first
 has that many living soldiers (every settler with a soldier job, not dead; counted each combat step
 by `combat_count_soldiers`), and stays over once it ends (`peace_over`, even if he loses men later).
-The screen shows the count and the most soldiers any player has. Autoplay sets it with
-`--truce-soldiers N` and prints when the treaty ends and who ended it.
+The screen shows the count and the most soldiers any player has. `--truce-soldiers N` sets it for
+every game the program starts, over the file (and again after the file is reloaded); autoplay
+also prints when the treaty ends and who ended it.
 
 ## Sparing the harmless (the user's rule, not the original)
 

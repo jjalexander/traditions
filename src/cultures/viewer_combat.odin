@@ -126,6 +126,15 @@ viewer_combat_refresh_settlers :: proc(viewer: ^Viewer) {
 	}
 }
 
+// viewer_combat_truce_override puts --truce-soldiers over the file's
+// peace_soldiers, so the option holds for every game and survives a reload.
+@(private = "file")
+viewer_combat_truce_override :: proc(viewer: ^Viewer) {
+	if viewer.truce_soldiers <= 0 { return }
+	viewer.jobs.combat.config.rules.peace_soldiers = viewer.truce_soldiers
+	fmt.printfln("COMBAT truce: until a player has %d soldiers (--truce-soldiers)", viewer.truce_soldiers)
+}
+
 // begin_viewer_combat starts combat for the session that just began, with the
 // mission's SetDiplomacy lines over the starting attitudes.
 begin_viewer_combat :: proc(viewer: ^Viewer) {
@@ -133,6 +142,7 @@ begin_viewer_combat :: proc(viewer: ^Viewer) {
 	combat := &viewer.jobs.combat
 	if !viewer.jobs.economy.active { return }
 	viewer_combat_load_config(combat, "loaded")
+	viewer_combat_truce_override(viewer)
 	count := len(viewer.jobs.session.settlers)
 	combat.attacks = make([dynamic]Combat_Attack)
 	combat.bodies = make([dynamic]Combat_Body, count)
@@ -235,6 +245,7 @@ viewer_combat_reload_if_changed :: proc(viewer: ^Viewer) -> bool {
 	changed := stat_error == nil ? info.modification_time != combat.config_time : combat.config_time != {}
 	if !changed { return false }
 	viewer_combat_load_config(combat, "reloaded")
+	viewer_combat_truce_override(viewer)
 	combat.reloads += 1
 	viewer_combat_resolve(viewer)
 	combat_rebind_houses(&combat.state, &combat.config.rules)

@@ -95,6 +95,9 @@ Viewer :: struct {
 	sim_running: bool,
 	// The game-state API (--api PORT, game_api.odin); inactive without it.
 	api:         Game_Api,
+	// --truce-soldiers N: every game's truce lasts until a player has N
+	// living soldiers, over combat.yaml's peace_soldiers; 0 keeps the file's.
+	truce_soldiers: int,
 	// A right-button press that may still become a walk order: it does when the
 	// button comes up near order_press, and is dropped once the pointer drags.
 	order_press:   rl.Vector2,
@@ -1683,7 +1686,7 @@ frame_present :: proc(viewer: ^Viewer) {
 	rl.EndDrawing()
 }
 
-run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}, gui_focus := Gui_Focus{forced_state = -1}, api_port := 0) {
+run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None, focus: Map_Focus = {}, gui_focus := Gui_Focus{forced_state = -1}, api_port := 0, truce_soldiers := 0) {
 	start_mode := initial_viewer_mode(smoke, focus)
 	// VSync stays off: the frame-rate HUD reports the real cost of a frame and the loop
 	// is elapsed-time based, so running faster than the display changes nothing about
@@ -1723,6 +1726,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	defer destroy_viewer_jobs(&viewer)
 	defer viewer_end_computers(&viewer)
 	defer destroy_lobby(&viewer.lobby)
+	viewer.truce_soldiers = truce_soldiers
 	if api_port > 0 { game_api_start(&viewer.api, api_port) }
 	defer game_api_stop(&viewer.api)
 	defer if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
