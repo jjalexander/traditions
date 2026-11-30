@@ -210,8 +210,8 @@ recruited when no civilian is free) [O]:
 | People | 2616 | 2651 |
 | Players ending with no pelt (held / fetchable) | 13 / 16 | 10 / 20 |
 
-- The recruit fixes do what they were for: repeat orders and the leak are gone, and 25% more
-  recruits end as soldiers.
+- The recruit fixes do what they were for: repeat orders fell from 436 to 44, the leak is gone,
+  and 25% more recruits end as soldiers.
 - More recruits mostly arm spearmen: under the fixed arming order (swordsman, spearman, archer
   when the decided-on warrior's kit is not full; the user's decision) the spearman's kit is the one
   most often full.
@@ -236,15 +236,23 @@ built for; kits count as in stock only while a barracks has its carrier) [O]:
 | People | 2651 | 2662 |
 | Players ending with no pelt (held / fetchable) | 10 / 20 | 13 / 18 |
 
-- Within the run-to-run swing; f_005 seed 3 played out the same in both runs. The two rules close
-  holes the code review found, and the matrix shows no cost.
-- **Repeat recruit orders remain**, most of the rise in one player: f_010_2 player 1 got 87 orders
-  for 10 men (9 became soldiers), while from minute 250 his barracks held 4-8 full archer kits and
-  a recruit walked in only now and then. Seen before: verify12 f_010_2 player 4 got 46 for 28.
-  Likely mechanism [I, code read, not traced]: a recruit counts as one only while his errand is
-  the barracks (`ai_recruit`, the view's errand is the walker's need errand). When hunger or sleep
-  takes over that errand on the way, he has no workplace and counts as free again, so the next
-  30 s pass orders him again. Not fixed.
+- Warriors armed and people are within the run-to-run swing (f_005 seed 3 played out the same in
+  both runs). The two rules close holes the code review found and gain nothing measurable.
+- **Repeat recruit orders rose again**: orders less men sent went 436 (verify11), 44 (verify12),
+  131 (verify13). This is a change from 8119cce, not swing. On f_005 seed 1 players 0-2 recruited
+  exactly as in verify12, while player 3 diverged at minute 247: verify12 sent a recruit, and
+  verify13, with one free man, sent none (the narrower `ai_recruit_for` passed him over). Player 3
+  then got 39 orders for 17 men (19 for 19 in verify12).
+- Most of the rise is f_010_2 player 1: 87 orders for 10 men, 9 of whom became soldiers. From
+  minute 249 his barracks held 2 full spear kits, and from minute 250 2-8 full archer kits. Yet no
+  recruit was seen walking in any minute sample from 242 to 272, so orders went out pass after pass
+  and none took. verify12 had the same on a smaller scale (f_010_2 player 4, 46 orders for 28 men).
+- Cause [U], not traced. Candidates:
+  - a need that keeps overriding the barracks errand (`ai_recruit` reads the walker's need errand,
+    so a man pulled off to eat or sleep counts as free again);
+  - an order the engine refuses for the man picked;
+  - a barracks he cannot reach.
+  Not fixed.
 
 ## What the verify9 traces could not show (gaps; all traced since c33a213)
 
