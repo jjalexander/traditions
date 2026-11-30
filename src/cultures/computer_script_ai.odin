@@ -301,6 +301,7 @@ Script_Ai :: struct {
 	// worked out once per view time; hunter's tents supply-pelts placed.
 	pelt_hold_at:   f64,
 	pelt_hold:      bool,
+	pelt_brake:     bool,
 	pelt_sites:     int,
 }
 
@@ -599,6 +600,9 @@ ai_trade_for :: proc(s: ^Player_Settler_View, jobs: Job_Set) -> (job: int, now: 
 ai_send :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settler_View, workplace: int, jobs: Job_Set) -> bool {
 	job, now := ai_trade_for(s, jobs)
 	if job < 0 { return false }
+	// Nobody into a pelt workshop while the pelts are kept (ai_pelt_brake),
+	// whichever rule sends him.
+	if h := ai_house(view, workplace); h != nil && ai_pelt_user_held(a, view, h) { return false }
 	if !now { append(&a.orders, Command_Change_Trade{settler = s.settler, job = job}) }
 	append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = workplace})
 	if !now { append(&a.pending, Script_Pending{settler = s.settler, workplace = workplace, kind = .Trade, since = view.seconds}) }
@@ -1742,15 +1746,20 @@ ai_update_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if !ok { dx, dy = h.x, h.y }
 			g.game = player_view_game_count(view, dx, dy, SCRIPT_HUNT_REACH)
 			if g.game >= h.workers { g.rich = view.seconds }
-			if g.game > 0 { g.hunted = view.seconds }
+			// A huntsman's ground lives while game is in his huntsmen's reach
+			// of the door, as they search (hunt_search): judged at 15 steps from
+			// the anchor, tents went dead 3 minutes after they were finished
+			// while their crews still brought pelts in [O: verification
+			// autoplays, f_005 seeds 1-3, about 50 tents].
+			if g.game > 0 {
+				g.hunted = view.seconds
+				g.seen = view.seconds
+			}
+			continue
 		}
 		x, y := h.x, h.y
-		range := SCRIPT_GAME_RANGE
-		if resource == .Fish {
-			range = SCRIPT_FISH_REACH
-			if dx, dy, ok := player_view_door(view, h.workplace); ok { x, y = dx, dy }
-		}
-		if player_view_resource_near(view, resource, x, y, range) { a.ground[index].seen = view.seconds }
+		if dx, dy, ok := player_view_door(view, h.workplace); ok { x, y = dx, dy }
+		if player_view_resource_near(view, resource, x, y, SCRIPT_FISH_REACH) { a.ground[index].seen = view.seconds }
 	}
 }
 
@@ -1986,9 +1995,22 @@ ai_affordable :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 		if row.needed[slot] <= 0 { continue }
 		owed := 0
 		for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
-		if view.goods[CONSTRUCTION_SLOT_GOODS[slot]] - owed < row.needed[slot] { return false }
+		if ai_material_held(view, CONSTRUCTION_SLOT_GOODS[slot]) - owed < row.needed[slot] { return false }
 	}
 	return true
+}
+
+// ai_material_held: the goods of a kind his builders could fetch: all he
+// holds less what lies in a house's input row (a workshop's pelts wait for
+// its worker; no builder takes them) [O: verification autoplays, f_005: two
+// huntsman's sites placed on pelts held only in workshops stood at 24/32 to
+// the end].
+ai_material_held :: proc(view: ^Player_View, good: int) -> int {
+	n := view.goods[good]
+	for &h in view.houses {
+		if !h.stock.storage && good in h.stock.incoming && good not_in h.stock.outgoing { n -= stock_units(&h.stock, good) }
+	}
+	return max(n, 0)
 }
 
 // ai_first_mill: the row is the mill, the bakery or the well and he has none
@@ -2264,6 +2286,16 @@ ai_walk_from :: proc(a: ^Script_Ai, view: ^Player_View, ox, oy: int, trees := fa
 			w.at = view.seconds + SCRIPT_REACH_PERIOD
 			w.width = player_view_walk_flood(view, ox, oy, &w.steps, &a.walk_queue, trees)
 		}
+		return w.width > 0 ? w.steps[:] : nil, w.width
+	}
+	// A stale entry is flooded again for the new door: searches round one-off
+	// centres (supply-pelts' animal) would otherwise add a whole-map flood
+	// each, without end. One flooded this pass is never stale (its `at` is
+	// ahead), so no slice handed out this pass is overwritten.
+	for &w in a.walks {
+		if view.seconds < w.at { continue }
+		w.from, w.trees, w.at = {ox, oy}, trees, view.seconds + SCRIPT_REACH_PERIOD
+		w.width = player_view_walk_flood(view, ox, oy, &w.steps, &a.walk_queue, trees)
 		return w.width > 0 ? w.steps[:] : nil, w.width
 	}
 	append(&a.walks, Script_Walk{from = {ox, oy}, trees = trees, at = view.seconds + SCRIPT_REACH_PERIOD})
@@ -2606,6 +2638,12 @@ ai_food_room :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House)
 		// animals grazed 41-80 steps from the store, pelts at 0].
 		if !ai_ground_dead(a, view, h.workplace) || (game && !ai_ground_long_dead(a, view, h.workplace)) { return true }
 	}
+	// A huntsman's site is a tent with all its places to come [O: verification
+	// autoplays, f_005 seed 3 player 4, a second tent site placed beside the
+	// first three minutes after it].
+	if game {
+		for &s in view.sites { if s.house == row.house { return true } }
+	}
 	return false
 }
 
@@ -2645,13 +2683,10 @@ ai_hunting_live :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 	return false
 }
 
-// ai_pelts_spare: the pelts his builders could fetch (in stores, or made and
-// waiting in a house) less what his sites still owe.
+// ai_pelts_spare: the pelts his builders could fetch (ai_material_held, as
+// ai_affordable counts them) less what his sites still owe.
 ai_pelts_spare :: proc(view: ^Player_View) -> int {
-	n := 0
-	for &h in view.houses {
-		if h.stock.storage || GOOD_PELT in h.stock.outgoing { n += stock_available(&h.stock, GOOD_PELT) }
-	}
+	n := ai_material_held(view, GOOD_PELT)
 	for slot in 0 ..< CONSTRUCTION_SLOTS {
 		if CONSTRUCTION_SLOT_GOODS[slot] != GOOD_PELT { continue }
 		for &s in view.sites { n -= max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
@@ -2672,8 +2707,19 @@ ai_row_pelts :: proc(row: ^Player_Menu_House) -> int {
 // Guessed (docs/TO_MEASURE.md).
 SCRIPT_PELT_REACH :: 80
 
+// SCRIPT_PELT_HERD: how many huntable animals within SCRIPT_GAME_RANGE of
+// one make a herd worth a huntsman's house. SCRIPT_PELT_BUFFER: how many
+// pelts beyond a tent's cost he stops sending men into pelt workshops at
+// while he hunts nowhere. Guessed (docs/TO_MEASURE.md).
+SCRIPT_PELT_HERD :: 3
+SCRIPT_PELT_BUFFER :: 4
+
 // ai_pelt_target: the huntable animal nearest his first store's door by the
-// walk, within SCRIPT_PELT_REACH; false for none.
+// walk, within SCRIPT_PELT_REACH, among those with SCRIPT_PELT_HERD animals
+// within SCRIPT_GAME_RANGE of them (itself counted); else the one with the
+// most such, nearest first; false for none. A lone animal walks off while
+// the tent is built [O: verification autoplays, f_005: tents put by one
+// animal saw no game once finished].
 ai_pelt_target :: proc(a: ^Script_Ai, view: ^Player_View) -> (target: [2]int, ok: bool) {
 	home := ai_house(view, ai_first_store(view))
 	if home == nil { return }
@@ -2682,11 +2728,16 @@ ai_pelt_target :: proc(a: ^Script_Ai, view: ^Player_View) -> (target: [2]int, ok
 	if width <= 0 { return }
 	spots := make([dynamic][2]int, context.temp_allocator)
 	player_view_game_spots(view, &spots)
-	best := SCRIPT_PELT_REACH + 1
+	best_walk, best_herd := max(int), 0
 	for p in spots {
 		i := p[1] * width + p[0]
 		if p[0] < 0 || p[1] < 0 || p[0] >= width || i >= len(steps) || steps[i] < 0 { continue }
-		if walk := int(steps[i]); walk < best { best, target, ok = walk, p, true }
+		walk := int(steps[i])
+		if walk > SCRIPT_PELT_REACH { continue }
+		herd := 0
+		for q in spots { if cell_steps(p[0], p[1], q[0], q[1]) <= SCRIPT_GAME_RANGE { herd += 1 } }
+		herd = min(herd, SCRIPT_PELT_HERD)
+		if herd > best_herd || (herd == best_herd && walk < best_walk) { best_walk, best_herd, target, ok = walk, herd, p, true }
 	}
 	return
 }
@@ -2699,22 +2750,41 @@ ai_pelt_target :: proc(a: ^Script_Ai, view: ^Player_View) -> (target: [2]int, ok
 // He holds them while he hunts nowhere, his spare pelts are no more than a
 // tent costs, the tent row is not waiting out a failed search, a man could
 // work the tent, and game grazes within SCRIPT_PELT_REACH of his store; else
-// he spends them as before. Worked out once per view time.
+// he spends them as before. Worked out once per view time, with the brake
+// (ai_pelt_brake).
 ai_pelt_hold :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
-	if a.pelt_hold_at == view.seconds && view.seconds > 0 { return a.pelt_hold }
+	ai_pelt_levels(a, view)
+	return a.pelt_hold
+}
+
+// ai_pelt_brake: as ai_pelt_hold, but already while his spare pelts are no
+// more than a tent's cost and SCRIPT_PELT_BUFFER: no man goes into a pelt
+// workshop then. Holding only the last pelt came too late: the workshops had
+// drawn the rest into their input rows, where no builder takes them [O:
+// verification autoplays, f_005: the Pelt_Reserve refusals stayed 0 until
+// the pelts were gone].
+ai_pelt_brake :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	ai_pelt_levels(a, view)
+	return a.pelt_brake
+}
+
+@(private = "file")
+ai_pelt_levels :: proc(a: ^Script_Ai, view: ^Player_View) {
+	if a.pelt_hold_at == view.seconds && view.seconds > 0 { return }
 	a.pelt_hold_at = view.seconds
-	a.pelt_hold = false
+	a.pelt_hold, a.pelt_brake = false, false
 	row := ai_tent_row(view)
-	if row == nil { return false }
+	if row == nil { return }
 	cost := ai_row_pelts(row)
-	if cost <= 0 || ai_pelts_spare(view) > cost || ai_retrying(a, view, row.house) || ai_hunting_live(a, view) { return false }
+	spare := ai_pelts_spare(view)
+	if cost <= 0 || spare > cost + SCRIPT_PELT_BUFFER || ai_retrying(a, view, row.house) || ai_hunting_live(a, view) { return }
 	// Only for a tent he could staff [O: verification autoplays, f_001
 	// player 1, a garrison with no civilians, held back 1200 rows for a tent
 	// nobody could work].
-	if !(ai_can_staff(a, view, row) || ai_detachable_for(a, view, row.jobs)) { return false }
-	_, ok := ai_pelt_target(a, view)
-	a.pelt_hold = ok
-	return ok
+	if !(ai_can_staff(a, view, row) || ai_detachable_for(a, view, row.jobs)) { return }
+	if _, ok := ai_pelt_target(a, view); !ok { return }
+	a.pelt_brake = true
+	a.pelt_hold = spare <= cost
 }
 
 // ai_pelt_reserve_blocks: placing the row would spend pelts kept for a
@@ -2724,10 +2794,10 @@ ai_pelt_reserve_blocks :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_M
 }
 
 // ai_pelt_user_held: the house is a workshop making no food that takes pelts
-// in, and the pelts are kept for a huntsman's house (ai_pelt_hold): no man is
-// sent into it meanwhile.
+// in, and the brake is on (ai_pelt_brake): no man is sent into it meanwhile
+// (ai_send refuses, so every mover keeps it).
 ai_pelt_user_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	return h.kind == .Workshop && GOOD_PELT in h.stock.incoming && !ai_makes_food(h) && ai_pelt_hold(a, view)
+	return h.kind == .Workshop && GOOD_PELT in h.stock.incoming && !ai_makes_food(h) && ai_pelt_brake(a, view)
 }
 
 // supply-pelts: while he hunts nowhere (ai_hunting_live), a huntsman's house
@@ -3444,6 +3514,10 @@ ai_build_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 		// Bone Valley, with the tents held back build-food put up three
 		// bakeries a player beside one mill].
 		if GOOD_FOOD not_in row.outgoing || row.incoming != {} || row.kind != .Workshop || ai_retrying(a, view, row.house) { continue }
+		// While he hunts nowhere, supply-pelts puts the huntsman's house by
+		// the game; a search round the store failed there and its retry kept
+		// supply-pelts off for hours [O: verification autoplays, f_005].
+		if ai_hunts(&row) && !ai_hunting_live(a, view) { continue }
 		if !ai_affordable(view, &row) || !(ai_can_staff(a, view, &row) || ai_detachable_for(a, view, row.jobs)) { continue }
 		if ai_food_room(a, view, &row) { continue rows }
 		n := 0
@@ -3974,6 +4048,10 @@ ai_tear_down_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_Vi
 		if g.workplace == h.workplace { long_dead = view.seconds - g.seen > patience }
 	}
 	if ai_holds_goods(view, h) && !long_dead { return false }
+	// Never with pelts in it: the demolish refund drops them on the ground,
+	// where builders do not count them, 8 to 16 at a time [O: verification
+	// autoplays, f_005]. The store carriers empty it first.
+	if stock_units(&h.stock, GOOD_PELT) > 0 { return false }
 	append(&a.orders, Command_Demolish{workplace = h.workplace})
 	for g, i in a.ground {
 		if g.workplace == h.workplace { unordered_remove(&a.ground, i); break }

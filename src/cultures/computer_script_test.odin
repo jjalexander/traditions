@@ -931,6 +931,7 @@ script_a_long_dead_tent_lets_a_new_one_go_up :: proc(t: ^testing.T) {
 	store.stock.tenths[GOOD_PELT] = 20
 	append(&view.houses, store)
 	view.houses[0].stock.tenths[GOOD_PELT] = 10
+	view.goods[GOOD_PELT] = 3 // as player_view_build sums the houses
 	testing.expect_value(t, ai_pelts_spare(&view), 3)
 	owing := Player_Site_View{workplace = 6, house = 2}
 	owing.needed[pelt_slot] = 1
@@ -944,13 +945,29 @@ script_a_long_dead_tent_lets_a_new_one_go_up :: proc(t: ^testing.T) {
 	testing.expect(t, !ai_pelt_hold(a, &view))
 	testing.expect(t, !ai_pelt_reserve_blocks(a, &view, &view.menu[1]))
 	testing.expect(t, !ai_pelt_user_held(a, &view, &view.houses[2]))
+	// The brake alone (a few pelts spare): the shoemaker waits, the hut does
+	// not.
+	a.pelt_hold_at, a.pelt_hold, a.pelt_brake = view.seconds, false, true
+	testing.expect(t, !ai_pelt_reserve_blocks(a, &view, &view.menu[1]))
+	testing.expect(t, ai_pelt_user_held(a, &view, &view.houses[2]))
 	// Held (as with game in reach): the hut and the shoemaker wait; the tent
-	// itself never does.
-	a.pelt_hold_at, a.pelt_hold = view.seconds, true
+	// itself never does, and ai_send sends nobody into the shoemaker's.
+	a.pelt_hold = true
 	testing.expect(t, ai_pelt_reserve_blocks(a, &view, &view.menu[1]))
 	testing.expect(t, !ai_pelt_reserve_blocks(a, &view, &view.menu[0]))
 	testing.expect(t, ai_pelt_user_held(a, &view, &view.houses[2]))
 	testing.expect(t, !ai_pelt_user_held(a, &view, &view.houses[0]))
+	job_set_insert(&view.houses[2].jobs, 65)
+	man := Player_Settler_View{settler = 1, job = 65, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+	job_set_insert(&man.trades, 65)
+	testing.expect(t, !ai_send(a, &view, &man, 7, view.houses[2].jobs))
+	a.pelt_brake = false
+	testing.expect(t, ai_send(a, &view, &man, 7, view.houses[2].jobs))
+	// Pelts in a workshop's input row are not the builders': neither spare
+	// nor affordable.
+	view.houses[2].stock.tenths[GOOD_PELT] = 50
+	view.goods[GOOD_PELT] = 8
+	testing.expect_value(t, ai_material_held(&view, GOOD_PELT), 3)
 }
 
 // The man of a food house whose ground is dead may leave it like a

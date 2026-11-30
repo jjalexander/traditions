@@ -1975,19 +1975,38 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   hunting brings pelts in. In the verification autoplays (f_001/f_005/f_010, seeds 1-3, 300
   minutes) 20 of 36 players ended with no pelt: their tents' game was gone, no tent was
   affordable, and nothing could be built, while the herds stood full (breeding keeps them,
-  docs/PRODUCTION.md) [O]. Two rules now:
+  docs/PRODUCTION.md) [O]. The rules now:
+  - **A huntsman's ground lives by his huntsmen's reach.** It counts as seen while any huntable
+    animal or cadaver is within 40 steps of the door (`g.game`, `SCRIPT_HUNT_REACH`, as
+    `hunt_search` searches), no longer 15 steps from the anchor. Judged at 15, about 50 tents on
+    f_005 went dead 3 minutes after they were finished while their crews still brought pelts in,
+    and release-dead-ground cut them to one man [O]. Fishers keep their range.
   - `supply-pelts` (every build pass, food wanted or not): while he hunts nowhere
     (`ai_hunting_live`: no huntsman's site, and every huntsman's house's game out of view for
-    3 ground-memories), a huntsman's house by the huntable animal nearest his first store by the
-    walk, within 80 steps (`SCRIPT_PELT_REACH` [A], `ai_pelt_target`), if he can pay for it and
-    staff it. It goes through `ai_place` with that animal as the search centre and the far reach,
-    so the usual tests (game within 15 of the site, his own people within 40) apply.
-  - The reserve (`ai_pelt_hold`): while he hunts nowhere, his spare pelts (those builders can
-    fetch, less what his sites owe, `ai_pelts_spare`) are no more than a tent costs, the tent row
-    is not waiting out a failed search, a man could work the tent, and game is in reach, no other row that costs pelts is
-    placed (`ai_place` refusal `Pelt_Reserve`), and nobody is sent into a workshop making no food
-    that takes pelts in (the always-on staffing, `fill-places`). Without game in reach, or after a
-    failed tent search, he spends them as before, so the reserve never freezes building on its own.
+    3 ground-memories), a huntsman's house by the nearest huntable animal within 80 steps of his
+    first store by the walk (`SCRIPT_PELT_REACH` [A], `ai_pelt_target`) that has 3 within 15 steps
+    of it (`SCRIPT_PELT_HERD` [A]; else the one with most), if he can pay for it and staff it. A
+    lone animal walked off while the tent was built [O]. It goes through `ai_place` with that
+    animal as the search centre and the far reach, so the usual tests (game within 15 of the
+    site, his own people within 40) apply. Meanwhile `build-food` leaves the huntsman's row alone:
+    its search round the store failed and the row's retry kept supply-pelts off for hours [O]. A
+    huntsman's site counts as room for a hunter (`ai_food_room`), so no second site goes beside it.
+  - The reserve: while he hunts nowhere, the tent row is not waiting out a failed search, a man
+    could work the tent, and game is in reach, two levels by his spare pelts (those builders can
+    fetch, less what his sites owe, `ai_pelts_spare`):
+    - at a tent's cost plus 4 or fewer (`SCRIPT_PELT_BUFFER` [A], `ai_pelt_brake`) nobody is sent
+      into a workshop making no food that takes pelts in (`ai_send` refuses, so every rule keeps
+      it). Holding only the last pelt came too late: the workshops had drawn the rest into their
+      input rows [O];
+    - at a tent's cost or fewer (`ai_pelt_hold`) no other row that costs pelts is placed
+      (`ai_place` refusal `Pelt_Reserve`).
+    Without game in reach, or after a failed tent search, he spends them as before, so the
+    reserve never freezes building on its own.
+  - **Builders' goods only.** `ai_affordable` (and `ai_pelts_spare`) count what he holds less what
+    lies in houses' input rows (`ai_material_held`): no builder fetches a workshop's pelts, and two
+    tent sites placed on such pelts stood at 24/32 to the end, counting as hunting [O].
+  - **No tent comes down with pelts in it** (`ai_tear_down_food`): the demolish refund drops them on
+    the ground, 8 to 16 at a time [O]. The store carriers empty it first.
   The `AUTOPLAY end pelts` line prints spare pelts, the hold, the tents placed and the rows held
   back. Unit test (`script_a_long_dead_tent_lets_a_new_one_go_up`); measured in the verification
   matrix ([verification autoplays](research/ai/verification_autoplay.md)).
