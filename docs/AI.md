@@ -1226,8 +1226,8 @@ sends for as many soldiers at once as its gold raises a rank (each on his way co
 one for beer alone; a soldier goes when he would not stop at once to eat or sleep (`ai_rank_fit`:
 food 30 %, sleep 25 %), the free ones first, then a stationed archer, who leaves his tower for the
 barracks and is stationed again after. `ai_station` keeps a promotable archer out of the towers
-while a barracks holds gold for him. On the same run the gold stays at 0-3 and the stationed rank-I
-archers are gone by minute 209.
+while a barracks holds gold for him. On the same run the gold stays at 0-3, the Mayans promote 34
+times instead of 6, and all 19 of their soldiers end at rank III (5 before) [O: autoplay].
 
 **New adults to the army (the user's rule).** A boy who grows up (a civilian, job 0) while the
 staffed food houses feed one more than the people and births ordered (`ai_feeds_more`, the
