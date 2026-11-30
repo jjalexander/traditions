@@ -1222,7 +1222,8 @@ hunter's tent costs the pelt it would bring, the f_001 garrison drew every kit t
 [O: verify9, 127 draws, `docs/research/ai/kit_chains_verify9.md`]; a good already found within
 reach on another branch stays within reach, wood for both the smelter and the sword workshop; the
 first wood gatherer's site needs no wood, its builders bring fallen logs) and not set aside; kits
-already in stock (`SCRIPT_KIT_BUFFER`, 3 full kits held [A], `ai_kit_stocked`) are drawn only
+already in stock (`SCRIPT_KIT_BUFFER`, 3 full kits held [A], `ai_kit_stocked`; only while a
+barracks has its carrier, since without one the kits held arm nobody) are drawn only
 when every kit within reach is, since their barracks waits for recruits, not goods [O: verify9,
 barracks ended with 13-25 full kits of the warrior pursue-kit still chased, freeing workshops' men
 for it]; with all of those set aside, among those within reach; with none within reach, none (see
@@ -1290,8 +1291,9 @@ huntsman's ground is dead (tents cost a pelt too), and a forest cut out.
 ours does, by the human's commands. Only a joiner master may become a spearmaker, so
 the spear workshop tops the wood ladder (woodcutter, joiner, spearmaker). arm-recruits arms a
 civilian inside with the first full rank-I kit and puts him on the kit list. It sends recruits one
-at a time (`ai_recruit_for`): a free civilian (job 0), else a free man with a trade that no house of
-his wants a man for and, while food is wanted, no food trade; the barracks takes any man who is no
+at a time (`ai_recruit_for`): a free civilian (job 0), else a free man, no builder, with a trade that
+no house of his wants a man for and no site of his is being built for and, while food is wanted, no
+food trade; the barracks takes any man who is no
 soldier and no carrier [O: verify9, idle huntsmen and smiths stood beside 20-40 full kits;
 docs/research/ai/kit_chains_verify9.md]. A recruit on his way or inside waiting is no longer free
 (`ai_recruit`, the barracks errand), so no staffing rule takes him and he is not ordered again; no

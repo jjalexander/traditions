@@ -1176,8 +1176,9 @@ script_reach_follows_the_whole_chain :: proc(t: ^testing.T) {
 // - a good two houses take in (wood for the smelter and the sword workshop)
 //   counts within reach both times;
 // - every man of his a soldier: no kit is drawn (No_Workers);
-// - three full spearman's kits held: the spearman is drawn only when no other
-//   kit is within reach, and then nothing is pursued for him (Stocked).
+// - three full spearman's kits held: in stock only with a staffed barracks;
+//   then the spearman is drawn only when no other kit is within reach, and
+//   nothing is pursued for him (Stocked).
 @(test)
 script_reach_refuses_loops_and_the_draw_skips_kits_in_stock :: proc(t: ^testing.T) {
 	view: Player_View
@@ -1227,6 +1228,12 @@ script_reach_refuses_loops_and_the_draw_skips_kits_in_stock :: proc(t: ^testing.
 	a := (^Script_Ai)(ai.memory)
 	view.goods[GOOD_BOW], view.goods[GOOD_TUNIC], view.goods[GOOD_SWORD], view.goods[GOOD_IRON_ARMOUR] = 1, 1, 1, 1
 	view.goods[GOOD_SPEAR], view.goods[GOOD_LEATHER_ARMOUR] = SCRIPT_KIT_BUFFER, SCRIPT_KIT_BUFFER
+	// Kits in stock count only with a barracks that has its carrier.
+	barracks := Player_House_View{workplace = 9, house = 9, name = "barracks_house", kind = .Barracks, places = 5}
+	append(&view.houses, barracks)
+	testing.expect(t, !ai_kit_stocked(&view, .Spearman_1))
+	view.houses[len(view.houses) - 1].workers = 1
+	testing.expect(t, ai_kit_stocked(&view, .Spearman_1))
 	soldier := Player_Settler_View{settler = 1, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true}
 	append(&view.settlers, soldier)
 	ai_pick_kit(a, &view)
@@ -1505,11 +1512,12 @@ script_arms_the_warrior_decided_on :: proc(t: ^testing.T) {
 }
 
 // arm-recruits' recruits: an idle tradesman goes when no civilian is free,
-// unless a house of his trade has room; a recruit on his way is not free and
-// no second one is sent; a recruit inside a barracks with no full kit leaves.
+// unless a house of his trade has room or is being built, or he is a builder;
+// a recruit on his way is not free and no second one is sent; a recruit inside
+// a barracks with no full kit leaves.
 @(test)
 script_recruits_idle_tradesmen_one_at_a_time :: proc(t: ^testing.T) {
-	Case :: enum { Idle_Hunter, Hunter_Wanted, Walking, Inside_No_Kit }
+	Case :: enum { Idle_Hunter, Hunter_Wanted, Hunter_Site, Builder, Walking, Inside_No_Kit }
 	run :: proc(c: Case) -> (recruited, left: bool) {
 		JOB_HUNTER_TRAINEE :: 56
 		script, _, _ := script_parse("(defrule (true) => (arm-recruits))")
@@ -1526,9 +1534,15 @@ script_recruits_idle_tradesmen_one_at_a_time :: proc(t: ^testing.T) {
 			job_set_insert(&tent.jobs, JOB_HUNTER_TRAINEE)
 			append(&view.houses, tent)
 		}
+		if c == .Hunter_Site {
+			row := Player_Menu_House{house = 2, name = "hunter_tent", kind = .Workshop, outgoing = {GOOD_PELT}}
+			job_set_insert(&row.jobs, JOB_HUNTER_TRAINEE)
+			append(&view.menu, row)
+			append(&view.sites, Player_Site_View{workplace = 1, house = 2, name = "hunter_tent", x = 10})
+		}
 		man := Player_Settler_View{settler = 1, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
 		hunter := man
-		hunter.job = c == .Walking ? CIVILIAN_JOB : JOB_HUNTER_TRAINEE
+		hunter.job = c == .Walking ? CIVILIAN_JOB : c == .Builder ? JOB_BUILDER_TRAINEE : JOB_HUNTER_TRAINEE
 		append(&view.settlers, hunter)
 		if c == .Walking {
 			walker := man
@@ -1551,6 +1565,10 @@ script_recruits_idle_tradesmen_one_at_a_time :: proc(t: ^testing.T) {
 	r, _ := run(.Idle_Hunter)
 	testing.expect(t, r)
 	r, _ = run(.Hunter_Wanted)
+	testing.expect(t, !r)
+	r, _ = run(.Hunter_Site)
+	testing.expect(t, !r)
+	r, _ = run(.Builder)
 	testing.expect(t, !r)
 	r, _ = run(.Walking)
 	testing.expect(t, !r)

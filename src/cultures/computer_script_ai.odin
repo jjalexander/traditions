@@ -4328,11 +4328,15 @@ ai_recruit_for :: proc(a: ^Script_Ai, view: ^Player_View) -> ^Player_Settler_Vie
 	}
 	food_wanted := ai_food_wanted(a, view)
 	men: for &s in view.settlers {
-		if !ai_available(a, &s) || s.job == CIVILIAN_JOB || ai_is_carrier(&s) || s.class == .Soldier { continue }
+		if !ai_available(a, &s) || s.job == CIVILIAN_JOB || ai_is_carrier(&s) || ai_is_builder(&s) || s.class == .Soldier { continue }
 		if food_wanted && ai_food_trade(view, &s) { continue }
+		// Not while a house of his trade has room, or one is being built.
 		for &h in view.houses {
-			if h.kind != .Workshop || !job_set_has(h.jobs, s.job) { continue }
+			if !job_set_has(h.jobs, s.job) { continue }
 			if h.workers + ai_queued(a, h.workplace) < ai_open_places(a, view, &h) { continue men }
+		}
+		for &site in view.sites {
+			if row := ai_menu_row(view, site.house); row != nil && job_set_has(row.jobs, s.job) { continue men }
 		}
 		return &s
 	}
@@ -4648,7 +4652,12 @@ SCRIPT_KIT_BUFFER :: 3
 // verify9, barracks ended with 13-25 full kits of the warrior pursue-kit was
 // still chasing, freeing workshops' men for it, while no recruit came;
 // docs/research/ai/kit_chains_verify9.md].
+// Only with a barracks that has its carrier: without one the kits held can
+// arm nobody, and the warrior would wait in stock for good.
 ai_kit_stocked :: proc(view: ^Player_View, option: Barracks_Option) -> bool {
+	carried := false
+	for &h in view.houses { if h.kind == .Barracks && h.workers > 0 { carried = true; break } }
+	if !carried { return false }
 	row := BARRACKS_ROWS[option]
 	kits := max(int)
 	for k in 0 ..< 2 {
