@@ -2191,6 +2191,13 @@ ai_keep_staffed :: proc(a: ^Script_Ai, view: ^Player_View, name: string, want, r
 						material := false
 						for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
 						if material { continue }
+						// Nor the only worker of the house that makes what this
+						// one takes in: the house would get its last delivery
+						// and then stand idle [O: autoplay f_001, every seed: at
+						// minute 5 the webmill's weaver left for the new farm
+						// and the only shepherd was sent into the webmill, which
+						// then got no wool all game].
+						if from.stock.outgoing & h.stock.incoming != {} { continue }
 					}
 				}
 				if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &s, d }

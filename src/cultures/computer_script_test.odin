@@ -234,6 +234,39 @@ script_keep_staffed_leaves_no_farm_empty :: proc(t: ^testing.T) {
 	}
 }
 
+// An empty kept webmill does not take the only shepherd, whose wool it takes
+// in; it takes the only goldsmith (pass 2).
+@(test)
+script_keep_staffed_leaves_its_supplier_alone :: proc(t: ^testing.T) {
+	text := "(defrule (true) => (keep-staffed webmill_house 1))"
+	for supplier in ([?]bool{true, false}) {
+		script, _, _ := script_parse(text)
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		mill := Player_House_View{workplace = 0, house = 1, name = "webmill_house", kind = .Workshop, places = 3}
+		job_set_insert(&mill.jobs, 71)
+		mill.stock.incoming = {GOOD_WOOL}
+		mill.stock.outgoing = {GOOD_TUNIC}
+		other := Player_House_View{workplace = 1, house = 2, name = supplier ? "shepherd_house" : "goldsmithery_house", kind = .Workshop, places = 1, workers = 1, x = 6}
+		other.stock.outgoing = {supplier ? GOOD_WOOL : GOOD_GOLD}
+		append(&view.houses, mill, other)
+		man := Player_Settler_View{settler = 1, job = 20, workplace = 1, slot = .Worker, takes_workplace = true, takes_trade = true, home = -1, partner = -1, in_house = -1, adult = true}
+		job_set_insert(&man.trades, 71)
+		append(&view.settlers, man)
+		view.seconds = 100
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		orders := script_think(a, &view)
+		moved := false
+		for o in orders {
+			if w, ok := o.(Command_Assign_Workplace); ok && w.settler == 1 && w.workplace == 0 { moved = true }
+		}
+		testing.expectf(t, moved == !supplier, "from the supplier %v: moved %v", supplier, moved)
+	}
+}
+
 // A food worker, a material gatherer and a woman: the ranks and who courts.
 @(private = "file")
 script_test_village :: proc(view: ^Player_View) {

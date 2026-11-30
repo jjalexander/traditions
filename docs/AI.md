@@ -1854,7 +1854,10 @@ where they work, the farm, mill, well and bakery) showed on Bone Valley, seed 1 
 The fix has three parts:
 - **`keep-staffed <house>`:** each finished workshop of that name takes men up to its places, one per
   call: the nearest free man with its trade on his list, else a worker of a non-food house he may
-  leave. The other staffing rules (`staff-empty-food`, `feed`, `release-for-food`, `pioneer`,
+  leave. An empty kept house may also take the only worker of a workshop that makes neither food nor
+  a building material, but never of one that makes what the kept house takes in: on f_001 the only
+  shepherd was sent into the webmill and no wool came again [O: autoplay f_001, every seed;
+  docs/research/ai/kit_chains_verify9.md]. The other staffing rules (`staff-empty-food`, `feed`, `release-for-food`, `pioneer`,
   `quarry`, the surplus test) leave a kept house's men where they are. Out of a kept house a man
   only goes to one named after it, so men climb the ladder and never fall back.
 - **`ai_may_leave`:** a lone worker may also leave when an employed man with his trade works in a
