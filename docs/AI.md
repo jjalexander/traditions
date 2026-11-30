@@ -1269,13 +1269,26 @@ whole army instead left every army on f_010 too weak to set out (7 against 13-30
 for the weakest player it is
 `attack-ratio` (150) percent as strong as, nearer first on a tie. Before attacking a player he is not
 already hostile to, he declares war (`Command_Declare_War`: his own attitude falls to 30, as the
-original does at 0x45f640). Each soldier then attacks a soldier of the target or a hostile one within
-18 cells of him (the Attack task's reach), else the target's house nearest his base. An order is
-given again only when its target changes, it was refused, or it ended on its own (the view shows
-whether a soldier is still on an attack, `fighting`). A soldier who goes hungry or tired, enters a
-house, takes another order, or whose order ended 5 times over without him on it [A] leaves the army. At half its starting strength, or with one
-man, the army falls back home and the next waits 2 minutes [A]. When the target has no house left
-the army goes home. Defend, beer, promotion and stationing leave an army's soldiers alone.
+original does at 0x45f640). The army moves as one, and goes only for what can hurt it (the user's
+rule): the target's soldiers (or any hostile one) and his houses with archers in them, never his
+other people or houses; a player with nothing of the kind near the house it would go for is not
+attacked at all. It first gathers at its middle; once every soldier stands within 4 cells of the
+rally point, or after 60 s for the slowest, the next rally point is 12 cells on toward the nearest
+such target within 25 cells of that house [A] (`ai_war_march`; a rally point is moved to the nearest
+cell one can stand on). When one is within 18 cells of the army's middle (the Attack task's reach),
+each soldier attacks the nearest of the target's soldiers there, else the nearest house with archers
+(`ai_war_fight`), and afterwards it gathers again. An order is given again only when its target
+changes, it was refused, or it ended on its own (the view shows whether a soldier is still on an
+attack, `fighting`; a walk counts as ended when he has not moved since the last look). A soldier who
+goes hungry or tired, enters a house, takes another order, or whose order ended 5 times over without
+him on it [A] leaves the army. At half its starting strength, or with one man, the army falls back
+home and the next waits 2 minutes [A]. When nothing that can hurt it is left there it goes home too.
+The engine's own targeting spares the harmless as well (docs/COMBAT.md, `spare_harmless`). Defend,
+beer, promotion and stationing leave an army's soldiers alone. On f_010 (seed 1, 240 minutes, truce
+until 30 soldiers, ended at 77:37) against the armies before: killed 90 → 37, the killed now the
+soldiers the losers had (player 0: 8 of his 8, player 1: 7 of 8); houses lost by players 0 and 1
+31 and 21 → 4 and 6 (demolitions included); player 0 alive 36 → 83; score 1449 → 4776. Player 2
+sent 15 armies, 13 of which fell back [O: autoplay].
 `script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy` covers the treaty, a friend left
 alone, the weaker target, the war declaration, no repeated orders and the retreat. On f_005 (180
 minutes, seeds 1-3) nobody is killed before minute 30; the first kill comes at minute 38 every time.

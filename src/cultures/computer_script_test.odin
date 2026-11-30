@@ -577,8 +577,30 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	view.seconds += SCRIPT_WAR_DECIDE
 	war, houses, creatures, home = count(script_think(a, &view))
 	testing.expect_value(t, war, 1)
-	testing.expect_value(t, houses, 4)
 	testing.expect(t, a.war.active && a.war.target == 3 && len(a.war.soldiers) == 4)
+	// The army (x 12-15) first gathers at its middle, where it already stands:
+	// no walk. Then it goes leg by leg, 12 cells each, all to one rally point.
+	testing.expect_value(t, houses + creatures + home, 0)
+	testing.expect_value(t, a.war.rally, [2]int{13, 12})
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, home, 4)
+	testing.expect_value(t, a.war.rally, [2]int{25, 12})
+	// Not there yet and not moving: no new leg, the stalled walks are given again.
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, home, 4)
+	testing.expect_value(t, a.war.rally, [2]int{25, 12})
+	testing.expect_value(t, a.war.soldiers[0].tries, 1)
+	// Near player 3's soldier: they attack him, never his houses (no archers
+	// in them).
+	for w in a.war.soldiers {
+		for &s in view.settlers { if s.settler == w.settler { s.x, s.y = 70, 12 } }
+	}
+	view.seconds += 3
+	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, houses, 0)
+	testing.expect_value(t, creatures, 4)
 	// The same orders are not given again while they hold; one that ended on
 	// its own is.
 	for &s in view.settlers { s.fighting = true }
@@ -588,7 +610,7 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	for &s in view.settlers { if s.settler == a.war.soldiers[0].settler { s.fighting = false } }
 	view.seconds += 3
 	war, houses, creatures, home = count(script_think(a, &view))
-	testing.expect_value(t, houses, 1)
+	testing.expect_value(t, creatures, 1)
 	testing.expect_value(t, a.war.soldiers[0].tries, 1)
 	// Two of the four fall: half the strength is gone, the rest go home.
 	for w in a.war.soldiers[:2] {

@@ -138,7 +138,12 @@ Combat_Rules :: struct {
 	target_animals:             bool,
 	target_own_side:            bool,
 	target_non_hostile:         bool,
-	blow_lands_on:              Combat_Blow_Target,
+	// The user's rule: a soldier's own search finds only soldiers, and a blow
+	// or arrow hits a civilian or a house only when that is what he was
+	// ordered to attack (the original falls back to any hostile adult and hits
+	// the first hostile house on the cells).
+	spare_harmless:             bool,
+	blow_lands_on:             Combat_Blow_Target,
 	miss_out_of_reach:          bool,
 	// The idle cycle runs (Waiting and Soldier_Guard); off, idle soldiers stand.
 	idle_engage:                bool,
@@ -215,6 +220,7 @@ combat_default_rules :: proc() -> Combat_Rules {
 		attitude_min = 0,
 		attitude_max = 100,
 		peace_minutes = 30,
+		spare_harmless = true,
 		blow_lands_on = .Captured_Cell,
 		// The original's blow is purely positional (SPEC 2.3): no reach test.
 		miss_out_of_reach = false,
@@ -406,7 +412,8 @@ load_combat_config :: proc(text: string, reader: ^Config_Reader, allocator := co
 		config_int(reader, node, "max", &rules.attitude_max, -1000, 1000)
 	}
 	if node, found := yaml_get(doc, "targets"); found {
-		config_keys(reader, node, {"children", "babies", "animals", "own_side", "non_hostile"})
+		config_keys(reader, node, {"children", "babies", "animals", "own_side", "non_hostile", "spare_harmless"})
+		config_bool(reader, node, "spare_harmless", &rules.spare_harmless)
 		config_bool(reader, node, "children", &rules.target_children)
 		config_bool(reader, node, "babies", &rules.target_babies)
 		config_bool(reader, node, "animals", &rules.target_animals)
@@ -915,6 +922,9 @@ combat_config_yaml :: proc(config: ^Combat_Config, allocator := context.allocato
 	w(&b, "  animals: %v", r.target_animals)
 	w(&b, "  own_side: %v", r.target_own_side)
 	w(&b, "  non_hostile: %v", r.target_non_hostile)
+	w(&b, "  # The user's rule, not the original: a soldier's own search finds only soldiers, and a blow or")
+	w(&b, "  # arrow hits a civilian or a house only when he was ordered to attack it.")
+	w(&b, "  spare_harmless: %v", r.spare_harmless)
 	w(&b, "")
 	w(&b, "blow:")
 	w(&b, "  # captured_cell: the blow lands on the cell the target stood on when the swing started")

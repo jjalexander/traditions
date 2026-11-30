@@ -284,6 +284,17 @@ by `combat_count_soldiers`), and stays over once it ends (`peace_over`, even if 
 The screen shows the count and the most soldiers any player has. Autoplay sets it with
 `--truce-soldiers N` and prints when the treaty ends and who ended it.
 
+## Sparing the harmless (the user's rule, not the original)
+
+With `targets.spare_harmless: true` (the default) soldiers leave alone what cannot hurt them unless
+ordered at it. Their own search (idle cycle, guard, tower archers; `combat_find_enemy`) finds only
+hostile soldiers, where the original takes the nearest hostile adult when no soldier is in range. A
+blow or arrow that lands on the captured cell or a neighbour hits a hostile house only when it is
+the striker's Attack-house target, and a civilian only when he is the striker's target, where the
+original hits the first hostile house, then the first hostile adult on the cells
+(`combat_scan_cells`). An explicit attack order on a civilian or a house still works. `false` gives
+the original's targeting; the combat tests that check it set it so.
+
 ## Towers and stationed archers
 
 Assign workplace on a finished defended house (State 128) that is no barracks, such as a tower or
