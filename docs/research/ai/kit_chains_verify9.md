@@ -1,0 +1,153 @@
+# Why archer and swordsman kits rarely become soldiers (verify9, Nov 2026)
+
+Our engine, not the original. An investigation of the verify9 autoplays (see
+`verification_autoplay.md`): 4 readers (archer chain, sword chain, wool and sheep, pursue-kit) read
+the traces in `test-tmp/verify9/` and `src/cultures/computer_script_ai.odin`. A second reader checked
+each finding and tried to refute it. Only findings that held are listed as results. Tags: [O] seen
+in a verify9 trace, [V] read in our code (line numbers are as of commit 9f53c41), [D] game data,
+[I] inferred, [U] unknown. Rules of the original are cited from `docs/research/` where they apply.
+
+## Summary
+
+- **No archer was armed from a tunic the AI made.** All 60 armed archers are f_010 players 2 and
+  4, 10 each per seed; both start with 10 tunics and 10 bows [O].
+- **Made kits mostly stay in the barracks.** At game end barracks held about 91 complete sword
+  kits (against 54 swordsmen armed), 43 archer kits (f_005 seeds 2 and 3, player 1) and many spear
+  kits [O]. Across the 9 games 899 recruits were sent and 424 armed [O].
+- **The tunic chain stops at the master shepherd.** The weaving mill (the only tunic house the
+  build menu offers) unlocks with master 20, the shepherd [D]. Only f_005 player 1 in seeds 2 and 3
+  earned one during play; f_001 player 0 starts with one and never got wool [O].
+- **The sword chain's end is often wood-starved, and pursue-kit cannot see it**, because it counts
+  wood sitting in other workshops' input rows as held [V][O].
+- **The kit draw wastes picks** on kits that cannot move: the f_001 garrison (no civilians) draws
+  every kit through a goods cycle the reach test accepts, and placement failures are not checked [V][O].
+
+## 1. Kits made but not armed
+
+| Player | Barracks at the end | Armed of that kit |
+|---|---|---|
+| f_005_2 P1 | 23 tunics, 36 bows; 16 leather, 14 spears | Archer 0 |
+| f_005_3 P1 | 20 / 20 / 20 / 20 (archer and spear kits) | Archer 0, recruits=11 kitted=3 |
+| f_001 P0, seeds 1-3 | 18 / 11 / 25 sword kits | |
+| f_005_2 P0 | 13 sword, 13 spear kits | recruits=4 kitted=2 |
+| f_010_1 P4 | 28 spear kits | recruits=48 kitted=20 |
+
+- **Recruits come only from job 0** [V `ai_arm_recruits`, about line 4268; draft about 4918]. The
+  barracks accepts any non-soldier (player_commands.odin, `BARRACKS_ANY_CIVILIAN`), and
+  command_recruits takes any man who is not a carrier [V]. Late in the game free men all have a
+  trade: f_005_3 P1 ended with 6 idle hunters (jobs 12 and 56) beside 40 kits [O].
+- **About half the recruits sent are never armed** (899 sent, 424 armed) [O]. f_001_3 P0 had 12
+  recruits, all drafted, 6 armed [O]. Likely mechanism [I, code read, not traced]: the recruit order
+  clears his workplace, no pending entry records him, so `ai_free`/`ai_available` still see him
+  as free and staffing rules can send him elsewhere; the 30 s loop can also re-order the same man.
+- **Population sits at the cap** (people 80, ordered 0) in the kit-heavy players [O]. In f_005_2 P1
+  free was 0-2 from minute 246, so even a wider recruit test finds few men there [O].
+- **Pursue-kit keeps chasing a kit that is already in stock**, and even frees workers for it
+  (step Freed toolsmith in f_005_2 P0 and f_005_3 P0 while sword kits sat in the barracks) [V][O].
+- The fixed arming order (swordsman, spearman, archer) is the user's decision and was left alone.
+
+## 2. Archer kit: bow and tunic
+
+- Bow: weaponsmithery_bows_house, wood + pelt [D job-data]. Bows are made and pile up in barracks
+  wherever the house stands (f_001 P0 made 81/79/106) [O]. Not the bottleneck.
+- Tunic: webmill_house, wool -> tunic, workers 71/27, locked behind master 20 (shepherd) [D
+  job-data.md:205, 305, 409]. The first weaver must be a shepherd master; later ones can come from
+  school (job_rules.odin:25) [V]. tailor_house has the same recipe but is left out of the menu
+  (economy_construction.odin:53) [V].
+- Chain: hunter master 12 -> shepherd trainee 63 -> 7 wool deliveries (level 2, 15 each, certificate
+  at 100) -> master 20 -> webmill unlocked -> weaver -> wool from the shepherd -> tunic [D][V].
+- The webmill was unlocked in 5 of 33 civilian player-runs (f_001 P0 x3 from the start, f_005_2/3
+  P1) and made tunics in 2 (37 and 52) [O].
+- While the archer is the target, the pass usually ends at the shepherd's house (Making good=-1
+  toward master 20: 508 samples; Unstaffed: 140) [O]. 9 player-runs never built a shepherd's house
+  (unaffordable all game) [O].
+
+### Sheep and wool
+
+- How sheep work in our engine, matching the original (animal_trades.md section 5):
+  - The shepherd searches woolly sheep (185) within JobWalkRange 100 x 0.4 [A] = 40 steps, flooded
+    from the house's placement cell (economy_hunting.odin sheep_find) [V].
+  - He freezes the sheep for 240 ticks (about 20 s) and shears only if it is on his own cell when he
+    arrives [V; original 0x4130ce, 0x458899]. Beyond about 22 walked steps the sheep may have moved;
+    the chance it is still there falls to about 0.3 at 25 steps and 0.08 at 40 [I, computed].
+  - Nude sheep (193) regrow on 1 idle decision in 12 [V; original 0x411a1b]. Sheep never breed and
+    hunters never take them [V]. A boxed-in sheep is deleted (0x411a5e); the refuge is for breeding
+    game only [V].
+- Maps place 4 sheep on f_001, 18 in 6 flocks on f_005, 27 in 7 flocks on f_010; no nude sheep [D,
+  decoded from the mission scripts].
+- **The AI ignores sheep when placing the shepherd's house** [V: no sheep resource in
+  Player_Map_Resource, ai_food_resource or ai_search_from]. 13 of the 21 houses the AI built have
+  their nearest flock anchor beyond 40 steps (11 beyond 50) [I, straight-line from the map anchors].
+- **Houses in range were dry too** [O]: f_010 P1's house 15-21 steps from sheep (all seeds), f_005_1
+  P1 (21 steps), f_010_1 P0 (18) never made a master. Only the f_005 P1 house at 80,252 (3 steps
+  from a flock) did. Why is not in the traces [U].
+- **f_001 P0** [O]: shepherd master 20 and weaver master 27 from the start, sheep 4, webmill
+  in9=0 made=0 for 300 minutes in every seed. At minute 5 (10 in seed 2) the webmill's worker
+  changes from settler 29 to 28 while the kit reads Unstaffed at the shepherd's house [O]. [I]
+  The weaver left for a food house; the shepherd master was then sent to the empty webmill as a
+  weaver trainee (keep-staffed pass 2 may take the only worker of an unkept workshop that makes
+  no food or building material). Minutes 1-4 show no wool either, so the move is not the whole
+  cause [O][U].
+- **Nothing traces sheep or wool**: the animals line prints breeding species only, the shepherd's
+  house has no input row so the chain line skips it, and `counts.shorn`/`regrown`/`gathered[wool]`
+  exist but are never printed [V autoplay.odin].
+
+## 3. Swordsman kit: sword and iron armour
+
+- 223 of the 331 swordsman draws went to player-runs that never had an iron house [O]; the 101
+  draws of players with a sword workshop or armoury produced all 54 swordsmen [O]. 30 of the 54
+  are f_001 P0, which starts with the armoury, the sword workshop and iron [O].
+- **Wood held in input rows counts as available.** `view.goods` sums every house's stock, input
+  rows included (player_view.odin:447) [V]. Pursue-kit skips an input when `view.goods[input] > 0`
+  (about line 4768; also 4774, 4792, 4883) [V]. Input rows are never a fetch source
+  (economy_tasks.odin:455) [V]. So wood stuck in the bows house or armoury hides a starved smelter:
+  f_001_1 minute 180 menu wood 8 held / 0 fetchable, all 8 in the armoury and sword workshop rows,
+  smelter in1=0, step Making iron_smelter [O]. Held wood with 0 fetchable lasted 136-152 of the
+  starved minutes for f_010 P0 and f_005_1 P0 [O]. Detaching a hoarder does not return its stock
+  (player_commands.odin:410) [V].
+- **ai_kit_moving counts one input as moving** (about 4363-4371) [V]: a smelter holding 1 ore and no
+  wood kept Swordsman the target for 88 and 165 minutes in f_001 seeds 1 and 3 without a stall [O].
+  Inputs are taken at the start of production, so a busy house can show empty rows [V
+  economy_tasks.odin:1162].
+- Wood is the binding input in 7 of 13 iron player-runs (5 of 6 on f_010); ore or iron in 6 (3 of 4
+  on f_005) [O]. Ore deposits run out (miner DEAD from minute 179); stored ore carries the smelter
+  on [O]. The weapon workshops come up late (minutes 168-290) [O].
+
+## 4. Pursue-kit and the draw
+
+- **Cycles count as reachable** [V `ai_kit_reachable`, `good in visited^` returns true]. The f_001
+  garrison (player 1, soldiers only) drew 127 kits and stalled 124 times at Material hunter_tent:
+  pelt -> hunter_tent -> pelt closes a cycle [O]. docs/AI.md said it waits at Blocked; it did not
+  [O]. "step=Blocked" appears 0 times in verify9 [O].
+- `visited` serves two purposes, goods already proven and goods on the current path; a fix must
+  split them, or wood shared by the sword workshop and the smelter would read as out of reach [V].
+- **Placement failures are not part of reach**: 213 stalls end at Retrying (miner 53, clayworker
+  52, farmer 50) [O]. Site retries expire after 120 s, before a kit set aside for 900 s is drawn
+  again [V].
+- **Progress the stall clock misses** [V][O]: a trainee earning a certificate at a gatherer's trade
+  house (f_005_1 P1 earned master 21 inside a 5-minute pick and was set aside), and a chain-house site
+  placed by another rule (step None, 10 stalls). The comment on ai_kit_moving says a man learning a
+  trade counts; the code does not. Counting only "a trainee is there" would hold a dry shepherd
+  forever; his education rising is the usable signal (Player_Settler_View.education).
+- **Trainee churn is possible but was not observed** [V][U]: change_trade zeroes experience
+  (job_rules.odin:335); several takers (keep-staffed, ai_food_staffer, pioneer) can move a released
+  trainee. No trace follows a trainee.
+
+## Findings that did not hold
+
+- "Wood, not iron, binds the iron chain for most players": map-dependent (f_010 yes, f_005 no).
+- "The webmill stands unstaffed once unlocked": it was staffed within a minute of being built.
+- "One miner caps sword output": fuller crews empty a finite deposit sooner; wood bound more often.
+- "f_001 P0 arms only swordsmen and its sword draws never time out": they time out, late, and most
+  of its swordsmen came from the fixed arming order under other targets.
+- "Bow progress is invisible under the scarcer-good rule": by design, and harmless in the traces.
+- "Setting a kit aside restarts its chain from zero": at most one trainee's progress is at risk.
+
+## What the traces cannot show (gaps)
+
+- Barracks stock per minute (the chain line skips houses with no output row; barracks appear only at
+  the end), the miner and the shepherd's house (no input row).
+- Sheep alive, shorn, regrown; shepherd searches, misses and shears; wool held.
+- Recruits on their way to a barracks.
+- Whether pursue-kit ran in a given minute (it pauses while food is short; the kit line then shows
+  a stale step).
