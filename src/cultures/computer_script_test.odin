@@ -881,6 +881,50 @@ script_pursue_kit_works_back_along_the_chain :: proc(t: ^testing.T) {
 	testing.expect_value(t, sent, 1)
 }
 
+// Shoes are no kit: once the leather workshop is unlocked the shoemaker's
+// workshop is kept no longer, and while the staffed leather workshop has no
+// pelts the shoemaker gives up his worker so the pelts go to the armour.
+@(test)
+script_pursue_kit_leaves_shoes_to_the_kit :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (pursue-kit))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.goods[GOOD_SPEAR] = 5
+	coat := Player_House_View{workplace = 0, house = 2, name = "coatcutter_house", kind = .Workshop, places = 1, workers = 1, x = 10}
+	coat.stock.outgoing, coat.stock.incoming = {GOOD_LEATHER_ARMOUR}, {GOOD_PELT}
+	shoes := Player_House_View{workplace = 1, house = 4, name = "shoemaker_house", kind = .Workshop, places = 1, workers = 1, x = 20}
+	shoes.stock.outgoing, shoes.stock.incoming = {GOOD_FURNITURE}, {GOOD_PELT}
+	append(&view.houses, coat, shoes)
+	append(&view.settlers, Player_Settler_View{settler = 1, job = 26, workplace = 1, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true})
+	append(&view.settlers, Player_Settler_View{settler = 2, job = 70, workplace = 0, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true})
+	// The shoemaker's workshop was kept while it was the way to the leather workshop.
+	append(&a.kept, Script_Kept{name = "shoemaker_house", rule = SCRIPT_KIT_RULE, want = 1})
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view.seconds = 100
+	detached := -1
+	for order in script_think(a, &view) {
+		if o, ok := order.(Command_Detach_Workplace); ok { detached = o.settler }
+	}
+	testing.expect_value(t, detached, 1)
+	testing.expect_value(t, a.kit.step, Kit_Step.Freed)
+	testing.expect_value(t, a.kit.house, "shoemaker_house")
+	testing.expect(t, !ai_kept(a, &view.houses[1]))
+	// While the leather workshop is still locked, the shoemaker's workshop
+	// stays kept: its master unlocks it.
+	append(&view.unlocks, Player_Unlock{job = 26, house = "coatcutter_house", outgoing = {GOOD_LEATHER_ARMOUR}, incoming = {GOOD_PELT}})
+	job_set_insert(&view.houses[1].jobs, 26)
+	ordered_remove(&view.houses, 0)
+	view.houses[0].workplace = 0
+	view.settlers[0].workplace = 0
+	append(&a.kept, Script_Kept{name = "shoemaker_house", rule = SCRIPT_KIT_RULE, want = 1})
+	view.seconds = 200
+	script_think(a, &view)
+	testing.expect(t, ai_kept(a, &view.houses[0]))
+}
+
 // arm-recruits arms a recruit with the warrior decided on when the barracks
 // holds his kit, and the next warrior is decided afresh.
 @(test)

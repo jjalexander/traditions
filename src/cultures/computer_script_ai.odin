@@ -313,6 +313,7 @@ Kit_Step :: enum u8 {
 	None,      // nothing to do: the kit's goods are held or being made
 	Making,    // the house stands staffed with its inputs: nothing to do there
 	Staff,     // sent a man to the house
+	Freed,     // took the worker from a workshop outside the kit that used up a short input
 	Build,     // placed (or reserved) the house's site
 	Unstaffed, // the house, standing or in the window, has nobody who can work it
 	Material,  // the house cannot be paid for and its materials could not be pursued
@@ -3485,6 +3486,11 @@ ai_fill_places :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		if h.kind != .Workshop || h.places <= 0 { continue }
 		if h.workers + ai_queued(a, h.workplace) >= ai_open_places(a, view, &h) { continue }
+		// A workshop none of whose inputs is to be had (none in his stores,
+		// none at the house) would only make its man wait; pursue-kit takes
+		// such a worker for its kit (ai_kit_free_input), and filling the
+		// place again would send a man back and forth.
+		if ai_inputs_gone(view, &h) { continue }
 		best: ^Player_Settler_View
 		best_d := max(int)
 		for &s in view.settlers {
@@ -3953,11 +3959,102 @@ ai_pursue_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 	goods := [2]int{row.good[0], row.good[1]}
 	if ai_kit_held(view, goods[1]) < ai_kit_held(view, goods[0]) { goods[0], goods[1] = goods[1], goods[0] }
 	a.kit.house, a.kit.step, a.kit.good = "", .None, -1
+	ai_kit_release(a, view)
 	visited: Good_Mask
 	for good in goods {
 		if good < 0 { continue }
 		if ai_pursue_good(a, view, good, 0, &visited, false) { return }
 	}
+}
+
+// ai_inputs_gone: the workshop takes goods in (food and water aside) and not
+// one of them is in his stores or at the house.
+ai_inputs_gone :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	takes := false
+	for input in 0 ..< GOOD_TYPES {
+		if input not_in h.stock.incoming || input == GOOD_FOOD || input == GOOD_WATER { continue }
+		takes = true
+		if stock_units(&h.stock, input) > 0 || view.goods[input] > 0 { return false }
+	}
+	return takes
+}
+
+// ai_kit_chain: what the kit decided on needs: its goods and, followed back
+// through the houses that make them (standing, in the window or locked), every
+// input; and the houses whose master still has to unlock a house of that
+// chain (the shoemaker's workshop while the leather workshop is locked).
+ai_kit_chain :: proc(view: ^Player_View, option: Barracks_Option) -> (goods: Good_Mask, masters: [dynamic]string) {
+	masters = make([dynamic]string, context.temp_allocator)
+	row := BARRACKS_ROWS[option]
+	for k in 0 ..< 2 { if row.good[k] >= 0 { goods += {row.good[k]} } }
+	for _ in 0 ..< SCRIPT_KIT_DEPTH {
+		grown := goods
+		for good in 0 ..< GOOD_TYPES {
+			if good not_in goods { continue }
+			name, ok := ai_kit_producer(view, good)
+			if !ok { continue }
+			incoming: Good_Mask
+			for &h in view.houses { if h.name == name { incoming += h.stock.incoming } }
+			if r := ai_menu_named(view, name); r != nil { incoming += r.incoming }
+			for &u in view.unlocks {
+				if u.house != name { continue }
+				incoming += u.incoming
+				if !job_set_has(view.mastered, u.job) {
+					if trade := ai_kit_trade_house(view, u.job); trade != "" { append(&masters, trade) }
+				}
+			}
+			grown += incoming - {GOOD_FOOD, GOOD_WATER}
+		}
+		if grown == goods { break }
+		goods = grown
+	}
+	return
+}
+
+// ai_kit_release: a house pursue-kit kept that serves the kit no longer (it
+// makes nothing the chain needs and its master unlocks no house of it any
+// more) is kept no longer, so its man may go where the kit needs him (the
+// shoemaker once the leather workshop is unlocked: shoes are no kit) [O: the
+// user: "shoes are not required for warriors"].
+@(private = "file")
+ai_kit_release :: proc(a: ^Script_Ai, view: ^Player_View) {
+	goods, masters := ai_kit_chain(view, a.kit.target)
+	for i := len(a.kept) - 1; i >= 0; i -= 1 {
+		k := a.kept[i]
+		if k.rule != SCRIPT_KIT_RULE { continue }
+		if slice.contains(masters[:], k.name) { continue }
+		makes: Good_Mask
+		for &h in view.houses { if h.name == k.name { makes += h.stock.outgoing } }
+		if r := ai_menu_named(view, k.name); r != nil { makes += r.outgoing }
+		if makes & goods != {} { continue }
+		ordered_remove(&a.kept, i)
+	}
+}
+
+// ai_kit_free_input: a workshop that makes nothing the kit's chain needs but
+// takes in a good the chain is short of (none in his stores, none at the
+// house that needs it) gives up a worker, one a call, so the good goes to the
+// kit (the shoemaker's pelts to the leather workshop). Not the house whose
+// master still has to unlock a house of the chain.
+@(private = "file")
+ai_kit_free_input :: proc(a: ^Script_Ai, view: ^Player_View, input: int) -> bool {
+	goods, masters := ai_kit_chain(view, a.kit.target)
+	for &h in view.houses {
+		if h.kind != .Workshop || input not_in h.stock.incoming { continue }
+		if h.stock.outgoing & goods != {} || ai_makes_food(&h) || slice.contains(masters[:], h.name) { continue }
+		// The worker first, then the carrier, who would go on fetching the
+		// good into the empty house [O: autoplay f_005 seed 1, a freed
+		// shoemaker's workshop held 10 pelts its carrier brought].
+		for slot in ([]Workplace_Slot{.Worker, .Carrier}) {
+			for &s in view.settlers {
+				if s.workplace != h.workplace || s.slot != slot || ai_named(a, s.settler) { continue }
+				append(&a.orders, Command_Detach_Workplace{settler = s.settler})
+				ai_kit_note(a, h.name, .Freed, input)
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ai_pick_kit decides the next warrior: the kit whose goods take the fewest
@@ -4086,10 +4183,13 @@ ai_pursue_house :: proc(a: ^Script_Ai, view: ^Player_View, name: string, good, d
 				return false
 			}
 		}
-		// Its inputs, where neither his stock nor the house holds any.
+		// Its inputs, where neither his stock nor the house holds any: first
+		// a workshop outside the kit that uses the same good up gives up its
+		// worker, then the good's own house.
 		for input in 0 ..< GOOD_TYPES {
 			if input not_in h.stock.incoming || input == GOOD_FOOD || input == GOOD_WATER { continue }
 			if stock_units(&h.stock, input) > 0 || view.goods[input] > 0 { continue }
+			if ai_kit_free_input(a, view, input) { return true }
 			if ai_pursue_good(a, view, input, depth + 1, visited, false) { return true }
 		}
 		// A material still short with every house of the row full and none

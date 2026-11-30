@@ -1215,7 +1215,15 @@ where the master who unlocks it works is pursued the same way (a shoemaker for t
 workshop). A standing house's missing inputs (pelts for the leather workshop and the shoemaker,
 iron and wood for the armourer) are followed back, up to `SCRIPT_KIT_DEPTH` (5) links, and so are
 the building materials a house of the chain cannot be paid for: their gatherer takes his full crew,
-and once every house of his row is full and none is being built, another goes up. The rule runs
+and once every house of his row is full and none is being built, another goes up. Shoes are no
+kit [O: the user: "shoes are not required for warriors"]: the shoemaker's workshop is worked only
+while its master still has to unlock the leather workshop; after that pursue-kit keeps it no longer
+(`ai_kit_release`: a kept house that makes nothing the kit's chain needs, `ai_kit_chain`, is
+released), and while a kit workshop has none of an input, a workshop outside the chain that uses
+the same good (the shoemaker's pelts) gives up its worker, then its carrier, who would go on
+fetching the good into the empty house (`ai_kit_free_input`, step `Freed`).
+`fill-places` leaves a workshop none of whose inputs is to be had (`ai_inputs_gone`), so the man
+is not sent back. The rule runs
 while food is wanted (`food-wanted` stayed true for whole games on Heirs of Vinland and held the
 unlock path back [O: autoplay f_005 seed 1]); only `food-short` stops it. It replaces the rule that
 kept one man in every weapon and armour workshop. `--trace-sites` prints each player's `kit:` line
