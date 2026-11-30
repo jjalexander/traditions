@@ -1236,7 +1236,12 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 				return
 			}
 		}
+		// Nearest first [M 11.10.5.3.2], except that a house whose output row
+		// is nearly full goes before every other, the one with the least room
+		// first (the user's rule, near_full_room).
 		best, best_good, best_distance := -1, -1, max(int)
+		best_room := max(int)
+		near_full := economy.config.trades.near_full_room
 		store_area := work_area_build(economy, door[0], door[1], timing.search_steps)
 		for &place, i in session.workplaces {
 			if place.player != player || i == workplace { continue }
@@ -1246,19 +1251,23 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 			other_door := economy.doors[i]
 			if !work_area_has(&store_area, other_door[0], other_door[1]) { continue }
 			distance := cell_distance(door[0], door[1], other_door[0], other_door[1])
-			if distance >= best_distance { continue }
 			for good in 0 ..< GOOD_TYPES {
 				if good not_in other.outgoing || stock_available(other, good) <= 0 || stock_room(stock, good) <= 0 { continue }
-				best, best_good, best_distance = i, good, distance
-				break
+				room := store_output_room(other, good)
+				// A row without a capacity never stops its house.
+				if room > near_full || other.capacity[good] <= 0 { room = max(int) }
+				if room < best_room || (room == best_room && distance < best_distance) {
+					best, best_good, best_distance, best_room = i, good, distance, room
+				}
 			}
 		}
 		// A good lying on the ground (a felled log, a goods pile) goes before a
 		// house's goods unless it lies more than ground_bonus_steps farther, and when nothing is to be collected (the user's rules; the
-		// original's carriers take only from houses [I]).
+		// original's carriers take only from houses [I]). A nearly full house
+		// goes before it.
 		ground, ground_distance := nearest_ground_good(economy, session, task, stock, door[0], door[1], timing.search_steps, player)
 		bonus := economy.config.trades.ground_bonus_steps * PATH_COST_ROW
-		if ground >= 0 && (best < 0 || ground_distance <= best_distance + bonus) {
+		if ground >= 0 && (best < 0 || (best_room == max(int) && ground_distance <= best_distance + bonus)) {
 			task_begin_pickup(economy, index, ground)
 			return
 		}

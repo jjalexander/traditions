@@ -201,6 +201,11 @@ experience or tools [M 11.10.3.1.1].
     `nearest_ground_good`) with the nearest house to collect from, and takes the ground good unless
     it lies more than that many steps farther. With no house to collect from he takes it whatever
     its distance within his range.
+  - **Nearly full houses first** (the user's rule; the original's store carriers go nearest first
+    [M 11.10.5.3.2]). A house whose output row has at most `store_carriers.near_full_room` (1 [A])
+    goods of room left, after the goods carriers already come for (`store_output_room`), is
+    collected from before any nearer house and before goods on the ground, the one with the least
+    room first, then the nearest. A full row stops its house's work. -1 turns the rule off.
   - The carrier of a house without inputs (a woodcutter's hut) only takes its output to a store; he
     never picks up goods on the ground.
 - **Unwalkable cells limit the working area** (the user's rule; the original's radius is a plain

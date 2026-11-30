@@ -318,6 +318,51 @@ a_store_without_wood_takes_a_fallen_log_before_house_goods :: proc(t: ^testing.T
 }
 
 @(test)
+a_store_carrier_collects_first_from_a_nearly_full_house :: proc(t: ^testing.T) {
+	// Two joiner's tents hold tools: the nearer has plenty of room left, the
+	// farther a full row. The carrier's first trip is to the full one (the
+	// user's rule, near_full_room); with the rule off, to the nearer.
+	first_from :: proc(t: ^testing.T, near_full_room: int) -> (near_left, far_left: int) {
+		fixture: Economy_World_Fixture
+		defer destroy_economy_world_fixture(&fixture)
+		lines := [8]Cif_Line{
+			{kind = 1, text = "Control"},
+			{kind = 2, text = "MapFile \"x.map\""},
+			{kind = 1, text = "StartUp"},
+			{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+			{kind = 2, text = "SetHouse 0 \"joiner_tent\" 44 40 1"},
+			{kind = 2, text = "SetHouse 0 \"joiner_tent\" 30 40 1"},
+			{kind = 2, text = "SetCreature 0 60 40 42 1"},
+			{kind = 2, text = "SetCreatureWork 40 42 40 40"},
+		}
+		testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+		economy := &fixture.base.economy
+		economy.config.trades.near_full_room = near_full_room
+		tools :: 12
+		wood :: 1
+		near, far := 1, 2
+		// The store holds wood, so the empty-store log rule stays out of it.
+		economy.stocks[0].tenths[wood] = 50
+		testing.expect(t, economy.stocks[far].capacity[tools] > 1)
+		economy.stocks[far].tenths[tools] = economy.stocks[far].capacity[tools] * 10
+		economy.stocks[near].tenths[tools] = 10
+		full := stock_units(&economy.stocks[far], tools)
+		for _ in 0 ..< 240 {
+			run_economy(&fixture, 1)
+			if stock_units(&economy.stocks[0], tools) > 0 { break }
+		}
+		testing.expect_value(t, stock_units(&economy.stocks[0], tools), 1)
+		return 1 - stock_units(&economy.stocks[near], tools), full - stock_units(&economy.stocks[far], tools)
+	}
+	near_taken, far_taken := first_from(t, 1)
+	testing.expect_value(t, near_taken, 0)
+	testing.expect_value(t, far_taken, 1)
+	near_taken, far_taken = first_from(t, -1)
+	testing.expect_value(t, near_taken, 1)
+	testing.expect_value(t, far_taken, 0)
+}
+
+@(test)
 a_gatherer_with_nothing_in_reach_carries_his_house_s_goods_to_a_store :: proc(t: ^testing.T) {
 	// No tree anywhere and 3 wood in his tent (its row not full): after
 	// TASK_CARRY_OUT_AFTER_SECONDS of finding nothing the woodcutter takes wood

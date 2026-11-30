@@ -70,6 +70,12 @@ Trades_Config :: struct {
 	// before a standing tree), and a store carrier a ground good over a
 	// house's goods, when it lies at most this many steps farther.
 	ground_bonus_steps: int,
+	// A store carrier collects first from a house whose output row has at
+	// most this many goods of room left once the goods promised to carriers
+	// are taken out, the fullest first, before nearer houses and goods on the
+	// ground: a full row stops its house's work (the user's rule; the
+	// original's carriers go nearest first [M 11.10.5.3.2]).
+	near_full_room: int,
 }
 
 trades_default_config :: proc() -> Trades_Config {
@@ -108,6 +114,7 @@ trades_default_config :: proc() -> Trades_Config {
 		sow_search_divisor = 1,
 		farm_field_radius = 6,
 		ground_bonus_steps = 3,
+		near_full_room = 1,
 	}
 }
 
@@ -181,5 +188,9 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 	if node, found := yaml_get(doc, "ground_goods"); found && node.kind == .Map {
 		config_keys(reader, node, {"bonus_steps"})
 		config_int(reader, node, "bonus_steps", &config.ground_bonus_steps, 0, 255)
+	}
+	if node, found := yaml_get(doc, "store_carriers"); found && node.kind == .Map {
+		config_keys(reader, node, {"near_full_room"})
+		config_int(reader, node, "near_full_room", &config.near_full_room, -1, 255)
 	}
 }

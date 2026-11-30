@@ -87,6 +87,13 @@ ground_goods:
   # (docs/TO_MEASURE.md).
   bonus_steps: 3
 
+store_carriers:
+  # A store carrier collects first from a house whose output has at most this many goods of
+  # room left (after what carriers already come for), the fullest first, before nearer houses
+  # and goods on the ground: a full output stops the house's work (the user's rule; the
+  # original's carriers go nearest first). -1 turns it off. Guessed (docs/TO_MEASURE.md).
+  near_full_room: 1
+
 construction:
   # Building sites, builders, refunds and repair (docs/PRODUCTION.md, Construction;
   # docs/research/production/construction.md). Goods are numbered as in goods.cif: 0 stone,

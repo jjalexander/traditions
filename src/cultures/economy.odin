@@ -138,6 +138,13 @@ stock_available :: proc(stock: ^House_Stock, good: int) -> int {
 	return max(stock_units(stock, good) - stock.promised_out[good], 0)
 }
 
+// store_output_room: how many more goods a house's output row takes before it
+// is full, once the goods promised to carriers are gone (a store carrier's
+// near-full test, near_full_room).
+store_output_room :: proc(stock: ^House_Stock, good: int) -> int {
+	return max(stock.capacity[good] - stock_available(stock, good), 0)
+}
+
 // stock_add puts whole goods in and returns how many went in: a store all of
 // them (it has no limit; the original clamps at its per-good capacity,
 // 0x41a1b9), any other house as long as it has a row for the good, saturating
