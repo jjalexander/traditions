@@ -197,6 +197,31 @@ kit for a garrison, kits in stock drawn last) [O]:
   spearmen); no single cause is visible [I].
 - Kits still pile up unused: the limit is men.
 
+verify12 (c7a1bd2: also a recruit on his way is not free, one recruit at a time, idle tradesmen
+recruited when no civilian is free) [O]:
+
+| | verify11 | verify12 |
+|---|---|---|
+| Recruit orders / men sent | 911 / 475 | 481 / 437 |
+| Recruits taken by a staffing rule on the way | 45 | 1 |
+| Recruits who are soldiers at the end | 293 | 365 |
+| Warriors armed (spear / archer / sword) | 420 (285 / 99 / 36) | 435 (316 / 78 / 41) |
+| Tunics made | 870 | 654 |
+| People | 2616 | 2651 |
+| Players ending with no pelt (held / fetchable) | 13 / 16 | 10 / 20 |
+
+- The recruit fixes do what they were for: repeat orders and the leak are gone, and 25% more
+  recruits end as soldiers.
+- More recruits mostly arm spearmen: under the fixed arming order (swordsman, spearman, archer
+  when the decided-on warrior's kit is not full; the user's decision) the spearman's kit is the one
+  most often full.
+- Archers fell from 99 to 78, most of it one player: f_010_3 player 1 armed 17 in verify11 and none
+  in verify12. In verify12 he ran out of pelts (the spearman's kit out of reach through the pelt
+  loop) before his webmill, which costs a pelt like every hut, went up; his shepherd master made 95
+  wool for nothing. Run-to-run divergence in the pelt economy, not the recruit rule [I].
+- Per-player swings of 10-20 warriors between runs of the same seed after any change (verify10-12)
+  mean the 9-game matrix cannot resolve mix changes smaller than that.
+
 ## What the verify9 traces could not show (gaps; all traced since c33a213)
 
 - Barracks stock per minute (the chain line skips houses with no output row; barracks appear only at
