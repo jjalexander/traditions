@@ -252,6 +252,18 @@ combat_neutral_soldiers_fight_but_stay_neutral :: proc(t: ^testing.T) {
 	testing.expect_value(t, world.state.attitude[1][0], rules.enemy_at_most + 1)
 	testing.expect(t, combat_neutral(&world.state, rules, 0, 1) && combat_neutral(&world.state, rules, 1, 0))
 	testing.expect_value(t, world.lives[civilian], 200)
+	// A tower's archer struck at its door stays neutral too.
+	combat_set_attitude(&world.state, 1, 0, 50)
+	world.bodies[b].garrison = true
+	struck := false
+	for _ in 0 ..< 60 * 30 {
+		combat_test_step_walking(&world)
+		for event in world.state.events { if event.kind == .Hit && event.victim == b { struck = true } }
+		if struck { break }
+	}
+	testing.expect(t, struck)
+	testing.expect_value(t, world.state.attitude[1][0], rules.enemy_at_most + 1)
+	world.bodies[b].garrison = false
 	// Off: neutral soldiers leave each other alone.
 	rules.neutral_soldiers = false
 	testing.expect_value(t, combat_find_enemy(&world.state, rules, world.bodies[:], a, 6, false), -1)

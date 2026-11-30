@@ -1674,7 +1674,11 @@ combat_hit :: proc(state: ^Combat_State, config: ^Combat_Config, bodies: []Comba
 	if a >= 0 && v >= 0 && a < COMBAT_PLAYERS && v < COMBAT_PLAYERS && a != v {
 		// The user's rule: a hit between neutral players' soldiers keeps the
 		// victim's side neutral (only a declared war makes enemies).
-		keep_neutral := combat_neutral_soldiers(state, rules, &bodies[victim], &bodies[attacker])
+		// A tower's archer struck at its door counts too (only his shooting is
+		// limited to enemies) [O: the API, f_005, the Mayans fell to 0 toward
+		// the Native Americans while the others stayed at 31].
+		struck, striker := &bodies[victim], &bodies[attacker]
+		keep_neutral := rules.neutral_soldiers && struck.flags & MASTER_TYPE_SOLDIER != 0 && striker.flags & MASTER_TYPE_SOLDIER != 0 && combat_neutral(state, rules, v, a)
 		state.attitude[v][a] = clamp(state.attitude[v][a] - rules.attitude_drop_per_hit, rules.attitude_min, rules.attitude_max)
 		if keep_neutral { state.attitude[v][a] = max(state.attitude[v][a], rules.enemy_at_most + 1) }
 	}
