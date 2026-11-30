@@ -568,9 +568,18 @@ ai_rest :: proc(a: ^Script_Ai, settler: int, until: f64) {
 }
 
 // ai_free: a man with no workplace (or a visitor's place) who can take one
-// and is not studying.
+// and is not studying, nor a recruit on his way to a barracks or in one (his
+// workplace is cleared when he is recruited) [O: verify10, 894 recruit orders
+// went to 457 men, the same walking recruit ordered again every 30 s, and 43
+// were taken on the way by a staffing rule].
 ai_free :: proc(s: ^Player_Settler_View) -> bool {
-	return s.takes_workplace && !s.studying && (s.workplace < 0 || s.slot == .Visitor)
+	return s.takes_workplace && !s.studying && (s.workplace < 0 || s.slot == .Visitor) && !ai_recruit(s)
+}
+
+// ai_recruit: a man who is no soldier yet on the barracks errand (walking to a
+// barracks as a recruit, or inside one waiting for his kit).
+ai_recruit :: proc(s: ^Player_Settler_View) -> bool {
+	return s.class != .Soldier && s.errand == .Barracks
 }
 
 // ai_available: free, not a kept builder and not named this turn.
@@ -4257,7 +4266,15 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if !sent && ai_gold_for_ranks(view) { ai_barracks_carrier_from_work(a, view, &h) }
 		}
 		option, has_kit := ai_kit_option(&h.stock)
-		if !has_kit { continue }
+		if !has_kit {
+			// A recruit inside with no full kit left (another took it) goes
+			// out again: he is no longer free while he waits (ai_recruit).
+			for &s in view.settlers {
+				if s.in_house != h.workplace || s.workplace == h.workplace || !ai_recruit(&s) || ai_named(a, s.settler) { continue }
+				append(&a.orders, Command_Barracks{settler = s.settler, workplace = h.workplace, option = int(Barracks_Option.Leave)})
+			}
+			continue
+		}
 		// The warrior he decided on next (pursue-kit), when the barracks holds
 		// his kit; else the first full kit it holds.
 		if a.kit.chosen && ai_kit_full(&h.stock, a.kit.target) { option = a.kit.target }
@@ -4274,16 +4291,52 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if a.kit.chosen && option == a.kit.target { a.kit.chosen = false }
 			break
 		}
-		if inside || ai_queued(a, h.workplace) > 0 || view.seconds < a.next_recruit { continue }
+		// One recruit at a time: none while one is inside, ordered this turn
+		// or still on his way to a barracks.
+		if inside || ai_queued(a, h.workplace) > 0 || ai_recruits_walking(view) > 0 || view.seconds < a.next_recruit { continue }
 		a.next_recruit = view.seconds + SCRIPT_TRADE_WAIT
-		for &s in view.settlers {
-			if !ai_available(a, &s) || s.job != CIVILIAN_JOB { continue }
+		if s := ai_recruit_for(a, view); s != nil {
 			append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = h.workplace})
 			a.recruits += 1
 			ai_note_recruit(a, s.settler)
-			break
 		}
 	}
+}
+
+// ai_recruits_walking: men on the barracks errand who are not inside a
+// barracks yet (ai_recruit).
+ai_recruits_walking :: proc(view: ^Player_View) -> int {
+	n := 0
+	for &s in view.settlers {
+		if !ai_recruit(&s) { continue }
+		if h := ai_house(view, s.in_house); h != nil && h.kind == .Barracks { continue }
+		n += 1
+	}
+	return n
+}
+
+// ai_recruit_for: the man arm-recruits sends to a barracks: a free civilian
+// (job 0); with none, a free man with a trade (the barracks takes any man who
+// is no soldier and no carrier, command_recruits) whose own trade no house of
+// his wants a man for, and not one a food house could take while food is
+// wanted [O: verify9, idle huntsmen and smiths stood beside 20-40 full kits
+// while the AI recruited only job-0 men and every civilian had a trade;
+// docs/research/ai/kit_chains_verify9.md]. nil for none.
+ai_recruit_for :: proc(a: ^Script_Ai, view: ^Player_View) -> ^Player_Settler_View {
+	for &s in view.settlers {
+		if ai_available(a, &s) && s.job == CIVILIAN_JOB { return &s }
+	}
+	food_wanted := ai_food_wanted(a, view)
+	men: for &s in view.settlers {
+		if !ai_available(a, &s) || s.job == CIVILIAN_JOB || ai_is_carrier(&s) || s.class == .Soldier { continue }
+		if food_wanted && ai_food_trade(view, &s) { continue }
+		for &h in view.houses {
+			if h.kind != .Workshop || !job_set_has(h.jobs, s.job) { continue }
+			if h.workers + ai_queued(a, h.workplace) < ai_open_places(a, view, &h) { continue men }
+		}
+		return &s
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------- pursue-kit
@@ -5031,7 +5084,9 @@ ai_draft_barracks :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 			}
 			if n != max(int) { kits += n }
 		}
-		waiting := ai_queued(a, h.workplace)
+		// Recruits inside or ordered this turn, and those on their way to a
+		// barracks (which one is not known: counted for each).
+		waiting := ai_queued(a, h.workplace) + ai_recruits_walking(view)
 		for &s in view.settlers {
 			if s.in_house == h.workplace && s.class != .Soldier && s.workplace != h.workplace { waiting += 1 }
 		}

@@ -1504,6 +1504,62 @@ script_arms_the_warrior_decided_on :: proc(t: ^testing.T) {
 	testing.expect(t, !a.kit.chosen)
 }
 
+// arm-recruits' recruits: an idle tradesman goes when no civilian is free,
+// unless a house of his trade has room; a recruit on his way is not free and
+// no second one is sent; a recruit inside a barracks with no full kit leaves.
+@(test)
+script_recruits_idle_tradesmen_one_at_a_time :: proc(t: ^testing.T) {
+	Case :: enum { Idle_Hunter, Hunter_Wanted, Walking, Inside_No_Kit }
+	run :: proc(c: Case) -> (recruited, left: bool) {
+		JOB_HUNTER_TRAINEE :: 56
+		script, _, _ := script_parse("(defrule (true) => (arm-recruits))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		barracks := Player_House_View{workplace = 0, house = 1, name = "barracks_house", kind = .Barracks, places = 5, workers = 1}
+		if c != .Inside_No_Kit { barracks.stock.tenths[GOOD_SPEAR], barracks.stock.tenths[GOOD_LEATHER_ARMOUR] = 10, 10 }
+		append(&view.houses, barracks)
+		if c == .Hunter_Wanted {
+			tent := Player_House_View{workplace = 1, house = 2, name = "hunter_tent", kind = .Workshop, places = 3, workers = 1, x = 10}
+			job_set_insert(&tent.jobs, JOB_HUNTER_TRAINEE)
+			append(&view.houses, tent)
+		}
+		man := Player_Settler_View{settler = 1, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+		hunter := man
+		hunter.job = c == .Walking ? CIVILIAN_JOB : JOB_HUNTER_TRAINEE
+		append(&view.settlers, hunter)
+		if c == .Walking {
+			walker := man
+			walker.settler, walker.errand = 2, .Barracks
+			append(&view.settlers, walker)
+		}
+		if c == .Inside_No_Kit {
+			inside := man
+			inside.settler, inside.errand, inside.in_house = 3, .Barracks, 0
+			append(&view.settlers, inside)
+		}
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		view.seconds = 100
+		for order in script_think(a, &view) {
+			if o, ok := order.(Command_Assign_Workplace); ok && o.workplace == 0 { recruited = true }
+			if o, ok := order.(Command_Barracks); ok && o.settler == 3 && o.option == int(Barracks_Option.Leave) { left = true }
+		}
+		return
+	}
+	r, _ := run(.Idle_Hunter)
+	testing.expect(t, r)
+	r, _ = run(.Hunter_Wanted)
+	testing.expect(t, !r)
+	r, _ = run(.Walking)
+	testing.expect(t, !r)
+	_, l := run(.Inside_No_Kit)
+	testing.expect(t, l)
+	walker := Player_Settler_View{settler = 2, workplace = -1, takes_workplace = true, errand = .Barracks}
+	testing.expect(t, !ai_free(&walker))
+}
+
 // staff-empty-food: an empty food house gets the free man with its trade;
 // with none, the worker of a workshop that makes no food and no building
 // material.

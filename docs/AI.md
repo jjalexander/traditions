@@ -1289,7 +1289,14 @@ huntsman's ground is dead (tents cost a pelt too), and a forest cut out.
 **Soldiers: recruits, ranks and towers.** The original's computer player never trains soldiers;
 ours does, by the human's commands. Only a joiner master may become a spearmaker, so
 the spear workshop tops the wood ladder (woodcutter, joiner, spearmaker). arm-recruits arms a
-civilian inside with the first full rank-I kit and puts him on the kit list. Each turn `ai_beer`
+civilian inside with the first full rank-I kit and puts him on the kit list. It sends recruits one
+at a time (`ai_recruit_for`): a free civilian (job 0), else a free man with a trade that no house of
+his wants a man for and, while food is wanted, no food trade; the barracks takes any man who is no
+soldier and no carrier [O: verify9, idle huntsmen and smiths stood beside 20-40 full kits;
+docs/research/ai/kit_chains_verify9.md]. A recruit on his way or inside waiting is no longer free
+(`ai_recruit`, the barracks errand), so no staffing rule takes him and he is not ordered again; no
+second recruit goes while one walks; one inside a barracks with no full kit left is sent out [O:
+verify10, 894 recruit orders went to 457 men, 43 taken on the way]. Each turn `ai_beer`
 gives a soldier on the list beer if he is short, raises him a rank when the barracks holds two gold
 (`ai_promotion`), and sends him out. It sends the nearest idle soldier in for beer, or for a rank when
 the gold is there. A soldier left inside with no kit is sent out. The barracks gets its carrier also
