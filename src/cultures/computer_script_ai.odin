@@ -291,9 +291,9 @@ Script_Ai :: struct {
 	// What scale-bread measures of the bread chain (ai_bread_sample).
 	bread:          Script_Bread,
 	// The warrior he trains next and how pursue-kit works toward his kit
-	// (ai_pursue_kit): the rank-I kit chosen (held until a recruit is armed
-	// with it), how many times one was chosen, and the house and step of the
-	// latest pass.
+	// (ai_pursue_kit): the rank-I kit drawn (held until a recruit is armed
+	// with it or it stalls), how many times one was drawn, the house and step
+	// of the latest pass, and the stall clock.
 	kit:            Script_Kit_Focus,
 }
 
@@ -305,6 +305,15 @@ Script_Kit_Focus :: struct {
 	house:  string,
 	step:   Kit_Step,
 	good:   int,
+	// Until when each warrior is set aside after his kit stalled
+	// (SCRIPT_KIT_STUCK), and how many times one was.
+	aside:  [Barracks_Option]f64,
+	stalls: int,
+	// When the kit last moved on (ai_pursue_kit), the most of its scarcer
+	// good held since it was drawn, and when pursue-kit last ran.
+	moved_at:  f64,
+	scarce:    int,
+	last_pass: f64,
 }
 
 // Kit_Step: what the latest pursue-kit pass did, or why it stopped, at
@@ -3943,9 +3952,9 @@ SCRIPT_KIT_UNREACHABLE :: 9
 // pursue-kit: the user's rule. He decides which warrior he trains next and
 // works toward that warrior's kit [O: the user: "the bot should decide what
 // warrior it wants to recruit next and focus on producing the required
-// goods"]. The warrior is the rank-I kit whose two goods are nearest to hand
-// (ai_kit_good_steps; ties go spearman, archer, swordsman), held until a
-// recruit is armed with it (arm-recruits). Each call takes one step for the
+// goods"]. The warrior is drawn by SCRIPT_KIT_SHARES (ai_pick_kit), held
+// until a recruit is armed with it (arm-recruits) or its kit stalls for
+// SCRIPT_KIT_STUCK (then set aside). Each call takes one step for the
 // scarcer of its two goods, else the other: its workshop is staffed, built
 // (searched for out to the far rings), or, while the window does not offer
 // it, the workshop of the master who unlocks it is worked; a workshop's
@@ -3954,6 +3963,28 @@ SCRIPT_KIT_UNREACHABLE :: 9
 // crew, and a second one goes up once his is full). One order a call.
 @(private = "file")
 ai_pursue_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
+	// A kit that has not moved on for SCRIPT_KIT_STUCK is set aside for
+	// SCRIPT_KIT_ASIDE and another warrior chosen [O: the Vikings chased the
+	// spearman's leather armour for hours with no huntsman left to bring
+	// pelts, while 89 iron ore waited for a swordsman]. Time the rule did not
+	// run (food short) is no stall: the clock moves with the gap.
+	if a.kit.chosen && a.kit.last_pass > 0 && view.seconds - a.kit.last_pass > SCRIPT_KIT_PAUSE {
+		a.kit.moved_at += view.seconds - a.kit.last_pass
+	}
+	a.kit.last_pass = view.seconds
+	if a.kit.chosen {
+		// More of the scarcer good than ever since the draw moves it on (a
+		// good a carrier holds on the way, out of every house, then set down
+		// again, does not).
+		if held := ai_kit_scarce(view, a.kit.target); held > a.kit.scarce {
+			a.kit.moved_at, a.kit.scarce = view.seconds, held
+		}
+	}
+	if a.kit.chosen && view.seconds - a.kit.moved_at > SCRIPT_KIT_STUCK {
+		a.kit.aside[a.kit.target] = view.seconds + SCRIPT_KIT_ASIDE
+		a.kit.stalls += 1
+		a.kit.chosen = false
+	}
 	if !a.kit.chosen { ai_pick_kit(a, view) }
 	row := BARRACKS_ROWS[a.kit.target]
 	goods := [2]int{row.good[0], row.good[1]}
@@ -3961,11 +3992,64 @@ ai_pursue_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 	a.kit.house, a.kit.step, a.kit.good = "", .None, -1
 	ai_kit_release(a, view)
 	visited: Good_Mask
+	ordered := false
 	for good in goods {
 		if good < 0 { continue }
-		if ai_pursue_good(a, view, good, 0, &visited, false) { return }
+		if ai_pursue_good(a, view, good, 0, &visited, false) {
+			ordered = true
+			break
+		}
 	}
+	if ordered || ai_kit_moving(a, view) { a.kit.moved_at = view.seconds }
 }
+
+// ai_kit_moving: the pass ended where the chain is at work, so the kit moves
+// on though no order was given [O: autoplay f_005 seed 1, 240 min: with the
+// kit's scarcer good alone counting, nearly every warrior was set aside while
+// his workshops were staffed and working (12 to 25 stalls a player)]: a
+// staffed house that takes goods in (food and water aside) and holds one of
+// them (Making), so it works them, or its man learns the trade whose master
+// unlocks a house of the chain. A gatherer (a house that takes no goods in:
+// the huntsman, the miner) does not: the pass stops at him only while none
+// of his good is left anywhere, so all he made has been used and the chain
+// waits on him; while he brings more, the pass stops at the house that
+// takes it [O: the Vikings' huntsmen with no game left, no pelts for hours].
+// Nor does a house whose inputs are all gone, wherever the pass's search for
+// them ended.
+@(private = "file")
+ai_kit_moving :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	if a.kit.step != .Making { return false }
+	for &h in view.houses {
+		if h.name != a.kit.house || !ai_kit_producer_kind(h.kind) || h.workers <= 0 { continue }
+		for input in h.stock.incoming - {GOOD_FOOD, GOOD_WATER} {
+			if stock_units(&h.stock, input) > 0 { return true }
+		}
+	}
+	return false
+}
+
+// ai_kit_scarce: units held of the option's scarcer good.
+ai_kit_scarce :: proc(view: ^Player_View, option: Barracks_Option) -> int {
+	row := BARRACKS_ROWS[option]
+	n := max(int)
+	for k in 0 ..< 2 { if row.good[k] >= 0 { n = min(n, ai_kit_held(view, row.good[k])) } }
+	return n
+}
+
+// SCRIPT_KIT_STUCK: seconds the kit does not move on (no order toward it, no
+// workshop of its chain at work, no more of its scarcer good) before the
+// warrior is set aside; SCRIPT_KIT_ASIDE: for how long. Guessed
+// (docs/TO_MEASURE.md).
+SCRIPT_KIT_STUCK :: 300.0
+SCRIPT_KIT_ASIDE :: 900.0
+// SCRIPT_KIT_PAUSE: a gap between pursue-kit's passes longer than this (its
+// staff timer fires every 5 s) is time the rule was off, not a stall.
+SCRIPT_KIT_PAUSE :: 30.0
+
+// SCRIPT_KIT_SHARES: the weight of each of SCRIPT_KITS (spearman, archer,
+// swordsman) when the next warrior is drawn (ai_pick_kit). Guessed
+// (docs/TO_MEASURE.md).
+SCRIPT_KIT_SHARES :: [3]int{40, 25, 35}
 
 // ai_inputs_gone: the workshop takes goods in (food and water aside) and not
 // one of them is in his stores or at the house.
@@ -4057,18 +4141,57 @@ ai_kit_free_input :: proc(a: ^Script_Ai, view: ^Player_View, input: int) -> bool
 	return false
 }
 
-// ai_pick_kit decides the next warrior: the kit whose goods take the fewest
-// steps to hand, the first of SCRIPT_KITS on a tie.
+// ai_pick_kit decides the next warrior by a draw from his own generator,
+// each kit weighted by its share (SCRIPT_KIT_SHARES), so his army mixes the
+// three kinds without an even split [O: the user: "i didn't want the bot to
+// create only one type of fighter", "i don't want perfect balance either",
+// and chose weighted random]. The draw is among the kits within reach (no
+// good of it SCRIPT_KIT_UNREACHABLE) and not set aside; with every kit set
+// aside or out of reach, among those within reach; with none within reach,
+// the kit whose goods take the fewest steps to hand (ai_kit_good_steps), the
+// first of SCRIPT_KITS on a tie.
 ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
-	best, best_steps := SCRIPT_KITS[0], max(int)
+	shares := SCRIPT_KIT_SHARES
+	steps: [Barracks_Option]int
+	reach: [Barracks_Option]bool
 	for option in SCRIPT_KITS {
 		row := BARRACKS_ROWS[option]
-		steps := 0
-		for k in 0 ..< 2 { if row.good[k] >= 0 { steps += ai_kit_good_steps(view, row.good[k]) } }
-		if steps < best_steps { best, best_steps = option, steps }
+		reach[option] = true
+		for k in 0 ..< 2 {
+			if row.good[k] < 0 { continue }
+			n := ai_kit_good_steps(view, row.good[k])
+			steps[option] += n
+			if n >= SCRIPT_KIT_UNREACHABLE { reach[option] = false }
+		}
+	}
+	best, found := SCRIPT_KITS[0], false
+	for pass in 0 ..< 2 {
+		total := 0
+		for option, i in SCRIPT_KITS {
+			if !reach[option] || (pass == 0 && a.kit.aside[option] > view.seconds) { continue }
+			total += shares[i]
+		}
+		if total <= 0 { continue }
+		draw := ai_roll(a) * total / 100
+		for option, i in SCRIPT_KITS {
+			if !reach[option] || (pass == 0 && a.kit.aside[option] > view.seconds) { continue }
+			if draw < shares[i] {
+				best, found = option, true
+				break
+			}
+			draw -= shares[i]
+		}
+		if found { break }
+	}
+	if !found {
+		for option in SCRIPT_KITS {
+			if !found || steps[option] < steps[best] { best, found = option, true }
+		}
 	}
 	a.kit.target, a.kit.chosen = best, true
 	a.kit.picks += 1
+	a.kit.moved_at = view.seconds
+	a.kit.scarce = ai_kit_scarce(view, best)
 }
 
 // ai_kit_full: the stock holds the option's goods.
@@ -4080,12 +4203,11 @@ ai_kit_full :: proc(stock: ^House_Stock, option: Barracks_Option) -> bool {
 	return true
 }
 
-// ai_kit_held: units of the good in his stores and barracks.
+// ai_kit_held: units of the good in his houses (stores and barracks among
+// them: view.goods counts every house).
 ai_kit_held :: proc(view: ^Player_View, good: int) -> int {
 	if good < 0 || good >= GOOD_TYPES { return 0 }
-	n := view.goods[good]
-	for &h in view.houses { if h.kind == .Barracks { n += stock_units(&h.stock, good) } }
-	return n
+	return view.goods[good]
 }
 
 // ai_kit_good_steps: how far the good is from hand. 0 held; 1 a house of his

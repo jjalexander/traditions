@@ -1201,12 +1201,28 @@ waited 35 minutes and the Inuit 8 [O: autoplay]. Untested in a real game.
 warrior it wants to recruit next and focus on producing the required goods"]. While food is not
 short, he decides which rank-I warrior he trains next, barracks or not (build-barracks waits for a
 kit workshop, which this rule builds; the Vikings and the Inuit on Heirs of Vinland start without
-a barracks): the kit (spearman:
-spear and leather armour; archer: bow and tunic; swordsman: sword and iron armour) whose two goods
-are nearest to hand (`ai_kit_good_steps`: held 0, made by a staffed house 1, a house without
-workers or a site 2, in the build window 3, unlocked by a master 4, else 9; ties go spearman,
-archer, swordsman). He keeps that choice until a recruit is armed with it; arm-recruits arms with
-it whenever the barracks holds it. Every staff tick he takes one step for the scarcer good of the
+a barracks). His army mixes the three kinds without an even split [O: the user: "i didn't want the
+bot to create only one type of fighter", "i don't want perfect balance either", and chose a
+weighted random draw]: the warrior is drawn from his own generator (`ai_roll`, seeded per player),
+each kit weighted by `SCRIPT_KIT_SHARES` (spearman 40, archer 25, swordsman 35 [A]), among the kits
+within reach (spearman: spear and leather armour; archer: bow and tunic; swordsman: sword and iron
+armour; out of reach: a good of it at 9 steps by `ai_kit_good_steps`: held 0, made by a staffed
+house 1, a house without workers or a site 2, in the build window 3, unlocked by a master 4, else
+9) and not set aside; with all of those set aside, among those within reach; with none within
+reach, the kit whose goods take the fewest steps (spearman, archer, swordsman on a tie). He keeps
+that choice until a recruit is armed with it; arm-recruits arms with it whenever the barracks holds
+it. A kit that does not move on for `SCRIPT_KIT_STUCK` (300 s [A]) is set aside for
+`SCRIPT_KIT_ASIDE` (900 s [A]) and another drawn [O: the Vikings chased leather armour for hours
+with no huntsman left, the rabbit spawner off, while 89 iron ore waited]. It moves on with an order
+toward it, more of its scarcer good than ever since it was drawn (a good a carrier takes out of one
+house and sets down in another is no more), or a pass that ends at a staffed house of the chain
+that takes goods in, food and water aside, and holds one of them (it works them, or its man learns
+the trade whose master unlocks a house of the chain); a pass that ends at a gatherer (huntsman,
+miner: no goods in) does not, since it stops there only while none of his good is left anywhere,
+nor one at a house holding none of its inputs (`ai_kit_moving`) [O: autoplay f_005 seed 1, 240
+min, with the scarcer good alone counting: 12 to 25 warriors set aside a player while their
+workshops worked]. Time the rule does not run (food short: a gap of more than `SCRIPT_KIT_PAUSE`,
+30 s, between its passes, which come every 5 s) is no stall. Every staff tick he takes one step for the scarcer good of the
 kit, else the other: the house that makes it gets a man (`keep-staffed` under a ladder of its own;
 where it finds none, the man with the trade from a workshop that makes no food, no building
 material and no good of the kit, `ai_kit_worker`: the shoemaker master for the leather workshop),

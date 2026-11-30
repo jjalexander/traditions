@@ -533,7 +533,7 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 			fmt.sbprintf(&line, " war: target=%d rally=%v(%v) middle=%d,%d there=%d/%d tries=%d marches=%d/%d attacks=%d |", w.target, w.rally, w.has_rally, cx, cy, there, len(w.soldiers), tries, sa.marches, sa.marches_refused, sa.attacks)
 		}
 		// pursue-kit: the warrior decided on, and the step its latest pass took.
-		if sa.kit.chosen { fmt.sbprintf(&line, " kit: target=%v step=%v house=%s good=%d picks=%d |", sa.kit.target, sa.kit.step, sa.kit.house, sa.kit.good, sa.kit.picks) }
+		if sa.kit.chosen { fmt.sbprintf(&line, " kit: target=%v step=%v house=%s good=%d picks=%d stalls=%d |", sa.kit.target, sa.kit.step, sa.kit.house, sa.kit.good, sa.kit.picks, sa.kit.stalls) }
 		fmt.sbprintf(&line, " births: healthy=%v capacity=%d people=%d ordered=%d women=%d homeless=%d single=%d barren=%d pending=%d pantry_low=%d ready=%d |", ai_food_healthy(sa, view), ai_staffed_capacity(sa, view), len(view.settlers), ai_births_ordered(view), women, homeless, single, barren, ordered, low_pantry, ready)
 		for &row in view.menu {
 			short := ""

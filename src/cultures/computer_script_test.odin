@@ -751,9 +751,10 @@ script_barracks_gets_its_carrier_past_a_food_house_nobody_can_work :: proc(t: ^t
 	testing.expect(t, !sent_to_barracks(true))
 }
 
-// pursue-kit decides the next warrior by how near his kit's goods are: a
-// staffed spear workshop and a leather workshop in the window beat a bow
-// workshop in the window and no tunic at all.
+// How near a kit's goods are (ai_kit_good_steps): a staffed spear workshop,
+// a leather workshop in the window, nothing that makes tunics. Only the
+// spearman's kit is within reach, so he is drawn; with no kit within reach,
+// the nearest.
 @(test)
 script_picks_the_warrior_whose_kit_is_nearest :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (pursue-kit))")
@@ -770,13 +771,158 @@ script_picks_the_warrior_whose_kit_is_nearest :: proc(t: ^testing.T) {
 	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_SPEAR), 1)
 	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_LEATHER_ARMOUR), 3)
 	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_TUNIC), SCRIPT_KIT_UNREACHABLE)
+	for _ in 0 ..< 20 {
+		ai_pick_kit(a, &view)
+		testing.expect_value(t, a.kit.target, Barracks_Option.Spearman_1)
+	}
+	// Nothing makes spears either: no kit within reach. The spearman's and the
+	// archer's are as near (12 steps: one good in the window, the other
+	// nowhere), the swordsman's farther: the first of SCRIPT_KITS, the
+	// spearman. A staffed sword workshop (swords 1 step, iron armour still 9:
+	// 10) makes the swordsman's nearest: him, though last of SCRIPT_KITS.
+	clear(&view.houses)
 	ai_pick_kit(a, &view)
 	testing.expect_value(t, a.kit.target, Barracks_Option.Spearman_1)
-	// Bows and tunics held: the archer is nearer.
-	view.goods[GOOD_BOW], view.goods[GOOD_TUNIC] = 1, 1
+	swords := Player_House_View{workplace = 5, house = 6, name = "weaponsmithery_swords_house", kind = .Workshop, places = 1, workers = 1}
+	swords.stock.outgoing = {GOOD_SWORD}
+	append(&view.houses, swords)
+	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_SWORD), 1)
 	ai_pick_kit(a, &view)
-	testing.expect_value(t, a.kit.target, Barracks_Option.Archer_1)
-	testing.expect_value(t, a.kit.picks, 2)
+	testing.expect_value(t, a.kit.target, Barracks_Option.Swordsman_1)
+	clear(&view.houses)
+	// Bows and tunics held: the archer's kit alone within reach, so drawn.
+	view.goods[GOOD_BOW], view.goods[GOOD_TUNIC] = 1, 1
+	for _ in 0 ..< 20 {
+		ai_pick_kit(a, &view)
+		testing.expect_value(t, a.kit.target, Barracks_Option.Archer_1)
+	}
+	testing.expect_value(t, a.kit.picks, 42)
+}
+
+// The next warrior is drawn by SCRIPT_KIT_SHARES: over many draws each kit
+// within reach comes up about as often as its share of the kits drawn among;
+// one out of reach never; one set aside not while another may be drawn.
+@(test)
+script_draws_the_next_warrior_by_the_shares :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (pursue-kit))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	shares := SCRIPT_KIT_SHARES
+	DRAWS :: 4000
+	draw :: proc(a: ^Script_Ai, view: ^Player_View) -> (counts: [Barracks_Option]int) {
+		for _ in 0 ..< DRAWS {
+			ai_pick_kit(a, view)
+			counts[a.kit.target] += 1
+		}
+		return
+	}
+	// Every kit within reach (its goods held): each about its share, within
+	// 3 points.
+	for option in SCRIPT_KITS {
+		row := BARRACKS_ROWS[option]
+		for k in 0 ..< 2 { if row.good[k] >= 0 { view.goods[row.good[k]] = 1 } }
+	}
+	view.seconds = 100
+	counts := draw(a, &view)
+	for option, i in SCRIPT_KITS {
+		percent := counts[option] * 100 / DRAWS
+		testing.expectf(t, abs(percent - shares[i]) <= 3, "%v drawn %d%%, share %d", option, percent, shares[i])
+	}
+	// The swordsman's kit out of reach (nothing makes swords or iron armour):
+	// never drawn; the other two by their shares between them.
+	view.goods[GOOD_SWORD], view.goods[GOOD_IRON_ARMOUR] = 0, 0
+	counts = draw(a, &view)
+	testing.expect_value(t, counts[.Swordsman_1], 0)
+	spear_share := shares[0] * 100 / (shares[0] + shares[1])
+	testing.expectf(t, abs(counts[.Spearman_1] * 100 / DRAWS - spear_share) <= 3, "spearman drawn %d of %d", counts[.Spearman_1], DRAWS)
+	// The archer set aside: the spearman alone; every kit within reach set
+	// aside: both drawn again.
+	a.kit.aside[.Archer_1] = view.seconds + 10
+	counts = draw(a, &view)
+	testing.expect_value(t, counts[.Spearman_1], DRAWS)
+	a.kit.aside[.Spearman_1] = view.seconds + 10
+	counts = draw(a, &view)
+	testing.expect(t, counts[.Spearman_1] > 0 && counts[.Archer_1] > 0)
+	testing.expect_value(t, counts[.Swordsman_1], 0)
+}
+
+// A kit is set aside after SCRIPT_KIT_STUCK without moving on. The spearman's
+// kit, spears held, leather armour from a staffed leather workshop, a pass
+// every 5 s for twice SCRIPT_KIT_STUCK:
+// - the workshop holds pelts: it works them, the kit moves on;
+// - its pelts are in the stores only, or it takes only food: it holds
+//   nothing to work, the kit stalls;
+// - no pelts anywhere, a staffed huntsman (no goods in): stalls;
+// - the same, leather armour rising: moves on;
+// - the same, one leather armour carried off and set down again over and
+//   over: no more than before, stalls;
+// - the same, but the rule off (food short) for 400 s: that time is no stall;
+// - the leather workshop unstaffed and a tanner free: the order moves it on.
+@(test)
+script_sets_a_stalled_kit_aside :: proc(t: ^testing.T) {
+	Case :: enum { Workshop, Inputs_In_Store, Food_Only, Gatherer, Kit_Rising, Carried, Paused, Order }
+	run :: proc(c: Case) -> (stalls: int, orders: int) {
+		JOB_TANNER :: 70
+		script, _, _ := script_parse("(defrule (true) => (pursue-kit))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		view.goods[GOOD_SPEAR] = 50
+		coat := Player_House_View{workplace = 0, house = 1, name = "coatcutter_house", kind = .Workshop, places = 1, workers = 1}
+		coat.stock.outgoing, coat.stock.incoming = {GOOD_LEATHER_ARMOUR}, {GOOD_PELT}
+		job_set_insert(&coat.jobs, JOB_TANNER)
+		#partial switch c {
+		case .Workshop:
+			coat.stock.tenths[GOOD_PELT] = 20
+			view.goods[GOOD_PELT] = 2
+		case .Inputs_In_Store:
+			view.goods[GOOD_PELT] = 2
+		case .Food_Only:
+			coat.stock.incoming = {GOOD_FOOD}
+			coat.stock.tenths[GOOD_FOOD] = 20
+		case .Order:
+			coat.workers = 0
+		case:
+			hunter := Player_House_View{workplace = 1, house = 2, name = "hunter_tent", kind = .Workshop, places = 1, workers = 1}
+			hunter.stock.outgoing = {GOOD_PELT, GOOD_FOOD}
+			append(&view.houses, hunter)
+		}
+		append(&view.houses, coat)
+		a.kit.target, a.kit.chosen = .Spearman_1, true
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		for seconds := 5.0; seconds <= 2 * SCRIPT_KIT_STUCK; seconds += 5 {
+			if c == .Paused && seconds > 100 && seconds < 500 { continue }
+			view.seconds = seconds
+			if c == .Kit_Rising { view.goods[GOOD_LEATHER_ARMOUR] = int(seconds) / 100 }
+			if c == .Carried { view.goods[GOOD_LEATHER_ARMOUR] = int(seconds) / 5 % 2 }
+			if c == .Order && seconds == 200 {
+				// A tanner comes free at 200 s: sent, so no stall at 305 s.
+				man := Player_Settler_View{settler = 1, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+				job_set_insert(&man.trades, JOB_TANNER)
+				append(&view.settlers, man)
+			}
+			orders += len(script_think(a, &view))
+			if a.kit.stalls > 0 || (c == .Order && seconds >= 450) { break }
+		}
+		return a.kit.stalls, orders
+	}
+	stalls, orders: int
+	for c in ([]Case{.Workshop, .Kit_Rising, .Paused}) {
+		stalls, _ = run(c)
+		testing.expectf(t, stalls == 0, "%v: %d stalls", c, stalls)
+	}
+	for c in ([]Case{.Inputs_In_Store, .Food_Only, .Gatherer, .Carried}) {
+		stalls, _ = run(c)
+		testing.expectf(t, stalls == 1, "%v: %d stalls", c, stalls)
+	}
+	stalls, orders = run(.Order)
+	testing.expect(t, orders > 0)
+	testing.expect_value(t, stalls, 0)
 }
 
 // pursue-kit's steps toward the spearman's kit (spears held): the leather

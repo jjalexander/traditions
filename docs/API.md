@@ -55,7 +55,8 @@ method 405.
   `war_target`, `army` (soldiers in the army out now), and `kit`: the warrior he decided to train
   next (`target`, e.g. `Spearman_1`, empty before the first decision), the latest step toward its
   kit (`step`: `Staff`, `Build`, `Unstaffed`, `Material`, `Retrying`, `Blocked` or `None`), the
-  `house` and `good` it concerned, and `picks` (decisions made). See docs/AI.md, The next warrior.
+  `house` and `good` it concerned, `picks` (decisions made) and `stalls` (warriors set aside after
+  their kit stalled). See docs/AI.md, The next warrior.
 
 ### `/player/N/settlers`
 
