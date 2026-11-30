@@ -1990,7 +1990,7 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
     failed tent search, he spends them as before, so the reserve never freezes building on its own.
   The `AUTOPLAY end pelts` line prints spare pelts, the hold, the tents placed and the rows held
   back. Unit test (`script_a_long_dead_tent_lets_a_new_one_go_up`); measured in the verification
-  matrix (docs/research/verification/).
+  matrix ([verification autoplays](research/ai/verification_autoplay.md)).
 - **Young trees (`land-growing`).** A woodcutter's ground counts as live while a tree in any stage of
   growth stands in reach, not only a full-grown one [O: the user]. `player_view_land_growing` follows
   each landscape's `next_grow` chain.
