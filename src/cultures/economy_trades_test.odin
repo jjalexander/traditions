@@ -412,6 +412,32 @@ the_hunter_kills_and_brings_home_every_piece :: proc(t: ^testing.T) {
 // With breed_keep 2, a species' last 2 animals are no hunter's target: of 3
 // rabbits the hunter kills one, then hunts no more; with breeding off they
 // are game again. The species' alive count follows kills.
+// An animal with no step anywhere is deleted (0x411a5e), but not one of a
+// breeding species' last breed_keep: it stands and tries again.
+@(test)
+a_species_last_animals_are_not_deleted_when_boxed_in :: proc(t: ^testing.T) {
+	for keep in ([]int{0, 2}) {
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		lines := trades_mission("residence_tent", 0)
+		spawns := []Animal_Spawn{{job = 180, x = 30, y = 30, count = 1, source = 7}, {job = 180, x = 34, y = 30, count = 1, source = 8}}
+		testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns}))
+		economy := &f.economy
+		economy.config.trades.animal_breed_keep = keep
+		economy.config.trades.animal_breed_ticks = 1_000_000_000 // breeding on, no pass during the test
+		// No step within range 0 of its anchor, and never standing by chance.
+		economy.config.trades.animal_anchor_range = 0
+		economy.config.trades.animal_stand_one_in = 0
+		run_trades(&f, 120)
+		alive := economy.animals.types[180].alive
+		if keep == 0 {
+			testing.expect_value(t, alive, 0)
+		} else {
+			testing.expect_value(t, alive, 2)
+		}
+	}
+}
+
 @(test)
 the_hunter_spares_a_species_last_animals :: proc(t: ^testing.T) {
 	f: Trades_Fixture

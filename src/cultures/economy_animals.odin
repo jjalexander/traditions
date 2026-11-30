@@ -276,6 +276,17 @@ animal_decide :: proc(economy: ^Economy, index: int) {
 		if steps[d] > 0 { open += 1 }
 	}
 	if open == 0 {
+		// One of a breeding species' last animals (animal_hunt_kept) stands
+		// instead, and tries again on its next decision: deleted, the
+		// species died out for good though hunters spared it [O: verification
+		// autoplays, f_001 seed 1, the last two snow rabbits went at once at
+		// minute 57 with no kill, a building beside them]. Our rule, with
+		// breeding (docs/PRODUCTION.md).
+		if animal_hunt_kept(economy, animal) {
+			animal.state = .Standing
+			animal.timer += original_ticks_to_seconds(f64(config.animal_stand_unit_ticks))
+			return
+		}
 		// No step anywhere: deleted without a corpse (0x411a5e).
 		animal_remove(economy, index)
 		return
