@@ -55,6 +55,20 @@ clearing_update :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House
 // (no house or tree reaches that far from its anchor). Policy.
 CLEARING_NEAR :: 16
 
+// CLEARING_REACH_FACTOR: a gatherer clears a reserved spot this many times
+// as far from his door as he searches for other work, so a spot beyond his
+// tent's own ground still gets cleared when no new tent can go up beside it
+// [O: the user: the Vikings' barracks spot waited in uncut trees while their
+// only woodcutters, 3/3 and no free men for a second tent, worked closer to
+// home]. Policy [A].
+CLEARING_REACH_FACTOR :: 2
+
+// clearing_reach: how far from his door a gatherer whose search reaches
+// `range` steps clears reserved spots.
+clearing_reach :: proc(range: int) -> int {
+	return range * CLEARING_REACH_FACTOR
+}
+
 // clearing_area_cells lists an element's BaseArea (base) or ExtendedArea
 // cells placed at x, y.
 clearing_area_cells :: proc(set: ^Landscape_Set, element, x, y: int, base: bool, out: ^[dynamic][2]int) {
@@ -125,7 +139,8 @@ clearing_remove :: proc(economy: ^Economy, houses: ^House_Set, player, x, y: int
 }
 
 // clearing_target is, for a woodcutter of the player working from `door`
-// within `range` steps, what to take first: the nearest tree or log on one of
+// whose search reaches `range` steps (clearing_reach of it for spots), what
+// to take first: the nearest tree or log on one of
 // his player's reserved spots (or, for a well, on the cells its water holes
 // would be dug) that he can reach; where none on a spot can be reached yet,
 // or the spot is free but still waits (its door walled in by trees), the
@@ -135,6 +150,7 @@ clearing_remove :: proc(economy: ^Economy, houses: ^House_Set, player, x, y: int
 // fruit gatherer the ripe bush); only a woodcutter cuts his way in.
 clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Task, player, good, door_x, door_y, range: int) -> (target: int, on_spot: bool) {
 	if len(economy.clearings) == 0 || economy.landscape == nil || houses == nil { return -1, false }
+	reach := clearing_reach(range)
 	field := &economy.resources
 	set := economy.landscape
 	area: Work_Area
@@ -143,10 +159,10 @@ clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Tas
 	best_on := false
 	cells := make([dynamic][2]int, context.temp_allocator)
 	for &c in economy.clearings {
-		if c.player != player || cell_steps(door_x, door_y, c.x, c.y) > range + CLEARING_NEAR { continue }
+		if c.player != player || cell_steps(door_x, door_y, c.x, c.y) > reach + CLEARING_NEAR { continue }
 		element, found := construction_footprint(economy, houses, c.house)
 		if !found { continue }
-		if !built { area = work_area_build(economy, door_x, door_y, range); built = true }
+		if !built { area = work_area_build(economy, door_x, door_y, reach); built = true }
 		// A well's holes need ground no object covers (well_hole_fits).
 		holes: Well_Dig_Plan
 		if house_is_well(houses, c.house) { holes, _ = well_dig_plan(economy, element, c.x, c.y, c.auto ? .Gatherable : .Trees) }

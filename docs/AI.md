@@ -1429,7 +1429,11 @@ another 1200 s (`no_clear`), since the same search would find the same spot. A w
 counts the trees on the cells its water holes would be dug as on the spot too. While a spot
 waits (`clearing-waiting`) every woodcutter's tent takes 3 men instead of 2, and
 `build-clearing woodworker_tent` puts a woodcutter's tent by a spot no woodcutter of his reaches (no
-door of the row within its reach of the spot), one site of the row at a time. This is an order the
+door of the row within its reach of the spot), one site of the row at a time. A gatherer clears a
+spot `CLEARING_REACH_FACTOR` (2 [A]) times as far from his door as he searches for other work
+(`clearing_reach`), and that wider reach is the one build-clearing tests [O: the user: the Vikings'
+barracks spot at 268,248 waited in uncut trees from minute 46; their only woodcutter's tent, 249,214,
+was full (3/3), no man was free for a second tent, and the spot lay beyond its ground]. This is an order the
 original's human cannot give; the original clears forest with the scout's "Clear forest" instead
 (research/production/wells_growth_planting.md §6.5), which the engine does not have.
 

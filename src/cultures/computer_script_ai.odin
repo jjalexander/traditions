@@ -2554,10 +2554,11 @@ ai_tend_plans :: proc(a: ^Script_Ai, view: ^Player_View) {
 }
 
 // ai_clearing_centre: the oldest spot he reserved that none of his woodcutters
-// reaches (no woodcutter's door of the row within its reach, `reach`, of the
-// spot; one being built counts), so build-clearing puts one there.
+// reaches (no woodcutter's door of the row within the reach he clears spots
+// from, clearing_reach, of the spot; one being built counts), so
+// build-clearing puts one there.
 ai_clearing_centre :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> (centre: [2]int, ok: bool) {
-	reach := row.reach > 0 ? row.reach : SCRIPT_SITE_NEAR
+	reach := clearing_reach(row.reach > 0 ? row.reach : SCRIPT_SITE_NEAR)
 	plans: for c in player_view_clearings(view) {
 		for &h in view.houses {
 			if h.house != row.house { continue }
