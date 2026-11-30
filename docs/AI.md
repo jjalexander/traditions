@@ -1292,6 +1292,19 @@ over the whole map: in the user's game on f_005 an army of 16 stood gathered at 
 33 to past minute 138 without an attack while the game slowed [O: the game-state API]; in autoplay
 f_010 an Inuit army's walks were refused 264 times of 280. On f_005 (seed 1, 140 minutes) the army of
 17 now marches from its base to the Inuit by minute 36 with 2 walks refused, and attacks [O: autoplay].
+
+**Every defender, those in towers too (the user's rule).** An attack is meant to kill all the
+defenders, the archers inside towers included. A soldier who leaves the army on the enemy's ground
+(not inside, eating or sleeping) is sent home at once; before, he stayed there with no order. And
+each turn, any soldier of his on the map who is not in the army or given an order, with a hostile
+house manned by archers within 18 cells (`SCRIPT_STORM_REACH` [A], the rank-III archer's reach) and
+no hostile soldier within it, attacks the nearest such house (`ai_storm_towers`, not again for 10 s
+if refused, `SCRIPT_STORM_RETRY` [A]); a falling house puts its archers out, where they can be fought.
+His own search finds only soldiers and archers inside cannot be struck, so before this they stood and
+were shot: in the user's game on f_005 the Native Americans' army won its war on the Inuit, was sent
+home, and on the way killed the Mayan soldiers outside, then stood by a Mayan tower with 2 archers
+until all were dead [O: the game-state API, a watch of soldiers within 12 cells of manned towers].
+Autoplay prints `stormed`, the API `script.stormed`.
 The engine's own targeting spares the harmless as well (docs/COMBAT.md, `spare_harmless`). Defend,
 beer, promotion and stationing leave an army's soldiers alone. On f_010 (seed 1, 240 minutes, truce
 until 30 soldiers, ended at 77:37) against the armies before: killed 90 → 37, the killed now the

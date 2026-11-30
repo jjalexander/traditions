@@ -1210,7 +1210,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 			}
 		}
 		fmt.printfln("AUTOPLAY end chain %d:%s", view.player, strings.to_string(chain))
-		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
+		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d stormed=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.stormed, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory
 	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }

@@ -383,6 +383,38 @@ script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(orders), 0)
 }
 
+// The user's rule: a soldier standing by a hostile tower with archers in it,
+// with no hostile soldier left to fight, attacks the tower; not while an
+// enemy soldier is near, nor at an empty tower.
+@(test)
+script_soldier_storms_a_manned_tower_that_shoots_him :: proc(t: ^testing.T) {
+	stormed :: proc(guards: int, enemy_near: bool) -> (house: int) {
+		script, _, _ := script_parse("(defrule (food-short) => (feed))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		soldier := Player_Settler_View{settler = 1, job = 85, class = .Soldier, x = 10, y = 10, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true}
+		for &need in soldier.needs { need = 100 }
+		append(&view.settlers, soldier)
+		append(&view.foreign_houses, Player_Foreign_House{workplace = 7, player = 3, x = 16, y = 10, hostile = true, guards = guards})
+		if enemy_near {
+			append(&view.others, Player_Foreign_Settler{settler = 50, player = 3, x = 12, y = 10, class = .Soldier, hostile = true})
+		}
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		view.seconds = 100
+		house = -1
+		for order in script_think(a, &view) {
+			if c, ok := order.(Command_Attack_House); ok && c.settler == 1 { house = c.workplace }
+		}
+		return
+	}
+	testing.expect_value(t, stormed(2, false), 7)
+	testing.expect_value(t, stormed(2, true), -1)
+	testing.expect_value(t, stormed(0, false), -1)
+}
+
 // The user's rule: build-dwelling tries the dwelling with the most families
 // first; ai_place then passes over one he cannot afford.
 @(test)

@@ -262,6 +262,8 @@ Script_Ai :: struct {
 	staffed, births, searches, homes, recruits, kitted, promoted, stationed: int,
 	// New adults sent to the barracks (ai_draft; counted in recruits too).
 	drafted: int,
+	// Attack orders on a manned hostile house a soldier stood by (ai_storm_towers).
+	stormed: int,
 	// Armies sent out, wars declared, armies that fell back, and the attack
 	// orders given.
 	armies, wars, retreats, attacks: int,
@@ -409,6 +411,7 @@ script_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Command {
 	}
 	ai_homes_fill(a, view)
 	ai_soldier_needs(a, view)
+	ai_storm_towers(a, view)
 	ai_beer(a, view)
 	ai_station(a, view)
 	ai_spend_bonus(a, view)
@@ -1022,6 +1025,43 @@ ai_food_in_reach :: proc(view: ^Player_View, x, y: int) -> bool {
 		if stock_units(&h.stock, GOOD_FOOD) > 0 && ai_distance(x, y, h.x, h.y) <= SCRIPT_EAT_REACH * SCRIPT_EAT_REACH { return true }
 	}
 	return false
+}
+
+// A soldier of his within this many cells of a hostile house with archers in
+// it, and no hostile soldier there to fight, attacks the house [A: the
+// longest archer reach, rank III, is 18].
+SCRIPT_STORM_REACH :: 18
+// Seconds before the same soldier may be sent at a tower again [A].
+SCRIPT_STORM_RETRY :: 10.0
+
+// storm-towers: the user's rule. A soldier of his on the map who is not in the
+// army nor given an order, with a hostile house manned by archers within
+// SCRIPT_STORM_REACH and no hostile soldier within it, attacks the nearest
+// such house. His own search finds only soldiers and the archers inside
+// cannot be struck, so he stood there and was shot [O: the API, f_005, the
+// Native Americans' soldiers on their way home after a won war stood by a
+// Mayan tower until its archers killed them].
+@(private = "file")
+ai_storm_towers :: proc(a: ^Script_Ai, view: ^Player_View) {
+	for &s in view.settlers {
+		if s.class != .Soldier || s.inside || s.workplace >= 0 || s.errand != .None || s.fighting { continue }
+		if ai_named(a, s.settler) || ai_on_kit(a, s.settler) || ai_in_army(a, s.settler) { continue }
+		enemy := false
+		for &o in view.others {
+			if o.class == .Soldier && o.hostile && max(abs(o.x - s.x), abs(o.y - s.y)) <= SCRIPT_STORM_REACH { enemy = true; break }
+		}
+		if enemy { continue }
+		target, best_d := -1, max(int)
+		for &h in view.foreign_houses {
+			if !h.hostile || h.guards == 0 || max(abs(h.x - s.x), abs(h.y - s.y)) > SCRIPT_STORM_REACH { continue }
+			if d := ai_distance(h.x, h.y, s.x, s.y); d < best_d { target, best_d = h.workplace, d }
+		}
+		if target < 0 { continue }
+		append(&a.orders, Command_Attack_House{settler = s.settler, workplace = target})
+		// Not again for a while if the order is refused or ends at once.
+		ai_rest(a, s.settler, view.seconds + SCRIPT_STORM_RETRY)
+		a.stormed += 1
+	}
 }
 
 // ai_dwelling_rows: the build window's dwellings, most families first, then
