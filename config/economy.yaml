@@ -45,9 +45,11 @@ animals:
   # species within `breed_mate_range` steps has one young next to it, while fewer than
   # `breed_density_cap` of its species stand within `breed_density_range` steps and its species
   # has fewer than `breed_map_percent` % of the mission's count alive. A pair breeds once a pass.
-  # All guessed (docs/TO_MEASURE.md).
+  # A species with `breed_keep` or fewer alive on the map is no hunter's target (0: none kept),
+  # so it can breed back. All guessed (docs/TO_MEASURE.md).
   breed_ticks: 7200
-  breed_mate_range: 4
+  breed_keep: 2
+  breed_mate_range: 12
   breed_density_range: 8
   breed_density_cap: 6
   breed_map_percent: 100

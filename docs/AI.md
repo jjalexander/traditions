@@ -1243,8 +1243,26 @@ while its master still has to unlock the leather workshop; after that pursue-kit
 released), and while a kit workshop has none of an input, a workshop outside the chain that uses
 the same good (the shoemaker's pelts) gives up its worker, then its carrier, who would go on
 fetching the good into the empty house (`ai_kit_free_input`, step `Freed`).
-`fill-places` leaves a workshop none of whose inputs is to be had (`ai_inputs_gone`), so the man
-is not sent back. The rule runs
+`fill-places` and the script's own staffing pass (`ai_staff`) leave a workshop none of whose inputs
+is to be had (`ai_inputs_gone`), so the man is not sent back [O: verification runs, f_005 and
+f_010: `ai_staff` refilled the freed house every pass, one to one with pursue-kit's frees]; and a
+pass whose only order was such a free is no step toward the kit for the stall clock. With no kit
+within reach he decides none and waits (`target=none`, step `Blocked`), drawing again each pass [O:
+verification runs, f_001 player 1, a garrison with no civilians, drew the spearman 42 times].
+
+The man of a food house whose ground is dead (no game or fish seen for the ground memory,
+`ai_dead_food`) may go where a workshop's man may: `ai_may_leave` lets him leave and counts him as
+a replacement, keep-staffed and `ai_kit_worker` take him, and `ai_anyone_for` counts a live food
+house's man as able no longer (no mover would take him), so `certificate-wanted` trains another
+master [O: verification runs, f_001/f_005/f_010 seeds 1-3, 300 min: before 104 of 126 stalls at
+an unstaffed chain house a hunter's tent with dead ground held one man for hours, often the only
+one with the trade; f_010 seed 1, the Vikings' only hunter master kept the shoemaker's and
+shepherd's houses empty for three hours while 29 men stood free]. `ai_kit_worker` takes no man from
+a house the kit's chain needs (its goods or a master's trade) [O: one man went back and forth
+between the joiner's tent and the shoemaker's workshop]. A row's affordability counts only the
+materials it takes: a material the sites owe that the row does not take was a shortfall before,
+and one site owing clay that could not be had froze every build [O: f_010 seeds 1-3, player 2 from
+minute 9]. The rule runs
 while food is wanted (`food-wanted` stayed true for whole games on Heirs of Vinland and held the
 unlock path back [O: autoplay f_005 seed 1]); only `food-short` stops it. It replaces the rule that
 kept one man in every weapon and armour workshop. `--trace-sites` prints each player's `kit:` line

@@ -316,6 +316,8 @@ Script_Kit_Focus :: struct {
 	moved_at:  f64,
 	scarce:    int,
 	last_pass: f64,
+	// The latest pass's order freed a workshop's man (ai_kit_free_input).
+	freed:     bool,
 }
 
 // Kit_Step: what the latest pursue-kit pass did, or why it stopped, at
@@ -731,6 +733,11 @@ ai_staff :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for pass in 0 ..< 2 {
 		for &h in view.houses {
 			if ai_makes_food(&h) != (pass == 0) { continue }
+			// Nobody into a workshop with none of its inputs anywhere, as
+			// fill-places: pursue-kit frees such a house's man for the kit's
+			// chain, and refilling it every pass undid that [O: verification
+			// runs, f_005/f_010: staffed and Pursue_Kit counts matched one to one].
+			if pass == 1 && ai_inputs_gone(view, &h) { continue }
 			// Nobody into a food house whose game or fish is gone (release-dead-ground
 			// empties a fished-out tent), nor a hunter more than its game.
 			open := ai_open_places(a, view, &h)
@@ -1741,6 +1748,16 @@ ai_ground_dead :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> boo
 	return false
 }
 
+// ai_dead_food: a food house whose game or fish is gone (ai_ground_dead). It
+// takes nobody new (ai_open_places), and its men may go where they are
+// needed like a workshop's: the movers that refuse a food house's man let
+// this one go [O: autoplay f_001/f_005/f_010 seeds 1-3, 300 min: before 104
+// of 126 kit stalls at an unstaffed chain house a hunter's tent with dead
+// ground held one man for hours, often the only one with the trade].
+ai_dead_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
+	return ai_makes_food(h) && ai_ground_dead(a, view, h.workplace)
+}
+
 // SCRIPT_HUNT_REACH: how far a huntsman searches from his house's door
 // (JobWalkRange 100 / hunt divisor 1 x 0.4 steps, hunt_search; the unit is
 // docs/TO_MEASURE.md's). SCRIPT_CREW_MEMORY: seconds a hunter's house has
@@ -1948,6 +1965,10 @@ ai_surplus_house :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_Vie
 // sites still need.
 ai_affordable :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	for slot in 0 ..< CONSTRUCTION_SLOTS {
+		// A material the row does not take is no shortfall, however much the
+		// sites owe of it [O: autoplay f_010 seeds 1-3: one site owing clay
+		// that could not be had froze every build of player 2 from minute 9].
+		if row.needed[slot] <= 0 { continue }
 		owed := 0
 		for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
 		if view.goods[CONSTRUCTION_SLOT_GOODS[slot]] - owed < row.needed[slot] { return false }
@@ -2030,14 +2051,17 @@ ai_unlock_job :: proc(view: ^Player_View, name: string) -> int {
 // mill on the strength of a store-keeper, whom keep-staffed then would not
 // take, and the farm stood empty the rest of the game].
 ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View, leaver: int) -> bool {
-	if from.workers + ai_queued(a, from.workplace) >= 2 { return true }
+	if from.workers + ai_queued(a, from.workplace) >= 2 || ai_dead_food(a, view, from) { return true }
 	for &s in view.settlers {
 		if s.settler == leaver || !s.takes_workplace || s.studying || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		if job, _ := ai_trade_for(&s, from.jobs); job < 0 { continue }
 		if ai_free(&s) { return true }
 		if s.workplace < 0 || s.workplace == from.workplace || s.slot != .Worker { continue }
 		other := ai_house(view, s.workplace)
-		if other == nil || other.kind != .Workshop || other.workers < 2 || ai_makes_food(other) { continue }
+		if other == nil { continue }
+		// The man of a dead food house may replace him (ai_dead_food).
+		if ai_dead_food(a, view, other) { return true }
+		if other.kind != .Workshop || other.workers < 2 || ai_makes_food(other) { continue }
 		if !ai_kept(a, other) || ai_kept_spare(a, other) { return true }
 		// Up the same ladder: the farmer master in a full farm follows the
 		// miller master to the bakery.
@@ -2108,7 +2132,7 @@ ai_keep_staffed :: proc(a: ^Script_Ai, view: ^Player_View, name: string, want, r
 				if pass >= 1 {
 					if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
 					from := ai_house(view, s.workplace)
-					if from == nil || ai_makes_food(from) || from.kind != .Workshop { continue }
+					if from == nil || ((ai_makes_food(from) || from.kind != .Workshop) && !ai_dead_food(a, view, from)) { continue }
 					spare := ai_kept_spare(a, from)
 					if r, from_ladder := ai_kept_rank(a, from); r >= 0 && (from_ladder != ladder || r >= rank) && !spare { continue }
 					if pass == 1 && !ai_may_leave(a, view, from, s.settler) { continue }
@@ -2921,7 +2945,12 @@ ai_anyone_for :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set) -> bool 
 		if job, _ := ai_trade_for(&s, jobs); job < 0 { continue }
 		if ai_free(&s) { return true }
 		if s.workplace >= 0 && s.slot != .Builder {
-			if from := ai_house(view, s.workplace); from != nil && ai_may_leave(a, view, from, s.settler) { return true }
+			// A live food house's man counts only where a mover would take
+			// him: none does, so a master there leaves certificate-wanted free
+			// to train another [O: autoplay f_010 seed 1, the Vikings' only
+			// hunter master kept the shoemaker's and shepherd's houses empty
+			// for three hours while 29 men stood free].
+			if from := ai_house(view, s.workplace); from != nil && (!ai_makes_food(from) || ai_dead_food(a, view, from)) && ai_may_leave(a, view, from, s.settler) { return true }
 		}
 	}
 	return false
@@ -3989,6 +4018,7 @@ ai_pursue_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 		a.kit.chosen = false
 	}
 	if !a.kit.chosen { ai_pick_kit(a, view) }
+	if !a.kit.chosen { return }
 	row := BARRACKS_ROWS[a.kit.target]
 	goods := [2]int{row.good[0], row.good[1]}
 	if ai_kit_held(view, goods[1]) < ai_kit_held(view, goods[0]) { goods[0], goods[1] = goods[1], goods[0] }
@@ -3996,6 +4026,7 @@ ai_pursue_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 	ai_kit_release(a, view)
 	visited: Good_Mask
 	ordered := false
+	a.kit.freed = false
 	for good in goods {
 		if good < 0 { continue }
 		if ai_pursue_good(a, view, good, 0, &visited, false) {
@@ -4003,7 +4034,9 @@ ai_pursue_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 			break
 		}
 	}
-	if ordered || ai_kit_moving(a, view) { a.kit.moved_at = view.seconds }
+	// A man freed from a workshop outside the chain is no step toward the
+	// kit itself (it may be undone by another rule).
+	if (ordered && !a.kit.freed) || ai_kit_moving(a, view) { a.kit.moved_at = view.seconds }
 }
 
 // ai_kit_moving: the pass ended where the chain is at work, so the kit moves
@@ -4137,6 +4170,7 @@ ai_kit_free_input :: proc(a: ^Script_Ai, view: ^Player_View, input: int) -> bool
 				if s.workplace != h.workplace || s.slot != slot || ai_named(a, s.settler) { continue }
 				append(&a.orders, Command_Detach_Workplace{settler = s.settler})
 				ai_kit_note(a, h.name, .Freed, input)
+				a.kit.freed = true
 				return true
 			}
 		}
@@ -4152,11 +4186,9 @@ ai_kit_free_input :: proc(a: ^Script_Ai, view: ^Player_View, input: int) -> bool
 // good of it SCRIPT_KIT_UNREACHABLE, and the whole chain of each good within
 // reach, ai_kit_reachable) and not set aside; with every kit set
 // aside or out of reach, among those within reach; with none within reach,
-// the kit whose goods take the fewest steps to hand (ai_kit_good_steps), the
-// first of SCRIPT_KITS on a tie.
+// none: he waits (step Blocked) and draws again on the next pass.
 ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 	shares := SCRIPT_KIT_SHARES
-	steps: [Barracks_Option]int
 	reach: [Barracks_Option]bool
 	for option in SCRIPT_KITS {
 		row := BARRACKS_ROWS[option]
@@ -4164,7 +4196,6 @@ ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 		for k in 0 ..< 2 {
 			if row.good[k] < 0 { continue }
 			n := ai_kit_good_steps(view, row.good[k])
-			steps[option] += n
 			visited: Good_Mask
 			if n >= SCRIPT_KIT_UNREACHABLE || !ai_kit_reachable(view, row.good[k], 0, &visited) { reach[option] = false }
 		}
@@ -4188,10 +4219,14 @@ ai_pick_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 		if found { break }
 	}
+	// None within reach: he waits, drawing again on every pass, instead of
+	// chasing a kit whose chain ends nowhere [O: verification runs, f_001
+	// player 1, a garrison with no civilians, drew the spearman 42 times, each
+	// time Blocked and set aside].
 	if !found {
-		for option in SCRIPT_KITS {
-			if !found || steps[option] < steps[best] { best, found = option, true }
-		}
+		a.kit.chosen = false
+		a.kit.house, a.kit.step, a.kit.good = "", .Blocked, -1
+		return
 	}
 	a.kit.target, a.kit.chosen = best, true
 	a.kit.picks += 1
@@ -4307,6 +4342,7 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, vis
 				incoming += r.incoming
 				if !ai_affordable(view, r) && !ai_first_wood_hut(view, r) {
 					for slot in 0 ..< CONSTRUCTION_SLOTS {
+						if r.needed[slot] <= 0 { continue }
 						owed := 0
 						for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
 						material := CONSTRUCTION_SLOT_GOODS[slot]
@@ -4449,12 +4485,20 @@ ai_kit_worker :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set, to: int)
 		if !ai_available(a, &s) { continue }
 		if job, _ := ai_trade_for(&s, jobs); job >= 0 { return &s }
 	}
+	// Not from a house the kit's chain needs (its goods or a master's trade):
+	// one man went back and forth between the joiner's tent and the
+	// shoemaker's workshop [O: autoplay f_005, verification runs].
+	chain, masters := ai_kit_chain(view, a.kit.target)
 	for &s in view.settlers {
 		if !s.takes_workplace || s.studying || s.workplace < 0 || s.workplace == to || s.slot != .Worker { continue }
 		if ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		if job, _ := ai_trade_for(&s, jobs); job < 0 { continue }
 		from := ai_house(view, s.workplace)
-		if from == nil || from.kind != .Workshop || ai_makes_food(from) || from.stock.outgoing & kit != {} { continue }
+		if from == nil { continue }
+		// The man of a dead food house may go (ai_dead_food).
+		if ai_dead_food(a, view, from) { return &s }
+		if from.kind != .Workshop || ai_makes_food(from) || from.stock.outgoing & kit != {} { continue }
+		if from.stock.outgoing & chain != {} || slice.contains(masters[:], from.name) { continue }
 		material := false
 		for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
 		if material { continue }
@@ -4479,6 +4523,7 @@ ai_kit_build :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House,
 	if ai_retrying(a, view, row.house) { ai_kit_note(a, row.name, .Retrying, good); return false }
 	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) {
 		for slot in 0 ..< CONSTRUCTION_SLOTS {
+			if row.needed[slot] <= 0 { continue }
 			owed := 0
 			for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
 			material_good := CONSTRUCTION_SLOT_GOODS[slot]

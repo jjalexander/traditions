@@ -356,7 +356,9 @@ Research: animal_trades.md §2.
     `breed_map_percent` (100 % [A]) of what the mission placed: breeding
     replaces hunted game and does not grow a species past its start;
   - another of its species in its region, not yet paired in the pass, stands
-    within `breed_mate_range` (4 [A]) steps;
+    within `breed_mate_range` (12 [A]; it was 4, too short for a thinned herd
+    whose animals wander up to 10 steps from their anchors: verification runs
+    on f_010) steps;
   - fewer than `breed_density_cap` (6 [A]) of its species, itself included,
     stand within `breed_density_range` (8 [A]) steps;
   - a cell next to it is free (its region, open land, no animal on it).
@@ -366,7 +368,14 @@ Research: animal_trades.md §2.
   and with its parent's anchor, so it wanders the same home range. Both parents
   are done for the pass; the young counts toward the caps at once and breeds from
   the next pass. A species down to one animal on the map, or with its last two
-  in different regions, does not come back. The keys are in `config/economy.yaml`
+  in different regions, does not come back. So hunters spare a species' last
+  `breed_keep` (2 [A]; 0 turns it off; off too while breeding is off) animals
+  (`animal_hunt_kept`): they are no hunter's target, a hunter on his way to one
+  searches again, a blow at one kills nothing, and the computer players do not
+  count them as game when they place or keep a hunter's tent [O: verification
+  runs on f_001 and f_010, seeds 1-3, 300 min: with breeding on, snow rabbits
+  went 15 to 0 and 11 to 0, ice bears 7 to 1 and 3 to 0, hunted out between
+  two passes]. A species the mission placed with 2 or fewer is never hunted. The keys are in `config/economy.yaml`
   under `animals:`; the values are guessed (TO_MEASURE.md).
 - Animals are drawn from the map's creature draws (one per animal; a line with
   n > 1 gets copies) and re-sorted into the world order as they cross cells.

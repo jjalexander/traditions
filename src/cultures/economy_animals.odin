@@ -55,6 +55,8 @@ Animal_Type :: struct {
 	// How many of it the mission placed (begin_animals): the base of the
 	// breeding's map ceiling (economy_animal_breeding.odin).
 	placed:       int,
+	// How many of it are on the map now (animal_add, animal_remove).
+	alive:        int,
 }
 
 Animal_State :: enum u8 {
@@ -163,6 +165,7 @@ animal_add :: proc(economy: ^Economy, job, x, y, source: int) -> int {
 	}
 	append(&world.animals, Animal{job = job, x = x, y = y, to_x = x, to_y = y, anchor_x = x, anchor_y = y, region = region, source = source})
 	if kind.huntable { region_count_huntable(&economy.regions, region, 1) }
+	kind.alive += 1
 	world.counts.placed += 1
 	return len(world.animals) - 1
 }
@@ -189,6 +192,7 @@ animal_remove :: proc(economy: ^Economy, index: int) {
 	animal := &world.animals[index]
 	if animal.state == .Gone { return }
 	if animal_huntable(world, animal) { region_count_huntable(&economy.regions, animal.region, -1) }
+	if kind := animal_type(world, animal.job); kind != nil { kind.alive -= 1 }
 	animal.state = .Gone
 	animal.to_x, animal.to_y = animal.x, animal.y
 	animal.step = 0
@@ -234,7 +238,9 @@ animal_work :: proc(economy: ^Economy, index: int, seconds: f64) {
 animal_set_job :: proc(economy: ^Economy, index, job: int) {
 	animal := &economy.animals.animals[index]
 	if animal.job == job { return }
+	if old := animal_type(&economy.animals, animal.job); old != nil && animal.state != .Gone { old.alive -= 1 }
 	animal.job = job
+	if new := animal_type(&economy.animals, job); new != nil && animal.state != .Gone { new.alive += 1 }
 	animal.changed = true
 }
 

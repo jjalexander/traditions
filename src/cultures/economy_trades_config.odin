@@ -38,7 +38,9 @@ Trades_Config :: struct {
 	// animal_breed_mate_range steps while fewer than animal_breed_density_cap of
 	// its species stand within animal_breed_density_range steps and its species
 	// has fewer than animal_breed_map_percent % of the mission's count alive.
+	// A species with animal_breed_keep or fewer alive is no hunter's target.
 	animal_breed_ticks:         int,
+	animal_breed_keep:          int,
 	animal_breed_mate_range:    int,
 	animal_breed_density_range: int,
 	animal_breed_density_cap:   int,
@@ -105,7 +107,8 @@ trades_default_config :: proc() -> Trades_Config {
 		animal_anchor_range = 10,
 		sheep_regrow_one_in = 12,
 		animal_breed_ticks = 7200,
-		animal_breed_mate_range = 4,
+		animal_breed_keep = 2,
+		animal_breed_mate_range = 12,
 		animal_breed_density_range = 8,
 		animal_breed_density_cap = 6,
 		animal_breed_map_percent = 100,
@@ -159,7 +162,7 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 		config_int(reader, node, "cell_divisor", &config.growth_cell_divisor, 1, BIG)
 	}
 	if node, found := yaml_get(doc, "animals"); found && node.kind == .Map {
-		config_keys(reader, node, {"stand_one_in", "stand_units_mask", "stand_unit_ticks", "wander_steps", "anchor_range", "sheep_regrow_one_in", "breed_ticks", "breed_mate_range", "breed_density_range", "breed_density_cap", "breed_map_percent"})
+		config_keys(reader, node, {"stand_one_in", "stand_units_mask", "stand_unit_ticks", "wander_steps", "anchor_range", "sheep_regrow_one_in", "breed_ticks", "breed_keep", "breed_mate_range", "breed_density_range", "breed_density_cap", "breed_map_percent"})
 		config_int(reader, node, "stand_one_in", &config.animal_stand_one_in, 1, BIG)
 		config_int(reader, node, "stand_units_mask", &config.animal_stand_units_mask, 0, 0xffff)
 		config_int(reader, node, "stand_unit_ticks", &config.animal_stand_unit_ticks, 1, BIG)
@@ -167,6 +170,7 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 		config_int(reader, node, "anchor_range", &config.animal_anchor_range, 0, 255)
 		config_int(reader, node, "sheep_regrow_one_in", &config.sheep_regrow_one_in, 1, BIG)
 		config_int(reader, node, "breed_ticks", &config.animal_breed_ticks, 0, BIG)
+		config_int(reader, node, "breed_keep", &config.animal_breed_keep, 0, 255)
 		config_int(reader, node, "breed_mate_range", &config.animal_breed_mate_range, 1, 64)
 		config_int(reader, node, "breed_density_range", &config.animal_breed_density_range, 0, 64)
 		config_int(reader, node, "breed_density_cap", &config.animal_breed_density_cap, 1, 255)

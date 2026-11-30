@@ -565,7 +565,7 @@ player_view_game_count :: proc(view: ^Player_View, x, y, range: int) -> int {
 	}
 	world := &economy.animals
 	for &animal in world.animals {
-		if animal.state == .Gone || !animal_huntable(world, &animal) { continue }
+		if animal.state == .Gone || !animal_huntable(world, &animal) || animal_hunt_kept(economy, &animal) { continue }
 		ax, ay := animal_cell(&animal)
 		if walk_grid_inside(&economy.grid, ax, ay) && economy.grid.flags[ay * economy.grid.width + ax] & WALK_WATER != 0 { continue }
 		if work_area_has(&area, ax, ay) { n += 1 }
@@ -645,7 +645,7 @@ player_view_game_spots :: proc(view: ^Player_View, out: ^[dynamic][2]int) {
 	economy := view.place_world.economy
 	if economy == nil || !economy.has_world { return }
 	for &animal in economy.animals.animals {
-		if animal.state == .Gone || !animal_huntable(&economy.animals, &animal) { continue }
+		if animal.state == .Gone || !animal_huntable(&economy.animals, &animal) || animal_hunt_kept(economy, &animal) { continue }
 		x, y := animal_cell(&animal)
 		append(out, [2]int{x, y})
 	}

@@ -775,20 +775,20 @@ script_picks_the_warrior_whose_kit_is_nearest :: proc(t: ^testing.T) {
 		ai_pick_kit(a, &view)
 		testing.expect_value(t, a.kit.target, Barracks_Option.Spearman_1)
 	}
-	// Nothing makes spears either: no kit within reach. The spearman's and the
-	// archer's are as near (12 steps: one good in the window, the other
-	// nowhere), the swordsman's farther: the first of SCRIPT_KITS, the
-	// spearman. A staffed sword workshop (swords 1 step, iron armour still 9:
-	// 10) makes the swordsman's nearest: him, though last of SCRIPT_KITS.
+	// Nothing makes spears either: no kit within reach. None is decided: he
+	// waits (step Blocked) and draws again on the next pass; no pick counted.
+	// The same with a staffed sword workshop but no iron armour anywhere.
 	clear(&view.houses)
 	ai_pick_kit(a, &view)
-	testing.expect_value(t, a.kit.target, Barracks_Option.Spearman_1)
+	testing.expect(t, !a.kit.chosen)
+	testing.expect_value(t, a.kit.step, Kit_Step.Blocked)
 	swords := Player_House_View{workplace = 5, house = 6, name = "weaponsmithery_swords_house", kind = .Workshop, places = 1, workers = 1}
 	swords.stock.outgoing = {GOOD_SWORD}
 	append(&view.houses, swords)
 	testing.expect_value(t, ai_kit_good_steps(&view, GOOD_SWORD), 1)
 	ai_pick_kit(a, &view)
-	testing.expect_value(t, a.kit.target, Barracks_Option.Swordsman_1)
+	testing.expect(t, !a.kit.chosen)
+	testing.expect_value(t, a.kit.picks, 20)
 	clear(&view.houses)
 	// Bows and tunics held: the archer's kit alone within reach, so drawn.
 	view.goods[GOOD_BOW], view.goods[GOOD_TUNIC] = 1, 1
@@ -796,7 +796,7 @@ script_picks_the_warrior_whose_kit_is_nearest :: proc(t: ^testing.T) {
 		ai_pick_kit(a, &view)
 		testing.expect_value(t, a.kit.target, Barracks_Option.Archer_1)
 	}
-	testing.expect_value(t, a.kit.picks, 42)
+	testing.expect_value(t, a.kit.picks, 40)
 }
 
 // The next warrior is drawn by SCRIPT_KIT_SHARES: over many draws each kit
@@ -847,6 +847,68 @@ script_draws_the_next_warrior_by_the_shares :: proc(t: ^testing.T) {
 	counts = draw(a, &view)
 	testing.expect(t, counts[.Spearman_1] > 0 && counts[.Archer_1] > 0)
 	testing.expect_value(t, counts[.Swordsman_1], 0)
+}
+
+// A row is affordable when every material it takes is held beyond what the
+// sites owe; a material it does not take is no shortfall, however much the
+// sites owe of it.
+@(test)
+script_affordable_ignores_materials_the_row_does_not_take :: proc(t: ^testing.T) {
+	view: Player_View
+	defer destroy_player_view(&view)
+	site := Player_Site_View{workplace = 9, house = 9}
+	GOOD_CLAY_FOR_TEST :: 3
+	clay_slot, wood_slot := -1, -1
+	for slot in 0 ..< CONSTRUCTION_SLOTS {
+		if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_CLAY_FOR_TEST { clay_slot = slot }
+		if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_WOOD { wood_slot = slot }
+	}
+	site.needed[clay_slot] = 1
+	append(&view.sites, site)
+	view.goods[GOOD_WOOD] = 10
+	row := Player_Menu_House{house = 3, name = "hut"}
+	row.needed[wood_slot] = 3
+	testing.expect(t, ai_affordable(&view, &row))
+	// Taking clay too: short by the site's owed clay.
+	row.needed[clay_slot] = 1
+	testing.expect(t, !ai_affordable(&view, &row))
+}
+
+// The man of a food house whose ground is dead may leave it like a
+// workshop's: ai_may_leave lets him go, ai_kit_worker takes him for a chain
+// house; while the ground lives, neither.
+@(test)
+script_a_dead_food_house_lets_its_man_go :: proc(t: ^testing.T) {
+	JOB_HUNTER_MASTER :: 12
+	JOB_SHOEMAKER :: 65
+	script, _, _ := script_parse("(defrule (false) => (feed))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	hunter := Player_House_View{workplace = 0, house = 1, name = "hunter_tent", kind = .Workshop, places = 3, workers = 1}
+	hunter.stock.outgoing = {GOOD_PELT, GOOD_FOOD}
+	job_set_insert(&hunter.jobs, 56)
+	append(&view.houses, hunter)
+	man := Player_Settler_View{settler = 1, job = JOB_HUNTER_MASTER, workplace = 0, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+	job_set_insert(&man.trades, JOB_SHOEMAKER)
+	append(&view.settlers, man)
+	shoe_jobs: Job_Set
+	job_set_insert(&shoe_jobs, JOB_SHOEMAKER)
+	a.kit.target, a.kit.chosen = .Spearman_1, true
+	view.seconds = 1000
+	append(&a.ground, Script_Ground{workplace = 0, seen = view.seconds})
+	testing.expect(t, ai_makes_food(&view.houses[0]))
+	testing.expect(t, !ai_dead_food(a, &view, &view.houses[0]))
+	testing.expect(t, !ai_may_leave(a, &view, &view.houses[0], 1))
+	testing.expect(t, ai_kit_worker(a, &view, shoe_jobs, 5) == nil)
+	// No game seen for longer than the ground memory: dead.
+	a.ground[0].seen = view.seconds - f64(a.sn[.Ground_Memory]) - 1
+	testing.expect(t, ai_dead_food(a, &view, &view.houses[0]))
+	testing.expect(t, ai_may_leave(a, &view, &view.houses[0], 1))
+	s := ai_kit_worker(a, &view, shoe_jobs, 5)
+	testing.expect(t, s != nil && s.settler == 1)
 }
 
 // A kit counts as within reach only when its whole chain is (ai_kit_reachable):
@@ -1063,6 +1125,9 @@ script_pursue_kit_works_back_along_the_chain :: proc(t: ^testing.T) {
 		append(&view.settlers, man)
 		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
 		view.seconds = 100
+		// The spearman decided on (the pursuit, not the draw, is tested: some
+		// cases have no pelts made anywhere, out of reach for the draw).
+		a.kit.target, a.kit.chosen = .Spearman_1, true
 		sent_to = -1
 		for order in script_think(a, &view) {
 			if o, ok := order.(Command_Assign_Workplace); ok && o.settler == 1 { sent_to = o.workplace }
@@ -1116,6 +1181,7 @@ script_pursue_kit_leaves_shoes_to_the_kit :: proc(t: ^testing.T) {
 	append(&a.kept, Script_Kept{name = "shoemaker_house", rule = SCRIPT_KIT_RULE, want = 1})
 	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
 	view.seconds = 100
+	a.kit.target, a.kit.chosen = .Spearman_1, true
 	detached := -1
 	for order in script_think(a, &view) {
 		if o, ok := order.(Command_Detach_Workplace); ok { detached = o.settler }
@@ -1123,6 +1189,9 @@ script_pursue_kit_leaves_shoes_to_the_kit :: proc(t: ^testing.T) {
 	testing.expect_value(t, detached, 1)
 	testing.expect_value(t, a.kit.step, Kit_Step.Freed)
 	testing.expect_value(t, a.kit.house, "shoemaker_house")
+	// Freeing a man outside the chain is no step toward the kit: the stall
+	// clock does not move.
+	testing.expect_value(t, a.kit.moved_at, 0.0)
 	testing.expect(t, !ai_kept(a, &view.houses[1]))
 	// While the leather workshop is still locked, the shoemaker's workshop
 	// stays kept: its master unlocks it.

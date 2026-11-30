@@ -23,7 +23,8 @@ build_breeding_fixture :: proc(f: ^Trades_Fixture, spawns: []Animal_Spawn) -> bo
 breeding_is_on_by_default_with_the_guessed_values :: proc(t: ^testing.T) {
 	defaults := trades_default_config()
 	testing.expect_value(t, defaults.animal_breed_ticks, 7200)
-	testing.expect_value(t, defaults.animal_breed_mate_range, 4)
+	testing.expect_value(t, defaults.animal_breed_keep, 2)
+	testing.expect_value(t, defaults.animal_breed_mate_range, 12)
 	testing.expect_value(t, defaults.animal_breed_density_range, 8)
 	testing.expect_value(t, defaults.animal_breed_density_cap, 6)
 	testing.expect_value(t, defaults.animal_breed_map_percent, 100)
@@ -152,6 +153,7 @@ a_lone_animal_or_one_without_a_mate_in_range_does_not_breed :: proc(t: ^testing.
 	defer destroy_trades_fixture(&g)
 	far := []Animal_Spawn{{job = ANIMAL_RABBIT, x = 20, y = 30, count = 1, source = 0}, {job = ANIMAL_RABBIT, x = 30, y = 30, count = 1, source = 1}}
 	testing.expect(t, build_breeding_fixture(&g, far))
+	g.economy.config.trades.animal_breed_mate_range = 4
 	testing.expect(t, cell_steps(20, 30, 30, 30) > g.economy.config.trades.animal_breed_mate_range)
 	testing.expect_value(t, animals_breed(&g.economy), 0)
 	// Within the range they breed.

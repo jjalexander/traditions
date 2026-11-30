@@ -36,6 +36,21 @@ animal_breeds :: proc(world: ^Animal_World, job: int) -> bool {
 	return kind != nil && kind.huntable && !kind.water
 }
 
+// animal_hunt_kept: the animal's species breeds and has `breed_keep` or fewer
+// alive on the map, so no hunter takes it (it is no target, a hunter on his
+// way to it searches again, a blow at it kills nothing) and the computer
+// players do not count it as game. Without it hunters took the last animals
+// of a species between two breeding passes and it never came back [O:
+// verification runs f_001/f_010 seeds 1-3: snow rabbits 15 to 0 and 11 to 0,
+// ice bears 7 to 1 and 3 to 0, with breeding on]. Our rule [A].
+animal_hunt_kept :: proc(economy: ^Economy, animal: ^Animal) -> bool {
+	keep := economy.config.trades.animal_breed_keep
+	if keep <= 0 || economy.config.trades.animal_breed_ticks <= 0 { return false }
+	world := &economy.animals
+	if !animal_breeds(world, animal.job) { return false }
+	return world.types[animal.job].alive <= keep
+}
+
 // animals_breed is one breeding pass. Returns the young born.
 animals_breed :: proc(economy: ^Economy) -> int {
 	world := &economy.animals

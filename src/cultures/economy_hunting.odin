@@ -122,7 +122,7 @@ hunt_find :: proc(economy: ^Economy, centre_x, centre_y, range: int, player := -
 	}
 	world := &economy.animals
 	for &animal, i in world.animals {
-		if animal.state == .Gone || !animal_huntable(world, &animal) { continue }
+		if animal.state == .Gone || !animal_huntable(world, &animal) || animal_hunt_kept(economy, &animal) { continue }
 		x, y := animal_cell(&animal)
 		if walk_grid_inside(&economy.grid, x, y) && economy.grid.flags[y * economy.grid.width + x] & WALK_WATER != 0 { continue }
 		if !work_area_has(&area, x, y) || economy_near_enemy(economy, player, x, y) { continue }
@@ -341,8 +341,9 @@ task_trade_update :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 			return
 		}
 		a := task.hunt.animal
-		if a < 0 || a >= len(world.animals) || world.animals[a].state == .Gone {
-			// The target is gone: search again (state 3 → 1).
+		if a < 0 || a >= len(world.animals) || world.animals[a].state == .Gone || animal_hunt_kept(economy, &world.animals[a]) {
+			// The target is gone (or now one of its species' last, kept:
+			// animal_hunt_kept): search again (state 3 → 1).
 			if !hunt_retry(economy, task) || !hunt_search(economy, index, timing) { task_send_home(economy, session, index) }
 			return
 		}
@@ -372,7 +373,8 @@ task_trade_update :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 		if !task.hunt.fired && task.action_seconds - task.timer >= task.hunt.event_at - 1e-9 {
 			task.hunt.fired = true
 			// The first huntable animal on the target cell dies (0x45b0d9).
-			if victim := animal_at(economy, task.hunt.x, task.hunt.y, true); victim >= 0 { animal_kill(economy, landscape, victim) }
+			// Not one of its species' last (animal_hunt_kept).
+			if victim := animal_at(economy, task.hunt.x, task.hunt.y, true); victim >= 0 && !animal_hunt_kept(economy, &world.animals[victim]) { animal_kill(economy, landscape, victim) }
 		}
 		if task.timer > 0 { return }
 		// State 4: walk to the target cell and pick up a piece, if one lies there.

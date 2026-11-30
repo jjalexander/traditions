@@ -120,6 +120,9 @@ build_trades_fixture :: proc(f: ^Trades_Fixture, mission_lines: []Cif_Line, setu
 	if mission_error != .None { return false }
 	if begin_job_session(&f.session, &f.mission, &f.jobs.creatures, &f.jobs.houses, f.jobs.level_data[:], f.jobs.tribe_data[:]) != .None { return false }
 	begin_economy(&f.economy, &f.session, &f.mission, &f.jobs.houses, &f.goods)
+	// The fixture's hunts are the original's: a species' last animals are
+	// game (animal_hunt_kept off; its own test turns it on).
+	f.economy.config.trades.animal_breed_keep = 0
 	f.land_data = make_cif_text_fixture(trades_landscape_lines())
 	land_error: Landscape_Error
 	f.landscape, land_error = parse_landscape(f.land_data[:])
@@ -404,6 +407,37 @@ the_hunter_kills_and_brings_home_every_piece :: proc(t: ^testing.T) {
 	// Nothing left to hunt: he waits at home.
 	run_trades(&f, 30)
 	testing.expect_value(t, economy.counts.deliveries, 2)
+}
+
+// With breed_keep 2, a species' last 2 animals are no hunter's target: of 3
+// rabbits the hunter kills one, then hunts no more; with breeding off they
+// are game again. The species' alive count follows kills.
+@(test)
+the_hunter_spares_a_species_last_animals :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("hunter_tent", 56)
+	spawns := []Animal_Spawn{{job = 180, x = 26, y = 20, count = 1, source = 7}, {job = 180, x = 27, y = 22, count = 1, source = 8}, {job = 180, x = 24, y = 23, count = 1, source = 9}}
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns}))
+	economy := &f.economy
+	economy.config.trades.animal_breed_keep = 2
+	economy.config.trades.animal_breed_ticks = 0 // no young during the test
+	world := &economy.animals
+	testing.expect_value(t, world.types[180].alive, 3)
+	// Breeding off: the floor is off too (nothing could breed back).
+	testing.expect(t, !animal_hunt_kept(economy, &world.animals[0]))
+	economy.config.trades.animal_breed_ticks = 1_000_000_000
+	testing.expect(t, !animal_hunt_kept(economy, &world.animals[0]))
+	run_trades(&f, 600)
+	testing.expect_value(t, world.counts.kills, 1)
+	testing.expect_value(t, world.types[180].alive, 2)
+	testing.expect(t, animal_hunt_kept(economy, &world.animals[1]) || world.animals[1].state == .Gone)
+	_, found := hunt_find(economy, 20, 20, 40)
+	testing.expect(t, !found)
+	// breed_keep 0: game again.
+	economy.config.trades.animal_breed_keep = 0
+	_, found = hunt_find(economy, 20, 20, 40)
+	testing.expect(t, found)
 }
 
 // A full Pelt row stops the huntsman even while his Food row has room (the
