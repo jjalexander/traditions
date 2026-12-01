@@ -174,7 +174,8 @@ begin_viewer_combat :: proc(viewer: ^Viewer) {
 		if w < len(economy.doors) { door = economy.doors[w] }
 		set := 0
 		if viewer.map_view.has_house_set && place.house >= 0 && place.house < len(viewer.map_view.house_set.houses) { set = viewer.map_view.house_set.houses[place.house].construction_set }
-		combat_add_house(&combat.state, &combat.config.rules, place.player, place.x, place.y, door[0], door[1], set)
+		base := house_base_cells(&viewer.map_view.landscape, &viewer.map_view.house_set, place.house, place.x, place.y)
+		combat_add_house(&combat.state, &combat.config.rules, place.player, place.x, place.y, door[0], door[1], set, base)
 		append(&combat.house_draws, mission_house_at(&viewer.map_view, place.x, place.y))
 	}
 	diplomacy := 0

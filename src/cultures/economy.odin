@@ -624,6 +624,25 @@ stamp_area :: proc(grid: ^Walk_Grid, set: ^Landscape_Set, area: Area_Range, x, y
 	}
 }
 
+// house_base_cells: the cells a house of type `house` placed at x, y covers,
+// its TempLandscape element's BaseArea, as stamp_element blocks them (a site
+// stamps the same element, construction_footprint); nil without one.
+house_base_cells :: proc(set: ^Landscape_Set, houses: ^House_Set, house, x, y: int, allocator := context.temp_allocator) -> [][2]int {
+	if set == nil || houses == nil || house < 0 || house >= len(houses.houses) { return nil }
+	definition := &houses.houses[house]
+	if !definition.has_temp_landscape { return nil }
+	element, found := find_landscape(set, definition.temp_landscape)
+	if !found || element < 0 || element >= len(set.elements) { return nil }
+	cells := make([dynamic][2]int, allocator)
+	for run in landscape_area(set, set.elements[element].base_area) {
+		for offset_x in run.x ..< run.x + run.count {
+			cx, cy := footprint_cell(x, y, offset_x, run.row)
+			append(&cells, [2]int{cx, cy})
+		}
+	}
+	return cells[:]
+}
+
 // stamp_element covers (or uncovers) an element's ground: its BaseArea blocks
 // walking (flag bit 0), its ExtendedArea blocks growth and sowing (bit 2).
 stamp_element :: proc(grid: ^Walk_Grid, set: ^Landscape_Set, element, x, y: int, cover: bool) {

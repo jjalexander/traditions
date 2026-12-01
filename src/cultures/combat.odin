@@ -1,6 +1,7 @@
 package cultures
 
 import "core:math"
+import "core:slice"
 
 // Combat: a soldier ordered to attack walks next to his target, turns to face
 // him and swings his attack set until the target dies; an idle soldier runs the
@@ -21,9 +22,10 @@ import "core:math"
 // - Houses (SPEC 2.2, 4.4-4.6; docs/research/combat/buildings.md): a
 //   condition up to 100 x the goods of the house's ConstructionSet, a hit doing
 //   attack / 10, fire stages, destruction at 0. A soldier ordered onto a
-//   hostile house (Soldier_Attack_House, task 44) walks to its door (an archer
-//   until within reach) and swings at its position cell until it falls. The
-//   house test finds a house on its position and entry cells only. Below
+//   hostile house (Soldier_Attack_House, task 44) walks toward its door (an
+//   archer until within reach; a melee soldier, the user's rule, only until he
+//   stands beside its footprint) and swings at its position cell until it
+//   falls. The house test finds a house on its position and entry cells only. Below
 //   forced_exit_below of its full condition a house is closed: the user's
 //   forced exit, not the original's (viewer_combat.odin acts on it).
 // - Only adult humans of a hostile player are hit: no friendly fire, children,
@@ -148,6 +150,10 @@ Combat_House :: struct {
 	// which the blow's house test finds it (buildings.md 1).
 	x, y:             int,
 	door_x, door_y:   int,
+	// The cells its footprint covers (its element's BaseArea); a melee
+	// soldier strikes from any cell beside one (combat_beside_house). Empty:
+	// from the door only.
+	base:             [][2]int,
 	construction_set: int,
 	// Hit points (house word +0x52), 0..max_condition.
 	condition:        int,
@@ -368,6 +374,7 @@ Combat_State :: struct {
 
 destroy_combat_state :: proc(state: ^Combat_State) {
 	delete(state.fighters)
+	for &house in state.houses { delete(house.base, state.houses.allocator) }
 	delete(state.houses)
 	delete(state.arrows)
 	delete(state.orders)
@@ -420,11 +427,24 @@ combat_house_max_condition :: proc(rules: ^Combat_Rules, construction_set: int) 
 }
 
 // combat_add_house registers a placed, finished house at full condition; its
-// index is the job session's workplace index.
-combat_add_house :: proc(state: ^Combat_State, rules: ^Combat_Rules, player, x, y, door_x, door_y, construction_set: int) -> int {
+// index is the job session's workplace index. `base` (copied) is the cells its
+// footprint covers.
+combat_add_house :: proc(state: ^Combat_State, rules: ^Combat_Rules, player, x, y, door_x, door_y, construction_set: int, base: [][2]int = nil) -> int {
 	full := combat_house_max_condition(rules, construction_set)
-	append(&state.houses, Combat_House{player = player, x = x, y = y, door_x = door_x, door_y = door_y, construction_set = construction_set, condition = full, max_condition = full})
+	cells := slice.clone(base, state.houses.allocator) if len(base) > 0 else nil
+	append(&state.houses, Combat_House{player = player, x = x, y = y, door_x = door_x, door_y = door_y, base = cells, construction_set = construction_set, condition = full, max_condition = full})
 	return len(state.houses) - 1
+}
+
+// combat_beside_house: a melee soldier on (x, y) may strike the house from
+// there (the user's rule, not the original's: task 44 walks him to the entry
+// cell): its door, or a cell beside its footprint.
+combat_beside_house :: proc(house: ^Combat_House, x, y: int) -> bool {
+	if x == house.door_x && y == house.door_y { return true }
+	for cell in house.base {
+		if cells_adjacent(x, y, cell[0], cell[1]) { return true }
+	}
+	return false
 }
 
 // combat_rebind_houses applies a reloaded config: each standing house takes its
@@ -1436,7 +1456,12 @@ combat_fight :: proc(state: ^Combat_State, config: ^Combat_Config, attack: ^Comb
 // of the house's position (intent 0x10); state 1 faces the position; state 2
 // re-checks the house and swings at its position cell, again and again. Any
 // failed check, or a walk that found no way, is a failure pop: Waiting. Struck
-// meanwhile, he carries on.
+// meanwhile, he carries on. A melee soldier, the user's rule (the original
+// walks him to the entry cell), strikes from his cell if it is beside the
+// footprint, and on his walk to the door stops at the first such cell
+// (combat_beside_house; he finishes the step he is in): his blow lands on the
+// position cell wherever he stands (combat_scan_cells) [O: the user: melee
+// attackers should not need to go to the building's door to attack it].
 @(private = "file")
 combat_fight_house :: proc(state: ^Combat_State, config: ^Combat_Config, attack: ^Combat_Attack, unit: ^Combat_Unit, bodies: []Combat_Body, i: int, seconds: f64) {
 	rules := &config.rules
@@ -1453,20 +1478,29 @@ combat_fight_house :: proc(state: ^Combat_State, config: ^Combat_Config, attack:
 		switch fighter.phase {
 		case .Approach:
 			if fighter.walking {
-				if body.moving { return }
+				if body.moving {
+					// Melee: the first cell beside the footprint is where he stops.
+					if !unit.ranged && !fighter.stop_sent && combat_beside_house(house, body.x, body.y) {
+						append(&state.orders, Combat_Order{kind = .Stop, settler = i})
+						fighter.stop_sent = true
+					}
+					return
+				}
 				fighter.walking = false
-				if body.walk_failed { combat_finish(state, rules, i, false); return }
+				if body.walk_failed && !fighter.stop_sent { combat_finish(state, rules, i, false); return }
+				fighter.stop_sent = false
 				combat_aim_house(state, rules, unit, bodies, i, 0)
 				return
 			}
 			if !combat_hostile(state, rules, body.player, house.player) { combat_finish(state, rules, i, false); return }
 			d := cell_steps(body.x, body.y, house.x, house.y)
-			there := unit.ranged ? d < body.reach : body.x == house.door_x && body.y == house.door_y
+			there := unit.ranged ? d < body.reach : combat_beside_house(house, body.x, body.y)
 			if there { combat_aim_house(state, rules, unit, bodies, i, 0); return }
 			order := Combat_Order{kind = .Walk, settler = i, x = house.door_x, y = house.door_y}
 			if unit.ranged && body.reach > 1 { order.stop_near, order.stop_x, order.stop_y, order.within = true, house.x, house.y, body.reach - 1 }
 			append(&state.orders, order)
 			fighter.walking = true
+			fighter.stop_sent = false
 			fighter.goal_x, fighter.goal_y = house.door_x, house.door_y
 			return
 		case .Turn, .Ready:

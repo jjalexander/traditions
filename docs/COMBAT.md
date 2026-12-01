@@ -209,7 +209,14 @@ follows the original:
 - **The house order** (Soldier_Attack_House, task 44, SPEC 3.9, buildings 2):
   a melee soldier walks to the entry cell, a ranged one only until the house
   position is within reach; he faces the house position and swings at it, so
-  every blow finds the house on its centre cell. Before each swing the order
+  every blow finds the house on its centre cell. Not the original, the user's
+  rule: a melee soldier need not reach the door. He strikes from any cell
+  beside the house's footprint (its element's BaseArea, `Combat_House.base`,
+  `combat_beside_house`), and on his walk to the door he stops at the first
+  such cell, finishing the step he is in; his blow lands on the position cell
+  wherever he stands [O: the user: melee attackers should not need to go to
+  the building's door to attack it]. A house without a footprint is struck
+  from the door only. Before each swing the order
   is checked again (the house standing, still hostile); a failed check, a
   failed walk, or the house fallen is a failure pop, so he starts Waiting. The
   fall is noticed when the swing in progress and its pause end.

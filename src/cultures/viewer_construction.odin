@@ -34,7 +34,8 @@ viewer_sync_houses :: proc(viewer: ^Viewer) {
 		}
 		door := w < len(economy.doors) ? economy.doors[w] : [2]int{place.x, place.y}
 		set := construction_set_of(&view.house_set, place.house)
-		combat_add_house(&combat.state, &combat.config.rules, place.player, place.x, place.y, door[0], door[1], set)
+		base := house_base_cells(&view.landscape, &view.house_set, place.house, place.x, place.y)
+		combat_add_house(&combat.state, &combat.config.rules, place.player, place.x, place.y, door[0], door[1], set, base)
 		if w < len(economy.builds) {
 			// A site starts at 0 HP; a house finished at placement is full.
 			house := &combat.state.houses[len(combat.state.houses) - 1]

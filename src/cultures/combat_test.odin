@@ -1244,6 +1244,36 @@ combat_arrow_tests_the_house_on_the_aimed_cell_only :: proc(t: ^testing.T) {
 	testing.expect_value(t, world.state.houses[h].condition, 599)
 }
 
+// The user's rule (the original walks him to the entry cell): a melee soldier
+// beside the house's footprint strikes it from there, with no walk to the door,
+// and his blows land on its position cell [O: the user: melee attackers should
+// not need to go to the building's door to attack it].
+@(test)
+combat_melee_soldier_beside_a_house_strikes_it_from_there :: proc(t: ^testing.T) {
+	world: Combat_Test_World
+	combat_test_world(&world, "engage:\n  idle_engage: false\n")
+	defer combat_test_destroy(&world)
+	// East of the footprint, the door on its west side.
+	a := combat_test_add(&world, "soldier_c", 0, 18, 10)
+	combat_test_begin(&world)
+	base := [][2]int{{16, 10}, {17, 10}, {16, 11}, {17, 11}}
+	h := combat_add_house(&world.state, &world.config.rules, 1, 16, 10, 15, 10, 0, base)
+	testing.expect(t, combat_beside_house(&world.state.houses[h], 18, 10))
+	testing.expect(t, !combat_beside_house(&world.state.houses[h], 20, 10))
+	// Three blows of 7 from 21.
+	world.state.houses[h].condition = 21
+	testing.expect(t, combat_order_attack_house(&world.state, &world.config, world.bodies[:], a, h))
+	walked := false
+	for _ in 0 ..< 60 * 20 {
+		combat_test_step_walking(&world)
+		for order in world.state.orders { if order.kind == .Walk { walked = true } }
+		if world.state.houses[h].destroyed && world.state.fighters[a].task == .None { break }
+	}
+	testing.expect(t, !walked)
+	testing.expect(t, world.bodies[a].x == 18 && world.bodies[a].y == 10)
+	testing.expect(t, world.state.houses[h].destroyed)
+}
+
 @(test)
 combat_soldier_ordered_onto_a_house_swings_until_it_falls :: proc(t: ^testing.T) {
 	world: Combat_Test_World
