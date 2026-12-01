@@ -1471,9 +1471,9 @@ of the kind near the house it would go for is the weakest target of all: the arm
 there and tears his base down (below). On equal defence the player with more houses standing goes
 first, then the nearer [A] (`ai_war_target`). Before, such a player was not attacked at all unless
 an army had already beaten his defenders: in the user's game on f_005 the Mayans, with 38 soldiers
-after the treaty, sent armies only to the Native Americans whose defenders they had beaten, never
-to the Vikings or the second Native tribe, neither of which had a soldier near the house an army
-would go for [O: the game-state API]. The march follows the walking way to the goal, the nearest such target within 25
+after the treaty, sent armies only to the two Native tribes, never to the Vikings, who had no
+soldier near the house an army would go for [O: the game-state API; how the Mayans came to count
+the second Native tribe as beaten was not seen, U]. The march follows the walking way to the goal, the nearest such target within 25
 cells of that house (a house's door, `ai_house_goal`): the walking distances are flooded from the
 open cell nearest the goal (again for a new goal or every 60 s). The army first gathers at the soldier nearest its middle; once two thirds of it stand within
 4 cells of the rally point, or after 60 s for the slowest, the next rally point is the cell within 12
@@ -1511,8 +1511,9 @@ hostile house at its task cell before creatures [V 0x4608b9, research/ai/compute
   walk to the next house went home at once, and that player was left alone 10 minutes. In probe runs
   of f_005 and f_010 (seeds 1-3, 300 minutes) that ended 123 armies, the goal a blocked cell each
   time and the house's door open in 121; 38 marches to a defender or a manned house failed the same
-  way; 15 armies were beaten. In the user's game the Mayans sent 35 armies by minute 597, most of
-  them home within seconds of setting out [O: probe and the game-state API,
+  way; 15 armies were beaten. In the user's game the Mayans sent 35 armies by minute 597; of those
+  watched each second, 5 (armies 18, 19, 32, 33 and 34) went home within a few seconds of setting out,
+  with no attack order given [O: probe and the game-state API,
   research/ai/verification_autoplay.md, verify35]. The flood now starts at the open cell nearest
   the goal, and a house's goal is its door.
 - verify35 against verify33 (both with this and the defenceless rule above): houses lost 295 →

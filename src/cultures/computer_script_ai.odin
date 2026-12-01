@@ -5713,8 +5713,10 @@ ai_war_target :: proc(a: ^Script_Ai, view: ^Player_View, strength, bx, by: int) 
 		// Nothing there that can hurt him: the weakest target of all; the
 		// army finds no defender and tears the base down (ai_war_raze, the
 		// user's rule) [O: the user's game on f_005, the Mayans with 38
-		// soldiers sent no army to the Vikings or the second Native tribe,
-		// none of whose soldiers stood near the house it would go for].
+		// soldiers sent armies only to the two Native tribes, whose
+		// defenders they had beaten (how, for the second, unseen [U]), never
+		// to the Vikings, none of whose soldiers stood near the house an
+		// army would go for].
 		if strength * 100 < a.sn[.Attack_Ratio] * defence { continue }
 		d := ai_distance(hx, hy, bx, by)
 		// On equal defence the player with more houses standing, then the
