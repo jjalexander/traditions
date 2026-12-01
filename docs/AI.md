@@ -2025,6 +2025,11 @@ does every site he places while he has no store. Before, it started at the house
 the user saw the Native Americans' new store put up in a forest by a hunter's tent at the edge of
 their land, 55 cells from where their 134 people stood after the Mayans tore their base down; in
 a probe run (f_010 seed 1) player 0's new store stood with 8 of his 76 people within 15 cells].
+With it, in probe runs of f_005 and f_010 (seeds 1-3, 300 minutes, 9a429e5) a store site went up
+504 times while its player had none: 503 at once (no tree on the spot), with 7-71 % of his people
+within 15 cells of it (median 38 %). Most of those were the same site placed again every 15-30 s
+while an enemy army tore the base down, e.g. f_005 seed 2 player 0 from minute 223 to 248 [O:
+probe].
 
 - Before, nothing built a store but the outpost rule, off by default. A player whose only store
   fell to an attack stayed without one: no hunter, gatherer or workshop could put goods away,
