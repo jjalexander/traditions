@@ -4315,8 +4315,8 @@ SCRIPT_RECRUIT_FIT :: 30
 // order would break off his meal, his sleep or another errand. Fed and rested
 // to SCRIPT_RECRUIT_FIT: below the needs lines he walks out of the barracks as
 // he arrives (task_barracks_stay), and an untracked man has no needs [O:
-// autoplay f_010 seed 2 and f_005 seed 1, 261 recruit orders: 110 sent a man
-// already below a line, 85 broke off a meal, a sleep or fetching gear; one man
+// autoplay f_010 seed 2 and f_005 seed 1, 252 recruit orders: 110 sent a man
+// already below a line, 84 broke off a meal, a sleep or fetching gear; one man
 // got 63 orders, every 30 s as he set out to eat, until his food and sleep
 // reached 0; docs/research/ai/kit_chains_verify9.md].
 ai_recruit_fit :: proc(s: ^Player_Settler_View) -> bool {

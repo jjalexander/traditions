@@ -1301,8 +1301,8 @@ second recruit goes while one walks; one inside a barracks with no full kit left
 verify10, 894 recruit orders went to 457 men, 43 taken on the way]. A recruit, drafted ones too,
 is on no errand and fed and rested to `SCRIPT_RECRUIT_FIT` (30 % [A]) (`ai_recruit_fit`). Below the
 needs lines (25 %) a man walks out of the barracks as he arrives (`task_barracks_stay`), and an order
-breaks off his meal or his sleep [O: autoplay f_010 seed 2 and f_005 seed 1, 261 recruit orders:
-110 sent a man already below a line, 85 broke off a meal, a sleep or fetching gear; one man got
+breaks off his meal or his sleep [O: autoplay f_010 seed 2 and f_005 seed 1, 252 recruit orders:
+110 sent a man already below a line, 84 broke off a meal, a sleep or fetching gear; one man got
 63 orders, every 30 s as he set out to eat, until his food and sleep reached 0]. The bar is low on
 purpose: at 50 % (verify14) one who sleeps outdoors, waking at about 35 %, was never sent, and
 f_010 seed 2 player 1 armed 1 man instead of 9. Each turn `ai_beer`

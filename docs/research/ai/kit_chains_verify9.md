@@ -253,23 +253,29 @@ built for; kits count as in stock only while a barracks has its carrier) [O]:
 
 A new `--trace-sites` line, `AUTOPLAY recruit order P:`, prints each order that sends a man who is
 no soldier to a barracks. It gives the result, his errand before the order (the view's, from before
-the turn), and his food and sleep against the engine's lines (2500 of 10000 each). f_010 seed 2
-and f_005 seed 1 were rerun at 8119cce. The runs matched verify13: the same end recruit counts,
-87 / 10 for f_010_2 player 1 and 39 / 17 for f_005_1 player 3 [O].
+the turn), and his food and sleep against the engine's lines (2500 of 10000 each). It also counts
+the barracks carrier's assignment (now marked `role=carrier`). f_010 seed 2 and
+f_005 seed 1 were rerun at 8119cce (traces in `test-tmp/rtrace/`, not tracked). The runs matched
+verify13: the same end recruit counts, 87 / 10 for f_010_2 player 1 and 39 / 17 for f_005_1
+player 3 [O]. Of the 261 lines, 9 are carrier assignments (each player's first; the end lines count
+252 recruit orders) [O].
 
-- **No order was refused**: all 261 returned `None` [O].
-- **110 orders sent a man already below the food or sleep line** [O]. Inside a barracks, task 51
-  walks such a man out at once (`task_barracks_stay`, food or sleep under the line) [V]. So he never
-  waits inside for a turn and is never armed.
-- **85 orders broke off a meal (64), a sleep (16) or fetching gear (5)** [O]. The order clears his
-  task stack (`order_barracks` → `task_order_clear`) [V].
+- **No order was refused**: all returned `None` [O].
+- **110 recruit orders sent a man already below the food or sleep line** [O]. Inside a barracks,
+  task 51 walks such a man out at once (`task_barracks_stay`, food or sleep under the line) [V]. So
+  he never waits inside for a turn and is never armed.
+- **84 recruit orders broke off a meal (64), a sleep (16) or fetching gear (4)** [O]. The order
+  clears his task stack (`order_barracks` → `task_order_clear`) [V].
 - **The loop.** f_010_2 player 1, settler 247 (job 8), was ordered at food 2592 and sleep 3110,
   just above the lines [O]. He walked in below them, walked out, and set out to eat. The next 30 s
   pass found him free (no workplace, errand no longer the barracks) and ordered him again, which
   cancelled the meal [V]. He got 63 orders, one every 30 s, alternating `before=Eat` and
   `before=None`, while his food fell from 2592 to 0 and his sleep from 3110 to 0 [O]. Settler 228
-  (f_005_1 player 3) got 23 the same way [O]. The recruits who end up dead ("gone", 122 of 457 in
-  verify10) fit this, though not every death was traced to it [I].
+  (f_005_1 player 3) got 23 the same way [O].
+- **Dead recruits are mostly not this.** Only settler 247's starvation was traced. Recruits who
+  end up dead ("gone") rose from 70 (verify13) to 75 and 81 with the loop gone, and in rtrace
+  f_005_1 player 1 lost 14 of 28 recruits with no repeat order at all [O]. Most are likely
+  soldiers killed later [I].
 - **Fix** (docs/AI.md, Soldiers; `ai_recruit_fit`): arm-recruits and the draft send only a man on
   no errand, fed and rested to `SCRIPT_RECRUIT_FIT` (30 % [A]). Untracked men have no needs and
   pass, as in task 51's own check.
@@ -285,7 +291,7 @@ and f_005 seed 1 were rerun at 8119cce. The runs matched verify13: the same end 
   - Repeat orders went to 0, but f_010_2 player 1 armed 1 man instead of 9. He sent nobody after
     minute 236, with 7-19 free men and full spear and archer kits in his barracks; a free job-0 man
     stood idle to the end [O].
-  - Of the 176 rtrace orders made on no errand, 21 went to 17 men above both lines but under 50 %
+  - Of the rtrace recruit orders made on no errand, 21 went to 17 men above both lines but under 50 %
     sleep, all of whom a 50 % bar would have kept back [O]. One who sleeps outdoors gets 1000
     (10 %) per sleep (`outdoor_sleep`, needs.odin) [V], so he wakes at about 35 % and never
     reaches 50 %; at home it is 5000.
@@ -297,7 +303,7 @@ verify15 (the 30 % bar) [O]:
 | | verify13 | verify14 (50 %) | verify15 (30 %) |
 |---|---|---|---|
 | Recruit orders / men sent | 563 / 432 | 386 / 386 | 409 / 409 |
-| Orders to a man below a line / breaking off an errand | not traced | 0 / 1 | 0 / 1 |
+| Recruit orders to a man below a line / breaking off an errand | not traced | 0 / 0 | 0 / 0 |
 | Recruits who are soldiers at the end | 358 | 311 | 328 |
 | Warriors armed (spear / archer / sword) | 427 (294 / 96 / 37) | 386 (265 / 88 / 33) | 409 (277 / 91 / 41) |
 | People | 2662 | 2654 | 2642 |
