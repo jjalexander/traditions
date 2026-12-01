@@ -178,6 +178,8 @@ Script_Warrior :: struct {
 	// until when no new nap or meal is ordered for him.
 	prep:      enum u8 {Sleep, Eat, Ready},
 	prep_wait: f64,
+	// Seen asleep since the army formed.
+	napped:    bool,
 }
 
 // Script_War: the army out on an attack (ai_attack): the target player, the
@@ -5614,22 +5616,28 @@ ai_war_target :: proc(a: ^Script_Ai, view: ^Player_View, strength, bx, by: int) 
 	return best
 }
 
-// Food and sleep (percent) that count as full for an army getting ready: a
-// nap fills a soldier's sleep and his last store meal fills his food, but one
-// needs tick (15 s) takes them to 99 [A]; a meal at 99 would be wasted.
-// SCRIPT_WAR_PREPARE: seconds an army waits for its last soldier to be ready;
-// SCRIPT_WAR_PREP_WAIT: seconds before a soldier whose nap or meal has not
-// begun is sent again [A].
-SCRIPT_WAR_FULL :: 99
+// SCRIPT_WAR_SLEPT: the sleep (percent) a soldier wakes with that counts as
+// full: his nap fills it, but one needs tick (15 s) takes it to 99 [A].
+// SCRIPT_WAR_FED: the food a soldier must have been over before the army sets
+// out (the user's rule). SCRIPT_WAR_PREPARE: seconds an army waits for its last
+// soldier to be ready; SCRIPT_WAR_PREP_WAIT: seconds before a soldier whose
+// nap or meal has not begun is sent again [A].
+SCRIPT_WAR_SLEPT :: 99
+SCRIPT_WAR_FED :: 85
 SCRIPT_WAR_PREPARE :: 240.0
 SCRIPT_WAR_PREP_WAIT :: 6.0
 
-// ai_war_prepare: an army gets ready before it sets out (the user's rule: the
-// soldiers sleep until 100 %, then eat until 100 %, then the attack starts).
-// Each soldier naps until his sleep is full (a soldier's nap fills it,
-// docs/NEEDS.md), then eats at a store, meal after meal (+20 % each), until
-// his food is full; with no food within reach he goes as he is. One who
-// leaves the map, is no soldier now or is stationed in a house leaves the
+// ai_war_prepare: an army gets ready before it sets out (the user's rule:
+// every soldier it will send is sent to sleep; once he wakes with full sleep
+// he goes to eat; once every one has been over 85 % food, the attack starts).
+// Each soldier is sent to sleep, however rested; once seen asleep and awake
+// again with full sleep (a soldier's nap fills it, docs/NEEDS.md) he eats at a
+// store, meal after meal (+20 % each), until his food is over SCRIPT_WAR_FED
+// (one already over it after his nap eats nothing); with no food within reach
+// he goes as he is. The bars need only get there one after the other, not
+// stay (the user's rule): his sleep may fall while he eats, his food while he
+// waits for the others, and each army sends its soldiers to sleep again. One
+// who leaves the map, is no soldier now or is stationed in a house leaves the
 // army. Once every soldier is ready, or after SCRIPT_WAR_PREPARE (those still
 // eating or asleep then are left out), it picks its target again with the
 // soldiers it has (ai_war_target) and sets out, declaring war first; with
@@ -5648,8 +5656,9 @@ ai_war_prepare :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 		}
 		// Asleep, eating, in a house, ordered this turn or just sent.
 		busy := s.errand != .None || s.inside || ai_named(a, s.settler) || view.seconds < warrior.prep_wait
-		if warrior.prep == .Sleep && !busy && s.needs[.Sleep] >= SCRIPT_WAR_FULL { warrior.prep = .Eat }
-		if warrior.prep == .Eat && !busy && (s.needs[.Food] >= SCRIPT_WAR_FULL || !ai_food_in_reach(view, s.x, s.y)) { warrior.prep = .Ready }
+		if s.errand == .Sleep { warrior.napped = true }
+		if warrior.prep == .Sleep && !busy && warrior.napped && s.needs[.Sleep] >= SCRIPT_WAR_SLEPT { warrior.prep = .Eat }
+		if warrior.prep == .Eat && !busy && (s.needs[.Food] > SCRIPT_WAR_FED || !ai_food_in_reach(view, s.x, s.y)) { warrior.prep = .Ready }
 		switch warrior.prep {
 		case .Sleep:
 			if busy || late { continue }

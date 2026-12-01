@@ -734,6 +734,10 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	view.attitude[3] = 50
 	view.seconds += SCRIPT_WAR_DECIDE
 	war, houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, war, 0)
+	testing.expect(t, a.war.active && a.war.preparing && len(a.war.soldiers) == 4)
+	// Ready (script_test_ready): war, and out.
+	war, houses, creatures, home = count(script_test_ready(a, &view))
 	testing.expect_value(t, war, 1)
 	testing.expect(t, a.war.active && a.war.target == 3 && len(a.war.soldiers) == 4)
 	// The army (x 12-15) first gathers at its middle, where it already stands:
@@ -828,6 +832,7 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	}
 	view.seconds = 30 * 60 + 1
 	houses, creatures, home := count(script_think(a, &view))
+	houses, creatures, home = count(script_test_ready(a, &view))
 	testing.expect(t, a.war.active && a.war.target == 3 && len(a.war.soldiers) == 4)
 	testing.expect_value(t, creatures, 4)
 	// The defender falls: they go for his houses, the nearest first.
@@ -862,13 +867,25 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	testing.expect(t, a.war.active && a.war.target == 3)
 }
 
-// The user's rule: an army gets ready before it sets out. Its soldiers first
-// sleep until their sleep is full, then eat, meal after meal, until their food
-// is full; the idle soldiers' needs rule leaves them to it. War is declared
-// and the march begins once all are ready, or after SCRIPT_WAR_PREPARE without
-// the ones still not ready.
+// script_test_ready plays out the getting ready of the army formed this turn,
+// its soldiers fed and rested: they nap (3 s) and wake (3 s later); the
+// orders of the turn it sets out.
+script_test_ready :: proc(a: ^Script_Ai, view: ^Player_View) -> []Player_Command {
+	for &s in view.settlers { if ai_in_army(a, s.settler) { s.errand = .Sleep } }
+	view.seconds += 3
+	script_think(a, view)
+	for &s in view.settlers { if ai_in_army(a, s.settler) { s.errand = .None } }
+	view.seconds += 3
+	return script_think(a, view)
+}
+
+// The user's rule: an army gets ready before it sets out. Every soldier is
+// sent to sleep, however rested; once he wakes with full sleep he eats, meal
+// after meal, until his food is over 85 %; the idle soldiers' needs rule leaves
+// them to it. War is declared and the march begins once all have been over
+// 85 %, or after SCRIPT_WAR_PREPARE without the ones still not ready.
 @(test)
-script_an_army_sleeps_then_eats_to_full_before_it_sets_out :: proc(t: ^testing.T) {
+script_an_army_sleeps_then_eats_before_it_sets_out :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (attack))")
 	ai := computer_player_from_script(0, 1, script)
 	defer destroy_computer_player(&ai)
@@ -904,7 +921,9 @@ script_an_army_sleeps_then_eats_to_full_before_it_sets_out :: proc(t: ^testing.T
 		return
 	}
 	army :: proc(view: ^Player_View) -> []Player_Settler_View { return view.settlers[2:] }
-	// Formed: each soldier is sent to sleep first, though his food is as low.
+	// Formed: each soldier is sent to sleep first, though his food is as low,
+	// and 4, though his sleep is full.
+	army(&view)[1].needs[.Sleep] = 100
 	t0 := 30 * 60 + 1.0
 	view.seconds = t0
 	c := count(script_think(a, &view))
@@ -917,24 +936,28 @@ script_an_army_sleeps_then_eats_to_full_before_it_sets_out :: proc(t: ^testing.T
 	view.seconds = t0 + 9
 	c = count(script_think(a, &view))
 	testing.expect_value(t, c.sleep + c.eat, [7]int{})
-	// Awake with full sleep: each goes to eat, once; 3 is hungry, but the idle
-	// soldiers' rule leaves him to the army.
+	// Awake with full sleep: each goes to eat, once, but 5, already over
+	// 85 %; 3 is hungry, but the idle soldiers' rule leaves him to the army.
 	for &s in army(&view) { s.errand, s.needs[.Sleep] = .None, 100 }
 	army(&view)[0].needs[.Food] = 25
+	army(&view)[2].needs[.Food] = 90
 	view.seconds = t0 + 30
 	c = count(script_think(a, &view))
-	testing.expect_value(t, c.eat, [7]int{0, 0, 0, 1, 1, 1, 1})
+	testing.expect_value(t, c.eat, [7]int{0, 0, 0, 1, 1, 0, 1})
 	testing.expect_value(t, c.sleep, [7]int{})
-	// Three are full; 6 is at 80 and eats again. Not yet out.
-	for &s in army(&view)[:3] { s.needs[.Food] = 100 }
-	army(&view)[3].needs[.Food] = 80
+	// 3 is over 85 % now, 6 full; 4 at 85 % eats again. Not yet out.
+	army(&view)[0].needs[.Food] = 86
+	army(&view)[1].needs[.Food] = 85
+	army(&view)[3].needs[.Food] = 100
 	view.seconds = t0 + 40
 	c = count(script_think(a, &view))
-	testing.expect_value(t, c.eat, [7]int{0, 0, 0, 0, 0, 0, 1})
+	testing.expect_value(t, c.eat, [7]int{0, 0, 0, 0, 1, 0, 0})
 	testing.expect_value(t, c.war, 0)
 	testing.expect(t, a.war.preparing)
-	// 6 is still eating when the time is up: the three set out without him.
-	army(&view)[3].errand = .Eat
+	// 4 is still eating when the time is up: the three set out without him,
+	// 3 though his food fell back under 85 % meanwhile.
+	army(&view)[1].errand = .Eat
+	army(&view)[0].needs[.Food] = 84
 	view.seconds = t0 + SCRIPT_WAR_PREPARE
 	c = count(script_think(a, &view))
 	testing.expect(t, a.war.active && !a.war.preparing && len(a.war.soldiers) == 3)
@@ -942,7 +965,29 @@ script_an_army_sleeps_then_eats_to_full_before_it_sets_out :: proc(t: ^testing.T
 	testing.expect_value(t, a.war.strength, 3)
 	testing.expect_value(t, a.prep_dropped, 1)
 	testing.expect_value(t, a.armies, 1)
-	for w in a.war.soldiers { testing.expect(t, w.settler != 6) }
+	for w in a.war.soldiers { testing.expect(t, w.settler != 4) }
+	// Nothing of player 3 left: home.
+	clear(&view.foreign_houses)
+	clear(&view.others)
+	view.seconds += 3
+	script_think(a, &view)
+	testing.expect(t, !a.war.active)
+	// The next army sends them all to sleep again, rested or not.
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 33, player = 3, x = 80, y = 10})
+	append(&view.others, Player_Foreign_Settler{settler = 61, player = 3, x = 82, y = 12, class = .Soldier, job = 85})
+	for &s in army(&view) { s.errand, s.needs[.Food], s.needs[.Sleep] = .None, 95, 97 }
+	army(&view)[1].needs[.Food], army(&view)[1].needs[.Sleep] = 100, 100
+	view.seconds += SCRIPT_WAR_REST + 1
+	c = count(script_think(a, &view))
+	testing.expect(t, a.war.active && a.war.preparing && len(a.war.soldiers) == 4)
+	testing.expect_value(t, c.sleep, [7]int{0, 0, 0, 1, 1, 1, 1})
+	testing.expect_value(t, c.eat, [7]int{})
+	// They nap, wake with full sleep, and are over 85 %: out.
+	for &s in army(&view) { s.needs[.Sleep] = 100 }
+	c = count(script_test_ready(a, &view))
+	testing.expect(t, a.war.active && !a.war.preparing && len(a.war.soldiers) == 4)
+	testing.expect_value(t, c.eat, [7]int{})
+	testing.expect_value(t, a.armies, 2)
 }
 
 // The user's rule: a boy who grows up while the food feeds more people than
