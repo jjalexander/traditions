@@ -98,13 +98,26 @@ run-to-run swing; verify24's 591 is just below that range.
      (`ai_first_wood_hut`), but a dead tent standing counted as one. A tribe whose last tent
      went dead after its wood was spent could neither pay for a new one nor use the exception.
      verify23: f_005's players 1 and 4 went 161-200 minutes with no wood to fetch in five of
-     six games, against 4-33 in base20. A dead one no longer counts. verify24: players 1 at
+     six games, against 3-33 in base20. A dead one no longer counts. verify24: players 1 at
      16-31 minutes, armed 591, people 4707.
+  The retry wait (464 to 495) and the wood hut (491 to 591) moved the totals; the pursue-kit
+  and free-places fixes showed no measured gain.
 - **Left in verify24:**
-  - f_005 seed 2 player 4, 200 minutes without wood (base20: 4). His tent went dead after his
-    wood was down to 8 held in workshops' input rows, none fetchable. The replacement site at
-    once took the old tent's place as replacement, and then stood at 0 of 32. In base20 the same
-    tent went dead earlier, with 14 wood to fetch. The rule did not do this; the timing did.
+  - f_005 seed 2 player 4, 200 minutes without wood (base20: 4). His woodcutter's tent went
+    dead at about minute 105, when his fetchable wood had already fallen to 0 (10 held, all in
+    workshops' input rows). The replacement placed then, at 338,40 by the exception above, was
+    a site nobody could pay for. It counted as the replacement, so the old tent came down at
+    once, and the site stood at 0 of 32 to the end. In base20 the tent went dead earlier, at
+    about minute 95, with 21 wood to fetch, and the first-wood-hut site placed after the
+    teardown was built by minute 115. base20's rules would have done the same at minute 105,
+    so the difference is the timing [I].
+  - Hunter's tent sites: 93 in base20, 66 in verify23, 76 in verify24 (all sites 678 against
+    552 in verify23). A dead hunter's tent stands until a tent site is found, and the site
+    must be paid for in wood and a pelt; that path probably carries part of the remaining gap
+    [I, not traced].
+  - In f_010 seed 3 player 0's two dead hunter's tents, a hunter sat inside from about minute
+    170 to 240 with whole pelts that did not move (`Inside carry=-1`, 1.6 and 2.0 pelts). base20
+    has the same code path; not followed up here.
   - **The refund the Inuit lived on.** On f_010 player 3 (Inuit) starts without wood. His first
     woodcutter's site (`ai_first_wood_hut`) waited at 0 of 32 until his fished-out tents came
     down at about minute 45, and their demolition refund built it (base20, all three seeds:

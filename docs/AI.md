@@ -1840,8 +1840,9 @@ here and `release-dead-ground` (fished-out water, huntsman's tents with no game,
   passes, and `ai_land_dead`). `keep-staffed woodworker_tent 3`, which runs while a clearing spot
   waits, sent men back into a dead woodcutter's tent as fast as `demolish-exhausted` gave them
   back. The tent stood at 2-3 of 3 men [O: autoplay after verify19, f_005 seed 3]. Hunters' and
-  fishers' tents keep their own rule (`ai_open_places`, release-dead-ground, below): game and
-  fish come back.
+  fishers' tents keep their own rules (`ai_open_places`, release-dead-ground, below): a hunter's
+  keeps a man because game walks back in; a fished-out tent goes by the fish teardown, since
+  fish never come back.
 - **A dead land house has no free places** (`ai_open_places` gives 0). Its places had counted as
   room for its trade, and recruiting skips a man while a house of his trade has room
   (`ai_recruit_for`) [V: the code]. The same holds for the room checks of pursue-kit, school,
@@ -1855,7 +1856,7 @@ here and `release-dead-ground` (fished-out water, huntsman's tents with no game,
   cannot pay for (`ai_first_wood_hut`); a dead one no longer counts. Counting it, a tribe whose
   last woodcutter's tent went dead with its wood spent could never place a new one: in verify23,
   f_005's players 1 and 4 spent 161-200 minutes with no wood to fetch in five of six games,
-  against 4-33 in base20; with the fix (verify24) players 1 were back at 16-31 [O:
+  against 3-33 in base20; with the fix (verify24) players 1 were back at 16-31 [O:
   research/ai/teardown_replacement.md]. The kit reach check still counts it.
 - Unit test `a_dead_house_comes_down_only_with_a_replacement`: a fruit farm and a shepherd's
   house, each with and without a replacement.

@@ -363,7 +363,7 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 // place a new one it cannot pay for, as a tribe with none may
 // (ai_first_wood_hut): the dead tent stands until a replacement is found, and
 // counting it left tribes without wood [O: verify23, f_005's players 1 and 4
-// went 161-200 minutes with no wood to fetch in five of six games, 4-33 in
+// went 161-200 minutes with no wood to fetch in five of six games, 3-33 in
 // base20]. The kit reach check (`a` nil) still counts it.
 @(test)
 a_dead_wood_hut_is_no_wood_hut :: proc(t: ^testing.T) {
