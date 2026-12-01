@@ -790,22 +790,6 @@ ai_wanted :: proc(a: ^Script_Ai, h: ^Player_House_View) -> int {
 	return 0
 }
 
-// ai_school_with_seat: his nearest school with a free seat; -1 for none.
-@(private = "file")
-ai_school_with_seat :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settler_View) -> int {
-	best, best_d := -1, max(int)
-	for &h in view.houses {
-		if h.kind != .School { continue }
-		sent := 0
-		for order in a.orders {
-			if c, ok := order.(Command_Enroll); ok && c.school == h.workplace { sent += 1 }
-		}
-		if h.workers + sent >= h.places { continue }
-		if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = h.workplace, d }
-	}
-	return best
-}
-
 @(private = "file")
 ai_staff :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// The chain of the kit decided on (pursue-kit), whose houses are staffed
@@ -855,15 +839,9 @@ ai_staff_house :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View)
 		}
 		if best == nil { return }
 		append(&tried, best.settler)
+		// His trade or one on his Change Trade list; nobody is sent to school
+		// (the user's rule: the computer players staff by Change Trade).
 		if ai_send(a, view, best, h.workplace, h.jobs) { a.staffed += 1; return }
-		for job in 0 ..= MAX_JOB_NUMBER {
-			if !job_set_has(h.jobs, job) || !job_set_has(best.courses, job) { continue }
-			school := ai_school_with_seat(a, view, best)
-			if school < 0 { break }
-			append(&a.orders, Command_Enroll{settler = best.settler, school = school, trainee = job})
-			append(&a.pending, Script_Pending{settler = best.settler, workplace = h.workplace, kind = .School, since = view.seconds})
-			return
-		}
 	}
 }
 
@@ -2265,12 +2243,33 @@ ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View
 			if !ai_kept(a, other) || ai_kept_spare(a, other) { return true }
 			continue
 		}
-		if other.kind != .Workshop || other.workers < 2 || ai_makes_food(other) { continue }
+		// A live food house's man, when his house keeps a worker or a free
+		// man takes his place there (unless keep-food-men is 1): the hunter
+		// master climbs to the shoemaker's house while the lone shoemaker
+		// master climbs to the leather workshop, as a school's certificate
+		// once let one skip (the user's rule: staff by Change Trade).
+		if other.kind == .Workshop && ai_makes_food(other) {
+			if a.sn[.Keep_Food_Men] != 0 || (ai_kept(a, other) && !ai_kept_spare(a, other)) { continue }
+			if ai_food_spare(a, view, other, s.settler) { return true }
+			continue
+		}
+		if other.kind != .Workshop || other.workers < 2 { continue }
 		if !ai_kept(a, other) || ai_kept_spare(a, other) { return true }
 		// Up the same ladder: the farmer master in a full farm follows the
 		// miller master to the bakery.
 		rank, rule := ai_kept_rank(a, from)
 		if other_rank, other_rule := ai_kept_rank(a, other); rank >= 0 && other_rule == rule && other_rank < rank { return true }
+	}
+	return false
+}
+
+// ai_food_spare: the man may leave the food house without leaving it
+// empty: it keeps another worker, or a free man can take his place.
+ai_food_spare :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, leaver: int) -> bool {
+	if h.workers + ai_queued(a, h.workplace) >= 2 { return true }
+	for &s in view.settlers {
+		if s.settler == leaver || !ai_available(a, &s) { continue }
+		if job, _ := ai_trade_for(&s, h.jobs); job >= 0 { return true }
 	}
 	return false
 }
@@ -3435,11 +3434,10 @@ ai_anyone_for :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set) -> bool 
 		if ai_free(&s) { return true }
 		if s.workplace >= 0 && s.slot != .Builder {
 			// A live food house's man counts only where a mover would take
-			// him: none does, so a master there leaves certificate-wanted free
-			// to train another [O: autoplay f_010 seed 1, the Vikings' only
-			// hunter master kept the shoemaker's and shepherd's houses empty
-			// for three hours while 29 men stood free].
-			if from := ai_house(view, s.workplace); from != nil && (!ai_makes_food(from) || ai_dead_food(a, view, from)) && ai_may_leave(a, view, from, s.settler) { return true }
+			// him (pioneer, unless keep-food-men is 1) [O: autoplay f_010
+			// seed 1, the Vikings' only hunter master kept the shoemaker's and
+			// shepherd's houses empty for three hours while 29 men stood free].
+			if from := ai_house(view, s.workplace); from != nil && (a.sn[.Keep_Food_Men] == 0 || !ai_makes_food(from) || ai_dead_food(a, view, from)) && ai_may_leave(a, view, from, s.settler) { return true }
 		}
 	}
 	return false
@@ -4179,13 +4177,25 @@ ai_feed :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
-// pioneer: a path house standing without workers, whose trades no free man
-// has, takes an employed man who has one on his list, from a house he may
-// leave (never a food house while keep-food-men is 1).
+// pioneer: a workshop standing without workers, whose trades no free man has,
+// takes an employed man who has one on his Change Trade list, from a house he
+// may leave (a food house too, unless keep-food-men is 1): a master farmer
+// becomes a miller [O: the user: the bots should not build schools, they
+// should use the change job order to staff higher level buildings]. Once only
+// the unlock path's houses; the others waited for a school. A house off the
+// path takes nobody while it takes no one now (dead ground, ai_open_places) or
+// none of its inputs is to be had outside the kit's chain, as fill-places.
 @(private = "file")
 ai_pioneer :: proc(a: ^Script_Ai, view: ^Player_View) {
+	chain: Good_Mask
+	masters: [dynamic]string
+	if a.kit.chosen { chain, masters = ai_kit_chain(view, a.kit.target) }
 	for &h in view.houses {
-		if h.kind != .Workshop || h.workers > 0 || h.places <= 0 || ai_land_dead(a, view, h.workplace) || !ai_is_path(a, h.name) || ai_queued(a, h.workplace) > 0 { continue }
+		if h.kind != .Workshop || h.workers > 0 || h.places <= 0 || ai_land_dead(a, view, h.workplace) || ai_queued(a, h.workplace) > 0 { continue }
+		if !ai_is_path(a, h.name) {
+			if ai_open_places(a, view, &h) == 0 { continue }
+			if ai_inputs_gone(view, &h) && h.stock.outgoing & chain == {} && !slice.contains(masters[:], h.name) { continue }
+		}
 		free_man := false
 		for &s in view.settlers {
 			if !ai_free(&s) || ai_reserved(a, s.settler) { continue }
@@ -4197,8 +4207,7 @@ ai_pioneer :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 			from := ai_house(view, s.workplace)
 			if from == nil || ai_kept(a, from) || !ai_may_leave(a, view, from, s.settler) { continue }
-			// A dead food house's man may pioneer (ai_dead_food): ai_anyone_for
-			// counts him as able, so certificate-wanted trains nobody else.
+			// With keep-food-men 1 only a dead food house's man (ai_dead_food).
 			if a.sn[.Keep_Food_Men] != 0 && ai_makes_food(from) && !ai_dead_food(a, view, from) { continue }
 			if job, now := ai_trade_for(&s, h.jobs); job < 0 || now { continue }
 			if ai_send(a, view, &s, h.workplace, h.jobs) { return }

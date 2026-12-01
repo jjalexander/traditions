@@ -69,6 +69,121 @@ script_built_in_script_loads :: proc(t: ^testing.T) {
 	testing.expectf(t, err == "", "default.per:%d: %s", line, err)
 	testing.expect(t, len(script.rules) > 20)
 	testing.expect_value(t, script.path[0], "joiner_tent")
+	// The user's rule: the computer players build no school and send nobody
+	// to one.
+	for rule in script.rules {
+		for act in rule.actions { testing.expect(t, act.kind != .Build_School && act.kind != .Enroll_Certificate) }
+	}
+}
+
+// script_staff_view: a pioneer-only player's view with workshops (name, its
+// one trade, places, workers; a food house when food) and men (trade,
+// workplace or -1 for free, the trade on his Change Trade list or -1).
+Script_Staff_House :: struct { name: string, job, places, workers: int, food: bool }
+Script_Staff_Man :: struct { job, workplace, lists: int }
+script_staff_orders :: proc(houses: []Script_Staff_House, men: []Script_Staff_Man, keep_food_men := 0) -> (changes, assigns: map[int]int, enrolls: int) {
+	script, _, _ := script_parse("(defrule (true) => (pioneer))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	a.sn[.Keep_Food_Men] = keep_food_men
+	view: Player_View
+	defer destroy_player_view(&view)
+	for h, i in houses {
+		v := Player_House_View{workplace = i, house = i + 1, name = h.name, kind = .Workshop, places = h.places, workers = h.workers, x = 10 * i}
+		job_set_insert(&v.jobs, h.job)
+		if h.food { v.stock.outgoing = {GOOD_FOOD} }
+		append(&view.houses, v)
+	}
+	for m, i in men {
+		s := Player_Settler_View{settler = 1 + i, job = m.job, workplace = m.workplace, slot = m.workplace >= 0 ? .Worker : .None, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+		if m.lists >= 0 { job_set_insert(&s.trades, m.lists) }
+		append(&view.settlers, s)
+	}
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view.seconds = 100
+	changes = make(map[int]int, context.temp_allocator)
+	assigns = make(map[int]int, context.temp_allocator)
+	for order in script_think(a, &view) {
+		#partial switch c in order {
+		case Command_Change_Trade: changes[c.settler] = c.job
+		case Command_Assign_Workplace: assigns[c.settler] = c.workplace
+		case Command_Enroll: enrolls += 1
+		}
+	}
+	return
+}
+
+// The user's rule: higher level houses are staffed by Change Trade, not
+// school. A master farmer in a farm that keeps another farmer becomes the
+// miller of the empty mill (no free man can).
+@(test)
+script_pioneer_makes_a_master_farmer_the_miller :: proc(t: ^testing.T) {
+	FARMER, MILLER :: 40, 41
+	changes, assigns, _ := script_staff_orders(
+		{{"farmer_tent", FARMER, 3, 2, false}, {"miller_house", MILLER, 1, 0, false}},
+		{{FARMER, 0, MILLER}, {FARMER, 0, -1}})
+	testing.expect_value(t, changes[1], MILLER)
+	testing.expect_value(t, assigns[1], 1)
+	testing.expect_value(t, len(assigns), 1)
+	// The farm's only farmer stays.
+	changes, assigns, _ = script_staff_orders(
+		{{"farmer_tent", FARMER, 3, 1, false}, {"miller_house", MILLER, 1, 0, false}},
+		{{FARMER, 0, MILLER}})
+	testing.expect_value(t, len(assigns), 0)
+}
+
+// A food house's master climbs when a free man can take his place: the lone
+// hunter master becomes the shoemaker (the free man can hunt), unless
+// keep-food-men is 1; and the lone shoemaker master becomes the tanner, since
+// that hunter master can take his place.
+@(test)
+script_pioneer_lets_a_food_house_master_climb :: proc(t: ^testing.T) {
+	HUNTER, SHOEMAKER, TANNER :: 50, 51, 52
+	changes, assigns, _ := script_staff_orders(
+		{{"hunter_tent", HUNTER, 2, 1, true}, {"shoemaker_house", SHOEMAKER, 1, 0, false}},
+		{{HUNTER, 0, SHOEMAKER}, {CIVILIAN_JOB, -1, HUNTER}})
+	testing.expect_value(t, changes[1], SHOEMAKER)
+	testing.expect_value(t, assigns[1], 1)
+	_, assigns, _ = script_staff_orders(
+		{{"hunter_tent", HUNTER, 2, 1, true}, {"shoemaker_house", SHOEMAKER, 1, 0, false}},
+		{{HUNTER, 0, SHOEMAKER}, {CIVILIAN_JOB, -1, HUNTER}}, keep_food_men = 1)
+	testing.expect_value(t, len(assigns), 0)
+	changes, assigns, _ = script_staff_orders(
+		{{"hunter_tent", HUNTER, 2, 1, true}, {"shoemaker_house", SHOEMAKER, 1, 1, false}, {"tanner_house", TANNER, 1, 0, false}},
+		{{HUNTER, 0, SHOEMAKER}, {CIVILIAN_JOB, -1, HUNTER}, {SHOEMAKER, 1, TANNER}})
+	testing.expect_value(t, changes[3], TANNER)
+	testing.expect_value(t, assigns[3], 2)
+	// With no free man to hunt, neither master may go.
+	_, assigns, _ = script_staff_orders(
+		{{"hunter_tent", HUNTER, 2, 1, true}, {"shoemaker_house", SHOEMAKER, 1, 1, false}, {"tanner_house", TANNER, 1, 0, false}},
+		{{HUNTER, 0, SHOEMAKER}, {SHOEMAKER, 1, TANNER}})
+	testing.expect_value(t, len(assigns), 0)
+}
+
+// Staffing sends nobody to school: a free man who could study the empty
+// mill's trade, with a school seat free, is not enrolled.
+@(test)
+script_staffing_sends_nobody_to_school :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (set-goal 1 1))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	mill := Player_House_View{workplace = 0, house = 1, name = "miller_house", kind = .Workshop, places = 1}
+	job_set_insert(&mill.jobs, 41)
+	school := Player_House_View{workplace = 1, house = 2, name = "school_house", kind = .School, places = 3, x = 5}
+	append(&view.houses, mill, school)
+	man := Player_Settler_View{settler = 1, job = CIVILIAN_JOB, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+	job_set_insert(&man.courses, 41)
+	append(&view.settlers, man)
+	a.next_homes, a.next_ground = 1e9, 1e9
+	view.seconds = 100
+	for order in script_think(a, &view) {
+		_, enrolled := order.(Command_Enroll)
+		testing.expect(t, !enrolled)
+	}
 }
 
 @(test)
@@ -1384,11 +1499,15 @@ script_a_dead_food_house_lets_its_man_go :: proc(t: ^testing.T) {
 	s := ai_kit_worker(a, &view, shoe_jobs, 5)
 	testing.expect(t, s != nil && s.settler == 1)
 	// He counts as able for a house of his trade (ai_anyone_for); a live food
-	// house's man does not (no mover takes him).
+	// house's man too, when his tent keeps another worker (pioneer takes
+	// him), unless keep-food-men is 1.
 	testing.expect(t, ai_anyone_for(a, &view, shoe_jobs))
 	a.ground[0].seen = view.seconds
 	view.houses[0].workers = 2
+	testing.expect(t, ai_anyone_for(a, &view, shoe_jobs))
+	a.sn[.Keep_Food_Men] = 1
 	testing.expect(t, !ai_anyone_for(a, &view, shoe_jobs))
+	a.sn[.Keep_Food_Men] = 0
 	view.houses[0].workers = 1
 	a.ground[0].seen = view.seconds - f64(a.sn[.Ground_Memory]) - 1
 	// As a replacement for a lone farmer: yes; not while another rule keeps

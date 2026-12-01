@@ -127,7 +127,10 @@
 	(keep-staffed stonecollector_tent 1))
 
 ; A bakery or mill with a worker gets a carrier, so the worker bakes or
-; grinds instead of fetching flour, water and grain himself.
+; grinds instead of fetching flour, water and grain himself. An empty workshop
+; nobody free can work takes a man who has its trade on his Change Trade list
+; (a master farmer becomes a miller), from a house he may leave. The computer
+; players build no school and send nobody to one (the user's rule).
 (defrule
 	(timer-triggered staff-timer)
 =>
@@ -154,7 +157,6 @@
 (defrule
 	(timer-triggered staff-timer)
 =>
-	(enroll-certificate)
 	(arm-recruits))
 
 ; He decides which warrior he trains next and works toward that warrior's
@@ -204,8 +206,8 @@
 
 ; ------------------------------------------------------------------ settling
 ; Every 15 seconds, between the build passes: food, homes for homeless women
-; when the staffed food houses feed everyone, a school for a trade nobody can
-; take from his list, and a barracks once there is a kit to put in it.
+; when the staffed food houses feed everyone, and a barracks once there is a
+; kit to put in it.
 
 (defrule
 	(timer-triggered settle-timer)
@@ -219,13 +221,6 @@
 	(food-covers-population)
 =>
 	(build-dwelling))
-
-(defrule
-	(timer-triggered settle-timer)
-	(school-count == 0)
-	(school-needed)
-=>
-	(build-school))
 
 (defrule
 	(timer-triggered settle-timer)
@@ -371,14 +366,6 @@
 	(timer-triggered build-timer)
 =>
 	(supply-pelts))
-
-(defrule
-	(timer-triggered build-timer)
-	(not (food-wanted))
-	(school-count == 0)
-	(certificate-wanted)
-=>
-	(build-school))
 
 ; The unlock path, the human's reading of the technology chart toward tools,
 ; shoes, the spearman's kit (no iron needed), bread, iron, beer and arms. Each

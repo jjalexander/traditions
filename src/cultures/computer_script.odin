@@ -270,7 +270,7 @@ Script_Sn :: enum u8 {
 	Boy_Roll,          // give-births: at or under this (above girl) a boy
 	Bread_Population,  // bread-wanted's population
 	Idle_Build,        // (doc only) idle men that make build-workshop worth it
-	Keep_Food_Men,     // 1: pioneer never takes a man out of a food house
+	Keep_Food_Men,     // 1: no live food house's man climbs by Change Trade (pioneer) or counts as a replacement
 	Ground_Memory,     // seconds a food house's game or fish stays seen
 	Defend_Range,      // cells round his houses defend watches
 	Outposts,          // 1: found stores by wanted resources beyond every store's reach
@@ -344,7 +344,11 @@ SCRIPT_SN_DEFAULTS := [Script_Sn]int{
 	.Boy_Roll = 40,
 	.Bread_Population = 40,
 	.Idle_Build = 3,
-	.Keep_Food_Men = 1,
+	// 0: with no school, a master in a food house climbs when his house keeps
+	// a worker or a free man takes his place (the user's rule: staff by Change
+	// Trade); 1 left the Vikings' only hunter master at his tent for hours
+	// while the shoemaker's house stood empty (docs/AI.md).
+	.Keep_Food_Men = 0,
 	.Ground_Memory = 180,
 	.Defend_Range = 20,
 	.Outposts = 0,
