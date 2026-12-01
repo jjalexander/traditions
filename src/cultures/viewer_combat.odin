@@ -104,13 +104,22 @@ viewer_combat_refresh_settlers :: proc(viewer: ^Viewer) {
 		if job_type, known := job_type_for(&session.book, settler.jobs.job); known { body.flags = job_type.flags }
 		combat.waits[i] = {}
 		body.waits = &combat.waits[i]
-		if draw := settler_draw_index(viewer, i); draw >= 0 {
-			if walk, walk_found := find_walk_type(&view.walks, view.mission_creature_draws[draw].walk_type); walk_found {
-				combat.waits[i] = combat_resolve_waits(walk, &view.animations)
-			}
-		}
 		type_index, found := mission_creature_type_index(&view.creature_set, settler.jobs.job)
 		combat.creature_types[i] = found ? type_index : -1
+		// His idle waits are his job type's walk style's WaitAnimation sets. Not
+		// his draw's: viewer_sync_settler_looks gives the draw the new walk
+		// style later in the step (or once a walk order ends), and waits read
+		// from it then were the old job's: a recruit kept juggling as the
+		// civilian he had been.
+		walk_type := ""
+		if found && view.creature_set.types[type_index].has_walk_type {
+			walk_type = view.creature_set.types[type_index].walk_type
+		} else if draw := settler_draw_index(viewer, i); draw >= 0 {
+			walk_type = view.mission_creature_draws[draw].walk_type
+		}
+		if walk, walk_found := find_walk_type(&view.walks, walk_type); walk_found {
+			combat.waits[i] = combat_resolve_waits(walk, &view.animations)
+		}
 		if !found { continue }
 		creature := &view.creature_set.types[type_index]
 		body.attack, body.defence = creature.attack, creature.defence
@@ -1248,7 +1257,95 @@ smoke_barracks :: proc(viewer: ^Viewer) -> bool {
 	fmt.printfln("SMOKE GAME barracks man=%d barracks=%d inside at %.2f s; Swordsman I %v (%v) job %d; Swordsman II %v (%v) job %d; Leave %v (%v) outside %v; unit %s; stock sword %d armour %d gold %d",
 		recruit, barracks, inside_at, armed, armed_reason, rank1, promoted, promoted_reason, rank2, left, left_reason, outside, unit_name,
 		stock_units(stock, GOOD_SWORD), stock_units(stock, GOOD_IRON_ARMOUR), stock_units(stock, GOOD_GOLD))
-	return armed && promoted && left && rank1 == 82 && rank2 == 83 && outside && unit >= 0 && unit_name == "soldier_b"
+	looks_ok := smoke_settler_look(viewer, recruit)
+	// Every soldier rank the barracks gives has a type the look change can draw.
+	for job in 79 ..= 87 { looks_ok = smoke_job_drawable(viewer, job) && looks_ok }
+	// A second man made a Spearman I, left standing outside long enough for the
+	// idle cycle to pose him; test-tmp/game-spearman.png shows him.
+	stock_add(stock, GOOD_SPEAR, 1)
+	stock_add(stock, GOOD_LEATHER_ARMOUR, 1)
+	spearman := -1
+	for &entry, i in session.settlers {
+		if i == recruit || entry.dead || entry.player != LOCAL_PLAYER || settler_is_soldier(session, i) { continue }
+		if !command_recruits(session, i, barracks) { continue }
+		if economy.walker_of_settler[i] < 0 || economy.pool.walkers[economy.walker_of_settler[i]].hidden { continue }
+		spearman = i
+		break
+	}
+	if spearman < 0 { fmt.eprintln("SMOKE GAME barracks: player 0 has no second man to recruit"); return false }
+	session.settlers[spearman].needs.food = 10000
+	session.settlers[spearman].needs.sleep = 10000
+	if ok, why := viewer_player_command(viewer, LOCAL_PLAYER, Command_Assign_Workplace{settler = spearman, workplace = barracks}); !ok {
+		fmt.eprintfln("SMOKE GAME barracks: recruiting the spearman refused: %v", why); return false
+	}
+	spear_inside := false
+	for step := 0; step < 60 * 180 && !spear_inside; step += 1 {
+		viewer_jobs_sim_step(viewer)
+		spear_inside = settler_in_barracks(economy, spearman, barracks)
+	}
+	spear_armed, spear_reason := row(viewer, spearman, barracks, .Spearman_1)
+	spear_left, _ := row(viewer, spearman, barracks, .Leave)
+	for _ in 0 ..< 60 * 20 { viewer_jobs_sim_step(viewer) }
+	spear_job := session.settlers[spearman].jobs.job
+	fmt.printfln("SMOKE GAME barracks spearman=%d inside %v; Spearman I %v (%v) job %d; Leave %v", spearman, spear_inside, spear_armed, spear_reason, spear_job, spear_left)
+	looks_ok = smoke_settler_look(viewer, spearman) && looks_ok
+	if draw := settler_draw_index(viewer, spearman); draw >= 0 {
+		d := &viewer.map_view.mission_creature_draws[draw]
+		width, height := game_view_size(viewer)
+		viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, d.x, d.y), 3.0, width, height)
+		capture_mission_layer(viewer, "test-tmp/game-spearman.png")
+		fmt.printfln("SMOKE GAME barracks spearman capture test-tmp/game-spearman.png animation=%s head=%d cap=%d job_hat=%d",
+			viewer.map_view.animations.animations[d.animation].name, d.head, d.cap, d.job_hat)
+	}
+	return armed && promoted && left && rank1 == 82 && rank2 == 83 && outside && unit >= 0 && unit_name == "soldier_b" && spear_armed && spear_job == 85 && looks_ok
+}
+
+// smoke_settler_look checks that a settler is drawn as his job's creature
+// type: the draw walks his type's walk style, and combat's idle waits are that
+// walk style's WaitAnimation sets.
+smoke_settler_look :: proc(viewer: ^Viewer, settler: int) -> bool {
+	view := &viewer.map_view
+	combat := &viewer.jobs.combat
+	job := viewer.jobs.session.settlers[settler].jobs.job
+	draw_index := settler_draw_index(viewer, settler)
+	type_index, known := job_type_index(&viewer.jobs.session.book, job)
+	if draw_index < 0 || !known || type_index >= len(view.creature_set.types) {
+		fmt.eprintfln("SMOKE GAME look: settler %d (job %d) has no draw or no creature type", settler, job)
+		return false
+	}
+	creature := &view.creature_set.types[type_index]
+	draw := &view.mission_creature_draws[draw_index]
+	expected: Combat_Waits
+	if walk, found := find_walk_type(&view.walks, creature.walk_type); found { expected = combat_resolve_waits(walk, &view.animations) }
+	waits := &combat.waits[settler]
+	names :: proc(view: ^Map_View, waits: ^Combat_Waits) -> []string {
+		out := make([dynamic]string, context.temp_allocator)
+		for &wait in waits.sets[:waits.count] { append(&out, view.animations.animations[wait.animation].name) }
+		return out[:]
+	}
+	same := waits.count == expected.count
+	for k in 0 ..< min(waits.count, expected.count) { same = same && waits.sets[k].animation == expected.sets[k].animation }
+	drawn := entry_name_equal(draw.walk_type, creature.walk_type)
+	fmt.printfln("SMOKE GAME look settler=%d job=%d type=%s walk=%s drawn walk=%s (%v) waits=%v expected=%v (%v)",
+		settler, job, creature.name, creature.walk_type, draw.walk_type, drawn, names(view, waits), names(view, &expected), same)
+	return drawn && same
+}
+
+// smoke_job_drawable checks that a job's creature type has what
+// viewer_sync_settler_looks needs to draw it: a walk style, a stand animation
+// and walk frames in the installed library.
+smoke_job_drawable :: proc(viewer: ^Viewer, job: int) -> bool {
+	view := &viewer.map_view
+	type_index, known := job_type_index(&viewer.jobs.session.book, job)
+	if !known || type_index >= len(view.creature_set.types) { fmt.eprintfln("SMOKE GAME look: job %d has no creature type", job); return false }
+	creature := &view.creature_set.types[type_index]
+	stand, stand_ok := creature_stand_animation(&view.animations, &view.walks, creature.walk_type)
+	frames_ok := stand_ok && creature_animation_frames_available(view, &viewer.assets, stand) && creature_walk_animations_available(view, &viewer.assets, creature.walk_type)
+	if !creature.has_walk_type || !frames_ok {
+		fmt.eprintfln("SMOKE GAME look: job %d (%s) walk=%q stand=%v frames=%v", job, creature.name, creature.walk_type, stand_ok, frames_ok)
+		return false
+	}
+	return true
 }
 
 // smoke_tower stations an archer of player 0 in one of his defended houses

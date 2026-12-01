@@ -114,7 +114,11 @@ cycle 1.243 s`.
   - *Waiting*: state 0, then state 1 the next tick: on a shared or blocked
     cell (not a free standing cell, 0x4563d3) he walks to the nearest free
     one; then state 2 starts the wait: 72 ticks with a wait animation picked
-    by sim rand % the walk type's `WaitAnimation` count. A set with a
+    by sim rand % the walk type's `WaitAnimation` count. The walk type is his
+    job type's, read when his job changes, not his draw's: the draw takes the
+    new walk style later in the step, and a recruit whose sets were read from
+    it kept the civilian's (a Spearman I juggling) [O: autoplay f_005 seed 1,
+    the game smoke test's barracks case]. A set with a
     `StartDirection` other than his facing turns him first; then it plays one
     frame per tick (frame f at turn end + f - 1 after a turn). The Viking sets
     have no `Mode` line, so they play once and hold the last frame (the
