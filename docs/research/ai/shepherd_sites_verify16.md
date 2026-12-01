@@ -148,5 +148,5 @@ From the `AUTOPLAY minute 300 ground P:` lines (a house's good not seen for so m
   - woodworker_tent at 58,60 (f_005 seed 3, player 3): 2219 s
   - stonecollector_tent at 150,44 (f_010 seed 1, player 1): 2654 s
   - stonecollector_tent at 102,256 (f_010 seed 3, player 4)
-- `demolish-exhausted` should have torn these down. [I] They are probably held by its wait for
-  the house's goods to be carried off (`ai_holds_goods`). Not checked; left as a follow-up.
+- I first guessed demolish-exhausted never tore these down. Wrong: they were being emptied, which
+  takes 1-84 minutes (`teardown_replacement.md`).

@@ -1814,6 +1814,55 @@ from animals, and release-dead-ground looks after them. In the first 30-minute r
 Vinland (seed 1) the rule counted them in, found no food lying on the land, and the Inuit tore down
 their hunter's tent and a fisher's tent (3 demolitions, 1 birth against 9 before) [O: autoplay].
 
+**Only with a replacement.** The user: a building should only be torn down if a suitable
+replacement has been found [O: the user]. This holds for both teardown paths, `demolish-exhausted`
+here and `release-dead-ground` (fished-out water, huntsman's tents with no game, below).
+- A dead house's replacement (`ai_replaced`) is another house of its kind whose ground is live,
+  or a site of its kind. Failing both, one is placed now, in the wider rings too, where that
+  row's sites go: by its good, sheep, game or fish.
+- The search runs from the moment the house is dead, while its goods are still being carried
+  out. A site placed then keeps counting as the replacement, and so does the house it becomes.
+- A search that finds no site waits Site-Retry seconds (120) for that house alone
+  (`a.replacing`). It does not start the row's retry wait, which would keep every rule of the
+  row from building: in verify20 the miner's row waited out 636 of its samples against 239
+  before, and supply-pelts acted 68 times against 98 [O: research/ai/teardown_replacement.md].
+- With a replacement, the house comes down as before, once its goods are out.
+- Without one it stands. Once its goods are out its last man goes to other work too, so no man
+  waits in a house with nothing to do. It comes down once a later search finds a replacement.
+  This also keeps a shepherd's house standing on a map with no sheep left, and a fished-out tent
+  where no water with fish is left.
+- **Open: a tribe that lived on a refund.** On f_010 the Inuit (player 3) start without wood.
+  Their first woodcutter's site waited at 0 of 32 until their fished-out tents were torn down,
+  and the demolition refund built it (base20, about minute 45). With the dead tents standing
+  the site stays at 0 of 32 all game, in all three seeds [O: verify22-24,
+  research/ai/teardown_replacement.md].
+- **A dead land house takes nobody new** (`ai_staffing_held`, the gate every rule's sending
+  passes, and `ai_land_dead`). `keep-staffed woodworker_tent 3`, which runs while a clearing spot
+  waits, sent men back into a dead woodcutter's tent as fast as `demolish-exhausted` gave them
+  back. The tent stood at 2-3 of 3 men [O: autoplay after verify19, f_005 seed 3]. Hunters' and
+  fishers' tents keep their own rule (`ai_open_places`, release-dead-ground, below): game and
+  fish come back.
+- **A dead land house has no free places** (`ai_open_places` gives 0). Its places had counted as
+  room for its trade, and recruiting skips a man while a house of his trade has room
+  (`ai_recruit_for`) [V: the code]. The same holds for the room checks of pursue-kit, school,
+  certificates, copies, pioneers, quarries, idle men and staffing empty food houses. In verify23
+  this changed one game of nine. f_010 seed 3's player 0, who drafted nobody and looked like
+  this case, held spears, bows and swords but no armour, so had no whole kit [O].
+- **A kit chain looks past a dead house.** pursue-kit counted a dead house of the trade it
+  needed as standing, so the kit waited on a house that made nothing [O: verify20 kit traces;
+  verify21, with this fix alone, armed the same 464 men].
+- **A dead wood hut is no wood hut.** A tribe with no woodcutter's house or site may place one it
+  cannot pay for (`ai_first_wood_hut`); a dead one no longer counts. Counting it, a tribe whose
+  last woodcutter's tent went dead with its wood spent could never place a new one: in verify23,
+  f_005's players 1 and 4 spent 161-200 minutes with no wood to fetch in five of six games,
+  against 4-33 in base20; with the fix (verify24) players 1 were back at 16-31 [O:
+  research/ai/teardown_replacement.md]. The kit reach check still counts it.
+- Unit test `a_dead_house_comes_down_only_with_a_replacement`: a fruit farm and a shepherd's
+  house, each with and without a replacement.
+- Before this rule, a dead gatherer's hut came down 1-84 minutes after its good was gone (median
+  about 20), while its last man carried its goods out; in verify19, 130 of 188 dead houses that
+  came down had no live house or site of their kind [O: research/ai/teardown_replacement.md].
+
 Bone Valley, 180 minutes, totals with the placement rules (near rings, walking distance):
 
 | Seed | Before (courting only) | Placement |
@@ -2027,15 +2076,17 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   back ([animal trades](research/production/animal_trades.md)), so when it fails
   `release-dead-ground` sends the fishers away, one a call, but the last, who carries the tent's
   food to a store, and tears the tent down once it holds no whole good and none of its men carries
-  one, or after three ground-memories with goods left.
+  one, or after three ground-memories with goods left. Only with a replacement (Exhausted houses
+  are torn down, Only with a replacement).
 - **Huntsman's tents with no game (`game-teardown`, seconds, default 600 [A]).** The user saw an
   Inuit huntsman's tent stand for a long time with no huntable animal in its range [O: the user].
   A huntsman's tent whose game is out of view keeps one man, since animals walk back in, but once
   no huntable animal or cadaver has been within its huntsmen's reach (40 steps from the door,
   `SCRIPT_HUNT_REACH`) for game-teardown seconds, `release-dead-ground` takes it down the way it
   takes down a fished-out tent: the other men go first, the last carries its goods out, and it
-  comes down once it holds none (or after twice game-teardown with goods left). `build-food` then
-  puts a new tent where game is. 0 switches it off. On f_005 (seed 1, 90 minutes) every tribe tore
+  comes down once it holds none (or after twice game-teardown with goods left), and only with a
+  replacement (Exhausted houses are torn down, Only with a replacement). `build-food` also puts
+  new tents where game is. 0 switches it off. On f_005 (seed 1, 90 minutes) every tribe tore
   down at least one huntsman's tent, and the Vikings and the Inuit built a new one elsewhere. With
   the rule off, the four tents that went 600 s without game made 0, 0, 1 and 0 food after that
   until the end [O: autoplay].

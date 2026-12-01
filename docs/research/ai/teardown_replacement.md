@@ -1,0 +1,119 @@
+# Dead houses: how long they stand, refills, and teardown only with a replacement (Dec 2026)
+
+Our engine, not the original: every figure is **[O]** (observed in autoplay) unless tagged. The
+rules are in docs/AI.md ("Exhausted houses are torn down", "Only with a replacement"). The
+method and run list are in `verification_autoplay.md`.
+
+## Dead gatherers' huts were slow, not stuck
+
+`shepherd_sites_verify16.md` listed gatherers' huts that stood dead with one man at minute 300
+and guessed that demolish-exhausted never tore them down. The minute-by-minute `ground` lines of
+verify19 say otherwise:
+
+- 64 dead gatherers' huts (miners, stone, clay and gold collectors, woodcutters; hunters and
+  fishers left out) came down, 1-84 minutes after they went dead, the median about 20.
+- The 8 still standing at minute 300 had gone dead 5-51 minutes before, within that range.
+- Nothing blocks the teardown; it waits while the last man carries the house's goods out one at a
+  time, with breaks to eat and sleep. A probe game (f_005 seed 3, after main's merge) showed a
+  dead woodcutter's tent going from 19 wood to 3 in 16 minutes [O: the ground trace's new
+  `out<good>=` and worker task fields].
+
+## Dead houses were filled up again
+
+In the same probe game, two dead woodcutter's tents held 2 and 3 of 3 men for minutes after they
+went dead. `demolish-exhausted` gives one man back a turn; `keep-staffed woodworker_tent 3`, which
+`default.per` runs while a clearing spot waits, sent men back in [O; the rule's reading: I, from
+`default.per` and `ai_keep_staffed`, which counted `places` and not whether the ground was live].
+Now no rule sends a man into a dead house (`ai_staffing_held`).
+
+## Teardown only with a replacement
+
+The user: a building should only be torn down if a suitable replacement has been found [O: the
+user]. In verify19, 130 of the 188 dead houses that came down (all kinds, hunters and fishers
+too) had, the minute before or the minute they went, no other house of their kind with live
+ground and no site of their kind. Every replaceable house is meant: gatherers, shepherds,
+fishers and hunters.
+
+- A replacement (`ai_replaced`): another house of its kind with live ground, a site of its kind,
+  or a site placed now by `ai_place` in the near and wider rings, which puts it by its good,
+  sheep, game or fish like any site of the row.
+- It is looked for from the moment the house is dead. A site placed then stays the replacement,
+  and so does the house it becomes.
+- Without a replacement the house stands; once its goods are out its last man is given back.
+- `ai_food_room` no longer counts a dead fruit farm's free place as room: it would bar the fruit
+  farm's own replacement.
+- Unit test `a_dead_house_comes_down_only_with_a_replacement` (computer_script_place_test.odin):
+  a dead fruit farm with 12 bushes 42 steps away gets a replacement site among them and comes
+  down; without bushes it stands and its collector goes. The same for a shepherd's house with
+  and without sheep.
+- In the placement test fixture the shepherd's replacement went up 13 steps from the flock, at
+  the near rings' edge: the near rings (20 steps round the store) are searched first, the wider
+  ones only when the near ones have no site, as for every row.
+
+## Matrix check (base20, verify20-23)
+
+Runs as in `verification_autoplay.md` (9 games, 36 player-games, 300 minutes). base20 is f2cfbbe,
+the code before the rule, rerun so the comparison shares main's merge.
+
+| Run | Dead houses down | ... with a replacement | Dead houses with 2+ men for 4+ min | Dead non-hunter houses at minute 300 (empty / manned) |
+|---|---|---|---|---|
+| base20 | 185 | 61 | 34 (longest 53 min) | 0 / 9 |
+| verify20 | 66 | 66 | 0 | 91 / 7 |
+| verify22 | 56 | 56 | 0 | 93 / 4 |
+| verify23 | 55 | 55 | 0 | 94 / 4 |
+| verify24 | 64 | 64 | 0 | 86 / 3 |
+
+| Run | Players ending with no pelt held | ... none fetchable | People | Warriors armed | Kills | Pelts held |
+|---|---|---|---|---|---|---|
+| base20 | 11 | 17 | 4577 | 697 | 1529 | 1145 |
+| verify20 | 9 | 16 | 4535 | 464 | 1365 | 1381 |
+| verify21 | 9 | 16 | 4511 | 464 | 1362 | 1367 |
+| verify22 | 11 | 17 | 4628 | 495 | 1342 | 1285 |
+| verify23 | 11 | 16 | 4535 | 491 | 1340 | 1363 |
+| verify24 | 14 | 18 | 4707 | 591 | 1405 | 1144 |
+
+Warriors armed in the runs before (verify16-19, same rules but for the shepherds'): 664, 632,
+645, 615 (shepherd_sites_verify16.md). So verify20-23's 464-495 was a real fall, not
+run-to-run swing; verify24's 591 is just below that range.
+
+- **The rule holds.** From verify20 on, every dead house that came down had a live house or site
+  of its kind, and no dead house kept two men for more than a minute.
+- **The cost: shells.** Houses with no replacement stand empty, about 90 at minute 300. Each
+  holds its cell and nothing else; its last man has gone to other work.
+- **Warriors armed fell by a third** in verify20 (464 against 697). Causes found in the traces
+  and fixed one at a time:
+  1. pursue-kit counted a dead house of the trade it needed as standing and waited on it
+     (verify21: armed unchanged).
+  2. A replacement search that found no site started the row's retry wait, which blocks every
+     rule of the row: the miner's row waited out 636 of its samples against 239 in base20, and
+     supply-pelts acted 68 times against 98. The search now waits on its own (`a.replacing`,
+     120 s per house). verify22: 495 armed.
+  3. A dead house's free places counted as room for its trade, and recruiting skips a man while
+     a house of his trade has room (`ai_recruit_for` → `ai_open_places`) [V]. A dead land house
+     now has no free places. verify23 changed in one game of nine (491 armed). This had been
+     read as the cause of f_010 seed 3's player 0 drafting nobody with 16-35 free men; that
+     reading was wrong. His barracks held spears, bows and swords but no leather armour,
+     tunic or iron armour (barracks goods 14, 15, 23), so he had no whole kit.
+  4. **The dead woodcutter's tent.** A tribe with no wood hut may place one it cannot pay for
+     (`ai_first_wood_hut`), but a dead tent standing counted as one. A tribe whose last tent
+     went dead after its wood was spent could neither pay for a new one nor use the exception.
+     verify23: f_005's players 1 and 4 went 161-200 minutes with no wood to fetch in five of
+     six games, against 4-33 in base20. A dead one no longer counts. verify24: players 1 at
+     16-31 minutes, armed 591, people 4707.
+- **Left in verify24:**
+  - f_005 seed 2 player 4, 200 minutes without wood (base20: 4). His tent went dead after his
+    wood was down to 8 held in workshops' input rows, none fetchable. The replacement site at
+    once took the old tent's place as replacement, and then stood at 0 of 32. In base20 the same
+    tent went dead earlier, with 14 wood to fetch. The rule did not do this; the timing did.
+  - **The refund the Inuit lived on.** On f_010 player 3 (Inuit) starts without wood. His first
+    woodcutter's site (`ai_first_wood_hut`) waited at 0 of 32 until his fished-out tents came
+    down at about minute 45, and their demolition refund built it (base20, all three seeds:
+    61-140 minutes without wood). Under the rule the dead fishers' tents stand, as no water
+    with fish is left, so the site stays at 0 of 32 and he has no wood all 300 minutes, in all
+    three seeds. He arms nobody in either run; his people were 55, 49 and 54 against 36, 43
+    and 35. Whether a dead house may come down without a replacement when its refund is
+    wanted is the user's decision.
+  - f_010's games were the same in verify22, 23 and 24; f_010 players 0 in seeds 2 and 3 arm
+    6 and 0 against 44 and 47 (no armour made; not traced further).
+- Games diverge from about minute 4, so single players differ run to run; the totals and the
+  invariants above are what compare.

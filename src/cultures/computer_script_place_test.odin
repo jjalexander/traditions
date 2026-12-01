@@ -362,10 +362,9 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 // A tribe whose only woodcutter's tent is dead (no tree within its search) may
 // place a new one it cannot pay for, as a tribe with none may
 // (ai_first_wood_hut): the dead tent stands until a replacement is found, and
-// counting it left tribes without wood to the end [O: verify23, 16 of 36
-// player-games ended with only dead woodcutter's tents and 47-202 minutes
-// without wood to fetch; base20, 1]. The kit reach check (`a` nil) still
-// counts it.
+// counting it left tribes without wood [O: verify23, f_005's players 1 and 4
+// went 161-200 minutes with no wood to fetch in five of six games, 4-33 in
+// base20]. The kit reach check (`a` nil) still counts it.
 @(test)
 a_dead_wood_hut_is_no_wood_hut :: proc(t: ^testing.T) {
 	f: Trades_Fixture

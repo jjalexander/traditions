@@ -2139,7 +2139,8 @@ SCRIPT_MILL :: "miller_house"
 // trees are gone (ai_land_dead) is none: it stands until a replacement is
 // found, and counting it kept a tribe out of wood from minute 129 to the end,
 // its last hut dead and no new one affordable [O: verify22, f_005 seed 1,
-// player 1]. `a` is nil in the kit reach check, which counts every standing
+// player 1; verify23, f_005's players 1 and 4 went 161-200 minutes without wood
+// in five of six games]. `a` is nil in the kit reach check, which counts every standing
 // house.
 ai_first_wood_hut :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	if good, gathers := player_view_land_good(view, row); !gathers || good != GOOD_WOOD { return false }

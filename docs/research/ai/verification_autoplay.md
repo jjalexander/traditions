@@ -37,6 +37,12 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify17 | 2533b52 | shepherds' sites need a sheep within 8 steps, sheepless shepherds' houses torn down (shepherd_sites_verify16.md); carries main's weapon-workshop stop |
 | verify18 | 50cd8bb | shepherds' sites within 15 steps of a sheep, torn down only with none within the shepherd's 40-step search |
 | verify19 | 62df553 | a shepherd's site scored by twice its walk to the nearest sheep |
+| base20 | f2cfbbe | verify19's rules with main merged, rerun as the baseline for verify20-23 (teardown_replacement.md) |
+| verify20 | 0c41993 | a dead house torn down only once a replacement has been found; dead houses take nobody new |
+| verify21 | 0b34125 | pursue-kit looks past dead houses; only land houses gated as dead |
+| verify22 | 9631787 | a failed replacement search waits on its own, not in the row's retry wait |
+| verify23 | 65131be | a dead land house has no free places |
+| verify24 | b8e74bb | a dead wood hut no longer bars a first wood hut the tribe cannot pay for |
 
 ## Summary
 
