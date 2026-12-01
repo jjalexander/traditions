@@ -150,8 +150,8 @@ script_kit_glut_stops_a_weapon_workshop :: proc(t: ^testing.T) {
 	testing.expect(t, ai_send(a, &view, &view.settlers[0], 0, view.houses[0].jobs))
 }
 
-// A soldier in no army eats and sleeps up to SCRIPT_KIT_FIT, what an army
-// asks (ai_war_fit), the more urgent need first; a civilian only below
+// A soldier in no army eats and sleeps up to SCRIPT_WAR_FIT (full), what an
+// army asks (ai_war_fit), the more urgent need first; a civilian only below
 // SCRIPT_EAT_BELOW and SCRIPT_SLEEP_BELOW.
 @(test)
 script_idle_soldiers_eat_and_sleep_to_war_fitness :: proc(t: ^testing.T) {
@@ -172,10 +172,10 @@ script_idle_soldiers_eat_and_sleep_to_war_fitness :: proc(t: ^testing.T) {
 		return s
 	}
 	append(&view.settlers,
-		man(1, .Soldier, 40, 80),  // eats
-		man(2, .Soldier, 80, 40),  // sleeps
+		man(1, .Soldier, 85, 95),  // short of full food: eats
+		man(2, .Soldier, 95, 85),  // short of full sleep: sleeps
 		man(3, .Soldier, 45, 20),  // sleep is urgent: sleeps
-		man(4, .Soldier, 60, 60),  // fit: nothing
+		man(4, .Soldier, 90, 92),  // full: nothing
 		man(5, .Man, 40, 40))      // a civilian above the low lines: nothing
 	orders := script_think(a, &view)
 	got: [6]string

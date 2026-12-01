@@ -650,7 +650,7 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 				case s.workplace >= 0: stationed += 1
 				case s.inside: inside += 1
 				case s.errand != .None: errand += 1
-				case s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT:
+				case s.needs[.Food] < SCRIPT_WAR_FIT || s.needs[.Sleep] < SCRIPT_WAR_FIT:
 					unfit += 1
 					fmt.sbprintf(&unfit_list, " %d:%d/%d%s", s.job, s.needs[.Food], s.needs[.Sleep], s.tracked ? "" : "u")
 				case ai_in_army(sa, s.settler): army += 1

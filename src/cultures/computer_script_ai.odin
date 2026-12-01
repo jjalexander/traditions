@@ -42,6 +42,13 @@ SCRIPT_EAT_BELOW :: 30
 SCRIPT_SLEEP_BELOW :: 25
 SCRIPT_EAT_REACH :: 50
 SCRIPT_KIT_FIT :: 50
+// Food and sleep (percent) a soldier needs to set out on an attack, and what a
+// soldier in no army is kept at: full, within half a store meal (+20 %; a
+// soldier's nap fills his sleep) [O: the user: attacks should be launched on
+// full food and sleep. At 50 an army set out with 20-25 points before its men
+// left it to eat or sleep at 30 and 25, and in verify27 no base was finished;
+// A: 90, as exactly 100 lasts only until the next needs tick].
+SCRIPT_WAR_FIT :: 90
 SCRIPT_BEER_BELOW :: 100
 SCRIPT_KIT_WAIT :: 120.0
 SCRIPT_GROUND_PERIOD :: 15.0
@@ -1196,7 +1203,7 @@ ai_on_kit :: proc(a: ^Script_Ai, settler: int) -> bool {
 
 // ai_soldier_needs sends a controlled man to eat below SCRIPT_EAT_BELOW and
 // to sleep below SCRIPT_SLEEP_BELOW. A soldier in no army is kept fit to
-// march: he eats, then sleeps, until both are at SCRIPT_KIT_FIT, what
+// march: he eats, then sleeps, until both are at SCRIPT_WAR_FIT, what
 // ai_war_fit asks. With the low lines alone a soldier, who has no home and
 // eats at a store (+20 a meal, docs/NEEDS.md), went from under 30 to under 50
 // and never joined an army [O: the user saw the Mayans, with 24 soldiers to
@@ -1211,7 +1218,7 @@ ai_soldier_needs :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if s.class == .Soldier && !ai_in_army(a, s.settler) {
 			// The urgent need first: a soldier at 45 food and 20 sleep naps.
 			urgent := s.needs[.Food] < SCRIPT_EAT_BELOW || s.needs[.Sleep] < SCRIPT_SLEEP_BELOW
-			if !urgent { eat_below, sleep_below = SCRIPT_KIT_FIT, SCRIPT_KIT_FIT }
+			if !urgent { eat_below, sleep_below = SCRIPT_WAR_FIT, SCRIPT_WAR_FIT }
 		}
 		if s.needs[.Food] < eat_below && ai_food_in_reach(view, s.x, s.y) {
 			append(&a.orders, Command_Eat{settler = s.settler, x = s.x, y = s.y})
@@ -5499,10 +5506,10 @@ ai_base :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 }
 
 // ai_war_fit: a soldier of his on the map, free (no house, no errand, no
-// order this turn), fed and rested enough to march.
+// order this turn), with full food and sleep (SCRIPT_WAR_FIT).
 ai_war_fit :: proc(a: ^Script_Ai, s: ^Player_Settler_View) -> bool {
 	if s.class != .Soldier || s.inside || s.workplace >= 0 || s.errand != .None { return false }
-	if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT { return false }
+	if s.needs[.Food] < SCRIPT_WAR_FIT || s.needs[.Sleep] < SCRIPT_WAR_FIT { return false }
 	return !ai_named(a, s.settler) && !ai_on_kit(a, s.settler)
 }
 
