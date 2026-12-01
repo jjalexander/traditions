@@ -1169,15 +1169,29 @@ ai_on_kit :: proc(a: ^Script_Ai, settler: int) -> bool {
 	return false
 }
 
+// ai_soldier_needs sends a controlled man to eat below SCRIPT_EAT_BELOW and
+// to sleep below SCRIPT_SLEEP_BELOW. A soldier in no army is kept fit to
+// march: he eats, then sleeps, until both are at SCRIPT_KIT_FIT, what
+// ai_war_fit asks. With the low lines alone a soldier, who has no home and
+// eats at a store (+20 a meal, docs/NEEDS.md), went from under 30 to under 50
+// and never joined an army [O: the user saw the Mayans, with 24 soldiers to
+// the others' 1-16, never attack; at 655:07 none of their 17 soldiers on the
+// map had 50 food, all stood at 31-48].
 @(private = "file")
 ai_soldier_needs :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &s in view.settlers {
 		if !s.controlled || s.inside || s.errand != .None || !s.tracked { continue }
 		if ai_named(a, s.settler) || ai_on_kit(a, s.settler) { continue }
-		if s.needs[.Food] < SCRIPT_EAT_BELOW && ai_food_in_reach(view, s.x, s.y) {
+		eat_below, sleep_below := SCRIPT_EAT_BELOW, SCRIPT_SLEEP_BELOW
+		if s.class == .Soldier && !ai_in_army(a, s.settler) {
+			// The urgent need first: a soldier at 45 food and 20 sleep naps.
+			urgent := s.needs[.Food] < SCRIPT_EAT_BELOW || s.needs[.Sleep] < SCRIPT_SLEEP_BELOW
+			if !urgent { eat_below, sleep_below = SCRIPT_KIT_FIT, SCRIPT_KIT_FIT }
+		}
+		if s.needs[.Food] < eat_below && ai_food_in_reach(view, s.x, s.y) {
 			append(&a.orders, Command_Eat{settler = s.settler, x = s.x, y = s.y})
 			ai_rest(a, s.settler, view.seconds + SCRIPT_COOLDOWN)
-		} else if s.needs[.Sleep] < SCRIPT_SLEEP_BELOW {
+		} else if s.needs[.Sleep] < sleep_below {
 			append(&a.orders, Command_Sleep{settler = s.settler})
 			ai_rest(a, s.settler, view.seconds + SCRIPT_COOLDOWN)
 		}

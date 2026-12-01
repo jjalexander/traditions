@@ -1361,7 +1361,12 @@ a 30-minute peace treaty after which the computer players attack each other when
 are strong enough. The treaty is the game's, for every player (docs/COMBAT.md "Peace treaty"); the
 `attack` action (every 3 s, `default.per`) does nothing while it holds (`view.peace`). After it, every 10 s, his fit free soldiers on the map (not in a
 house, no errand, food and rest at least half) except the `defend-keep` (2) nearest home form an army
-if there are `attack-min` (4) of them. Its strength is their ranks summed (I = 1, II = 2, III = 3;
+if there are `attack-min` (4) of them. A soldier in no army is sent to eat, then to sleep, until both
+are at half (`ai_soldier_needs`, `SCRIPT_KIT_FIT`); the more urgent need first (food under 30 %,
+sleep under 25 %). Sent only below those lower lines, a soldier, who has no home and eats at a store
+(+20 % a meal, docs/NEEDS.md), never reached half, and no army formed [O: the user saw the Mayans,
+24 soldiers to the others' 1-16, never attack; at 655:07 none of their 17 soldiers on the map had
+half their food, all stood at 31-48 %]. Its strength is their ranks summed (I = 1, II = 2, III = 3;
 the tribes' warriors 1) [A]. For each other player who is not a friend (his own attitude below 70, so
 the mission's alliances hold) and has a house he can see, the defence he can see is that player's
 soldiers by rank (their look shows it) within 25 cells of the house the army would go for, plus the
