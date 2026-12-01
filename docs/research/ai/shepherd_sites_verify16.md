@@ -92,6 +92,29 @@ standing, with no sheep in their area, wool made, trips that found the sheep gon
 - People 4553 and men armed 645, against 4501 and 632 in verify17 (same main merge, so these are
   comparable between the two).
 
+## verify19: the site scored by its walk to the nearest sheep
+
+| Run | Houses ever / standing | No sheep in area | Wool made | Gone, of trips |
+|---|---|---|---|---|
+| verify16 | 27 / 27 | 13 | 1642 | 618 of 2040 (30 %) |
+| verify17 | 12 / 12 | 0 | 1740 | 221 of 1715 (13 %) |
+| verify18 | 14 / 14 | 0 | 1667 | 608 of 2045 (30 %) |
+| verify19 | 12 / 12 | 0 | 1495 | 220 of 1513 (15 %) |
+
+- Huts stand by their flocks again: nearest sheep 3-13 steps at minute 300, trips lost back to
+  15 %. No sheepless hut, no stacking, no teardown in a game.
+- **Wool per hut does not measure placement here.** f_005 seed 1 player 1's hut stands at 80,252
+  and goes up at minute 69 in verify17, 18 and 19, yet made 109, 109 and 74. Most of verify19's
+  lower total is that noise and f_010 player 1's missing huts (44 and 68 wool in verify18).
+- **f_010 player 1 has no hut in seeds 1 and 3** [O]. The cause is the same in all three runs, and
+  it is not the site score (a score changes which site wins, never whether one is found):
+  - his only search, at minute 57, finds no cell within 15 steps of his wandering flock;
+  - his kit then moves on (swordsman in seed 1, spearman in seed 3) and seldom comes back to the
+    shepherd's house.
+  - In verify18 a later pass found 135,30 in both seeds (minutes 132 and 120); in verify19 none
+    came. Left open (docs/AI.md does not change for it).
+- People 4535, men armed 615 (verify18: 4553, 645).
+
 ## Every other house that depends on its place
 
 Checked in the code [V: computer_script_ai.odin `ai_find_site`, `ai_place`, `ai_food_room`]:
