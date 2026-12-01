@@ -48,9 +48,11 @@ to change the game speed (x0.25 to x16, Backspace back to x1), `G` to
 show each house's footprint, clear ring and door, and in grey the ground that is
 not buildable (water, cliffs), `F9` to switch the map's pixel art
 between sharp (even square pixels, the default) and smooth (stair steps drawn as
-diagonals), `M` to hide or show the military panel (top left: each faction's
-living archers, swordsmen and spearmen, each by rank I, II and III, and the
-total; your row in yellow),
+diagonals), the HUD's toggles at the top left (click them, or press `M`, `P`
+and `I`) to hide or show its three panels: Military (each faction's living
+archers, swordsmen and spearmen, each by rank I, II and III, and the total; your
+row in yellow), Civilians (each faction's living men, women and children) and
+Goods (every good each faction has stored in its houses),
 and Escape to go back a
 screen. A selected creature shows the original's heart above its head; a
 selected building has no marker, its sprite pulses in brightness instead. The

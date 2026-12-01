@@ -109,8 +109,8 @@ Viewer :: struct {
 	pan_active:    bool,
 	// G toggles the houses' ground overlay: footprint, clear ring and door.
 	show_ground:   bool,
-	// M hides and shows the military HUD (viewer_military.odin), shown by default.
-	hide_military: bool,
+	// The HUD panels hidden by their toggles (viewer_hud.odin); all shown by default.
+	hud_hidden:    bit_set[Hud_Panel],
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -840,7 +840,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		if viewer.mode == .Game && rl.IsKeyPressed(.G) { viewer.show_ground = !viewer.show_ground }
-		if viewer.mode == .Game && rl.IsKeyPressed(.M) { viewer.hide_military = !viewer.hide_military }
+		if viewer.mode == .Game { hud_toggle_keys(viewer) }
 		// F9 switches the world's pixel art filter (render_sharp.odin).
 		if viewer.mode == .Game && rl.IsKeyPressed(.F9) {
 			pixel_art_filter = pixel_art_filter == .Sharp ? .Smooth : .Sharp
@@ -1032,6 +1032,8 @@ render_vsync_enabled: bool
 // off the map.
 viewer_game_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, window_width, window_height: i32) -> (over_jobs: bool) {
 	over_jobs = viewer_jobs_pointer(viewer, pointer, window_width, window_height)
+	// The HUD's toggle bar lies under the job windows and over the map.
+	if !over_jobs && viewer.mode == .Game && hud_toggle_pointer(viewer, pointer) { return true }
 	if viewer.mode != .Game || !pointer.left_pressed || over_jobs { return }
 	if viewer.jobs.build.placing {
 		build_place_click(viewer, pointer.position, window_width, window_height)
@@ -1571,11 +1573,14 @@ smoke_house_selection :: proc(viewer: ^Viewer) -> bool {
 	// Its window, closed by the close box and by Escape (viewer_house_gui.odin).
 	window_ok := smoke_house_window(viewer, chosen, "test-tmp/game-house-window")
 
-	// Empty ground: a point no creature or house takes, scanned from the top left.
+	// Empty ground: a point no creature or house takes, scanned from the top left,
+	// and not under the HUD's toggle bar (viewer_hud.odin), which takes the click.
 	ground, ground_found := rl.Vector2{}, false
 	scan: for y := f32(80); y < f32(view_height) - 80; y += 16 {
 		for x := f32(80); x < f32(view_width) - 80; x += 16 {
 			point := rl.Vector2{x, y}
+			scale := fit.width / f32(view_width)
+			if hud_over_toggle(rl.Vector2{fit.x + x * scale, fit.y + y * scale}) { continue }
 			if _, on_house := mission_house_at_layer(view, &viewer.assets, point, &viewer.camera); on_house { continue }
 			if _, on_creature := mission_creature_at(view, point, &viewer.camera); on_creature { continue }
 			ground, ground_found = point, true
@@ -2509,7 +2514,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				// shows black bars around the play area.
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
 				// Under the windows and the chart, which cover it.
-				draw_military_hud(&viewer)
+				draw_game_hud(&viewer)
 				draw_viewer_jobs(&viewer, rl.GetScreenWidth(), rl.GetScreenHeight())
 				draw_game_notices(&viewer)
 				viewer.map_view.walker_alpha = 1

@@ -6,8 +6,9 @@ import rl "vendor:raylib"
 // The military HUD (the user's request, not the original's): a panel in the
 // mission's top-left corner with one row per faction still in the game and ten
 // columns: archers, swordsmen and spearmen, each by rank I, II and III, and the
-// total, so the armies can be compared at a glance. M hides and shows it.
-// Soldiers inside a house (a barracks, a tower) count too.
+// total, so the armies can be compared at a glance. Its toggle (viewer_hud.odin,
+// or M) hides and shows it. Soldiers inside a house (a barracks, a tower) count
+// too.
 
 Military_Weapon :: enum {
 	Archer,
@@ -79,20 +80,19 @@ military_player_name :: proc(viewer: ^Viewer, player: int) -> string {
 	return fmt.tprintf("P%d %s", player, tribe_display_name(tribe))
 }
 
-// The table's text size: smaller than the notices', so ten columns fit.
-MILITARY_HUD_TEXT_SIZE :: 16
-
 // smoke_military_hud checks the HUD's counts against the session (every
 // living soldier of a player counted once, under his player, one weapon and
-// one rank) and writes the panel drawn over the mission to `capture`.
+// one rank; every other living person once as a civilian) and writes the HUD,
+// every panel shown, drawn over the mission to `capture`.
 smoke_military_hud :: proc(viewer: ^Viewer, capture: string) -> bool {
 	session := &viewer.jobs.session
 	counts := military_counts(&session.book, session.settlers[:])
+	civilians := civilian_counts(&session.book, session.settlers[:])
 	present := game_api_present(session)
-	expected: [MAX_JOB_PLAYERS]int
+	expected, expected_civilians: [MAX_JOB_PLAYERS]int
 	for &entry, i in session.settlers {
-		if entry.dead || entry.player < 0 || entry.player >= MAX_JOB_PLAYERS || !settler_is_soldier(session, i) { continue }
-		expected[entry.player] += 1
+		if entry.dead || entry.player < 0 || entry.player >= MAX_JOB_PLAYERS { continue }
+		if settler_is_soldier(session, i) { expected[entry.player] += 1 } else { expected_civilians[entry.player] += 1 }
 	}
 	ok := true
 	rows := 0
@@ -101,30 +101,34 @@ smoke_military_hud :: proc(viewer: ^Viewer, capture: string) -> bool {
 		units := 0
 		for ranks in c.units { units += ranks[0] + ranks[1] + ranks[2] }
 		ok = ok && c.total == expected[p] && units == c.total
+		v := civilians[p]
+		ok = ok && v.total == expected_civilians[p] && v.men + v.women + v.children == v.total
 		if !present[p] { continue }
 		rows += 1
 		fmt.printfln("SMOKE GAME military player %d %q: archers %v swordsmen %v spearmen %v other %v total %d (soldiers %d)",
 			p, military_player_name(viewer, p), c.units[.Archer], c.units[.Swordsman], c.units[.Spearman], c.units[.Other], c.total, expected[p])
+		fmt.printfln("SMOKE GAME civilians player %d: men %d women %d children %d total %d (expected %d)",
+			p, v.men, v.women, v.children, v.total, expected_civilians[p])
 	}
-	hidden := viewer.hide_military
-	viewer.hide_military = false
-	capture_mission_layer(viewer, capture, overlay = draw_military_hud)
-	viewer.hide_military = hidden
+	hidden := viewer.hud_hidden
+	viewer.hud_hidden = {}
+	capture_mission_layer(viewer, capture, overlay = draw_game_hud_on_layer)
+	viewer.hud_hidden = hidden
 	fmt.printfln("SMOKE GAME military rows %d counts ok %v capture %s", rows, ok, capture)
 	return ok && rows > 0
 }
 
-// draw_military_hud draws the panel; nothing while hidden (M) or without a
-// running mission. Two header rows: each weapon over its three rank columns,
-// then the ranks. Zeros are dimmed so the soldiers a faction has stand out.
-draw_military_hud :: proc(viewer: ^Viewer) {
-	if viewer.hide_military || !viewer.jobs.active { return }
+// draw_military_panel draws the panel at (x0, y0) and returns its size; nothing
+// without a faction in the game. Two header rows: each weapon over its three
+// rank columns, then the ranks. Zeros are dimmed so the soldiers a faction has
+// stand out.
+draw_military_panel :: proc(viewer: ^Viewer, x0, y0: i32) -> (panel_width, panel_height: i32) {
 	session := &viewer.jobs.session
 	present := game_api_present(session)
 	counts := military_counts(&session.book, session.settlers[:])
 	local := viewer_local_player(viewer)
 
-	size := i32(MILITARY_HUD_TEXT_SIZE)
+	size := i32(HUD_PANEL_TEXT_SIZE)
 	padding := i32(6)
 	swatch := size - 4
 	rank_gap := i32(10)
@@ -146,8 +150,7 @@ draw_military_hud :: proc(viewer: ^Viewer) {
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !present[p] { continue }
 		rows += 1
-		name := military_player_name(viewer, p)
-		names[p] = p == local ? fmt.ctprintf("%s (you)", name) : fmt.ctprintf("%s", name)
+		names[p] = hud_player_label(viewer, p)
 		name_width = max(name_width, swatch + 6 + rl.MeasureText(names[p], size))
 		cells[p] = military_columns(&counts[p])
 		for value, c in cells[p] { widths[c] = max(widths[c], rl.MeasureText(fmt.ctprintf("%d", value), size)) }
@@ -170,9 +173,7 @@ draw_military_hud :: proc(viewer: ^Viewer) {
 	line := size + 5
 	width := padding * 2 + edge
 	height := padding * 2 + line * i32(rows + 2)
-	// Below the two centred notice lines (draw_game_notices: the peace treaty
-	// and the last notice), so neither is covered at any window width.
-	x0, y0 := i32(12), i32(12 + 2 * (HUD_TEXT_SIZE + 6))
+	panel_width, panel_height = width, height
 	rl.DrawRectangle(x0, y0, width, height, rl.Color{0, 0, 0, 150})
 	x := x0 + padding
 	y := y0 + padding
@@ -199,9 +200,7 @@ draw_military_hud :: proc(viewer: ^Viewer) {
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !present[p] { continue }
 		y += line
-		colour := FACTION_COLOURS[player_colour(viewer.map_view.player_colors, p)]
-		rl.DrawRectangle(x, y + 2, swatch, swatch, rl.Color{colour.r, colour.g, colour.b, 255})
-		rl.DrawRectangleLines(x, y + 2, swatch, swatch, rl.Color{0, 0, 0, 255})
+		hud_draw_swatch(x, y, hud_player_colour(viewer, p))
 		text_colour := p == local ? rl.YELLOW : rl.RAYWHITE
 		rl.DrawText(names[p], x + swatch + 6, y, size, text_colour)
 		for value, c in cells[p] {
@@ -209,4 +208,5 @@ draw_military_hud :: proc(viewer: ^Viewer) {
 			rl.DrawText(text, x + rights[c] - rl.MeasureText(text, size), y, size, value == 0 ? dim : text_colour)
 		}
 	}
+	return
 }
