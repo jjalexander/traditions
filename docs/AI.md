@@ -1202,10 +1202,12 @@ unlock path climbs as fast as men master their trades.
 The first version moved men round in circles, 10836 pioneer orders in the nine verify33 games
 against 844 [O: verify33, research/ai/verification_autoplay.md]. A lone man left for an empty house
 on the strength of a man who could take either place, and pioneer then sent the lone man back to
-the house he had left, not that man, every 5 seconds; the man counted on stayed in his full tent or
-was a kept woodworker pioneer would not take. And a food house left one place short got a
-workshop's lone man from `feed` or `build-food`, often the one pioneer had just taken out, and
-pioneer took him back [O: probe at 0344dbb, f_005 seed 1, f_010 seed 2, f_001 seed 1].
+the house he had left, not that man, every 5 seconds, while that man stayed in his full tent. And a
+food house left one place short got a workshop's lone man from `feed` or `build-food`, often the one
+pioneer had just taken out, and pioneer took him back [O: probe at 0344dbb, f_005 seed 1, f_010
+seed 2, f_001 seed 1]. With the spare man first and the food rule, two lone men still went round
+while the man counted on was a kept house's spare woodworker, whom pioneer did not take then [O:
+probe, f_001 seed 1].
 
 **Building materials.** In the build pass, a tribe without a woodcutter's hut builds one first,
 then a stone collector's hut if it has none (`default.per`). Brains and script alike had relied on

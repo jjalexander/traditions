@@ -4278,9 +4278,9 @@ ai_pioneer :: proc(a: ^Script_Ai, view: ^Player_View) {
 // house he had left every 5 seconds, as the man counted on could take either
 // place but stayed in his full tent [O: probe at 0344dbb, f_005 seed 1 player
 // 1: the shepherd's and shoemaker's houses, 130 moves in 15 minutes], or was
-// a kept woodworker pioneer would not take [O: probe, f_001 seed 1 player 0:
-// the miner's and stone collector's houses, 130 moves in 30 minutes;
-// research/ai/verification_autoplay.md].
+// a kept woodworker pioneer would not take [O: probe with the spare man first
+// and the food rule, f_001 seed 1 player 0: the miner's and stone collector's
+// houses, 136 moves in 53 minutes; research/ai/verification_autoplay.md].
 ai_pioneer_man :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settler_View, h: ^Player_House_View, spare: bool) -> bool {
 	if !s.takes_workplace || s.studying || s.workplace < 0 || s.slot == .Builder || s.slot == .Visitor { return false }
 	if ai_reserved(a, s.settler) || ai_named(a, s.settler) { return false }
