@@ -1857,6 +1857,15 @@ ai_ground_dead :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> boo
 	return false
 }
 
+// ai_land_dead: a house of ai_land_house whose good, or sheep, has been gone
+// from its men's reach for ground-memory seconds (demolish-exhausted's).
+ai_land_dead :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool {
+	for g in a.land {
+		if g.workplace == workplace { return view.seconds - g.seen > f64(a.sn[.Ground_Memory]) }
+	}
+	return false
+}
+
 // ai_dead_food: a food house whose game or fish is gone (ai_ground_dead). It
 // takes nobody new (ai_open_places), and its men may go where they are
 // needed like a workshop's: the movers that refuse a food house's man let
@@ -2744,6 +2753,9 @@ ai_food_room :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House)
 	game := has && resource == .Game
 	for &h in view.houses {
 		if h.house != row.house || h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+		// Not a fruit farm whose bushes are gone: it takes nobody, and would bar
+		// its own replacement (ai_replaced).
+		if ai_land_dead(a, view, h.workplace) { continue }
 		// A huntsman's house out of view for minutes still counts, but not
 		// one whose game has stayed out of view far longer: it takes nobody
 		// (ai_open_places) and would bar every new tent for good [O: autoplay
@@ -4153,6 +4165,34 @@ ai_holds_goods :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
 	return false
 }
 
+// ai_replaced: a dead house has a suitable replacement: another house of its
+// type whose ground is live, or a site of its type; else one is placed now, in
+// the wider rings too, where its sites go (by its good, sheep, game or fish).
+// Searched for as soon as it is dead, while it is still being emptied. A house
+// comes down only once this holds [O: the user: a building should only be torn
+// down if a suitable replacement has been found].
+@(private = "file")
+ai_replaced :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
+	for &o in view.houses {
+		if o.house != h.house || o.workplace == h.workplace { continue }
+		if !ai_land_dead(a, view, o.workplace) && !ai_ground_dead(a, view, o.workplace) { return true }
+	}
+	for &s in view.sites { if s.house == h.house { return true } }
+	return ai_place(a, view, ai_menu_row(view, h.house), true)
+}
+
+// ai_release_last_worker gives back a worker of the house, the last one too;
+// true when it gave one back.
+@(private = "file")
+ai_release_last_worker :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
+	for &s in view.settlers {
+		if s.workplace != h.workplace || s.slot != .Worker || ai_named(a, s.settler) { continue }
+		append(&a.orders, Command_Detach_Workplace{settler = s.settler})
+		return true
+	}
+	return false
+}
+
 // ai_release_extra_worker gives back one worker of a house but its last, one
 // per call; true when it gave one back.
 @(private = "file")
@@ -4217,10 +4257,17 @@ ai_game_gone :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool 
 // ai_tear_down_food takes a dead food house down, one step per call: its men
 // but the last go back, one a call; it comes down once it holds no whole good
 // and none of its men carries one, or with goods left once its ground has
-// shown nothing for `patience` seconds. True when it gave an order.
+// shown nothing for `patience` seconds; only with a replacement
+// (ai_replaced). Without one it stands, and once emptied its last man goes
+// too. True when it gave an order.
 @(private = "file")
 ai_tear_down_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, patience: f64) -> bool {
+	replaced := ai_replaced(a, view, h)
 	if ai_release_extra_worker(a, view, h) { return true }
+	if !replaced {
+		if ai_holds_goods(view, h) { return false }
+		return ai_release_last_worker(a, view, h)
+	}
 	long_dead := false
 	for g in a.ground {
 		if g.workplace == h.workplace { long_dead = view.seconds - g.seen > patience }
@@ -4294,11 +4341,13 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 
 // demolish-exhausted: a land gatherer's house whose good, or a shepherd's whose
 // sheep, has been gone from its men's reach for ground-memory seconds (180 s)
-// gives its men back, one a turn,
+// takes nobody new (ai_staffing_held) and gives its men back, one a turn,
 // but its last, who carries its goods out to a store (task_carry_out_idle);
 // once it holds no whole good it is torn down, one a turn, and its last man is
 // free for other work [O: the user saw a stonemason's tent left with no stone
-// in reach, and wants the last worker to empty it before it comes down].
+// in reach, and wants the last worker to empty it before it comes down]. Only
+// with a replacement (ai_replaced), looked for from the moment it is dead;
+// without one it stands, and once emptied its last man goes too.
 @(private = "file")
 ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for g, i in a.land {
@@ -4309,9 +4358,14 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 		if view.seconds - g.seen <= f64(a.sn[.Ground_Memory]) { continue }
 		if _, tracked := ai_land_house(view, h); !tracked { continue }
+		replaced := ai_replaced(a, view, h)
 		if ai_release_extra_worker(a, view, h) { return }
 		// A whole good still in the house waits to be carried out first.
 		if ai_holds_goods(view, h) { continue }
+		if !replaced {
+			if ai_release_last_worker(a, view, h) { return }
+			continue
+		}
 		append(&a.orders, Command_Demolish{workplace = h.workplace})
 		unordered_remove(&a.land, i)
 		return
@@ -4819,9 +4873,13 @@ ai_kit_glut :: proc(view: ^Player_View, h: ^Player_House_View, at: int) -> bool 
 }
 
 // ai_staffing_held: no rule sends a man into the house: it would use up the
-// pelts kept for a hunter's tent (ai_pelt_brake), or its military goods are
-// held (ai_kit_glut).
+// pelts kept for a hunter's tent (ai_pelt_brake), its military goods are held
+// (ai_kit_glut), or its good, sheep, game or fish is gone (ai_land_dead,
+// ai_ground_dead): demolish-exhausted gave a dead woodcutter's tent's men back
+// and keep-staffed sent them in again, so it stood at 2-3 of 3 men [O: probe
+// after verify19, f_005 seed 3].
 ai_staffing_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
+	if ai_land_dead(a, view, h.workplace) || ai_ground_dead(a, view, h.workplace) { return true }
 	return ai_pelt_user_held(a, view, h) || ai_kit_glut(view, h, SCRIPT_KIT_GOODS_RESUME)
 }
 

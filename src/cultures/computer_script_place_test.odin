@@ -272,12 +272,89 @@ a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 	}
 }
 
+// A dead house comes down only once a replacement has been found [O: the user:
+// a building should only be torn down if a suitable replacement has been
+// found]. Player 0's fruit farm at (20, 70), a collector in it, has no bush
+// within its search; or his shepherd's house there, a trainee in it, no sheep.
+// - Bushes or sheep elsewhere: a site of its kind goes up by them, and it comes
+//   down.
+// - None anywhere: it stands, and its last man goes to other work.
+@(test)
+a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
+	Outcome :: struct {
+		demolished, released, placed: bool,
+		site:                         [2]int,
+	}
+	run :: proc(t: ^testing.T, house_line, creature_line, house: string, placements: []Trades_Placement = nil, spawns: []Animal_Spawn = nil) -> (o: Outcome) {
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		mission := make([dynamic]Cif_Line, context.temp_allocator)
+		append(&mission, ..place_mission_lines)
+		append(&mission, Cif_Line{kind = 2, text = house_line}, Cif_Line{kind = 2, text = creature_line}, Cif_Line{kind = 2, text = "SetCreatureWork 20 72 20 70"})
+		if !testing.expect(t, place_fixture(&f, mission[:], placements, spawns)) { return }
+		view: Player_View
+		defer destroy_player_view(&view)
+		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+		for &r in view.menu { r.needed = {} }
+		workplace := -1
+		for &h in view.houses { if h.name == house { workplace = h.workplace } }
+		if !testing.expect(t, workplace >= 0) { return }
+		script, _, _ := script_parse("(defrule (true) => (demolish-exhausted))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		a.next_staff, a.next_homes = 1e9, 1e9
+		for seconds in ([]f64{10, 10 + SCRIPT_GROUND_PERIOD + f64(a.sn[.Ground_Memory]) + 20}) {
+			view.seconds = seconds
+			for order in script_think(a, &view) {
+				#partial switch c in order {
+				case Command_Demolish:
+					if c.workplace == workplace { o.demolished = true }
+				case Command_Detach_Workplace:
+					o.released = true
+				case Command_Place_Site:
+					o.placed, o.site = true, {c.x, c.y}
+				}
+			}
+		}
+		return
+	}
+	FARM :: "SetHouse 0 \"berrycollector_house\" 20 70 1"
+	COLLECTOR :: "SetCreature 0 9 20 72 1"
+	SHEPHERD :: "SetHouse 0 \"shepherd_house\" 20 70 1"
+	TRAINEE :: "SetCreature 0 63 20 72 1"
+	{
+		// 12 ripe bushes 42 or more steps east of its door.
+		bushes := make([dynamic]Trades_Placement, context.temp_allocator)
+		for i in 0 ..< 12 { append(&bushes, Trades_Placement{x = 62 + 2 * (i % 6), y = 50 + 2 * (i / 6), name = "berry 01a 03"}) }
+		o := run(t, FARM, COLLECTOR, "berrycollector_house", placements = bushes[:])
+		testing.expect(t, o.placed && o.demolished)
+		testing.expectf(t, cell_steps(o.site.x, o.site.y, 67, 51) <= 24, "replacement fruit farm at (%d, %d)", o.site.x, o.site.y)
+	}
+	{
+		o := run(t, FARM, COLLECTOR, "berrycollector_house")
+		testing.expect(t, !o.placed && !o.demolished && o.released)
+	}
+	{
+		spawns := []Animal_Spawn{{job = ANIMAL_SHEEP, x = 72, y = 62, count = 2, source = 7}}
+		o := run(t, SHEPHERD, TRAINEE, "shepherd_house", spawns = spawns)
+		testing.expect(t, o.placed && o.demolished)
+		// The near rings are searched first, as for every site: by the flock,
+		// within SCRIPT_SHEEP_RANGE, at the near rings' edge.
+		testing.expectf(t, cell_steps(o.site.x, o.site.y, 72, 62) <= SCRIPT_SHEEP_RANGE, "replacement shepherd's house at (%d, %d)", o.site.x, o.site.y)
+	}
+	{
+		o := run(t, SHEPHERD, TRAINEE, "shepherd_house")
+		testing.expect(t, !o.placed && !o.demolished && o.released)
+	}
+}
+
 // A shepherd's house (the trades fixture's, at (20, 20), a trainee in it):
 // - a second one finds no site by sheep the first already reaches, but one by
 //   sheep it does not;
-// - with sheep, woolly or shorn, within its shepherd's search it stands, even
+// - with sheep, woolly or shorn, within its shepherd's search it is live, even
 //   sheep too far for a new site's; with none there for ground-memory seconds it
-//   comes down;
+//   is dead (whether it comes down: a_dead_house_comes_down_only_with_a_replacement);
 // - with no sheep on the map wool is out of a kit's reach (No_Sheep).
 // [O: verify16, 13 of 27 shepherds' houses stood with no sheep in reach; f_005
 // seed 2 player 1 put three on the same few sheep; the user saw useless
@@ -322,9 +399,9 @@ a_shepherd_s_house_stands_by_sheep_and_comes_down_without_them :: proc(t: ^testi
 		testing.expect(t, has && resource == .Sheep)
 		testing.expect(t, ai_food_resource(&row) == nil)
 	}
-	// The house is torn down within two passes of demolish-exhausted, the
-	// second after ground-memory seconds.
-	demolished :: proc(t: ^testing.T, c: Case) -> bool {
+	// The house is dead after two passes of demolish-exhausted, the second
+	// after ground-memory seconds.
+	dead :: proc(t: ^testing.T, c: Case) -> bool {
 		f: Trades_Fixture
 		defer destroy_trades_fixture(&f)
 		if !testing.expect(t, build(&f, c)) { return false }
@@ -338,20 +415,18 @@ a_shepherd_s_house_stands_by_sheep_and_comes_down_without_them :: proc(t: ^testi
 		a.next_staff, a.next_homes = 1e9, 1e9
 		for seconds in ([]f64{10, 10 + SCRIPT_GROUND_PERIOD + f64(a.sn[.Ground_Memory]) + 20}) {
 			view.seconds = seconds
-			for order in script_think(a, &view) {
-				if d, ok := order.(Command_Demolish); ok && d.workplace == view.houses[0].workplace { return true }
-			}
+			script_think(a, &view)
 		}
-		return false
+		return ai_land_dead(a, &view, view.houses[0].workplace)
 	}
 	testing.expect(t, !site(t, .Near))
 	testing.expect(t, site(t, .Far))
 	testing.expect(t, !site(t, .None))
-	testing.expect(t, !demolished(t, .Near))
-	testing.expect(t, !demolished(t, .Shorn))
-	testing.expect(t, !demolished(t, .Far))
-	testing.expect(t, demolished(t, .Away))
-	testing.expect(t, demolished(t, .None))
+	testing.expect(t, !dead(t, .Near))
+	testing.expect(t, !dead(t, .Shorn))
+	testing.expect(t, !dead(t, .Far))
+	testing.expect(t, dead(t, .Away))
+	testing.expect(t, dead(t, .None))
 	{
 		f: Trades_Fixture
 		defer destroy_trades_fixture(&f)

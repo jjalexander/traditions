@@ -550,8 +550,10 @@ autoplay_trace_bread :: proc(view: ^Player_View, minute: int) {
 
 // autoplay_trace_ground prints each gatherer house of a script player (food
 // from animals, or a good from the land): workers/places, and the seconds since
-// its ground was last seen live (dead past ground-memory).
-autoplay_trace_ground :: proc(view: ^Player_View, ai: ^Computer_Player, minute: int) {
+// its ground was last seen live (dead past ground-memory). A dead one adds what
+// it holds of its products and each worker's task phase and the good in his
+// hands (what keeps demolish-exhausted waiting).
+autoplay_trace_ground :: proc(view: ^Player_View, ai: ^Computer_Player, session: ^Job_Session, economy: ^Economy, minute: int) {
 	if ai.name != "script" || ai.memory == nil { return }
 	a := (^Script_Ai)(ai.memory)
 	line := strings.builder_make(context.temp_allocator)
@@ -561,7 +563,16 @@ autoplay_trace_ground :: proc(view: ^Player_View, ai: ^Computer_Player, minute: 
 		for g in a.land { if g.workplace == h.workplace { since = view.seconds - g.seen } }
 		if since < 0 { continue }
 		dead := since > f64(a.sn[.Ground_Memory])
-		fmt.sbprintf(&line, " %s@%d,%d(%d/%d %s%.0f)", h.name, h.x, h.y, h.workers, h.places, dead ? "DEAD " : "", since)
+		fmt.sbprintf(&line, " %s@%d,%d(%d/%d %s%.0f", h.name, h.x, h.y, h.workers, h.places, dead ? "DEAD " : "", since)
+		if dead && h.workplace < len(economy.stocks) {
+			stock := &economy.stocks[h.workplace]
+			for good in stock.outgoing { fmt.sbprintf(&line, " out%d=%d.%d", good, stock.tenths[good] / 10, stock.tenths[good] % 10) }
+			for &walker in economy.pool.walkers {
+				if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) || session.settlers[walker.settler].workplace != h.workplace { continue }
+				fmt.sbprintf(&line, " [%d %v carry=%d]", walker.settler, walker.task.phase, walker.task.carry)
+			}
+		}
+		fmt.sbprint(&line, ")")
 	}
 	fmt.printfln("AUTOPLAY minute %d ground %d:%s", minute, view.player, strings.to_string(line))
 }
@@ -1056,7 +1067,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 					player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 					autoplay_trace_menu(&view, &players[p], step / AUTOPLAY_STEPS_PER_MINUTE)
 					autoplay_trace_bread(&view, step / AUTOPLAY_STEPS_PER_MINUTE)
-					autoplay_trace_ground(&view, &players[p], step / AUTOPLAY_STEPS_PER_MINUTE)
+					autoplay_trace_ground(&view, &players[p], session, economy, step / AUTOPLAY_STEPS_PER_MINUTE)
 					autoplay_trace_barracks(&view, step / AUTOPLAY_STEPS_PER_MINUTE)
 				}
 			}
