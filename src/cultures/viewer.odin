@@ -111,6 +111,7 @@ Viewer :: struct {
 	show_ground:   bool,
 	// The HUD panels hidden by their toggles (viewer_hud.odin); all shown by default.
 	hud_hidden:    bit_set[Hud_Panel],
+	hud_goods:     Hud_Goods_Scroll,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -1574,13 +1575,14 @@ smoke_house_selection :: proc(viewer: ^Viewer) -> bool {
 	window_ok := smoke_house_window(viewer, chosen, "test-tmp/game-house-window")
 
 	// Empty ground: a point no creature or house takes, scanned from the top left,
-	// and not under the HUD's toggle bar (viewer_hud.odin), which takes the click.
+	// and not under the HUD's toggle bar or goods panel (viewer_hud.odin), which
+	// take the click.
 	ground, ground_found := rl.Vector2{}, false
 	scan: for y := f32(80); y < f32(view_height) - 80; y += 16 {
 		for x := f32(80); x < f32(view_width) - 80; x += 16 {
 			point := rl.Vector2{x, y}
 			scale := fit.width / f32(view_width)
-			if hud_over_toggle(rl.Vector2{fit.x + x * scale, fit.y + y * scale}) { continue }
+			if hud_takes_point(viewer, rl.Vector2{fit.x + x * scale, fit.y + y * scale}) { continue }
 			if _, on_house := mission_house_at_layer(view, &viewer.assets, point, &viewer.camera); on_house { continue }
 			if _, on_creature := mission_creature_at(view, point, &viewer.camera); on_creature { continue }
 			ground, ground_found = point, true
