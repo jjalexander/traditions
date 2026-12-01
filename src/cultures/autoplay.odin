@@ -396,6 +396,23 @@ autoplay_trace_barracks :: proc(view: ^Player_View, minute: int) {
 	fmt.printfln("AUTOPLAY minute %d barracks %d:%s", minute, view.player, strings.to_string(line))
 }
 
+// autoplay_trace_recruit_orders prints each order of this turn that sends a
+// man who is no soldier to a barracks: its result, what he was doing before
+// it (the view's errand, from before the turn) and his food and sleep against
+// the lines below which he leaves a barracks again (task_barracks_stay).
+autoplay_trace_recruit_orders :: proc(ai: ^Computer_Player, view: ^Player_View, session: ^Job_Session, economy: ^Economy) {
+	config := &economy.needs.config
+	for order, i in ai.last_orders {
+		c, ok := order.(Command_Assign_Workplace)
+		if !ok || c.settler < 0 || c.settler >= len(session.settlers) || !house_is_barracks(session, c.workplace) { continue }
+		if settler_is_soldier(session, c.settler) { continue }
+		s := ai_settler(view, c.settler)
+		if s == nil { continue }
+		needs := &session.settlers[c.settler].needs
+		fmt.printfln("AUTOPLAY recruit order %d: t=%.0f settler=%d job=%d result=%v before=%v work=%d food=%d/%d sleep=%d/%d", view.player, view.seconds, c.settler, s.job, ai.last_results[i], s.errand, s.workplace, needs.food, config.eat_below, needs.sleep, config.sleep_below)
+	}
+}
+
 // autoplay_trace_sites prints, per player, each standing site (steps, goods
 // used) and each of its builders: his task phase, the good in his hands and
 // the good he fetches.
@@ -1012,6 +1029,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 				if !present[p] { continue }
 				player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 				computer_player_turn(&players[p], &view, autoplay_apply, &viewer)
+				if options.trace_sites { autoplay_trace_recruit_orders(&players[p], &view, session, economy) }
 			}
 		}
 		if options.capture_battles != "" && step % (AUTOPLAY_STEPS_PER_MINUTE / 4) == 0 {

@@ -4303,6 +4303,19 @@ ai_arm_recruits :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
+// ai_recruit_fit: a man worth sending to a barracks now. On no errand: the
+// order would break off his meal, his sleep or another errand. Fed and rested
+// to SCRIPT_KIT_FIT: below the needs lines (25 %) he walks out of the barracks
+// as he arrives (task_barracks_stay), and an untracked man has no needs [O:
+// autoplay f_010 seed 2 and f_005 seed 1, 261 recruit orders: 110 sent a man
+// already below a line, 85 broke off a meal, a sleep or fetching gear; one man
+// got 63 orders, every 30 s as he set out to eat, until his food and sleep
+// reached 0; docs/research/ai/kit_chains_verify9.md].
+ai_recruit_fit :: proc(s: ^Player_Settler_View) -> bool {
+	if s.errand != .None && s.errand != .Idle { return false }
+	return !s.tracked || (s.needs[.Food] >= SCRIPT_KIT_FIT && s.needs[.Sleep] >= SCRIPT_KIT_FIT)
+}
+
 // ai_recruits_walking: men on the barracks errand who are not inside a
 // barracks yet (ai_recruit).
 ai_recruits_walking :: proc(view: ^Player_View) -> int {
@@ -4324,11 +4337,11 @@ ai_recruits_walking :: proc(view: ^Player_View) -> int {
 // docs/research/ai/kit_chains_verify9.md]. nil for none.
 ai_recruit_for :: proc(a: ^Script_Ai, view: ^Player_View) -> ^Player_Settler_View {
 	for &s in view.settlers {
-		if ai_available(a, &s) && s.job == CIVILIAN_JOB { return &s }
+		if ai_available(a, &s) && ai_recruit_fit(&s) && s.job == CIVILIAN_JOB { return &s }
 	}
 	food_wanted := ai_food_wanted(a, view)
 	men: for &s in view.settlers {
-		if !ai_available(a, &s) || s.job == CIVILIAN_JOB || ai_is_carrier(&s) || ai_is_builder(&s) || s.class == .Soldier { continue }
+		if !ai_available(a, &s) || !ai_recruit_fit(&s) || s.job == CIVILIAN_JOB || ai_is_carrier(&s) || ai_is_builder(&s) || s.class == .Soldier { continue }
 		if food_wanted && ai_food_trade(view, &s) { continue }
 		// Not while a house of his trade has room, or one is being built.
 		for &h in view.houses {
@@ -5062,7 +5075,7 @@ ai_draft :: proc(a: ^Script_Ai, view: ^Player_View) {
 			unordered_remove(&a.new_adults, i)
 			continue
 		}
-		if !ai_available(a, s) || !ai_feeds_more(a, view) || ai_food_holds_free_men(a, view) { continue }
+		if !ai_available(a, s) || !ai_recruit_fit(s) || !ai_feeds_more(a, view) || ai_food_holds_free_men(a, view) { continue }
 		barracks := ai_draft_barracks(a, view)
 		if barracks < 0 { continue }
 		append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = barracks})

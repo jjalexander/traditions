@@ -247,12 +247,32 @@ built for; kits count as in stock only while a barracks has its carrier) [O]:
   minute 249 his barracks held 2 full spear kits, and from minute 250 2-8 full archer kits. Yet no
   recruit was seen walking in any minute sample from 242 to 272, so orders went out pass after pass
   and none took. verify12 had the same on a smaller scale (f_010_2 player 4, 46 orders for 28 men).
-- Cause [U], not traced. Candidates:
-  - a need that keeps overriding the barracks errand (`ai_recruit` reads the walker's need errand,
-    so a man pulled off to eat or sleep counts as free again);
-  - an order the engine refuses for the man picked;
-  - a barracks he cannot reach.
-  Not fixed.
+- Cause: settled by the recruit-order trace below.
+
+### Repeat recruit orders: the trace (Dec 1)
+
+A new `--trace-sites` line, `AUTOPLAY recruit order P:`, prints each order that sends a man who is
+no soldier to a barracks. It gives the result, his errand before the order (the view's, from before
+the turn), and his food and sleep against the engine's lines (2500 of 10000 each). f_010 seed 2
+and f_005 seed 1 were rerun at 8119cce. The runs matched verify13: the same end recruit counts,
+87 / 10 for f_010_2 player 1 and 39 / 17 for f_005_1 player 3 [O].
+
+- **No order was refused**: all 261 returned `None` [O].
+- **110 orders sent a man already below the food or sleep line** [O]. Inside a barracks, task 51
+  walks such a man out at once (`task_barracks_stay`, food or sleep under the line) [V]. So he never
+  waits inside for a turn and is never armed.
+- **85 orders broke off a meal (64), a sleep (16) or fetching gear (5)** [O]. The order clears his
+  task stack (`order_barracks` → `task_order_clear`) [V].
+- **The loop.** f_010_2 player 1, settler 247 (job 8), was ordered at food 2592 and sleep 3110,
+  just above the lines [O]. He walked in below them, walked out, and set out to eat. The next 30 s
+  pass found him free (no workplace, errand no longer the barracks) and ordered him again, which
+  cancelled the meal [V]. He got 63 orders, one every 30 s, alternating `before=Eat` and
+  `before=None`, while his food fell from 2592 to 0 and his sleep from 3110 to 0 [O]. Settler 228
+  (f_005_1 player 3) got 23 the same way [O]. The recruits who end up dead ("gone", 122 of 457 in
+  verify10) fit this, though not every death was traced to it [I].
+- **Fix** (docs/AI.md, Soldiers; `ai_recruit_fit`): arm-recruits and the draft send only a man on
+  no errand, fed and rested to `SCRIPT_KIT_FIT` (50 % [A], the bar archers and war parties already
+  use). Untracked men have no needs and pass, as in task 51's own check.
 
 ## What the verify9 traces could not show (gaps; all traced since c33a213)
 

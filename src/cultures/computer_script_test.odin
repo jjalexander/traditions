@@ -1513,11 +1513,12 @@ script_arms_the_warrior_decided_on :: proc(t: ^testing.T) {
 
 // arm-recruits' recruits: an idle tradesman goes when no civilian is free,
 // unless a house of his trade has room or is being built, or he is a builder;
-// a recruit on his way is not free and no second one is sent; a recruit inside
-// a barracks with no full kit leaves.
+// a man hungry or tired, or on his way to eat, is not sent; a recruit on his
+// way is not free and no second one is sent; a recruit inside a barracks with
+// no full kit leaves.
 @(test)
 script_recruits_idle_tradesmen_one_at_a_time :: proc(t: ^testing.T) {
-	Case :: enum { Idle_Hunter, Hunter_Wanted, Hunter_Site, Builder, Walking, Inside_No_Kit }
+	Case :: enum { Idle_Hunter, Hunter_Wanted, Hunter_Site, Builder, Hungry, Tired, Eating, Fed, Walking, Inside_No_Kit }
 	run :: proc(c: Case) -> (recruited, left: bool) {
 		JOB_HUNTER_TRAINEE :: 56
 		script, _, _ := script_parse("(defrule (true) => (arm-recruits))")
@@ -1543,6 +1544,14 @@ script_recruits_idle_tradesmen_one_at_a_time :: proc(t: ^testing.T) {
 		man := Player_Settler_View{settler = 1, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
 		hunter := man
 		hunter.job = c == .Walking ? CIVILIAN_JOB : c == .Builder ? JOB_BUILDER_TRAINEE : JOB_HUNTER_TRAINEE
+		#partial switch c {
+		case .Hungry, .Tired, .Fed:
+			hunter.tracked = true
+			hunter.needs[.Food] = c == .Hungry ? SCRIPT_KIT_FIT - 1 : 100
+			hunter.needs[.Sleep] = c == .Tired ? SCRIPT_KIT_FIT - 1 : SCRIPT_KIT_FIT
+		case .Eating:
+			hunter.errand = .Eat
+		}
 		append(&view.settlers, hunter)
 		if c == .Walking {
 			walker := man
@@ -1570,6 +1579,14 @@ script_recruits_idle_tradesmen_one_at_a_time :: proc(t: ^testing.T) {
 	testing.expect(t, !r)
 	r, _ = run(.Builder)
 	testing.expect(t, !r)
+	r, _ = run(.Hungry)
+	testing.expect(t, !r)
+	r, _ = run(.Tired)
+	testing.expect(t, !r)
+	r, _ = run(.Eating)
+	testing.expect(t, !r)
+	r, _ = run(.Fed)
+	testing.expect(t, r)
 	r, _ = run(.Walking)
 	testing.expect(t, !r)
 	_, l := run(.Inside_No_Kit)

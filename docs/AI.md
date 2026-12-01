@@ -1298,7 +1298,12 @@ soldier and no carrier [O: verify9, idle huntsmen and smiths stood beside 20-40 
 docs/research/ai/kit_chains_verify9.md]. A recruit on his way or inside waiting is no longer free
 (`ai_recruit`, the barracks errand), so no staffing rule takes him and he is not ordered again; no
 second recruit goes while one walks; one inside a barracks with no full kit left is sent out [O:
-verify10, 894 recruit orders went to 457 men, 43 taken on the way]. Each turn `ai_beer`
+verify10, 894 recruit orders went to 457 men, 43 taken on the way]. A recruit, drafted ones too,
+is on no errand and fed and rested to `SCRIPT_KIT_FIT` (50 %) (`ai_recruit_fit`). Below the needs
+lines (25 %) a man walks out of the barracks as he arrives (`task_barracks_stay`), and an order
+breaks off his meal or his sleep [O: autoplay f_010 seed 2 and f_005 seed 1, 261 recruit orders:
+110 sent a man already below a line, 85 broke off a meal, a sleep or fetching gear; one man got
+63 orders, every 30 s as he set out to eat, until his food and sleep reached 0]. Each turn `ai_beer`
 gives a soldier on the list beer if he is short, raises him a rank when the barracks holds two gold
 (`ai_promotion`), and sends him out. It sends the nearest idle soldier in for beer, or for a rank when
 the gold is there. A soldier left inside with no kit is sent out. The barracks gets its carrier also
@@ -1336,7 +1341,8 @@ times instead of 6, and all 19 of their soldiers end at rank III (5 before) [O: 
 staffed food houses feed one more than the people and births ordered (`ai_feeds_more`, the
 birth-capacity fact) and no food house waits for staff is sent to a barracks with a carrier that
 holds more full kits than recruits inside or on their way (`ai_draft`, at the top of each turn,
-before any staffing rule sees him). Otherwise, or after 60 s (`SCRIPT_DRAFT_WAIT` [A]), he is left
+before any staffing rule sees him), once he is fit (`ai_recruit_fit`, as for arm-recruits).
+Otherwise, or after 60 s (`SCRIPT_DRAFT_WAIT` [A]), he is left
 to the staffing rules. Autoplay prints `drafted`. On f_005, f_009 and f_010 (seed 1, 240 minutes) it
 drafted only on f_010 player 4 (9 men), who armed 10 recruits as before: the kits, not the men,
 were short. The births trace (`--trace-sites`, `births:`) shows why the rule rarely fires: births
