@@ -1271,14 +1271,7 @@ carrier besides its worker [M 16.3: "max. 1"; `house_takes_carrier`]; gatherers'
 shepherd, fruit and mushroom huts take none. `staff-chain-carriers` filled that place only at
 bakeries, mills and the houses feeding them. After them it now gives a free man as carrier to any
 other staffed workshop that was short of an input most of the last window, while food is not
-wanted; no worker leaves another house for it.
-
-A workshop rests while his houses hold `enough_stock` (10) of its product and its every worker is a
-master (`ai_resting_workshop`, the engine's `workshop_has_enough`: tools, shoes, military goods,
-beer). Its carrier has nothing to carry, so `staff-chain-carriers` takes him before anyone else
-for either kind of workshop above. When neither wants one, he goes to the nearest store with a free
-place. A resting workshop gets no carrier [O: the user: a carrier should leave a spearmaker's
-workshop while the faction holds 10 spears]. 240 minutes, f_005, all players, before this rule:
+wanted; no worker leaves another house for it. 240 minutes, f_005, all players, before this rule:
 
 | Seed | Carriers before/after | Total score before/after | Examples (player 0, made) |
 |---|---|---|---|
@@ -1287,6 +1280,26 @@ workshop while the faction holds 10 spears]. 240 minutes, f_005, all players, be
 | 4 | 23 / 32 | 5425 / 5155 | iron smelter 38 / 59 |
 
 Goods made rise; the score, which counts people and stores too, moves either way.
+
+A workshop rests while his houses hold `enough_stock` (10) of its product and its every worker is a
+master (`ai_resting_workshop`, the engine's `workshop_has_enough`: tools, shoes, military goods,
+beer). Its carrier has nothing to carry, so `staff-chain-carriers` takes him before anyone else
+for either kind of workshop above. When neither wants one, he goes to the nearest store with a free
+place. A resting workshop gets no carrier [O: the user: a carrier should leave a spearmaker's
+workshop while the faction holds 10 spears].
+
+**Free places are filled.** `fill-places` gives each workshop with a free place the nearest free man
+with its trade on his list, one per house and pass. It runs whenever no empty food house waits for
+`staff-empty-food` (`food-staffing-open`), no longer only while a house is still locked
+(`unlock-lines > 0`). A man who could work a food row goes into a non-food house only while more
+such men stay free than `food-reserve` (2) and, while food is wanted, than the men his food houses
+and food sites can still take (`ai_food_takes`: a food house's free places where a free man has its
+trade, and each food site's places). Every civilian may learn hunting, so before, while food was
+wanted (most of a game on Heirs of Vinland), every civilian was held for food places that did not
+exist [O: the user saw the Mayans keep 81 civilians idle beside free places;
+docs/research/ai/mayan_idle_men.md]. Places that need a certificate a civilian cannot get (gold
+miner, stonemason, berry collector, priest) stay empty: only a school teaches those, and the
+computer players use none.
 
 **Enough tools, shoes and military goods: the master rests.** A staffed workshop works on while
 it has inputs, and a store takes any amount (docs/PRODUCTION.md, Storage: no limit), so a weapon

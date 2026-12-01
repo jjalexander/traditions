@@ -147,9 +147,11 @@
 =>
 	(release-for-food))
 
+; Every free place a free man can take is filled, whether or not a house is
+; still locked, after the empty food houses: idle men work rather than wait
+; [O: the user saw the Mayans keep 81 civilians idle beside free places].
 (defrule
 	(timer-triggered staff-timer)
-	(unlock-lines > 0)
 	(not (food-staffing-open))
 =>
 	(fill-places))

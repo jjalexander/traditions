@@ -28,6 +28,20 @@ while houses show free places.
 - A well needs no worker: the baker or his carrier draws the water (docs/AI.md, bread chain).
 - Stone, clay and wood are kept at one worker while the stock is high (`keep-staffed ... 1` in
   config/ai/default.per, goods under 10).
+- `fill-places` held back every man who could work a food row while food was wanted
+  (`ai_food_wanted`, the food houses feeding fewer than the people plus the margin), and every
+  civilian may learn hunting, so it sent no civilian anywhere [V: ai_fill_places before this fix].
+  Food was wanted most of the game. The rule also ran only while a house was still locked
+  (`unlock-lines > 0`) [V: config/ai/default.per].
+
+## The fix
+
+`fill-places` runs whenever no empty food house waits, and while food is wanted it keeps only as
+many food-capable men free as his food houses and food sites can still take (`ai_food_takes`),
+at least `food-reserve` (2) [V: ai_fill_places, ai_food_takes; unit test
+`script_fill_places_sends_a_hunting_man_where_no_food_place_waits`, not yet run]. The
+certificate-only places still stay empty (the user chose to fill free places, not to allow
+schools). Not yet measured in an autoplay or the live game [U].
 
 ## Why nobody becomes a soldier
 

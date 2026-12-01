@@ -2110,6 +2110,27 @@ ai_food_places_waiting :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	return n
 }
 
+// ai_food_takes: the men his food houses and food sites could still take: a
+// food house's free places under ai_open_places where a free man has its
+// trade (a berry collector's place no civilian may learn holds nobody back),
+// and a food site's places.
+ai_food_takes :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
+	n := 0
+	for &h in view.houses {
+		if !ai_makes_food(&h) || ai_staffing_held(a, view, &h) { continue }
+		room := ai_open_places(a, view, &h) - h.workers - ai_queued(a, h.workplace)
+		if room <= 0 { continue }
+		for &s in view.settlers {
+			if !ai_available(a, &s) { continue }
+			if job, _ := ai_trade_for(&s, h.jobs); job >= 0 { n += room; break }
+		}
+	}
+	for &s in view.sites {
+		if row := ai_menu_row(view, s.house); row != nil && GOOD_FOOD in row.outgoing { n += max(row.places, 1) }
+	}
+	return n
+}
+
 // ai_food_holds_free_men: the food places waiting would take every free man
 // he has, so none goes to a barracks. With more free men than places, the
 // rest may go: the Vikings' bakery site, its builders waiting for materials,
@@ -4308,13 +4329,18 @@ ai_copy_waits :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House
 	return false
 }
 
-// fill-places: each workshop with a free place takes one more free man. A man
-// with a food trade goes into a non-food workshop only while food is not
-// wanted and more than food-reserve such men stay free; a food house whose
-// ground is dead takes nobody.
+// fill-places: each workshop with a free place takes one more free man. Men
+// with a food trade go into a non-food workshop only while more of them stay
+// free than food-reserve and, while food is wanted, than his food houses and
+// food sites can still take (ai_food_takes): with food wanted all game and no
+// food place left, every one of them stood idle [O: the user saw the Mayans
+// on Heirs of Vinland keep 81 civilians idle beside free places; every
+// civilian may learn hunting; research/ai/mayan_idle_men.md]. A food house
+// whose ground is dead takes nobody.
 @(private = "file")
 ai_fill_places :: proc(a: ^Script_Ai, view: ^Player_View) {
-	wants_food := ai_food_wanted(a, view)
+	keep := a.sn[.Food_Reserve]
+	if ai_food_wanted(a, view) { keep = max(keep, ai_food_takes(a, view)) }
 	food_men := ai_food_men(a, view)
 	for &h in view.houses {
 		if h.kind != .Workshop || h.places <= 0 { continue }
@@ -4329,7 +4355,7 @@ ai_fill_places :: proc(a: ^Script_Ai, view: ^Player_View) {
 		for &s in view.settlers {
 			if !ai_available(a, &s) { continue }
 			if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
-			if !ai_makes_food(&h) && ai_food_trade(view, &s) && (wants_food || food_men <= a.sn[.Food_Reserve]) { continue }
+			if !ai_makes_food(&h) && ai_food_trade(view, &s) && food_men <= keep { continue }
 			if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &s, d }
 		}
 		if best != nil && ai_send(a, view, best, h.workplace, h.jobs) {

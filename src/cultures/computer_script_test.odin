@@ -340,6 +340,60 @@ script_plentiful_weapon_workshop_stays_staffed :: proc(t: ^testing.T) {
 	testing.expect(t, ai_send(a, &view, &view.settlers[0], 0, view.houses[0].jobs))
 }
 
+// While food is wanted, fill-places sends a man who could hunt to a free
+// woodcutter's place when no food house or food site could take him; with a
+// hunter's tent of 3 free places, its 3 men are kept for it [O: the user saw
+// the Mayans keep 81 civilians idle beside free places; every civilian may
+// learn hunting; research/ai/mayan_idle_men.md].
+@(test)
+script_fill_places_sends_a_hunting_man_where_no_food_place_waits :: proc(t: ^testing.T) {
+	run :: proc(hunter_tent: bool) -> (assigns: map[int]int) {
+		HUNTER, WOOD :: 56, 50
+		script, _, _ := script_parse("(defrule (true) => (fill-places))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		// Food wanted with the tent standing too.
+		a.sn[.Food_Margin] = 100
+		view: Player_View
+		defer destroy_player_view(&view)
+		tent_row := Player_Menu_House{house = 1, name = "hunter_tent", kind = .Workshop, outgoing = {GOOD_PELT, GOOD_FOOD}}
+		job_set_insert(&tent_row.jobs, HUNTER)
+		append(&view.menu, tent_row)
+		wood := Player_House_View{workplace = 0, house = 2, name = "woodworker_tent", kind = .Workshop, places = 3, x = 10}
+		job_set_insert(&wood.jobs, WOOD)
+		wood.stock.outgoing = {GOOD_WOOD}
+		append(&view.houses, wood)
+		if hunter_tent {
+			tent := Player_House_View{workplace = 1, house = 1, name = "hunter_tent", kind = .Workshop, places = 3, x = 40}
+			job_set_insert(&tent.jobs, HUNTER)
+			tent.stock.outgoing = {GOOD_PELT, GOOD_FOOD}
+			append(&view.houses, tent)
+		}
+		for i in 0 ..< 3 {
+			s := Player_Settler_View{settler = 1 + i, job = CIVILIAN_JOB, workplace = -1, home = -1, partner = -1, in_house = -1, carry = -1, adult = true, takes_workplace = true, x = 11}
+			job_set_insert(&s.trades, HUNTER)
+			job_set_insert(&s.trades, WOOD)
+			append(&view.settlers, s)
+		}
+		a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+		view.seconds = 100
+		assigns = make(map[int]int, context.temp_allocator)
+		for order in script_think(a, &view) {
+			if c, ok := order.(Command_Assign_Workplace); ok { assigns[c.settler] = c.workplace }
+		}
+		return
+	}
+	// No food place: one of the three goes to the woodcutter's tent.
+	to_wood := 0
+	for _, workplace in run(false) { if workplace == 0 { to_wood += 1 } }
+	testing.expect_value(t, to_wood, 1)
+	// The hunter's tent could take all three: the woodcutter's tent waits.
+	to_wood = 0
+	for _, workplace in run(true) { if workplace == 0 { to_wood += 1 } }
+	testing.expect_value(t, to_wood, 0)
+}
+
 // A soldier in no army eats and sleeps up to SCRIPT_KIT_FIT, what an army
 // asks (ai_war_fit), the more urgent need first; a civilian only below
 // SCRIPT_EAT_BELOW and SCRIPT_SLEEP_BELOW.
