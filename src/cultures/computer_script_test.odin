@@ -82,12 +82,13 @@ script_built_in_script_loads :: proc(t: ^testing.T) {
 // workplace or -1 for free, the trade on his Change Trade list or -1).
 Script_Staff_House :: struct { name: string, job, places, workers: int, food: bool }
 Script_Staff_Man :: struct { job, workplace, lists: int }
-script_staff_orders :: proc(houses: []Script_Staff_House, men: []Script_Staff_Man, keep_food_men := 0) -> (changes, assigns: map[int]int, enrolls: int) {
+script_staff_orders :: proc(houses: []Script_Staff_House, men: []Script_Staff_Man, keep_food_men := 0, kept: []Script_Kept = nil) -> (changes, assigns: map[int]int, enrolls: int) {
 	script, _, _ := script_parse("(defrule (true) => (pioneer))")
 	ai := computer_player_from_script(0, 1, script)
 	defer destroy_computer_player(&ai)
 	a := (^Script_Ai)(ai.memory)
 	a.sn[.Keep_Food_Men] = keep_food_men
+	for k in kept { append(&a.kept, k) }
 	view: Player_View
 	defer destroy_player_view(&view)
 	for h, i in houses {
@@ -160,6 +161,54 @@ script_pioneer_lets_a_food_house_master_climb :: proc(t: ^testing.T) {
 		{{"hunter_tent", HUNTER, 2, 1, true}, {"shoemaker_house", SHOEMAKER, 1, 1, false}, {"tanner_house", TANNER, 1, 0, false}},
 		{{HUNTER, 0, SHOEMAKER}, {SHOEMAKER, 1, TANNER}})
 	testing.expect_value(t, len(assigns), 0)
+}
+
+// The empty shoemaker's house gets the joiner from the joiners' tent, which
+// keeps others, not the lone shepherd (first in the list) whose place another
+// joiner could take: else the shepherd's house stood empty and pioneer sent
+// the shepherd back into it, and so on every 5 seconds (probe at 0344dbb).
+@(test)
+script_pioneer_sends_a_spare_man_before_a_lone_one :: proc(t: ^testing.T) {
+	SHEPHERD, SHOEMAKER, JOINER :: 50, 51, 52
+	changes, assigns, _ := script_staff_orders(
+		{{"shepherd_house", SHEPHERD, 1, 1, false}, {"shoemaker_house", SHOEMAKER, 1, 0, false}, {"joiner_tent", JOINER, 3, 3, false}},
+		{{SHEPHERD, 0, SHOEMAKER}, {JOINER, 2, SHOEMAKER}, {JOINER, 2, SHEPHERD}, {JOINER, 2, -1}})
+	testing.expect_value(t, changes[2], SHOEMAKER)
+	testing.expect_value(t, assigns[2], 1)
+	testing.expect_value(t, len(assigns), 1)
+}
+
+// A fisher master leaves a full fisher's tent only when a free man can take
+// his place: one place short, feed or build-food took a workshop's lone man
+// into it, often him, and pioneer took him back (probe at 0344dbb).
+@(test)
+script_pioneer_leaves_a_food_house_as_full_as_feed_fills_it :: proc(t: ^testing.T) {
+	FISHER, SHOEMAKER :: 50, 51
+	_, assigns, _ := script_staff_orders(
+		{{"fisher_tent", FISHER, 3, 3, true}, {"shoemaker_house", SHOEMAKER, 1, 0, false}},
+		{{FISHER, 0, SHOEMAKER}, {FISHER, 0, -1}, {FISHER, 0, -1}})
+	testing.expect_value(t, len(assigns), 0)
+	changes, assigns2, _ := script_staff_orders(
+		{{"fisher_tent", FISHER, 3, 3, true}, {"shoemaker_house", SHOEMAKER, 1, 0, false}},
+		{{FISHER, 0, SHOEMAKER}, {FISHER, 0, -1}, {FISHER, 0, -1}, {CIVILIAN_JOB, -1, FISHER}})
+	testing.expect_value(t, changes[1], SHOEMAKER)
+	testing.expect_value(t, assigns2[1], 1)
+}
+
+// Pioneer takes a man keep-staffed holds more of than it wants (as
+// ai_may_leave counts him as a replacement), not one it wants: the lone
+// miners went between the miner's and stone collector's houses while the
+// spare woodworker counted on stayed in his tent (probe at 0344dbb).
+@(test)
+script_pioneer_takes_a_kept_house_spare_man :: proc(t: ^testing.T) {
+	MINER, WOOD :: 50, 51
+	houses := []Script_Staff_House{{"woodworker_tent", WOOD, 3, 3, false}, {"miner_house", MINER, 3, 0, false}}
+	men := []Script_Staff_Man{{WOOD, 0, MINER}, {WOOD, 0, -1}, {WOOD, 0, -1}}
+	changes, assigns, _ := script_staff_orders(houses, men, kept = {{name = "woodworker_tent", want = 2}})
+	testing.expect_value(t, changes[1], MINER)
+	testing.expect_value(t, assigns[1], 1)
+	_, assigns2, _ := script_staff_orders(houses, men, kept = {{name = "woodworker_tent", want = 3}})
+	testing.expect_value(t, len(assigns2), 0)
 }
 
 // Staffing sends nobody to school: a free man who could study the empty
@@ -1568,15 +1617,20 @@ script_a_dead_food_house_lets_its_man_go :: proc(t: ^testing.T) {
 	s := ai_kit_worker(a, &view, shoe_jobs, 5)
 	testing.expect(t, s != nil && s.settler == 1)
 	// He counts as able for a house of his trade (ai_anyone_for); a live food
-	// house's man too, when his tent keeps another worker (pioneer takes
-	// him), unless keep-food-men is 1.
+	// house's man too, when his tent can spare him (pioneer takes him): it
+	// has had more men than game for a while (ai_crew_over), unless
+	// keep-food-men is 1; not while its game is enough for both.
 	testing.expect(t, ai_anyone_for(a, &view, shoe_jobs))
 	a.ground[0].seen = view.seconds
+	a.ground[0].hunts, a.ground[0].game = true, 1
 	view.houses[0].workers = 2
 	testing.expect(t, ai_anyone_for(a, &view, shoe_jobs))
 	a.sn[.Keep_Food_Men] = 1
 	testing.expect(t, !ai_anyone_for(a, &view, shoe_jobs))
 	a.sn[.Keep_Food_Men] = 0
+	a.ground[0].game = 2
+	testing.expect(t, !ai_anyone_for(a, &view, shoe_jobs))
+	a.ground[0].hunts, a.ground[0].game = false, 0
 	view.houses[0].workers = 1
 	a.ground[0].seen = view.seconds - f64(a.sn[.Ground_Memory]) - 1
 	// As a replacement for a lone farmer: yes; not while another rule keeps

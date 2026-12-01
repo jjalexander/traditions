@@ -1188,11 +1188,24 @@ path's: an employed man with one of its trades on his Change Trade list (a maste
 below) gets Change Trade and Assign, from a house he may leave (`ai_may_leave`: it keeps another
 worker, or another man can take his place). A house off the path takes nobody while it takes no one
 now (dead ground) or none of its inputs is to be had outside the kit's chain, as `fill-places`. A
-food house's man may climb too, when his house keeps a worker or a free man can take his place, and
-counts so as the replacement of a lone master (`ai_food_spare`; `keep-food-men` now 0): the hunter
-master becomes the shoemaker while the lone shoemaker master becomes the tanner, the step a school's
-certificate once skipped. Masters now come only from work, so the unlock path climbs as fast as men
-master their trades.
+food house's man may climb too, and counts as the replacement of a lone master, when the house can
+spare him (`ai_spare`; `keep-food-men` now 0): a free man can take his place, or it keeps as many men
+as `feed` and `build-food` fill it to (its open places); a hunter's house lets one go only once it
+has had more men than game for a while (`ai_crew_over`, the game in reach flickers as animals move).
+The hunter master then becomes the shoemaker while the lone shoemaker master becomes the tanner, the
+step a school's certificate once skipped. A man from a house that needs nobody after him goes first
+(`ai_spare`: it keeps another worker, or a free man takes his place); a lone man goes only when
+pioneer has such a man to send to the house he leaves (`ai_pioneer_man`). A kept house's man goes
+when keep-staffed holds more men there than it wants. Masters now come only from work, so the
+unlock path climbs as fast as men master their trades.
+
+The first version moved men round in circles, 10836 pioneer orders in the nine verify33 games
+against 844 [O: verify33, research/ai/verification_autoplay.md]. A lone man left for an empty house
+on the strength of a man who could take either place, and pioneer then sent the lone man back to
+the house he had left, not that man, every 5 seconds; the man counted on stayed in his full tent or
+was a kept woodworker pioneer would not take. And a food house left one place short got a
+workshop's lone man from `feed` or `build-food`, often the one pioneer had just taken out, and
+pioneer took him back [O: probe at 0344dbb, f_005 seed 1, f_010 seed 2, f_001 seed 1].
 
 **Building materials.** In the build pass, a tribe without a woodcutter's hut builds one first,
 then a stone collector's hut if it has none (`default.per`). Brains and script alike had relied on

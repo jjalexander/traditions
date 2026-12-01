@@ -2228,8 +2228,16 @@ ai_unlock_job :: proc(view: ^Player_View, name: string) -> int {
 // kept there [O: autoplay f_005 seed 1, the Mayans' only farmer climbed to the
 // mill on the strength of a store-keeper, whom keep-staffed then would not
 // take, and the farm stood empty the rest of the game].
+//
+// A live food house's man goes only when the house stays as full as the food
+// rules fill it (ai_spare): left short, build-food or staff-empty-food took a
+// workshop's lone man into it, often the same man, and pioneer took him back
+// to his empty workshop every few seconds [O: probe at 0344dbb, f_005 seed 1
+// player 3: the lone shoemaker went between the fisher's tent and the
+// shoemaker's house 120 times in 100 minutes; research/ai/verification_autoplay.md].
 ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View, leaver: int) -> bool {
-	if from.workers + ai_queued(a, from.workplace) >= 2 || ai_dead_food(a, view, from) { return true }
+	if ai_spare(a, view, from, leaver) { return true }
+	if ai_makes_food(from) { return false }
 	for &s in view.settlers {
 		if s.settler == leaver || !s.takes_workplace || s.studying || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		if job, _ := ai_trade_for(&s, from.jobs); job < 0 { continue }
@@ -2243,14 +2251,15 @@ ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View
 			if !ai_kept(a, other) || ai_kept_spare(a, other) { return true }
 			continue
 		}
-		// A live food house's man, when his house keeps a worker or a free
-		// man takes his place there (unless keep-food-men is 1): the hunter
-		// master climbs to the shoemaker's house while the lone shoemaker
-		// master climbs to the leather workshop, as a school's certificate
-		// once let one skip (the user's rule: staff by Change Trade).
+		// A live food house's man, when his house stays as full as the food
+		// rules fill it or a free man takes his place there (ai_spare; unless
+		// keep-food-men is 1): the hunter master climbs to the shoemaker's
+		// house while the lone shoemaker master climbs to the leather
+		// workshop, as a school's certificate once let one skip (the user's
+		// rule: staff by Change Trade).
 		if other.kind == .Workshop && ai_makes_food(other) {
 			if a.sn[.Keep_Food_Men] != 0 || (ai_kept(a, other) && !ai_kept_spare(a, other)) { continue }
-			if ai_food_spare(a, view, other, s.settler) { return true }
+			if ai_spare(a, view, other, s.settler) { return true }
 			continue
 		}
 		if other.kind != .Workshop || other.workers < 2 { continue }
@@ -2263,12 +2272,27 @@ ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View
 	return false
 }
 
-// ai_food_spare: the man may leave the food house without leaving it
-// empty: it keeps another worker, or a free man can take his place.
-ai_food_spare :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, leaver: int) -> bool {
-	if h.workers + ai_queued(a, h.workplace) >= 2 { return true }
+// ai_spare: the man may leave without his house waiting for another house's
+// worker: its game or fish is gone (ai_dead_food), it keeps enough men without
+// him, or a free man can take his place. Enough is one, but a food workshop
+// keeps as many as feed and build-food fill it to (its open places), so
+// neither takes a workshop's man into it again; a hunter's house lets one go
+// only once it has had more men than game for a while (ai_crew_over), as the
+// game in reach flickers while animals move: feed took a man in whenever it
+// showed one more and pioneer took him out whenever it showed one less [O:
+// probe, f_010 seed 2 player 1, a clay-worker 18 times in 25 minutes].
+ai_spare :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, leaver: int) -> bool {
+	if ai_dead_food(a, view, h) { return true }
+	n := h.workers + ai_queued(a, h.workplace)
+	if h.kind == .Workshop && ai_makes_food(h) {
+		hunts := false
+		for g in a.ground { if g.workplace == h.workplace && g.hunts { hunts = true } }
+		if hunts ? ai_crew_over(a, view, h) : n - 1 >= ai_open_places(a, view, h) { return true }
+	} else if n >= 2 {
+		return true
+	}
 	for &s in view.settlers {
-		if s.settler == leaver || !ai_available(a, &s) { continue }
+		if s.settler == leaver || !s.takes_workplace || s.studying || !ai_available(a, &s) { continue }
 		if job, _ := ai_trade_for(&s, h.jobs); job >= 0 { return true }
 	}
 	return false
@@ -4232,17 +4256,44 @@ ai_pioneer :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if job, _ := ai_trade_for(&s, h.jobs); job >= 0 { free_man = true }
 		}
 		if free_man { continue }
-		for &s in view.settlers {
-			if !s.takes_workplace || s.studying || s.workplace < 0 || s.slot == .Builder || s.slot == .Visitor { continue }
-			if ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
-			from := ai_house(view, s.workplace)
-			if from == nil || ai_kept(a, from) || !ai_may_leave(a, view, from, s.settler) { continue }
-			// With keep-food-men 1 only a dead food house's man (ai_dead_food).
-			if a.sn[.Keep_Food_Men] != 0 && ai_makes_food(from) && !ai_dead_food(a, view, from) { continue }
-			if job, now := ai_trade_for(&s, h.jobs); job < 0 || now { continue }
-			if ai_send(a, view, &s, h.workplace, h.jobs) { return }
+		// A man whose house needs nobody after him first (ai_spare), then a
+		// lone man (ai_pioneer_man).
+		for pass in 0 ..< 2 {
+			for &s in view.settlers {
+				if !ai_pioneer_man(a, view, &s, &h, pass == 0) { continue }
+				if ai_send(a, view, &s, h.workplace, h.jobs) { return }
+			}
 		}
 	}
+}
+
+// ai_pioneer_man: pioneer may send him to the house: an employed man (no
+// builder or visitor, not named this turn) with one of its trades on his
+// Change Trade list but not his own, from a house he may leave (ai_may_leave)
+// that keep-staffed holds no more men in than it wants; with keep-food-men 1
+// no live food house's man. With spare, only from a house that needs nobody
+// after him (ai_spare). Else a lone man goes only when pioneer has a spare man
+// to send to the house he leaves, not just any man ai_may_leave counts on:
+// the lone man left for the empty house, and pioneer then sent him back to the
+// house he had left every 5 seconds, as the man counted on could take either
+// place but stayed in his full tent [O: probe at 0344dbb, f_005 seed 1 player
+// 1: the shepherd's and shoemaker's houses, 130 moves in 15 minutes], or was
+// a kept woodworker pioneer would not take [O: probe, f_001 seed 1 player 0:
+// the miner's and stone collector's houses, 130 moves in 30 minutes;
+// research/ai/verification_autoplay.md].
+ai_pioneer_man :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settler_View, h: ^Player_House_View, spare: bool) -> bool {
+	if !s.takes_workplace || s.studying || s.workplace < 0 || s.slot == .Builder || s.slot == .Visitor { return false }
+	if ai_reserved(a, s.settler) || ai_named(a, s.settler) { return false }
+	if job, now := ai_trade_for(s, h.jobs); job < 0 || now { return false }
+	from := ai_house(view, s.workplace)
+	if from == nil || (ai_kept(a, from) && !ai_kept_spare(a, from)) { return false }
+	if a.sn[.Keep_Food_Men] != 0 && ai_makes_food(from) && !ai_dead_food(a, view, from) { return false }
+	if !ai_may_leave(a, view, from, s.settler) { return false }
+	if spare { return ai_spare(a, view, from, s.settler) }
+	for &r in view.settlers {
+		if r.settler != s.settler && ai_pioneer_man(a, view, &r, from, true) { return true }
+	}
+	return false
 }
 
 // enroll-certificate: one student at a time is enrolled in the course of the
