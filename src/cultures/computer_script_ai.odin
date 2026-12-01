@@ -81,13 +81,14 @@ SCRIPT_FISH_REACH :: 13
 // A shepherd's house: its site has a sheep within SCRIPT_SHEEP_RANGE steps of
 // its placement cell that no shepherd's house of his already has within
 // SCRIPT_SHEEP_REACH of its door; it is alive while a sheep, woolly or shorn,
-// stands within SCRIPT_SHEEP_REACH of its door. He searches 40 steps (sheep_find,
-// JobWalkRange 100 x 0.4), but a sheep stands still for only 20 s once picked
-// (240 ticks): the huts whose nearest sheep stood within 6 steps lost 1-7 % of
-// their trips to a sheep gone on arrival, those at 7-13 steps 12-61 %, those at
-// 29 or more 95-97 % [O: verify15/16, the shepherds lines at minute 300]. Both
-// values guessed from that [A].
-SCRIPT_SHEEP_RANGE :: 8
+// stands within his own search, SCRIPT_GATHER_SEARCH of its door (sheep_find,
+// JobWalkRange 100 x 0.4). A flock wanders: the same 4 sheep stood 5-22 steps
+// from a hut's door in one game, and that hut made 265 wool, while the huts
+// that made none or a few stood 23 or more steps from the nearest sheep [O:
+// verify16, the shepherds lines minute by minute]. At 8 steps a flock seldom
+// stood near a free cell, and f_010's player 1 found no site in two games of
+// three [O: verify17]. Both values guessed from that [A].
+SCRIPT_SHEEP_RANGE :: 15
 SCRIPT_SHEEP_REACH :: 20
 JOB_SHEPHERD_MASTER :: 20
 JOB_SHEPHERD_TRAINEE :: 63
@@ -4231,8 +4232,7 @@ ai_land_house :: proc(view: ^Player_View, h: ^Player_House_View) -> (good: int, 
 
 // ai_update_land: a house of ai_land_house that still has its good, ripe or
 // growing, within SCRIPT_GATHER_SEARCH of its door, or a shepherd's with a
-// sheep, woolly or shorn, within SCRIPT_SHEEP_REACH, is seen now; a new one
-// starts as seen.
+// sheep, woolly or shorn, there, is seen now; a new one starts as seen.
 @(private = "file")
 ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
@@ -4247,7 +4247,7 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 		x, y, has_door := player_view_door(view, h.workplace)
 		if !has_door { x, y = h.x, h.y }
 		if good < 0 {
-			if player_view_sheep_count(view, x, y, SCRIPT_SHEEP_REACH) > 0 { a.land[index].seen = view.seconds }
+			if player_view_sheep_count(view, x, y, SCRIPT_GATHER_SEARCH) > 0 { a.land[index].seen = view.seconds }
 			continue
 		}
 		// Alive while anything in reach gives the good or will once grown: a

@@ -1625,14 +1625,18 @@ their men before the first site, so they never built [O: the user].
     farm does not go up beside the first. Unit test only
     (`a_fruit_farm_needs_bushes_no_other_fruit_farm_reaches`), not measured in a game.
   - **Shepherds' houses.** The user saw useless shepherd's huts. In verify16, 13 of 27 stood with
-    no sheep in their men's reach (the nearest 43-259 steps off). Their trainees had searched
-    thousands of times and sheared nothing, and f_005 seed 2 player 1 put three huts on the same
+    no sheep in their working area (the nearest 43-259 steps off); 11 of them made no wool and
+    the other two 2 and 3. f_005 seed 2 player 1 put three huts on the same
     few sheep (wool made 118 / 6 / 3) [O: autoplay `shepherds` lines]. The shepherd searches 40
     steps from his door, but a sheep stands still for only 20 s once picked (240 ticks), so trips
-    to far sheep find it gone. Huts whose nearest sheep stood within 6 steps lost 1-7 % of their
-    trips, those at 7-13 steps 12-61 %, those at 29 or more 95-97 % [O: verify15/16].
-    - A shepherd's site (`ai_site_resource`, `Sheep`) needs a sheep, woolly or shorn, within 8
-      steps of its placement cell (`SCRIPT_SHEEP_RANGE` [A]).
+    to far sheep often find it gone.
+    - A flock wanders. Minute by minute, the same 4 sheep stood 5-22 steps from one hut's door,
+      and that hut made 265 wool. The huts that made none or a few stood 23 or more steps from
+      the nearest sheep [O: verify16].
+    - A shepherd's site (`ai_site_resource`, `Sheep`) needs a sheep, woolly or shorn, within 15
+      steps of its placement cell (`SCRIPT_SHEEP_RANGE` [A]). With 8 steps, f_010's player 1
+      found no site in two games of three: his flock seldom stood that near a free cell [O:
+      verify17, research/ai/shepherd_sites_verify16.md].
     - Sheep within 20 steps of a door of his shepherds' houses or sites do not count
       (`SCRIPT_SHEEP_REACH` [A]), as for fruit farms.
     - With no sheep left on the map outside an enemy's keep, no site is searched for. The kit
@@ -1780,12 +1784,14 @@ Gold is not counted. With workshop carriers, 240 minutes, seeds 2-4: before the 
 ### Exhausted houses are torn down
 
 A house that gathers from the land (not a farm) whose good has been gone from within 40 cells of
-its door, or a shepherd's with no sheep, woolly or shorn, within 20 (`SCRIPT_SHEEP_REACH`), for
+its door, or a shepherd's with no sheep, woolly or shorn, within his own 40-step search, for
 ground-memory seconds (180) gives its men back, one a turn, but its last (`ai_land_house` decides
 which houses are watched and torn down; a shepherd's is known by its own jobs). Sheep wander like
 game, and hunters' tents are deliberately not torn down (below), but a shepherd's house far from
 any sheep never shears again, and nothing else of the AI's uses it [O: the user saw useless
-shepherd's huts]. He carries
+shepherd's huts]. The whole search, not the 15 steps a new site needs, so that a flock wandering
+off for a while does not bring down a hut that shears [O: a flock swung 5-22 steps from its hut,
+verify16]. He carries
 the house's goods to a store (docs/PRODUCTION.md, nothing to work), and once it holds no whole good
 of its products it is demolished, one a turn (`demolish-exhausted` in `default.per`,
 `ai_demolish_exhausted`), and he is free for other work [O: the user wants the last worker to

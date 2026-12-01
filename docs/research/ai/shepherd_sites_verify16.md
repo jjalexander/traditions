@@ -12,8 +12,9 @@ are in `kit_chains_verify9.md` ("Sheep and wool").
 Read from the `AUTOPLAY minute M shepherds P:` lines at minute 300 (area, woolly and nude sheep in
 the house's working area, nearest sheep, searches, gone, made).
 
-- **13 of the 27 shepherds' houses had no sheep in their men's reach.** Their nearest sheep stood
-  43-259 steps away. Their trainees searched thousands of times between them and sheared nothing.
+- **13 of the 27 shepherds' houses had no sheep in their working area** at minute 300. Their
+  nearest sheep stood 43-259 steps away. Most of their trainees searched thousands of times; 11
+  of the houses made no wool and the other two made 2 and 3.
 - **Houses were stacked on the same flock.** f_005 seed 2 player 1 built three, all on the same
   few sheep; wool made 118, 6 and 3.
 - Cause [V]: the site search had no sheep resource (`kit_chains_verify9.md` already noted this),
@@ -24,31 +25,50 @@ the house's working area, nearest sheep, searches, gone, made).
 - The shepherd searches 40 steps from his door, but a sheep picked for him stands still for only
   240 ticks, about 20 s [V: economy_hunting.odin; original 0x4130ce]. He shears only if it is
   still on its cell when he arrives.
-- Gone share (trips that found the sheep gone, of searches), by the house's nearest sheep, in
-  verify15 and verify16:
-
-| Nearest sheep | Gone share |
-|---|---|
-| 6 steps or less | 1-7 % |
-| 7-13 steps | 12-61 % |
-| 29 steps or more | 95-97 % |
-
-- So a house has to stand by its sheep, not merely within 40 steps of them.
+- **A flock wanders**, so one reading of its distance says little. Minute by minute, the 4 sheep
+  by f_010 player 1's hut at 144,40 stood 5-22 steps from its door (seed 2: 265 wool made, 32
+  trips of 270 found the sheep gone; seed 1: 55 wool, 76 gone of 124).
+- The huts that made no wool or a few had their nearest sheep 23 steps or more away; the dry ones
+  43-259.
+- So a house has to stand by its flock's range, not merely within 40 steps of it. An earlier
+  draft binned the gone share by the minute-300 distance alone; that figure moves too much from
+  minute to minute to set a threshold, and was dropped.
 
 ## The fix
 
-- **Placement.** A shepherd's site needs a sheep, woolly or shorn, within 8 steps of its placement
-  cell (`SCRIPT_SHEEP_RANGE` [A]). Sheep within 20 steps of a door of the player's shepherds'
-  houses or sites do not count (`SCRIPT_SHEEP_REACH` [A]), so a second house goes to another
-  flock. With no sheep on the map outside an enemy's keep, no site is searched for, and the kit
-  reach test counts the shepherd's house out of reach (`No_Sheep`).
-- **Teardown.** A shepherd's house with no sheep within 20 steps of its door for ground-memory
-  seconds (180) gives its men back like an exhausted gatherer's hut. Shorn sheep count: they
-  regrow.
-- Both values are guesses with rows in docs/TO_MEASURE.md. 8 steps is past the 6 where trips stop
-  being lost, so a flock that drifts a little still counts.
+- **Placement.** A shepherd's site needs a sheep, woolly or shorn, within 15 steps of its
+  placement cell (`SCRIPT_SHEEP_RANGE` [A]). Sheep within 20 steps of a door of the player's
+  shepherds' houses or sites do not count (`SCRIPT_SHEEP_REACH` [A]), so a second house goes to
+  another flock. With no sheep on the map outside an enemy's keep, no site is searched for, and
+  the kit reach test counts the shepherd's house out of reach (`No_Sheep`).
+- **Teardown.** A shepherd's house with no sheep within his own search (40 steps from the door,
+  `SCRIPT_GATHER_SEARCH`) for ground-memory seconds (180) gives its men back like an exhausted
+  gatherer's hut. Shorn sheep count: they regrow. The whole search rather than the placement
+  range, so a flock that wanders off for a while does not bring down a hut that shears.
+- Both values are guesses with rows in docs/TO_MEASURE.md.
 - Unit test: `a_shepherd_s_house_stands_by_sheep_and_comes_down_without_them`
   (computer_script_place_test.odin).
+
+## verify17: the first version (8 steps, teardown at 20)
+
+Shepherd lines at minute 300, all 36 player-games (`shep.js`-style count: houses ever seen,
+standing, with no sheep in their area, wool made, trips that found the sheep gone):
+
+| Run | Houses ever / standing | No sheep in area | Wool made | Gone, of trips |
+|---|---|---|---|---|
+| verify16 | 27 / 27 | 13 | 1642 | 618 of 2040 (30 %) |
+| verify17 | 12 / 12 | 0 | 1740 | 221 of 1715 (13 %) |
+
+- No sheepless hut, no stacking, more wool from fewer huts. No hut was torn down in a game
+  (ever = standing for every player), so the teardown was only unit-tested.
+- **A regression:** f_010 player 1 built no shepherd's house in seeds 1 and 2. His kit sat in
+  `Retrying shepherd_house` from minute 57 and 62 to the end; in verify16 his huts there made 55
+  and 265 wool. Seed 3 found a site at 134,32 at about minute 105. His flock of 4 wanders (5-22
+  steps from the old hut), and at 8 steps it seldom stood near a free cell when the search ran.
+  Hence 15 steps and the teardown at the shepherd's whole search (above).
+- People (4591 to 4501) and men armed (664 to 632) fell, but verify17 also carries main's stop of
+  weapon workshops at ten of each military good (2b04319), so those totals do not measure this
+  change.
 
 ## Every other house that depends on its place
 

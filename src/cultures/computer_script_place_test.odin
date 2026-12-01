@@ -236,21 +236,24 @@ a_mill_is_not_placed_on_its_farm_s_green_land :: proc(t: ^testing.T) {
 // A shepherd's house (the trades fixture's, at (20, 20), a trainee in it):
 // - a second one finds no site by sheep the first already reaches, but one by
 //   sheep it does not;
-// - with sheep, woolly or shorn, in reach it stands; with its sheep out of
-//   reach for ground-memory seconds it comes down;
+// - with sheep, woolly or shorn, within its shepherd's search it stands, even
+//   sheep too far for a new site's; with none there for ground-memory seconds it
+//   comes down;
 // - with no sheep on the map wool is out of a kit's reach (No_Sheep).
 // [O: verify16, 13 of 27 shepherds' houses stood with no sheep in reach; f_005
 // seed 2 player 1 put three on the same few sheep; the user saw useless
 // shepherds' houses.]
 @(test)
 a_shepherd_s_house_stands_by_sheep_and_comes_down_without_them :: proc(t: ^testing.T) {
-	Case :: enum { Near, Far, Shorn, None }
+	// Away: sheep beyond the shepherd's search (SCRIPT_GATHER_SEARCH).
+	Case :: enum { Near, Far, Away, Shorn, None }
 	build :: proc(f: ^Trades_Fixture, c: Case) -> bool {
 		lines := trades_mission("shepherd_house", JOB_SHEPHERD_TRAINEE)
 		spawns := make([dynamic]Animal_Spawn, context.temp_allocator)
 		if c == .Near || c == .Shorn { append(&spawns, Animal_Spawn{job = ANIMAL_SHEEP, x = 23, y = 24, count = 2, source = 7}) }
 		if c == .Far { append(&spawns, Animal_Spawn{job = ANIMAL_SHEEP, x = 40, y = 40, count = 2, source = 7}) }
-		if !build_trades_fixture(f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns[:]}) { return false }
+		if c == .Away { append(&spawns, Animal_Spawn{job = ANIMAL_SHEEP, x = 80, y = 80, count = 2, source = 7}) }
+		if !build_trades_fixture(f, lines[:], Trades_Setup{size = c == .Away ? 90 : 50, water = 6, food = 4, spawns = spawns[:]}) { return false }
 		if c == .Shorn { for i in 0 ..< len(f.economy.animals.animals) { animal_set_job(&f.economy, i, ANIMAL_SHEEP_NUDE) } }
 		return true
 	}
@@ -307,7 +310,8 @@ a_shepherd_s_house_stands_by_sheep_and_comes_down_without_them :: proc(t: ^testi
 	testing.expect(t, !site(t, .None))
 	testing.expect(t, !demolished(t, .Near))
 	testing.expect(t, !demolished(t, .Shorn))
-	testing.expect(t, demolished(t, .Far))
+	testing.expect(t, !demolished(t, .Far))
+	testing.expect(t, demolished(t, .Away))
 	testing.expect(t, demolished(t, .None))
 	{
 		f: Trades_Fixture
