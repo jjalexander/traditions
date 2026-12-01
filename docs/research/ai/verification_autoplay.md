@@ -34,6 +34,9 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify14 | 10d5313 | a recruit on no errand and fed and rested to 50 %; recruit-order trace (kit_chains_verify9.md) |
 | verify15 | f7e5ef5 | the recruit bar at 30 % |
 | verify16 | ae15f89 | give-births without `population < population-limit` (docs/AI.md, "No people limit"); before main's stop of weapon workshops at ten of each military good (2b04319) was merged |
+| verify17 | 2533b52 | shepherds' sites need a sheep within 8 steps, sheepless shepherds' houses torn down (shepherd_sites_verify16.md); carries main's weapon-workshop stop |
+| verify18 | 50cd8bb | shepherds' sites within 15 steps of a sheep, torn down only with none within the shepherd's 40-step search |
+| verify19 | 62df553 | a shepherd's site scored by twice its walk to the nearest sheep |
 
 ## Summary
 

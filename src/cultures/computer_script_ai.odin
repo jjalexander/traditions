@@ -78,6 +78,20 @@ SCRIPT_GAME_RANGE :: 15
 // A fisher's tent is alive while water with fish lies within the fisher's own
 // search round its door: JobWalkRange 100 / 3 x 0.4 = 13 steps (fish_find).
 SCRIPT_FISH_REACH :: 13
+// A shepherd's house: its site has a sheep within SCRIPT_SHEEP_RANGE steps of
+// its placement cell that no shepherd's house of his already has within
+// SCRIPT_SHEEP_REACH of its door; it is alive while a sheep, woolly or shorn,
+// stands within his own search, SCRIPT_GATHER_SEARCH of its door (sheep_find,
+// JobWalkRange 100 x 0.4). A flock wanders: the same 4 sheep stood 5-22 steps
+// from a hut's door in one game, and that hut made 265 wool, while the huts
+// that made none or a few stood 23 or more steps from the nearest sheep [O:
+// verify16, the shepherds lines minute by minute]. At 8 steps a flock seldom
+// stood near a free cell, and f_010's player 1 found no site in two games of
+// three [O: verify17]. Both values guessed from that [A].
+SCRIPT_SHEEP_RANGE :: 15
+SCRIPT_SHEEP_REACH :: 20
+JOB_SHEPHERD_MASTER :: 20
+JOB_SHEPHERD_TRAINEE :: 63
 // A gatherer's site (woodcutter, stone, clay, miner, gold miner, berries):
 // SCRIPT_LAND_ENOUGH placements of its good within SCRIPT_LAND_RANGE steps.
 // Policy.
@@ -1764,6 +1778,35 @@ ai_food_resource :: proc(row: ^Player_Menu_House) -> Maybe(Player_Map_Resource) 
 	return nil
 }
 
+// ai_shears: a house with these jobs is a shepherd's.
+ai_shears :: proc(jobs: Job_Set) -> bool {
+	return job_set_has(jobs, JOB_SHEPHERD_MASTER) || job_set_has(jobs, JOB_SHEPHERD_TRAINEE)
+}
+
+// ai_site_resource: the animals a row's site must stand by: a food row's fish
+// or game, a shepherd's sheep [O: verify16, 13 of 27 shepherds' houses stood
+// with no sheep in their men's reach, the nearest 43-259 steps off, their
+// trainees inside after thousands of searches; the user saw them].
+ai_site_resource :: proc(row: ^Player_Menu_House) -> Maybe(Player_Map_Resource) {
+	if resource, has := ai_food_resource(row).?; has { return resource }
+	if row != nil && ai_shears(row.jobs) { return .Sheep }
+	return nil
+}
+
+// ai_shepherd_doors appends the doors of his shepherds' houses, standing and
+// being built: the sheep within SCRIPT_SHEEP_REACH of them are taken.
+ai_shepherd_doors :: proc(view: ^Player_View, out: ^[dynamic][2]int) {
+	for &h in view.houses {
+		if !ai_shears(h.jobs) { continue }
+		if x, y, ok := player_view_door(view, h.workplace); ok { append(out, [2]int{x, y}) } else { append(out, [2]int{h.x, h.y}) }
+	}
+	for &s in view.sites {
+		r := ai_menu_row(view, s.house)
+		if r == nil || !ai_shears(r.jobs) { continue }
+		if x, y := player_view_site_door(view, s.house, s.x, s.y); x >= 0 && y >= 0 { append(out, [2]int{x, y}) } else { append(out, [2]int{s.x, s.y}) }
+	}
+}
+
 // ai_update_ground: a hunter's or fisher's house that shows its game or fish
 // within the search ranges is seen now; a new one starts as seen.
 @(private = "file")
@@ -2515,6 +2558,11 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 			}
 		}
 	}
+	// A shepherd's site leaves out the sheep his shepherds already reach, as a
+	// fruit farm's the bushes [O: verify16, f_005 seed 2 player 1 put up three
+	// shepherds' houses on the same few sheep; wool made 118 / 6 / 3].
+	shepherds := make([dynamic][2]int, context.temp_allocator)
+	if resource, has := needs.?; has && resource == .Sheep { ai_shepherd_doors(view, &shepherds) }
 	// Those within the search's reach are listed once.
 	spots := make([dynamic][2]int, context.temp_allocator)
 	if land >= 0 {
@@ -2592,8 +2640,24 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 					if walk > best_walk || (walk == best_walk && d >= best_d) { continue }
 				}
 				if resource, has := needs.?; has {
-					range := resource == .Fish ? SCRIPT_FISH_RANGE : SCRIPT_GAME_RANGE
-					if !player_view_resource_near(view, resource, ax, ay, range) { continue }
+					if resource == .Sheep {
+						n, nearest := player_view_sheep_near(view, ax, ay, SCRIPT_SHEEP_RANGE, shepherds[:], SCRIPT_SHEEP_REACH)
+						if n == 0 { continue }
+						// As a gatherer's, its score adds SCRIPT_GATHER_WEIGHT times
+						// the walk to the nearest sheep: the shepherd walks there for
+						// every fleece, and the farther a sheep stands, the likelier it
+						// has moved on when he arrives. Without it a cell by the
+						// store beat one by the flock [O: verify18, f_010 player 0's
+						// huts made 66 / 67 / 67 wool against 107 / 64 / 130 at 8
+						// steps].
+						if walking {
+							walk += SCRIPT_GATHER_WEIGHT * nearest
+							if walk > best_walk || (walk == best_walk && d >= best_d) { continue }
+						}
+					} else {
+						range := resource == .Fish ? SCRIPT_FISH_RANGE : SCRIPT_GAME_RANGE
+						if !player_view_resource_near(view, resource, ax, ay, range) { continue }
+					}
 				}
 				if land >= 0 {
 					// Counted within the walked working area its men would have.
@@ -3051,6 +3115,12 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// house's free places before a second of its row [O: Bone Valley seed 1,
 	// build-workshop put a fourth huntsman's tent beside one with 1 man of 3].
 	if ai_food_room(a, view, row) { a.refused[.Room_Left] += 1; return false }
+	// No sheep left on the map: no shepherd's site to search the rings for.
+	if ai_shears(row.jobs) && !player_view_any_sheep(view) {
+		append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
+		a.refused[.No_Site] += 1
+		return false
+	}
 	// Round the door `at` names; else round each of his stores' doors in turn
 	// (the first store first), the first that has a site winning; the anchor
 	// when the store has no door, or his first house when he has no store.
@@ -3156,7 +3226,7 @@ ai_anchors :: proc(row: ^Player_Menu_House) -> bool {
 // the near rings, with no cell of the house's outline, nor one next to it, on
 // green land.
 ai_search_off_green :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, clear := false) -> (x, y: int, found: bool) {
-	needs := ai_food_resource(row)
+	needs := ai_site_resource(row)
 	land := -1
 	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
 	steps, width := ai_walk_from(a, view, cx, cy, clear)
@@ -3166,7 +3236,7 @@ ai_search_off_green :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu
 // ai_search_from is ai_place's search round one door (cx, cy). With `clear`,
 // as if the trees and logs were gone (ai_room_row).
 ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, far: bool, clear := false) -> (x, y: int, found: bool) {
-	needs := ai_food_resource(row)
+	needs := ai_site_resource(row)
 	// A house that gathers from the land goes where its good lies (trees for
 	// the woodcutter, ore for the miner, gold for the gold miner), in the
 	// wider rings too; a farm may stand anywhere, as the farmer sows.
@@ -4169,18 +4239,31 @@ ai_tear_down_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_Vi
 // docs/TO_MEASURE.md).
 SCRIPT_GATHER_SEARCH :: 40
 
-// ai_update_land: a house that gathers from the land (not a farm, whose farmer
-// sows) and still has its good, ripe or growing, within SCRIPT_GATHER_SEARCH
-// of its door is seen now; a new one starts as seen.
+// ai_land_house: a house spent once what its men work round it is gone (good:
+// the land good, -1 for a shepherd's): a gatherer from the land, not a farm,
+// whose farmer sows; or a shepherd's, whose sheep may wander off or die out
+// (the user saw useless shepherds' houses; verify16: 13 of 27 had no sheep in
+// reach). Hunters and fishers live on animals too, but release-dead-ground
+// looks after them [O: autoplay, Heirs of Vinland, where the Inuit tore down
+// their hunter's and fisher's tents]. ai_update_land and demolish-exhausted
+// share it, so a house that is watched is also torn down. A shepherd's is
+// known by its own jobs, whether or not the window still offers it.
+ai_land_house :: proc(view: ^Player_View, h: ^Player_House_View) -> (good: int, ok: bool) {
+	if ai_shears(h.jobs) { return -1, true }
+	row := ai_menu_row(view, h.house)
+	land, gathers := player_view_land_good(view, row)
+	if !gathers || ai_sows(row) || ai_food_resource(row) != nil { return -1, false }
+	return land, true
+}
+
+// ai_update_land: a house of ai_land_house that still has its good, ripe or
+// growing, within SCRIPT_GATHER_SEARCH of its door, or a shepherd's with a
+// sheep, woolly or shorn, there, is seen now; a new one starts as seen.
 @(private = "file")
 ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
-		row := ai_menu_row(view, h.house)
-		good, gathers := player_view_land_good(view, row)
-		// Hunters and fishers live on animals, not on what lies on the land:
-		// release-dead-ground looks after them [O: autoplay, Heirs of Vinland,
-		// where the Inuit tore down their hunter's and fisher's tents].
-		if !gathers || ai_sows(row) || ai_food_resource(row) != nil { continue }
+		good, tracked := ai_land_house(view, &h)
+		if !tracked { continue }
 		index := -1
 		for g, i in a.land { if g.workplace == h.workplace { index = i } }
 		if index < 0 {
@@ -4189,6 +4272,10 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 		x, y, has_door := player_view_door(view, h.workplace)
 		if !has_door { x, y = h.x, h.y }
+		if good < 0 {
+			if player_view_sheep_count(view, x, y, SCRIPT_GATHER_SEARCH) > 0 { a.land[index].seen = view.seconds }
+			continue
+		}
 		// Alive while anything in reach gives the good or will once grown: a
 		// woodcutter's area is spent only when no tree stands there in any
 		// stage of growth [O: the user].
@@ -4202,8 +4289,9 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
-// demolish-exhausted: a land gatherer's house whose good has been gone from
-// its men's reach for ground-memory seconds gives its men back, one a turn,
+// demolish-exhausted: a land gatherer's house whose good, or a shepherd's whose
+// sheep, has been gone from its men's reach for ground-memory seconds (180 s)
+// gives its men back, one a turn,
 // but its last, who carries its goods out to a store (task_carry_out_idle);
 // once it holds no whole good it is torn down, one a turn, and its last man is
 // free for other work [O: the user saw a stonemason's tent left with no stone
@@ -4217,8 +4305,7 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 			return
 		}
 		if view.seconds - g.seen <= f64(a.sn[.Ground_Memory]) { continue }
-		_, gathers := player_view_land_good(view, ai_menu_row(view, h.house))
-		if !gathers { continue }
+		if _, tracked := ai_land_house(view, h); !tracked { continue }
 		if ai_release_extra_worker(a, view, h) { return }
 		// A whole good still in the house waits to be carried out first.
 		if ai_holds_goods(view, h) { continue }
@@ -4845,7 +4932,7 @@ ai_kit_reachable :: proc(view: ^Player_View, good, depth: int, proven: ^Good_Mas
 // trace (the deepest link first): the good and what failed there. Cycle: the
 // good is needed on its own way (none held); No_Workers: he has no man who
 // could take a barracks' kit (ai_pick_kit).
-Kit_Reach_Fail :: enum u8 { None, No_Producer, House, Site_Material, Row_Material, Locked_No_Trade, Locked_Trade, Mastered_Not_Offered, Input, Cycle, No_Workers }
+Kit_Reach_Fail :: enum u8 { None, No_Producer, House, Site_Material, Row_Material, Locked_No_Trade, Locked_Trade, Mastered_Not_Offered, Input, Cycle, No_Workers, No_Sheep }
 Kit_Reach_Why :: struct {
 	fail: Kit_Reach_Fail,
 	good: int,
@@ -4867,6 +4954,12 @@ ai_kit_why :: proc(fail: Kit_Reach_Fail, good: int) {
 // out of reach). And every good the house takes in (food and water aside) is
 // within reach. `proven` and `path` as ai_kit_reachable's.
 ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, proven: ^Good_Mask, path: Good_Mask = {}) -> bool {
+	// A shepherd's house with no sheep left on the map shears nothing, and its
+	// trainee never becomes the master the weaving mill waits for (No_Sheep).
+	shears := false
+	for &h in view.houses { if h.name == name && ai_shears(h.jobs) { shears = true } }
+	if r := ai_menu_named(view, name); r != nil && ai_shears(r.jobs) { shears = true }
+	if shears && !player_view_any_sheep(view) { ai_kit_why(.No_Sheep, -1); return false }
 	standing := false
 	incoming: Good_Mask
 	for &h in view.houses {

@@ -14,6 +14,8 @@ place_creature_lines := []Cif_Line{
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"miller_trainee\""}, {kind = 2, text = "MasterJob 52"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"},
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"farmer_trainee\""}, {kind = 2, text = "MasterJob 58"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 30"},
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"berrycollector_master\""}, {kind = 2, text = "MasterJob 9"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 60"},
+	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"shepherd_trainee\""}, {kind = 2, text = "MasterJob 63"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 100"},
+	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"sheep\""}, {kind = 2, text = "MasterJob 185"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 1"}, {kind = 2, text = "WalkOn 128 8"},
 }
 
 @(private = "file")
@@ -21,6 +23,7 @@ place_good_lines := []Cif_Line{
 	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Food\""}, {kind = 2, text = "Type 2"}, {kind = 2, text = "Gfx \"good_food_01\" 1"},
 	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Pelt\""}, {kind = 2, text = "Type 4"},
 	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Grain\""}, {kind = 2, text = "Type 6"}, {kind = 2, text = "Gfx \"good_grain_01\" 1"},
+	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Wool\""}, {kind = 2, text = "Type 9"},
 }
 
 @(private = "file")
@@ -32,13 +35,15 @@ place_house_lines := []Cif_Line{
 	{kind = 2, text = "Inhabitant 52"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 0 6 20 1 0 0"}, {kind = 2, text = "Stock 1 4 20 1 0 0"},
 	{kind = 1, text = "House"}, {kind = 2, text = "Name \"berrycollector_house\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
 	{kind = 2, text = "Inhabitant 9"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 2 20 1 0 0"},
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"shepherd_house\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
+	{kind = 2, text = "Inhabitant 63"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 9 20 1 0 0"},
 }
 
 @(private = "file")
 place_tribe_lines := []Cif_Line{
 	{kind = 1, text = "TribeDescription"}, {kind = 2, text = "TribeId 0"},
-	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\""},
-	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\""},
+	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\""},
+	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\""},
 	{kind = 2, text = "AllowedJobs 0 99"},
 }
 
@@ -76,7 +81,7 @@ PLACE_SIZE :: 80
 PLACE_GREEN_ROWS :: 20
 
 @(private = "file")
-place_fixture :: proc(f: ^Trades_Fixture, mission: []Cif_Line = nil, placements: []Trades_Placement = nil) -> bool {
+place_fixture :: proc(f: ^Trades_Fixture, mission: []Cif_Line = nil, placements: []Trades_Placement = nil, spawns: []Animal_Spawn = nil) -> bool {
 	error: Definition_Error
 	f.jobs, error = build_job_fixture(place_creature_lines, place_house_lines, place_level_lines, place_tribe_lines)
 	if error != .None { return false }
@@ -118,11 +123,17 @@ place_fixture :: proc(f: ^Trades_Fixture, mission: []Cif_Line = nil, placements:
 	cells := make([][2]int, len(f.session.settlers), context.temp_allocator)
 	speeds := make([]f32, len(f.session.settlers), context.temp_allocator)
 	for settler, i in f.session.settlers { cells[i] = {settler.x, settler.y}; speeds[i] = 0.5 }
+	types := make([]Animal_Type, MAX_JOB_NUMBER + 1, context.temp_allocator)
+	for &creature in f.jobs.creatures.types {
+		if creature.master_type & MASTER_TYPE_ANIMAL == 0 { continue }
+		types[creature.master_job] = Animal_Type{known = true, huntable = creature.huntable, water = creature.walk_on & 2 != 0, corpse = -1, step_seconds = 0.5}
+	}
 	timings := build_job_timings(&f.jobs.creatures, &f.animations, context.temp_allocator)
 	begin_economy_world(&f.economy, &f.session, &f.jobs.houses, &f.goods, Economy_World{
 		width = size, height = size, ground = ground, landscape = &f.landscape,
 		placements = placed[:], element_for_name = names[:],
 		cells = cells, speeds = speeds, timings = timings, ground_patterns = patterns,
+		animal_types = types, animal_spawns = spawns,
 	})
 	return true
 }
@@ -231,6 +242,129 @@ a_mill_is_not_placed_on_its_farm_s_green_land :: proc(t: ^testing.T) {
 	order, ok := a.orders[0].(Command_Place_Site)
 	if !testing.expect(t, ok) { return }
 	testing.expectf(t, !player_view_footprint_green(&view, row.house, order.x, order.y), "mill at (%d, %d) stands on green land", order.x, order.y)
+}
+
+// A shepherd's site through the whole search (ai_place round the store, whose
+// door is at (40, 62)): by a flock 14 steps east of the store it goes beside the
+// flock, not at the nearest free cell with a sheep within SCRIPT_SHEEP_RANGE;
+// with the flock beyond that range of every cell of the near rings there is
+// none [O: verify18, f_010 player 0's huts went up by the store, 12-21 steps from
+// their flock, and made about half the wool].
+@(test)
+a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
+	{
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		spawns := []Animal_Spawn{{job = ANIMAL_SHEEP, x = 54, y = 62, count = 2, source = 7}}
+		testing.expect(t, place_fixture(&f, spawns = spawns))
+		x, y, ok := place_try(&f, "shepherd_house")
+		if testing.expect(t, ok) {
+			testing.expectf(t, cell_steps(x, y, 54, 62) <= 5, "shepherd's site at (%d, %d), %d steps from the flock", x, y, cell_steps(x, y, 54, 62))
+		}
+	}
+	{
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		spawns := []Animal_Spawn{{job = ANIMAL_SHEEP, x = 78, y = 78, count = 2, source = 7}}
+		testing.expect(t, place_fixture(&f, spawns = spawns))
+		_, _, ok := place_try(&f, "shepherd_house")
+		testing.expect(t, !ok)
+	}
+}
+
+// A shepherd's house (the trades fixture's, at (20, 20), a trainee in it):
+// - a second one finds no site by sheep the first already reaches, but one by
+//   sheep it does not;
+// - with sheep, woolly or shorn, within its shepherd's search it stands, even
+//   sheep too far for a new site's; with none there for ground-memory seconds it
+//   comes down;
+// - with no sheep on the map wool is out of a kit's reach (No_Sheep).
+// [O: verify16, 13 of 27 shepherds' houses stood with no sheep in reach; f_005
+// seed 2 player 1 put three on the same few sheep; the user saw useless
+// shepherds' houses.]
+@(test)
+a_shepherd_s_house_stands_by_sheep_and_comes_down_without_them :: proc(t: ^testing.T) {
+	// Away: sheep beyond the shepherd's search (SCRIPT_GATHER_SEARCH).
+	Case :: enum { Near, Far, Away, Shorn, None }
+	build :: proc(f: ^Trades_Fixture, c: Case) -> bool {
+		lines := trades_mission("shepherd_house", JOB_SHEPHERD_TRAINEE)
+		spawns := make([dynamic]Animal_Spawn, context.temp_allocator)
+		if c == .Near || c == .Shorn { append(&spawns, Animal_Spawn{job = ANIMAL_SHEEP, x = 23, y = 24, count = 2, source = 7}) }
+		if c == .Far { append(&spawns, Animal_Spawn{job = ANIMAL_SHEEP, x = 40, y = 40, count = 2, source = 7}) }
+		if c == .Away { append(&spawns, Animal_Spawn{job = ANIMAL_SHEEP, x = 80, y = 80, count = 2, source = 7}) }
+		if !build_trades_fixture(f, lines[:], Trades_Setup{size = c == .Away ? 90 : 50, water = 6, food = 4, spawns = spawns[:]}) { return false }
+		if c == .Shorn { for i in 0 ..< len(f.economy.animals.animals) { animal_set_job(&f.economy, i, ANIMAL_SHEEP_NUDE) } }
+		return true
+	}
+	// A second shepherd's site test (ai_find_site's) at a cell beside the
+	// case's sheep: sheep within SCRIPT_SHEEP_RANGE that no shepherd's house of
+	// his reaches. (This fixture's window does not offer the house, so the ring
+	// search itself is not run here.)
+	site :: proc(t: ^testing.T, c: Case) -> bool {
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		if !testing.expect(t, build(&f, c)) { return false }
+		view: Player_View
+		defer destroy_player_view(&view)
+		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+		if !testing.expect_value(t, len(view.houses), 1) || !testing.expect(t, ai_shears(view.houses[0].jobs)) { return false }
+		doors := make([dynamic][2]int, context.temp_allocator)
+		ai_shepherd_doors(&view, &doors)
+		testing.expect_value(t, len(doors), 1)
+		x, y := c == .Far ? 38 : 25, c == .Far ? 38 : 26
+		testing.expect(t, c == .None || player_view_sheep_count(&view, x, y, SCRIPT_SHEEP_RANGE) > 0)
+		return player_view_sheep_count(&view, x, y, SCRIPT_SHEEP_RANGE, doors[:], SCRIPT_SHEEP_REACH) > 0
+	}
+	{
+		row := Player_Menu_House{name = "shepherd_house"}
+		job_set_insert(&row.jobs, JOB_SHEPHERD_TRAINEE)
+		resource, has := ai_site_resource(&row).?
+		testing.expect(t, has && resource == .Sheep)
+		testing.expect(t, ai_food_resource(&row) == nil)
+	}
+	// The house is torn down within two passes of demolish-exhausted, the
+	// second after ground-memory seconds.
+	demolished :: proc(t: ^testing.T, c: Case) -> bool {
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		if !testing.expect(t, build(&f, c)) { return false }
+		view: Player_View
+		defer destroy_player_view(&view)
+		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+		script, _, _ := script_parse("(defrule (true) => (demolish-exhausted))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		a.next_staff, a.next_homes = 1e9, 1e9
+		for seconds in ([]f64{10, 10 + SCRIPT_GROUND_PERIOD + f64(a.sn[.Ground_Memory]) + 20}) {
+			view.seconds = seconds
+			for order in script_think(a, &view) {
+				if d, ok := order.(Command_Demolish); ok && d.workplace == view.houses[0].workplace { return true }
+			}
+		}
+		return false
+	}
+	testing.expect(t, !site(t, .Near))
+	testing.expect(t, site(t, .Far))
+	testing.expect(t, !site(t, .None))
+	testing.expect(t, !demolished(t, .Near))
+	testing.expect(t, !demolished(t, .Shorn))
+	testing.expect(t, !demolished(t, .Far))
+	testing.expect(t, demolished(t, .Away))
+	testing.expect(t, demolished(t, .None))
+	{
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		testing.expect(t, build(&f, .None))
+		view: Player_View
+		defer destroy_player_view(&view)
+		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+		testing.expect(t, !player_view_any_sheep(&view))
+		proven: Good_Mask
+		ai_kit_reach_why = {}
+		testing.expect(t, !ai_kit_house_reachable(&view, "shepherd_house", 0, &proven))
+		testing.expect_value(t, ai_kit_reach_why.fail, Kit_Reach_Fail.No_Sheep)
+	}
 }
 
 // A huntsman's tent (the trades fixture's, at (20, 20), 3 places) takes no
