@@ -317,9 +317,19 @@ verify15 (the 30 % bar) [O]:
     from minute 198 to 217 (no leather armour), and after that 21 spear kits with 0-1 free men.
     The limit there is goods, then men, not the bar.
   - f_010_2 player 1 sent the same first three men in both runs [O]. Settler 247, who starved under
-    63 orders in verify13, was sent once in verify15, after he had eaten (food 4267), and armed. The
-    4 fewer are men who grew up about minute 284 and were drafted at full needs in verify13 (so not
-    men the bar holds back); verify15 drafted none [O], cause not traced [U].
+    63 orders in verify13, was sent once in verify15, after he had eaten (food 4267), and armed.
+  - **The 4 fewer were paid for by his death in verify13**, not held back by the draft. These are
+    settlers 388-391, drafted at full needs at minute 284 in rtrace (`drafted=4`; verify15
+    `drafted=0`) [O]. Births need `population < population-limit` (80, `config/ai/default.per`,
+    the give-births rule) [V]. Player 1 stood at 80 people from minute 143 in both runs [O]:
+    - In rtrace, 247's last order came at minute 272 at food 0 and sleep 0. At minute 273 the people
+      fell to 79, give-births fired for the 4 ready mothers (people 83 by minute 275; births 62
+      against verify15's 58), and their sons grew up at minute 284 [O].
+    - In verify15 nobody died, the people stayed at 80, no birth was ordered, and no boy grew up to
+      draft [O].
+    - So the draft skipped nobody. At the population limit a death lets births through. The army of
+      a player at the limit is bounded by the limit itself (soldiers count as people), the
+      follow-up already listed [I].
 
 ## What the verify9 traces could not show (gaps; all traced since c33a213)
 
