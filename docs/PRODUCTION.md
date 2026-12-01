@@ -528,7 +528,17 @@ windows and the computer players use the same checks.
      reach from the door within its first trade's search radius walking round
      what blocks the way, shaded blue, the edge rimmed
      (`draw_selected_work_area`, `house_work_reach`, `work_area_build`) [O: the
-     user].
+     user]. What its men work at in that area is marked in gold, by the first
+     trade as the searches pick it (`house_work_targets`) [O: the user wants
+     the resources in range highlighted]:
+     - a huntsman: carcass pieces and huntable animals on land;
+     - a shepherd: sheep;
+     - a fisher: the fish water off the shore;
+     - a gatherer (stonemason, woodcutter, collector, farmer): every placement
+       that gives his good, standing, lying or picked where it stands. Those
+       growing back are left out.
+
+     Claimed targets and those near an enemy stay marked.
   3. The type has a footprint element (`No_Footprint`).
   4. A well needs water >= 10 on hex rings 1..3, or ground where its site can
      dig water holes to reach it (`No_Water` when it cannot). By the user's rule

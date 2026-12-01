@@ -527,6 +527,9 @@ house_workplace :: proc(viewer: ^Viewer, index: int) -> int {
 WORK_AREA_FILL :: rl.Color{90, 170, 255, 30}
 WORK_AREA_EDGE_FILL :: rl.Color{90, 170, 255, 120}
 WORK_AREA_EDGE :: rl.Color{20, 60, 140, 220}
+// What the men work at in the area (house_work_targets).
+WORK_TARGET_FILL :: rl.Color{255, 210, 60, 120}
+WORK_TARGET_EDGE :: rl.Color{190, 110, 0, 235}
 
 // house_work_reach is how far the men of a house go out from its door for
 // their work, in steps: the search radius of its first trade (JobWalkRange x
@@ -557,8 +560,8 @@ house_work_reach :: proc(viewer: ^Viewer, workplace: int) -> int {
 }
 
 // draw_selected_work_area shades the cells the selected house's men work
-// within, round its door, and rims its edge [O: the user wants the working
-// area shown when a building is selected].
+// within, round its door, rims its edge [O: the user wants the working area
+// shown when a building is selected], and marks what they work at in it.
 draw_selected_work_area :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	if viewer.mode != .Game || !viewer.jobs.active || !viewer.jobs.economy.active { return }
 	index := viewer.selected_house
@@ -592,6 +595,11 @@ draw_selected_work_area :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 				rl.DrawTriangleFan(&points[0], 8, WORK_AREA_FILL)
 			}
 		}
+	}
+	// What its men work at in the area, by their trade (the resources in
+	// range) [O: the user wants them highlighted when a building is selected].
+	for c in house_work_targets(economy, &viewer.jobs.session, w, r) {
+		draw_build_grid_tile(view, camera, c[0], c[1], WORK_TARGET_FILL, WORK_TARGET_EDGE)
 	}
 }
 

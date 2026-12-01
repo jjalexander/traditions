@@ -498,6 +498,41 @@ the_hunter_takes_a_carcass_before_a_nearer_animal :: proc(t: ^testing.T) {
 	testing.expect(t, found && target.cadaver == corpse && target.animal == -1)
 }
 
+// The selected house's highlight: what its men work at within its range, by
+// their trade (house_work_targets).
+@(test)
+a_house_lists_what_its_men_work_at_in_range :: proc(t: ^testing.T) {
+	{
+		// A huntsman: the animal in range, not the one beyond it.
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		lines := trades_mission("hunter_tent", 56)
+		spawns := []Animal_Spawn{{job = 180, x = 24, y = 20, count = 1, source = 7}, {job = 180, x = 44, y = 44, count = 1, source = 8}}
+		testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns}))
+		economy := &f.economy
+		near := [2]int{-1, -1}
+		for &animal in economy.animals.animals {
+			if x, y := animal_cell(&animal); x < 30 { near = {x, y} }
+		}
+		targets := house_work_targets(economy, &f.session, 0, 10)
+		testing.expect_value(t, len(targets), 1)
+		if len(targets) == 1 { testing.expect_value(t, targets[0], near) }
+		// Out of reach entirely: nothing.
+		testing.expect_value(t, len(house_work_targets(economy, &f.session, 0, 0)), 0)
+	}
+	{
+		// A farmer: the ripe grain in range, not the grain beyond it nor a bush.
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		lines := trades_mission("farmer_tent", 58)
+		placements := []Trades_Placement{{25, 20, "grain 01d"}, {40, 38, "grain 01d"}, {23, 17, "bush"}}
+		testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, placements = placements}))
+		targets := house_work_targets(&f.economy, &f.session, 0, 10)
+		testing.expect_value(t, len(targets), 1)
+		if len(targets) == 1 { testing.expect_value(t, targets[0], [2]int{25, 20}) }
+	}
+}
+
 // A full Pelt row stops the huntsman even while his Food row has room (the
 // food was taken, the pelts were not): he does not hunt on past the row.
 @(test)

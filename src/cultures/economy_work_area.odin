@@ -61,3 +61,70 @@ work_area_has :: proc(area: ^Work_Area, x, y: int) -> bool {
 	i := work_area_index(area, x, y)
 	return i >= 0 && area.dist[i] >= 0
 }
+
+// house_work_targets lists the cells of what a house's men work at within
+// the area of `range` steps round its door, for the selected house's highlight
+// [O: the user wants the resources in range shown when a building is
+// selected]. By its first trade, as the searches pick them:
+//   - a hunter: carcass pieces and huntable animals on land (hunt_find);
+//   - a shepherd: sheep (sheep_find);
+//   - a fisher: the fish water off the shore cells (fish_find);
+//   - a gatherer (stonemason, woodcutter, collector, farmer): the placements
+//     that give his good, standing, lying or picked where they stand, not
+//     those growing back (nearest_resource).
+// What others claimed and what lies near an enemy stay in: they are in range.
+house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, range: int, allocator := context.temp_allocator) -> [][2]int {
+	targets := make([dynamic][2]int, allocator)
+	if range <= 0 || workplace < 0 || workplace >= len(session.workplaces) || workplace >= len(economy.stocks) { return targets[:] }
+	place := &session.workplaces[workplace]
+	if place.building || place.destroyed || place.house < 0 || place.house >= len(session.book.houses) { return targets[:] }
+	job := -1
+	for j in session.book.houses[place.house].inhabitants { job = j; break }
+	door := workplace < len(economy.doors) ? economy.doors[workplace] : [2]int{place.x, place.y}
+	area := work_area_build(economy, door[0], door[1], range)
+	field := &economy.resources
+	world := &economy.animals
+	switch {
+	case job_is_hunter(job):
+		for i in economy.resource_list {
+			element := field.element[i]
+			if element < 0 || int(field.lies_as[element]) != GOOD_CADAVER { continue }
+			if x, y := int(field.x[i]), int(field.y[i]); work_area_has(&area, x, y) { append(&targets, [2]int{x, y}) }
+		}
+		for &animal in world.animals {
+			if animal.state == .Gone || !animal_huntable(world, &animal) || animal_hunt_kept(economy, &animal) { continue }
+			x, y := animal_cell(&animal)
+			if walk_grid_inside(&economy.grid, x, y) && economy.grid.flags[y * economy.grid.width + x] & WALK_WATER != 0 { continue }
+			if work_area_has(&area, x, y) { append(&targets, [2]int{x, y}) }
+		}
+	case job_is_shepherd(job):
+		for &animal in world.animals {
+			if animal.state == .Gone || animal.job != ANIMAL_SHEEP { continue }
+			if x, y := animal_cell(&animal); work_area_has(&area, x, y) { append(&targets, [2]int{x, y}) }
+		}
+	case job_is_fisher(job):
+		seen := make(map[[2]int]bool, 64, context.temp_allocator)
+		for r in 0 ..= range {
+			for i in 0 ..< max(6 * r, 1) {
+				x, y := hex_ring_cell(door[0], door[1], r, i)
+				if !work_area_has(&area, x, y) { continue }
+				wx, wy, _, ok := fish_shore_water(economy, x, y)
+				if !ok || seen[{wx, wy}] { continue }
+				seen[{wx, wy}] = true
+				append(&targets, [2]int{wx, wy})
+			}
+		}
+	case:
+		good, gathers := house_gathers_from_land(economy, workplace)
+		if !gathers { break }
+		for i in economy.resource_list {
+			element := field.element[i]
+			if element < 0 || field.timer[i] > 0 { continue }
+			gives := int(field.lies_as[element]) == good || int(field.yields[element]) == good
+			if int(element) < len(field.picks) && int(field.picks[element]) == good { gives = true }
+			if !gives { continue }
+			if x, y := int(field.x[i]), int(field.y[i]); work_area_has(&area, x, y) { append(&targets, [2]int{x, y}) }
+		}
+	}
+	return targets[:]
+}
