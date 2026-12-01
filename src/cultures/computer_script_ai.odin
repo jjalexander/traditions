@@ -4214,6 +4214,27 @@ ai_replaced :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) ->
 	return false
 }
 
+// ai_salvage_wanted: a dead house without a replacement may still come down
+// when its demolition refund (half each of its building materials, laid on
+// the ground by its door) holds a material a site of his still owes and his stock
+// cannot cover [O: the user allowed salvage. On f_010 the Inuit, who start
+// without wood, built their first woodcutter's tent from their fished-out
+// tents' refund; with those tents standing they had no wood all game, all three
+// seeds of verify22-24]. Its row's cost stands for the house's; a house the
+// window no longer offers is not salvaged.
+@(private = "file")
+ai_salvage_wanted :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	row := ai_menu_row(view, h.house)
+	if row == nil { return false }
+	for slot in 0 ..< CONSTRUCTION_SLOTS {
+		if row.needed[slot] <= 0 { continue }
+		owed := 0
+		for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
+		if owed > 0 && ai_material_held(view, CONSTRUCTION_SLOT_GOODS[slot]) < owed { return true }
+	}
+	return false
+}
+
 // ai_release_last_worker gives back a worker of the house, the last one too;
 // true when it gave one back.
 @(private = "file")
@@ -4291,11 +4312,12 @@ ai_game_gone :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool 
 // but the last go back, one a call; it comes down once it holds no whole good
 // and none of its men carries one, or with goods left once its ground has
 // shown nothing for `patience` seconds; only with a replacement
-// (ai_replaced). Without one it stands, and once emptied its last man goes
-// too. True when it gave an order.
+// (ai_replaced) or when its refund is wanted (ai_salvage_wanted). Without
+// either it stands, and once emptied its last man goes too. True when it gave
+// an order.
 @(private = "file")
 ai_tear_down_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, patience: f64) -> bool {
-	replaced := ai_replaced(a, view, h)
+	replaced := ai_replaced(a, view, h) || ai_salvage_wanted(view, h)
 	if ai_release_extra_worker(a, view, h) { return true }
 	if !replaced {
 		if ai_holds_goods(view, h) { return false }
@@ -4379,8 +4401,9 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 // once it holds no whole good it is torn down, one a turn, and its last man is
 // free for other work [O: the user saw a stonemason's tent left with no stone
 // in reach, and wants the last worker to empty it before it comes down]. Only
-// with a replacement (ai_replaced), looked for from the moment it is dead;
-// without one it stands, and once emptied its last man goes too.
+// with a replacement (ai_replaced), looked for from the moment it is dead, or
+// when its refund is wanted (ai_salvage_wanted); without either it stands, and
+// once emptied its last man goes too.
 @(private = "file")
 ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for g, i in a.land {
@@ -4391,7 +4414,7 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 		if view.seconds - g.seen <= f64(a.sn[.Ground_Memory]) { continue }
 		if _, tracked := ai_land_house(view, h); !tracked { continue }
-		replaced := ai_replaced(a, view, h)
+		replaced := ai_replaced(a, view, h) || ai_salvage_wanted(view, h)
 		if ai_release_extra_worker(a, view, h) { return }
 		// A whole good still in the house waits to be carried out first.
 		if ai_holds_goods(view, h) { continue }

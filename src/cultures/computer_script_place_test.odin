@@ -31,7 +31,7 @@ place_good_lines := []Cif_Line{
 @(private = "file")
 place_house_lines := []Cif_Line{
 	{kind = 1, text = "House"}, {kind = 2, text = "Name \"stock_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4 8"}, {kind = 2, text = "Level 1"},
-	{kind = 1, text = "House"}, {kind = 2, text = "Name \"farmer_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"farmer_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"}, {kind = 2, text = "BuildTime 30"},
 	{kind = 2, text = "Inhabitant 58"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 6 20 1 0 0"},
 	{kind = 1, text = "House"}, {kind = 2, text = "Name \"mill_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
 	{kind = 2, text = "Inhabitant 52"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 0 6 20 1 0 0"}, {kind = 2, text = "Stock 1 4 20 1 0 0"},
@@ -283,6 +283,9 @@ a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 // - Bushes or sheep elsewhere: a site of its kind goes up by them, and it comes
 //   down.
 // - None anywhere: it stands, and its last man goes to other work.
+// - None anywhere, but a farm's site waits for 4 wood he does not hold, and the
+//   fruit farm's refund gives wood back: it comes down for its refund (the
+//   user allowed salvage; ai_salvage_wanted).
 @(test)
 a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 	Outcome :: struct {
@@ -292,17 +295,30 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 		// trade is held out of the army for it (ai_recruit_for).
 		open:                         int,
 	}
-	run :: proc(t: ^testing.T, house_line, creature_line, house: string, placements: []Trades_Placement = nil, spawns: []Animal_Spawn = nil) -> (o: Outcome) {
+	run :: proc(t: ^testing.T, house_line, creature_line, house: string, placements: []Trades_Placement = nil, spawns: []Animal_Spawn = nil, salvage := false) -> (o: Outcome) {
 		f: Trades_Fixture
 		defer destroy_trades_fixture(&f)
 		mission := make([dynamic]Cif_Line, context.temp_allocator)
 		append(&mission, ..place_mission_lines)
 		append(&mission, Cif_Line{kind = 2, text = house_line}, Cif_Line{kind = 2, text = creature_line}, Cif_Line{kind = 2, text = "SetCreatureWork 20 72 20 70"})
 		if !testing.expect(t, place_fixture(&f, mission[:], placements, spawns)) { return }
+		if salvage {
+			farm, found := find_house(&f.jobs.houses, "farmer_tent")
+			if !testing.expect(t, found) { return }
+			testing.expect(t, construction_place_site(&f.economy, &f.session, &f.jobs.houses, 0, farm, 60, 64) >= 0)
+		}
 		view: Player_View
 		defer destroy_player_view(&view)
 		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
 		for &r in view.menu { r.needed = {} }
+		if salvage {
+			// The fixture's houses cost nothing: the dead house's row costs 3
+			// wood (slot 0) and the farm's site still owes 4.
+			for &r in view.menu { if r.name == house { r.needed[0] = 3 } }
+			if !testing.expect_value(t, len(view.sites), 1) { return }
+			view.sites[0].needed[0] = 4
+			testing.expect_value(t, view.goods[GOOD_WOOD], 0)
+		}
 		workplace := -1
 		for &h in view.houses { if h.name == house { workplace = h.workplace } }
 		if !testing.expect(t, workplace >= 0) { return }
@@ -356,6 +372,10 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 		o := run(t, SHEPHERD, TRAINEE, "shepherd_house")
 		testing.expect(t, !o.placed && !o.demolished && o.released)
 		testing.expect_value(t, o.open, 0)
+	}
+	{
+		o := run(t, FARM, COLLECTOR, "berrycollector_house", salvage = true)
+		testing.expect(t, !o.placed && o.demolished)
 	}
 }
 
