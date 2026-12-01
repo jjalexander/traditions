@@ -1298,14 +1298,17 @@ ai_on_kit :: proc(a: ^Script_Ai, settler: int) -> bool {
 // and never joined an army [O: the user saw the Mayans, with 24 soldiers to
 // the others' 1-16, never attack; at 655:07 none of their 17 soldiers on the
 // map had 50 food, all stood at 31-48].
+// Houseless, his army does not stop (ai_houseless): a soldier in it is sent
+// to neither, and one in none only below the low lines.
 @(private = "file")
 ai_soldier_needs :: proc(a: ^Script_Ai, view: ^Player_View) {
+	houseless := ai_houseless(view)
 	for &s in view.settlers {
 		if !s.controlled || s.inside || s.errand != .None || !s.tracked { continue }
 		if ai_named(a, s.settler) || ai_on_kit(a, s.settler) { continue }
-		if a.war.preparing && ai_in_army(a, s.settler) { continue }
+		if (a.war.preparing || houseless) && ai_in_army(a, s.settler) { continue }
 		eat_below, sleep_below := SCRIPT_EAT_BELOW, SCRIPT_SLEEP_BELOW
-		if s.class == .Soldier && !ai_in_army(a, s.settler) {
+		if s.class == .Soldier && !ai_in_army(a, s.settler) && !houseless {
 			// The urgent need first: a soldier at 45 food and 20 sleep naps.
 			urgent := s.needs[.Food] < SCRIPT_EAT_BELOW || s.needs[.Sleep] < SCRIPT_SLEEP_BELOW
 			if !urgent { eat_below, sleep_below = SCRIPT_KIT_FIT, SCRIPT_KIT_FIT }
@@ -5877,6 +5880,20 @@ ai_base :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 	return x / len(view.houses), y / len(view.houses), true
 }
 
+// ai_houseless: he has no house left (sites do not count). His army does not
+// stop (the user's rule): no food rule, no getting ready, nobody kept home,
+// no rest between wars, and hunger or tiredness takes nobody out of it
+// (ai_attack, ai_war_prepare, ai_war_step).
+ai_houseless :: proc(view: ^Player_View) -> bool {
+	return len(view.houses) == 0
+}
+
+// ai_war_rest: how long the next army waits after one ends: SCRIPT_WAR_REST,
+// none while he is houseless.
+ai_war_rest :: proc(view: ^Player_View) -> f64 {
+	return ai_houseless(view) ? 0 : SCRIPT_WAR_REST
+}
+
 // ai_soldiers_middle: the middle of his soldiers on the map (none inside a
 // house); false with none.
 ai_soldiers_middle :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
@@ -5953,7 +5970,9 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 // stands for his base: the war goes on from where they are, and "home" is
 // there [O: the user saw Player 1's army stand idle in Player 0's base, with
 // a war on it, once Player 1's houses and civilians were all killed: the war
-// was stepped only while he had a base].
+// was stepped only while he had a base]. And it does not stop (the user's
+// rule, ai_houseless): every free soldier on the map joins, however hungry or
+// tired, none stays home, and the food rule does not hold it back.
 @(private = "file")
 ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if view.peace || view.player < 0 || view.player >= COMBAT_PLAYERS { return }
@@ -5964,10 +5983,16 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if a.war.active { ai_war_step(a, view, bx, by); return }
 	if view.seconds < a.war.next_decide { return }
 	a.war.next_decide = view.seconds + SCRIPT_WAR_DECIDE
+	houseless := ai_houseless(view)
 	Field :: struct { s: ^Player_Settler_View, d: int }
 	field := make([dynamic]Field, context.temp_allocator)
 	for &s in view.settlers {
-		if ai_war_fit(a, &s) { append(&field, Field{&s, ai_distance(s.x, s.y, bx, by)}) }
+		fit := ai_war_fit(a, &s)
+		// Houseless: free is enough; there is no food or bed of his to wait for.
+		if houseless {
+			fit = s.class == .Soldier && !s.inside && s.workplace < 0 && s.errand == .None && !ai_named(a, s.settler) && !ai_on_kit(a, s.settler)
+		}
+		if fit { append(&field, Field{&s, ai_distance(s.x, s.y, bx, by)}) }
 	}
 	slice.sort_by(field[:], proc(l, r: Field) -> bool { return l.d < r.d })
 	// Two at least: a one-man army falls back at once (ai_war_step).
@@ -5979,16 +6004,19 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// field, 2 stayed home and 2 were too few for an army, so none set out].
 	none_kept := keep > 0 && view.seconds >= a.war.threat_until
 	if none_kept { keep = 0 }
+	// No home to keep.
+	if houseless { keep = 0 }
 	army := field[keep:]
 	if len(army) < need { return }
 	strength := 0
 	for f in army { strength += ai_soldier_rank(f.s.job) }
 	best := ai_war_target(a, view, strength, bx, by)
 	if best < 0 { return }
-	// Not enough food to feed the army: no attack (the user's rule).
+	// Not enough food to feed the army: no attack (the user's rule), but for
+	// one with no house, who has no food to keep.
 	meals := 0
 	for f in army { meals += ai_war_meals(f.s.needs[.Food]) }
-	if meals > ai_soldier_food(view) {
+	if !houseless && meals > ai_soldier_food(view) {
 		a.food_short += 1
 		return
 	}
@@ -6106,14 +6134,14 @@ ai_soldier_food_door :: proc(view: ^Player_View, x, y: int) -> (dx, dy: int, ok:
 }
 
 // ai_war_call_off: the army getting ready breaks up where it stands; the next
-// is not formed for SCRIPT_WAR_REST.
+// is not formed for ai_war_rest.
 @(private = "file")
 ai_war_call_off :: proc(a: ^Script_Ai, view: ^Player_View) {
 	w := &a.war
 	a.prep_seconds += view.seconds - w.prep_since
 	clear(&w.soldiers)
 	w.active, w.preparing = false, false
-	w.next_decide = view.seconds + SCRIPT_WAR_REST
+	w.next_decide = view.seconds + ai_war_rest(view)
 }
 
 // ai_war_prepare: an army gets ready before it sets out (the user's rule:
@@ -6145,6 +6173,9 @@ ai_war_prepare :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 			ordered_remove(&w.soldiers, i)
 			continue
 		}
+		// Houseless: no food or bed of his to get ready with; he sets out as
+		// he is (ai_houseless).
+		if ai_houseless(view) { warrior.prep = .Ready }
 		// Asleep, eating, in a house, ordered this turn or just sent.
 		busy := s.errand != .None || s.inside || ai_named(a, s.settler) || view.seconds < warrior.prep_wait
 		if s.errand == .Sleep { warrior.napped = true }
@@ -6216,13 +6247,16 @@ ai_war_prepare :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 ai_war_step :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 	w := &a.war
 	if w.preparing { ai_war_prepare(a, view, bx, by); return }
+	// Houseless, hunger or tiredness takes nobody out of the army: he has no
+	// food or bed to go to (ai_houseless).
+	weary := !ai_houseless(view)
 	strength := 0
 	for i := len(w.soldiers) - 1; i >= 0; i -= 1 {
 		s := ai_settler(view, w.soldiers[i].settler)
 		// One whose order keeps ending without him reaching it (a door he
 		// cannot walk to) leaves the army too.
 		if s == nil || s.class != .Soldier || s.inside || s.workplace >= 0 || s.errand != .None || ai_named(a, s.settler) ||
-		   s.needs[.Food] < SCRIPT_EAT_BELOW || s.needs[.Sleep] < SCRIPT_SLEEP_BELOW || w.soldiers[i].tries > SCRIPT_WAR_TRIES {
+		   weary && (s.needs[.Food] < SCRIPT_EAT_BELOW || s.needs[.Sleep] < SCRIPT_SLEEP_BELOW) || w.soldiers[i].tries > SCRIPT_WAR_TRIES {
 			// A soldier who leaves the army on the enemy's ground (not inside,
 			// not eating or sleeping) goes home now; otherwise he stays there
 			// with no order and the enemy's towers shoot him [O: autoplay, the
@@ -6291,7 +6325,7 @@ ai_war_step :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 		for s in w.soldiers { append(&a.orders, Command_Go_To{settler = s.settler, x = bx, y = by}) }
 		clear(&w.soldiers)
 		w.active, w.has_rally = false, false
-		w.next_decide = view.seconds + SCRIPT_WAR_REST
+		w.next_decide = view.seconds + ai_war_rest(view)
 		return
 	}
 	if near_soldier || near_house {
@@ -6305,7 +6339,7 @@ ai_war_step :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 		for s in w.soldiers { append(&a.orders, Command_Go_To{settler = s.settler, x = bx, y = by}) }
 		clear(&w.soldiers)
 		w.active, w.has_rally = false, false
-		w.next_decide = view.seconds + SCRIPT_WAR_REST
+		w.next_decide = view.seconds + ai_war_rest(view)
 	}
 }
 

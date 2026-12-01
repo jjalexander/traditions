@@ -1308,6 +1308,52 @@ script_an_army_with_no_base_left_fights_on :: proc(t: ^testing.T) {
 	testing.expect(t, a.war.active && a.war.target == 3)
 }
 
+// With no house left his army does not stop (the user's rule): soldiers under
+// war fitness with no food anywhere form an army at once, nobody kept home
+// though someone could strike back, set out with no sleep or meal first, and
+// stay in it below the low lines.
+@(test)
+script_a_houseless_army_sets_out_hungry_and_stays_out :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (attack))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.player = 0
+	for i in 0 ..< 4 {
+		s := Player_Settler_View{settler = 1 + i, job = 85, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, controlled = true, tracked = true, x = 70 + i, y = 12}
+		// Under SCRIPT_KIT_FIT, over the low lines.
+		for &need in s.needs { need = 40 }
+		append(&view.settlers, s)
+	}
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
+	append(&view.others, Player_Foreign_Settler{settler = 61, player = 3, x = 74, y = 12, class = .Man})
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	a.war.threat_until = 1e9
+	view.seconds = 30 * 60 + 1
+	count :: proc(orders: []Player_Command) -> (readying, on_man: int) {
+		for order in orders {
+			if _, ok := order.(Command_Sleep); ok { readying += 1 }
+			if _, ok := order.(Command_Eat); ok { readying += 1 }
+			if o, ok := order.(Command_Attack); ok && o.target == 61 { on_man += 1 }
+		}
+		return
+	}
+	readying, on_man := count(script_think(a, &view))
+	testing.expect(t, a.war.active && !a.war.preparing && a.war.target == 3)
+	testing.expect_value(t, len(a.war.soldiers), 4)
+	testing.expect_value(t, readying, 0)
+	testing.expect_value(t, on_man, 4)
+	// Under the low lines a turn later: all four stay in it.
+	for &s in view.settlers { for &need in s.needs { need = 20 } }
+	view.seconds += 3
+	readying, on_man = count(script_think(a, &view))
+	testing.expect_value(t, len(a.war.soldiers), 4)
+	testing.expect_value(t, readying, 0)
+	testing.expect_value(t, on_man, 4)
+}
+
 // The army walks to a house's door, not its cell (no ground to walk on), and
 // passes over a house it finds no way to for the next [O: probe, f_005 and
 // f_010, armies sent to tear a base down went home at once, their goal a
