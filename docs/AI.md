@@ -1242,6 +1242,20 @@ then sits in the house while his faction's stock of his good over all its buildi
 cycle): the script keeps these workshops staffed like any other, and a master rests while his
 player holds `workshops.enough_stock` (10 [A]) of the product.
 
+verify39 (the rule) against verify37 (the script's cap) and verify36 (no cap), 9 games of 300
+minutes [O: autoplay]:
+- At the end every player held 12 or fewer of each tool, shoe and military good, apart from one
+  player's 22 spears and 18 bows (f_010 seed 3). Over all games: tunics 240 → 48, leather armour
+  64 → 39, iron 54 → 129 and wood 746 → 939 left unworked; wooden tools 69 → 106, with more players
+  alive near the 10 each.
+- Men armed 452 / 393 → 466; killed 1997 / 1892 → 2206; people alive 1509 / 1693 → 1330. The war
+  decides who survives, so these totals swing from run to run.
+- Men wearing shoes at the end 188 / 199 → 80 and shoes made (houses standing at the end)
+  1106 / 1028 → 453; wooden tools made 2053 / 988 → 1332, men with a tool 194 / 154 → 170. Only 2
+  shoes were held over all games at the end, so the shoemakers were working, not resting. With no
+  stock built while a tribe is small, one shoemaker does not keep up once it passes about 150
+  people [I]. A threshold that grows with the people is the lead if that matters.
+
 **One workshop per military good.** Spears, bows, swords, iron armour, leather armour and tunics go
 only into a soldier's kit at the barracks [V 0x4ab0c8, research/combat/data.md], and beer only into
 his provisions ("Support with beer"; only soldiers drink it, `needs_beer`). A computer player keeps
