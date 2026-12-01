@@ -1348,6 +1348,113 @@ script_a_long_dead_tent_lets_a_new_one_go_up :: proc(t: ^testing.T) {
 	testing.expect_value(t, ai_material_held(&view, GOOD_PELT), 3)
 }
 
+// A huntsman's site owed a pelt nothing can pay is due a salvage, and the
+// house taken is the least useful one that cost a pelt: a spare empty well,
+// then an empty dwelling, then an empty workshop, then any of a type of which
+// another stands; never the only house of its type in use, a store, or one
+// holding pelts. No salvage while a pelt is carried or within the wait after
+// the last; while the site waits, the pelt workshops' men go without the
+// settling wait.
+@(test)
+script_a_tent_site_without_a_pelt_salvages_a_house :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (false) => (supply-pelts))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	pelt_slot := -1
+	for slot in 0 ..< CONSTRUCTION_SLOTS { if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_PELT { pelt_slot = slot } }
+	tent_row := Player_Menu_House{house = 1, name = "hunter_tent", kind = .Workshop}
+	tent_row.outgoing = {GOOD_PELT, GOOD_FOOD}
+	job_set_insert(&tent_row.jobs, 56)
+	tent_row.needed[pelt_slot] = 1
+	append(&view.menu, tent_row)
+	for row in ([]Player_Menu_House{
+		{house = 2, name = "residence_tent", kind = .Dwelling},
+		{house = 3, name = "fountain_tent", kind = .Other},
+		{house = 4, name = "store_tent", kind = .Storage},
+		{house = 5, name = "joiner_tent", kind = .Workshop},
+	}) {
+		r := row
+		r.needed[pelt_slot] = 1
+		append(&view.menu, r)
+	}
+	view.seconds = 10000
+	append(&view.houses, Player_House_View{workplace = 10, house = 4, kind = .Storage, stock = {storage = true}})
+	append(&view.houses, Player_House_View{workplace = 11, house = 2, kind = .Dwelling, residents = 2, x = 5, y = 5})
+	append(&view.houses, Player_House_View{workplace = 12, house = 5, kind = .Workshop, workers = 1, x = 6, y = 6})
+	// Nothing owed: no salvage, and with no other house of a type in use free
+	// to go, nothing to take.
+	testing.expect(t, !ai_pelt_salvage_due(a, &view))
+	testing.expect(t, ai_pelt_salvage_house(a, &view, {0, 0}) == nil)
+	// The tent site owes its pelt and none is held: due.
+	site := Player_Site_View{workplace = 20, house = 1}
+	site.needed[pelt_slot] = 1
+	append(&view.sites, site)
+	testing.expect(t, ai_tent_site_owes(&view))
+	testing.expect(t, ai_pelt_salvage_due(a, &view))
+	// A second residence nobody lives in goes before anything in use.
+	append(&view.houses, Player_House_View{workplace = 13, house = 2, kind = .Dwelling, x = 7, y = 7})
+	h := ai_pelt_salvage_house(a, &view, {0, 0})
+	testing.expect(t, h != nil && h.workplace == 13)
+	// Not one too far from the site for its builders to pick the pelt up.
+	testing.expect(t, ai_pelt_salvage_house(a, &view, {7 + SCRIPT_SALVAGE_NEAR + 5, 7}) == nil)
+	// Two wells, one drawn by nobody: the spare well goes first.
+	append(&view.houses, Player_House_View{workplace = 14, house = 3, kind = .Other, workers = 1})
+	append(&view.houses, Player_House_View{workplace = 15, house = 3, kind = .Other, x = 8, y = 8})
+	h = ai_pelt_salvage_house(a, &view, {0, 0})
+	testing.expect(t, h != nil && h.workplace == 15)
+	// One holding a pelt is not taken.
+	view.houses[5].stock.tenths[GOOD_PELT] = 10
+	h = ai_pelt_salvage_house(a, &view, {0, 0})
+	testing.expect(t, h != nil && h.workplace == 13)
+	view.houses[5].stock.tenths[GOOD_PELT] = 0
+	// A pelt carried by one of his people is on its way: not due.
+	append(&view.settlers, Player_Settler_View{settler = 1, carry = GOOD_PELT, workplace = -1, home = -1, partner = -1, in_house = -1})
+	testing.expect(t, !ai_pelt_salvage_due(a, &view))
+	view.settlers[0].carry = -1
+	// Within the wait after the last salvage: not due; after it, due again.
+	a.pelt_salvaged, a.pelt_salvage_at, a.pelt_salvage_spot = 1, view.seconds - 10, {8, 8}
+	testing.expect(t, !ai_pelt_salvage_due(a, &view))
+	a.pelt_salvage_at = view.seconds - SCRIPT_SALVAGE_WAIT - 1
+	testing.expect(t, ai_pelt_salvage_due(a, &view))
+	// A pelt held for the site: not due.
+	view.houses[0].stock.tenths[GOOD_PELT] = 10
+	view.goods[GOOD_PELT] = 1
+	testing.expect(t, !ai_pelt_salvage_due(a, &view))
+	view.houses[0].stock.tenths[GOOD_PELT] = 0
+	view.goods[GOOD_PELT] = 0
+	// No world here, so no pelt pile element: the refund would be lost, so
+	// neither a salvage nor an unpaid tent site.
+	clear(&a.orders)
+	a.pelt_salvaged = 0
+	ai_pelt_salvage(a, &view)
+	testing.expect_value(t, len(a.orders), 0)
+	clear(&view.sites)
+	testing.expect(t, !ai_pelt_salvage_site(a, &view, &view.menu[0], [2]int{0, 0}))
+	// While the site waits and the brake is on, a pelt workshop's man goes at
+	// once, though the brake came on only now.
+	append(&view.sites, site)
+	shoes := Player_House_View{workplace = 16, house = 8, name = "shoemaker_house", kind = .Workshop, places = 1}
+	shoes.stock.incoming = {GOOD_PELT}
+	append(&view.houses, shoes)
+	append(&view.settlers, Player_Settler_View{settler = 2, job = 65, workplace = 16, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true})
+	a.pelt_hold_at, a.pelt_brake, a.pelt_brake_since = view.seconds, true, view.seconds
+	testing.expect(t, !ai_pelt_settled(a, &view))
+	clear(&a.orders)
+	ai_pelt_release(a, &view)
+	if testing.expect_value(t, len(a.orders), 1) {
+		d, ok := a.orders[0].(Command_Detach_Workplace)
+		testing.expect(t, ok && d.settler == 2)
+	}
+	// Without a waiting site it keeps the settling wait.
+	clear(&view.sites)
+	clear(&a.orders)
+	ai_pelt_release(a, &view)
+	testing.expect_value(t, len(a.orders), 0)
+}
+
 // The man of a food house whose ground is dead may leave it like a
 // workshop's: ai_may_leave lets him go, ai_kit_worker takes him for a chain
 // house; while the ground lives, neither.

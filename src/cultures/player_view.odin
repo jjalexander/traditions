@@ -660,6 +660,31 @@ player_view_land_spots :: proc(view: ^Player_View, good, x, y, range: int, out: 
 	}
 }
 
+// player_view_goods_lying: how many placements within `range` cell steps of
+// (x, y) lie on the ground as the good (a refund or surplus pile, a carried
+// load set down): what the human sees lying there. Reads the map only.
+player_view_goods_lying :: proc(view: ^Player_View, good, x, y, range: int) -> int {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world || good < 0 || good >= GOOD_TYPES { return 0 }
+	field := &economy.resources
+	n := 0
+	for i in economy.resource_list {
+		element := field.element[i]
+		if element < 0 || int(element) >= len(field.lies_as) || int(field.lies_as[element]) != good { continue }
+		if cell_steps(x, y, int(field.x[i]), int(field.y[i])) <= range { n += 1 }
+	}
+	return n
+}
+
+// player_view_good_piles: a refund of the good can lie on the ground at all
+// (goods.cif gives it a pile element); without one it is lost (docs/PRODUCTION.md,
+// Demolition). False without an economy.
+player_view_good_piles :: proc(view: ^Player_View, good: int) -> bool {
+	economy := view.place_world.economy
+	if economy == nil || good < 0 || good >= GOOD_TYPES { return false }
+	return economy.pile_counts[good] > 0
+}
+
 // player_view_clearings: the spots the view's player reserved for a house
 // while its trees are cleared (Command_Plan_Site), oldest first.
 player_view_clearings :: proc(view: ^Player_View) -> []Site_Clearing {

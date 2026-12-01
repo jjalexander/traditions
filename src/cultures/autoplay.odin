@@ -590,6 +590,18 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 		}
 		fmt.sbprintf(&line, " %d:%d/%d", good, view.goods[good], fetchable)
 	}
+	// Houses torn down for a tent's pelt (ai_pelt_salvage): how many, the last
+	// one's anchor and time, and the pelt placements lying by it; the pelts
+	// refunded on the map so far, all players.
+	if ai != nil && ai.name == "script" && ai.memory != nil {
+		sa := (^Script_Ai)(ai.memory)
+		if sa.pelt_salvaged > 0 {
+			refunded := 0
+			if economy := view.place_world.economy; economy != nil { refunded = economy.counts.refunded[GOOD_PELT] }
+			spot := sa.pelt_salvage_spot
+			fmt.sbprintf(&line, " salvage=%d@%v/%.0f lying=%d refunded4=%d", sa.pelt_salvaged, spot, sa.pelt_salvage_at, player_view_goods_lying(view, GOOD_PELT, spot[0], spot[1], SCRIPT_SALVAGE_REACH), refunded)
+		}
+	}
 	free := 0
 	for &s in view.settlers { if ai_free(&s) { free += 1 } }
 	merchants, could, stores := 0, 0, 0
@@ -1393,7 +1405,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		armed := strings.builder_make(context.temp_allocator)
 		for option in SCRIPT_KITS { fmt.sbprintf(&armed, " %v=%d", option, sa.kitted_as[option]) }
 		fmt.printfln("AUTOPLAY end warriors %d: alive_by_job:%s armed:%s picks=%d stalls=%d", view.player, strings.to_string(soldiers), strings.to_string(armed), sa.kit.picks, sa.kit.stalls)
-		fmt.printfln("AUTOPLAY end pelts %d: spare=%d hold=%v hunting_live=%v tents_placed=%d held_back=%d released=%d", view.player, ai_pelts_spare(view), ai_pelt_hold(sa, view), ai_hunting_live(sa, view), sa.pelt_sites, sa.refused[.Pelt_Reserve], sa.pelt_released)
+		fmt.printfln("AUTOPLAY end pelts %d: spare=%d hold=%v hunting_live=%v tents_placed=%d held_back=%d released=%d salvaged=%d last_salvage=%v@%.0f lying=%d", view.player, ai_pelts_spare(view), ai_pelt_hold(sa, view), ai_hunting_live(sa, view), sa.pelt_sites, sa.refused[.Pelt_Reserve], sa.pelt_released, sa.pelt_salvaged, sa.pelt_salvage_spot, sa.pelt_salvage_at, player_view_goods_lying(view, GOOD_PELT, sa.pelt_salvage_spot[0], sa.pelt_salvage_spot[1], SCRIPT_SALVAGE_REACH))
 		// What became of the men sent to a barracks: soldiers now, still on the
 		// barracks errand, working (with the jobs), free, or gone (dead).
 		{
