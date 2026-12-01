@@ -538,7 +538,13 @@ windows and the computer players use the same checks.
   tile the map marks not buildable (`WALK_UNBUILDABLE`: `sfgm` bit 1 clear,
   water, cliffs and the border; the ground check 5 refuses), the same for
   every viewer [O: the user]. Slope is no property of a tile, only of a house
-  against its anchor (check 6), so the overlay does not show it.
+  against its anchor (check 6), so the overlay does not show it. Over it each
+  house shows its ground (`draw_house_ground`): red the cells it covers, yellow
+  the ring it keeps clear, green its door. A house destroyed in a fight or torn
+  down shows none: it gave its ground back (`economy_destroy_house` leaves the
+  walk grid as it was before the house) [O: the user saw destroyed and salvaged
+  houses leave their footprint on the ground]. The ground its site levelled
+  stays level, as in the original (0x41e56d).
 
   **Sites on what can be gathered** (the user's rule, not the original's, which
   refuses such a spot) [O: the user]. When checks 4-6 refuse only because of

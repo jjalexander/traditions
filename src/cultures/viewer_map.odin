@@ -955,11 +955,14 @@ draw_ground_tile :: proc(view: ^Map_View, camera: ^Map_Camera, x, y: int, fill, 
 // draw_house_ground draws every mission house's ground in the mission layer as hexagonal tiles
 // of the map grid: red for the ground it covers (BaseArea), yellow for the ring it keeps clear
 // (the rest of its ExtendedArea), green for its door (EntryPoint). Each tile is placed by its own
-// map cell (footprint_cell) and lies on the terrain there, so all houses share one grid.
+// map cell (footprint_cell) and lies on the terrain there, so all houses share one grid. A
+// fallen house (destroyed in a fight or torn down) has given its ground back
+// (economy_destroy_house) and shows none [O: the user saw destroyed and salvaged houses
+// leave their footprint on the ground].
 draw_house_ground :: proc(view: ^Map_View, camera: ^Map_Camera, view_width, view_height: int) {
 	zoom := camera.zoom
 	for house in view.mission_houses {
-		if house.element < 0 || house.element >= len(view.landscape.elements) { continue }
+		if house.destroyed || house.element < 0 || house.element >= len(view.landscape.elements) { continue }
 		anchor := map_screen_point(map_cell_world(view, house.x, house.y), camera)
 		if anchor.x < -400 * zoom || anchor.x > f32(view_width) + 400 * zoom ||
 		   anchor.y < -400 * zoom || anchor.y > f32(view_height) + 400 * zoom {

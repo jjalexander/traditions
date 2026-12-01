@@ -311,6 +311,35 @@ a_builder_picks_up_a_fallen_log_when_no_store_holds_wood :: proc(t: ^testing.T) 
 }
 
 @(test)
+a_torn_down_house_gives_its_ground_back :: proc(t: ^testing.T) {
+	// A site and a finished house, each torn down: the walk grid is as it was
+	// before the house was placed [O: the user saw destroyed and salvaged
+	// houses leave their footprint on the ground].
+	f: Construction_Fixture
+	defer construction_fixture_destroy(&f)
+	if !construction_fixture(t, &f) { return }
+	economy, session := &f.base.economy, &f.base.session
+	grid := &economy.grid
+	for site in ([]bool{true, false}) {
+		flags := make([]u8, len(grid.flags), context.temp_allocator)
+		covers := make([]u8, len(grid.covers), context.temp_allocator)
+		extended := make([]u8, len(grid.extended), context.temp_allocator)
+		copy(flags, grid.flags)
+		copy(covers, grid.covers)
+		copy(extended, grid.extended)
+		w := economy_add_house(economy, session, &f.base.jobs.houses, 0, CONSTRUCTION_TENT, 30, 40, site)
+		testing.expect(t, walk_grid_blocked(grid, 30, 40))
+		construction_demolish(economy, session, &f.base.jobs.houses, w)
+		testing.expect(t, session.workplaces[w].destroyed)
+		changed := 0
+		for i in 0 ..< len(flags) {
+			if grid.flags[i] != flags[i] || grid.covers[i] != covers[i] || grid.extended[i] != extended[i] { changed += 1 }
+		}
+		testing.expectf(t, changed == 0, "site %v: %d cells differ", site, changed)
+	}
+}
+
+@(test)
 construction_site_steps_people_off_its_footprint :: proc(t: ^testing.T) {
 	// One walks across the anchor, one stands on it: the site steps both to
 	// an open cell, and the walker goes on to his goal.
