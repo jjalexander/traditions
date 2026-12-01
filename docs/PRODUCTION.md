@@ -83,7 +83,12 @@ good (that ceiling stays for workshop rows).
   ignored).
 - The window (`viewer_house_gui.odin`): "Capacity n" (text 329 with the goods
   held, no total), the goods list, and for the selected good its count; the
-  only buttons are the store policy's below.
+  only buttons are the store policy's below. The list (and the HUD's goods
+  panel) shows the goods in groups under headings, by use: building, food,
+  raw materials, settler goods, military (`Good_Group`, `goods.odin`; the
+  user's design, not taken from the original). Goods are shown by their
+  `ongame_goods` names ("wooden tool"), not their goods.cif section names
+  ("Tools A"), which scripts use.
 
 The original's store policy is kept as researched (§3, §4 there):
 

@@ -60,6 +60,70 @@ storage_window_commands_step_by_one_or_ten :: proc(t: ^testing.T) {
 }
 
 @(test)
+good_list_order_lists_every_good_once_in_its_group :: proc(t: ^testing.T) {
+	seen: [GOOD_TYPES]int
+	last := Good_Group.Building
+	for good in GOOD_LIST_ORDER {
+		testing.expect(t, good >= 0 && good < STORAGE_GOOD_TYPES)
+		seen[good] += 1
+		// The groups follow each other in Good_Group order, each in one run.
+		group := good_group(good)
+		testing.expectf(t, group >= last, "good %d (%v) after a %v good", good, group, last)
+		last = group
+	}
+	for count, good in seen {
+		testing.expect_value(t, count, good == GOOD_CADAVER ? 0 : 1)
+	}
+}
+
+@(test)
+storage_list_groups_goods_under_headings :: proc(t: ^testing.T) {
+	rows := make([dynamic]int, context.temp_allocator)
+	goods: Good_Set
+	storage_list_goods(&goods, false, &rows)
+	// 27 goods and one heading per group, a heading first.
+	testing.expect_value(t, len(rows), STORAGE_GOOD_TYPES + len(Good_Group))
+	group, heading := storage_row_heading(rows[0])
+	testing.expect(t, heading && group == .Building)
+	testing.expect_value(t, rows[1], 1)
+	headings := 0
+	current := Good_Group.Building
+	for row in rows {
+		if g, ok := storage_row_heading(row); ok {
+			headings += 1
+			current = g
+			continue
+		}
+		testing.expect_value(t, good_group(row), current)
+	}
+	testing.expect_value(t, headings, len(Good_Group))
+	// A goods table without a group's goods leaves out that heading.
+	for &index in goods.by_type { index = -1 }
+	goods.by_type[0] = 0
+	goods.by_type[26] = 1
+	storage_list_goods(&goods, true, &rows)
+	testing.expect_value(t, len(rows), 4)
+	testing.expect_value(t, rows[0], storage_heading_row(.Building))
+	testing.expect_value(t, rows[1], 0)
+	testing.expect_value(t, rows[2], storage_heading_row(.Military))
+	testing.expect_value(t, rows[3], 26)
+}
+
+@(test)
+storage_window_heading_click_keeps_the_selection :: proc(t: ^testing.T) {
+	s := test_store()
+	rows := []int{storage_heading_row(.Building), 1, 0}
+	window := House_Window{house = 0, good = 0}
+	list := STORAGE_LIST
+	pointer := Game_Pointer{position = {f32(list.x + 30), f32(list.y + 5)}, left_pressed = true, left_down = true}
+	testing.expect(t, storage_window_click(&window, &s, rows, {0, 0}, 1, pointer))
+	testing.expect_value(t, window.good, 0)
+	pointer.position.y += INGAME_ROW
+	testing.expect(t, storage_window_click(&window, &s, rows, {0, 0}, 1, pointer))
+	testing.expect_value(t, window.good, 1)
+}
+
+@(test)
 storage_window_buttons_apply_to_the_selected_good :: proc(t: ^testing.T) {
 	s := test_store()
 	rows := []int{0, 1, 2, 3}

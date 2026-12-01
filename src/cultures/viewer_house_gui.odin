@@ -303,14 +303,32 @@ storage_button_at :: proc(origin: rl.Vector2, scale: i32, pointer: rl.Vector2) -
 	return .Required_Up, false
 }
 
-// storage_list_goods lists the goods a store takes, by Type, that have a name
-// in goods.cif (all 27 without a goods table).
+// storage_list_goods lists the goods a store takes that have a name in
+// goods.cif (all 27 without a goods table), in their groups (GOOD_LIST_ORDER),
+// each group under a heading row: a good row holds its Type, a heading row
+// storage_heading_row(group) (negative, so never a good). A group with no good
+// listed has no heading.
 storage_list_goods :: proc(goods: ^Good_Set, has_goods: bool, rows: ^[dynamic]int) {
 	clear(rows)
-	for good in 0 ..< STORAGE_GOOD_TYPES {
+	heading_group := -1
+	for good in GOOD_LIST_ORDER {
+		if good >= STORAGE_GOOD_TYPES { continue }
 		if has_goods && (good >= len(goods.by_type) || goods.by_type[good] < 0) { continue }
+		if group := good_group(good); int(group) != heading_group {
+			heading_group = int(group)
+			append(rows, storage_heading_row(group))
+		}
 		append(rows, good)
 	}
+}
+
+// storage_heading_row is the goods list's row value for a group's heading.
+storage_heading_row :: proc(group: Good_Group) -> int { return -1 - int(group) }
+
+// storage_row_heading is the group whose heading a goods list row is.
+storage_row_heading :: proc(row: int) -> (group: Good_Group, ok: bool) {
+	if row >= 0 || row < -len(Good_Group) { return .Building, false }
+	return Good_Group(-1 - row), true
 }
 
 // storage_window_click applies a click on the storage window's list or
@@ -323,13 +341,13 @@ storage_window_click :: proc(window: ^House_Window, stock: ^House_Stock, rows: [
 }
 
 // storage_window_hit is the click's effect on the window itself: a row selects
-// its good; `pressed` names the button hit, whose command the caller gives as
+// its good (a group heading selects nothing); `pressed` names the button hit, whose command the caller gives as
 // a player's order (Command_Store_Policy).
 storage_window_hit :: proc(window: ^House_Window, rows: []int, origin: rl.Vector2, scale: i32, pointer: Game_Pointer) -> (hit: bool, command: Store_Command, pressed: bool) {
 	list := STORAGE_LIST
 	window.offset = ingame_list_clamp_offset(list, window.offset, len(rows))
 	if row, on_row := ingame_list_row_at_offset(list, origin, scale, window.offset, len(rows), pointer.position); on_row {
-		window.good = rows[row]
+		if rows[row] >= 0 { window.good = rows[row] }
 		return true, .Required_Up, false
 	}
 	if button, on_button := storage_button_at(origin, scale, pointer.position); on_button {
@@ -1200,10 +1218,16 @@ draw_storage_stock :: proc(viewer: ^Viewer, index: int, origin: rl.Vector2, scal
 	width := ingame_list_row_width(list, len(rows))
 	hovered, on_row := ingame_list_row_at_offset(list, origin, scale, jobs.house.offset, len(rows), pointer)
 	draw_ingame_bevel(gui, origin, list.x - 1, list.y - 1, list.w + 2, list.h + 2, scale)
+	group_names := GOOD_GROUP_NAMES
 	rl.BeginScissorMode(i32(origin.x + f32(list.x) * s), i32(origin.y + f32(list.y) * s), i32(f32(width) * s), i32(f32(list.h) * s))
 	for good, row in rows {
 		y := list.y + jobs.house.offset + row * INGAME_ROW
 		if y + INGAME_ROW <= list.y || y >= list.y + list.h { continue }
+		// A group heading: its name in the gold ramp, flush left, not selectable.
+		if group, heading := storage_row_heading(good); heading {
+			_ = draw_ingame_text(gui, .Small, .Gold, origin, list.x + 2, y + 1, group_names[group], scale)
+			continue
+		}
 		if stock.required[good] > 0 { draw_ingame_sprite(gui, assets, STORAGE_MARK_REQUIRED, origin, list.x + 2, y + 4, scale) }
 		if stock.minimum[good] > 0 { draw_ingame_sprite(gui, assets, STORAGE_MARK_MINIMUM, origin, list.x + 8, y + 4, scale) }
 		units := stock_units(stock, good)
