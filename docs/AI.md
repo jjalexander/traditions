@@ -1175,7 +1175,24 @@ strategic numbers (`set-sn`) and `disable-self`. A script that does not parse is
 line. The engine side keeps the always-on services that need no rule: staffing, builders, homes,
 soldiers' meals and sleep, beer, bonus points, merchant posts. It also gives each man one owner a
 turn. The rules port brains v0-v4: food first, two build passes, the bread chain, the technology
-path, school, barracks, defence and births.
+path, barracks, defence and births; not their schools (below).
+
+**No school: Change Trade (the user's rule).** The computer players build no school and send nobody
+to one; higher level houses are staffed with the Change Trade order [O: the user: the bots should not
+build schools, they should use the change job order to staff higher level buildings, i.e. a master
+farmer is ordered to become a miller]. The `build-school` and `enroll-certificate` rules left
+`default.per` and the staffing pass enrols nobody (the actions stay in the script language; the
+brains v0-v3 keep their school rules; a school already on the map stands unused). `pioneer` staffs
+every workshop that stands without workers and whose trades no free man has, not only the unlock
+path's: an employed man with one of its trades on his Change Trade list (a master of the trade
+below) gets Change Trade and Assign, from a house he may leave (`ai_may_leave`: it keeps another
+worker, or another man can take his place). A house off the path takes nobody while it takes no one
+now (dead ground) or none of its inputs is to be had outside the kit's chain, as `fill-places`. A
+food house's man may climb too, when his house keeps a worker or a free man can take his place, and
+counts so as the replacement of a lone master (`ai_food_spare`; `keep-food-men` now 0): the hunter
+master becomes the shoemaker while the lone shoemaker master becomes the tanner, the step a school's
+certificate once skipped. Masters now come only from work, so the unlock path climbs as fast as men
+master their trades.
 
 **Building materials.** In the build pass, a tribe without a woodcutter's hut builds one first,
 then a stone collector's hut if it has none (`default.per`). Brains and script alike had relied on
@@ -1270,8 +1287,8 @@ soldier) [O: verification runs, f_001 player 1, a garrison with no civilians, dr
 The man of a food house whose ground is dead (no game or fish seen for the ground memory,
 `ai_dead_food`) may go where a workshop's man may: `ai_may_leave` lets him leave and counts him as
 a replacement, keep-staffed and `ai_kit_worker` take him, and `ai_anyone_for` counts a live food
-house's man as able no longer (no mover would take him), so `certificate-wanted` trains another
-master [O: verification runs, f_001/f_005/f_010 seeds 1-3, 300 min: before 104 of 126 stalls at
+house's man as able only where `pioneer` takes him (above; with `keep-food-men` 1 not at all, as
+when `certificate-wanted` trained another master instead) [O: verification runs, f_001/f_005/f_010 seeds 1-3, 300 min: before 104 of 126 stalls at
 an unstaffed chain house a hunter's tent with dead ground held one man for hours, often the only
 one with the trade; f_010 seed 1, the Vikings' only hunter master kept the shoemaker's and
 shepherd's houses empty for three hours while 29 men stood free]. `ai_kit_worker` takes no man from
