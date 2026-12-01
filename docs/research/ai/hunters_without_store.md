@@ -78,5 +78,8 @@ not and past the pelt reserve (`ai_storeless_store`; docs/AI.md, "A lost store i
   No later store loss in either game.
 - **verify26** (current code with the rule) played out the same as verify25: no player lost
   every store, so the rule never acted. Only the load-time lines differ.
-- Not done: letting a dead house's last man go when no store could take its goods. With a store
-  rebuilt within minutes, that case lasts minutes, not hours.
+- Not done: letting a dead house's last man go when no store could take its goods. Our stores
+  have no limit: `stock_room` gives every store STORE_ROOM (2^40) of each good below Type 27,
+  and only cadavers (Type 27) are refused, which never lie in a house [V: economy.odin,
+  economy_storage.odin]. So a store with no room for a house's product cannot happen; having
+  no store is the only case, and the rebuild ends it within minutes.
