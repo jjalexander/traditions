@@ -754,7 +754,11 @@ f_005 at 854:37, the Mayans held 15 soldiers to the Vikings' none, 11 of them ar
 towers (never in an army); the 4 free spearmen were the whole field, 2 stayed home, 2 were too few,
 and no army set out though the Mayans and their Inuit allies would have won [O: the user; the
 game-state API]. The end report's `none_kept` counts the armies formed keeping nobody home. A
-human with 1-3 soldiers can still raid a home left empty. Letting each stationed archer stand in
+human with 1-3 soldiers can still raid a home left empty. verify43 against verify41 (9 games of
+300 minutes; the runs repeat exactly) [O: autoplay]: 5 armies kept nobody home, in 4 games, and
+only those 4 played out differently. On f_005 seed 2 the Mayans did so twice and killed 28 more
+Native Americans (77 alive → 53; Mayans 155 → 150). Over all games killed 2066 → 2099, houses lost
+823 → 841, armies 67 → 69, alive 1098 → 1070, score −49868 → −51367 (the attacked lose score). Letting each stationed archer stand in
 for one of the men kept home instead (verify42, against verify41) made every army of a player with
 towers bigger, not only the ones that would not have formed (18 of those): the f_001 garrison, 12
 archers in its towers, wiped player 0 on seeds 2 and 3 (108 and 156 alive → 0), and on f_005
