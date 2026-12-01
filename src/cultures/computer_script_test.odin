@@ -99,6 +99,57 @@ script_rules_fire_in_order_with_goals_timers_and_disable_self :: proc(t: ^testin
 	testing.expect_value(t, a.sn[.Builders], SCRIPT_SN_DEFAULTS[.Builders])
 }
 
+// A weapon workshop gives its man back once SCRIPT_KIT_GOODS_MAX of its good
+// is held and its last piece is out, and takes nobody again until the stock
+// is below SCRIPT_KIT_GOODS_RESUME; a workshop making anything else is never
+// capped.
+@(test)
+script_kit_glut_stops_a_weapon_workshop :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (fill-places))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	bows := Player_House_View{workplace = 0, house = 1, name = "weaponsmithery_bows_house", kind = .Workshop, places = 1, workers = 1}
+	job_set_insert(&bows.jobs, 65)
+	bows.stock.outgoing = {GOOD_BOW}
+	pots := Player_House_View{workplace = 1, house = 2, name = "potter_house", kind = .Workshop, places = 1}
+	pots.stock.outgoing = {GOOD_CROCKERY}
+	append(&view.houses, bows, pots)
+	worker := Player_Settler_View{settler = 1, job = 65, workplace = 0, slot = .Worker, home = -1, partner = -1, in_house = -1, carry = -1, adult = true, takes_workplace = true}
+	append(&view.settlers, worker)
+	view.goods[GOOD_CROCKERY] = 100
+	testing.expect(t, !ai_kit_glut(&view, &view.houses[1], SCRIPT_KIT_GOODS_MAX))
+
+	// Below the cap: he keeps working.
+	view.goods[GOOD_BOW] = SCRIPT_KIT_GOODS_MAX - 1
+	ai_kit_glut_release(a, &view)
+	testing.expect_value(t, len(a.orders), 0)
+	// At the cap with a finished bow still in the house: it is carried out first.
+	view.goods[GOOD_BOW] = SCRIPT_KIT_GOODS_MAX
+	view.houses[0].stock.tenths[GOOD_BOW] = 10
+	ai_kit_glut_release(a, &view)
+	testing.expect_value(t, len(a.orders), 0)
+	// Out of the house: he goes.
+	view.houses[0].stock.tenths[GOOD_BOW] = 0
+	ai_kit_glut_release(a, &view)
+	if testing.expect_value(t, len(a.orders), 1) {
+		d, ok := a.orders[0].(Command_Detach_Workplace)
+		testing.expect(t, ok && d.settler == 1)
+	}
+	testing.expect_value(t, a.kit_released, 1)
+
+	// Nobody is sent back while SCRIPT_KIT_GOODS_RESUME or more are held.
+	clear(&a.orders)
+	view.houses[0].workers = 0
+	view.settlers[0].workplace = -1
+	view.goods[GOOD_BOW] = SCRIPT_KIT_GOODS_RESUME
+	testing.expect(t, !ai_send(a, &view, &view.settlers[0], 0, view.houses[0].jobs))
+	view.goods[GOOD_BOW] = SCRIPT_KIT_GOODS_RESUME - 1
+	testing.expect(t, ai_send(a, &view, &view.settlers[0], 0, view.houses[0].jobs))
+}
+
 @(test)
 script_feed_moves_a_surplus_worker_in_one_turn :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (food-short) => (feed))")

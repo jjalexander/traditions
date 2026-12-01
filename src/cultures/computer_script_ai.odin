@@ -308,6 +308,8 @@ Script_Ai :: struct {
 	pelt_brake_since: f64,
 	pelt_sites:     int,
 	pelt_released:  int,
+	// Men a workshop gave back with its military goods held (ai_kit_glut_release).
+	kit_released:   int,
 }
 
 // Script_Kit_Focus: the next warrior's kit and the step pursue-kit took.
@@ -458,6 +460,7 @@ script_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Command {
 	}
 	if view.seconds >= a.next_staff {
 		a.next_staff = view.seconds + f64(max(a.sn[.Staff_Period], 1))
+		ai_kit_glut_release(a, view)
 		ai_staff(a, view)
 	}
 	ai_builders(a, view)
@@ -616,9 +619,10 @@ ai_trade_for :: proc(s: ^Player_Settler_View, jobs: Job_Set) -> (job: int, now: 
 ai_send :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settler_View, workplace: int, jobs: Job_Set) -> bool {
 	job, now := ai_trade_for(s, jobs)
 	if job < 0 { return false }
-	// Nobody into a pelt workshop while the pelts are kept (ai_pelt_brake),
-	// whichever rule sends him.
-	if h := ai_house(view, workplace); h != nil && ai_pelt_user_held(a, view, h) { return false }
+	// Nobody into a pelt workshop while the pelts are kept (ai_pelt_brake), nor
+	// into a workshop whose military goods are held (ai_kit_glut), whichever
+	// rule sends him.
+	if h := ai_house(view, workplace); h != nil && ai_staffing_held(a, view, h) { return false }
 	if !now { append(&a.orders, Command_Change_Trade{settler = s.settler, job = job}) }
 	append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = workplace})
 	if !now { append(&a.pending, Script_Pending{settler = s.settler, workplace = workplace, kind = .Trade, since = view.seconds}) }
@@ -720,8 +724,9 @@ ai_resolve_pending :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 		if s.studying || s.job == CIVILIAN_JOB || !job_set_has(h.jobs, s.job) { continue }
 		// Not into a pelt workshop while the pelts are kept (ai_pelt_brake):
-		// he waits, and goes once the brake is off or the wait runs out.
-		if ai_pelt_user_held(a, view, h) { continue }
+		// he waits, and goes once the brake is off or the wait runs out. The
+		// same while its military goods are held (ai_kit_glut).
+		if ai_staffing_held(a, view, h) { continue }
 		ordered_remove(&a.pending, i)
 		if h.workers < h.places {
 			append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = h.workplace})
@@ -774,8 +779,9 @@ ai_staff :: proc(a: ^Script_Ai, view: ^Player_View) {
 			// verification runs, f_005/f_010: staffed and Pursue_Kit counts
 			// matched one to one].
 			if pass == 1 && ai_inputs_gone(view, &h) && h.stock.outgoing & chain == {} && !slice.contains(masters[:], h.name) { continue }
-			// Nor into one that would use up the pelts kept for a hunter's tent.
-			if ai_pelt_user_held(a, view, &h) { continue }
+			// Nor into one that would use up the pelts kept for a hunter's
+			// tent, or whose military goods are held.
+			if ai_staffing_held(a, view, &h) { continue }
 			// Nobody into a food house whose game or fish is gone (release-dead-ground
 			// empties a fished-out tent), nor a hunter more than its game.
 			open := ai_open_places(a, view, &h)
@@ -3852,7 +3858,7 @@ ai_fill_places :: proc(a: ^Script_Ai, view: ^Player_View) {
 		// none at the house) would only make its man wait; pursue-kit takes
 		// such a worker for its kit (ai_kit_free_input), and filling the
 		// place again would send a man back and forth.
-		if ai_inputs_gone(view, &h) || ai_pelt_user_held(a, view, &h) { continue }
+		if ai_inputs_gone(view, &h) || ai_staffing_held(a, view, &h) { continue }
 		best: ^Player_Settler_View
 		best_d := max(int)
 		for &s in view.settlers {
@@ -4685,6 +4691,53 @@ ai_kit_stocked :: proc(view: ^Player_View, option: Barracks_Option) -> bool {
 		if row.good[k] >= 0 && row.count[k] > 0 { kits = min(kits, ai_kit_held(view, row.good[k]) / row.count[k]) }
 	}
 	return kits != max(int) && kits >= SCRIPT_KIT_BUFFER
+}
+
+// SCRIPT_KIT_GOODS_MAX: units of a military good (SCRIPT_MILITARY_GOODS) held
+// at which a workshop making only such goods gives its men back
+// (ai_kit_glut_release); below SCRIPT_KIT_GOODS_RESUME it takes men again.
+// The gap keeps one armed recruit from bringing the man back for a single
+// piece. Without a cap a staffed weapon workshop worked on for as long as it
+// had inputs [O: the user saw 139 spears and 43 bows in the Vikings' stock,
+// 66 bows in player 1's, and called producing them wasteful]. Guessed
+// (docs/TO_MEASURE.md).
+SCRIPT_KIT_GOODS_MAX :: 10
+SCRIPT_KIT_GOODS_RESUME :: 5
+
+// ai_kit_glut: the house is a workshop whose every product is a military
+// good, each held `at` or more.
+ai_kit_glut :: proc(view: ^Player_View, h: ^Player_House_View, at: int) -> bool {
+	if h.kind != .Workshop || card(h.stock.outgoing) == 0 || h.stock.outgoing & ~SCRIPT_MILITARY_GOODS != {} { return false }
+	for good in h.stock.outgoing {
+		if view.goods[good] < at { return false }
+	}
+	return true
+}
+
+// ai_staffing_held: no rule sends a man into the house: it would use up the
+// pelts kept for a hunter's tent (ai_pelt_brake), or its military goods are
+// held (ai_kit_glut).
+ai_staffing_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
+	return ai_pelt_user_held(a, view, h) || ai_kit_glut(view, h, SCRIPT_KIT_GOODS_RESUME)
+}
+
+// ai_kit_glut_release: a workshop holding SCRIPT_KIT_GOODS_MAX of each of its
+// military goods gives its men back, the worker first, then the carrier, one a
+// pass, once no finished piece is left in it or in a man's hands (it would
+// stay there, out of the barracks' reach). They come back through the
+// staffing once the stock is below SCRIPT_KIT_GOODS_RESUME.
+ai_kit_glut_release :: proc(a: ^Script_Ai, view: ^Player_View) {
+	for &h in view.houses {
+		if !ai_kit_glut(view, &h, SCRIPT_KIT_GOODS_MAX) || ai_holds_goods(view, &h) { continue }
+		for slot in ([]Workplace_Slot{.Worker, .Carrier}) {
+			for &s in view.settlers {
+				if s.workplace != h.workplace || s.slot != slot || ai_named(a, s.settler) { continue }
+				append(&a.orders, Command_Detach_Workplace{settler = s.settler})
+				a.kit_released += 1
+				return
+			}
+		}
+	}
 }
 
 // ai_kit_full: the stock holds the option's goods.
