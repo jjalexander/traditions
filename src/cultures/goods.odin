@@ -53,8 +53,8 @@ GOOD_GROUP_NAMES :: [Good_Group]string {
 // 23 iron armour, 24 mushrooms, 25 oil, 26 beer [I: from the carry walks,
 // GOOD_CARRY_WALKS, and the house stock rows].
 GOOD_LIST_ORDER :: [27]int {
-	1, 0, 3,                   // wood, stone, clay
-	2, 8, 6, 7,                // food, water, grain, flour
+	1, 3, 0,                   // wood, clay, stone
+	6, 7, 2, 8,                // grain, flour, food, water
 	4, 9, 10, 19, 5,           // pelt, wool, iron ore, iron, gold ore
 	12, 13, 16, 17, 18, 24, 25, // tools, boots, furniture, crockery, mushrooms, oil
 	21, 15, 20, 14, 22, 23, 11, 26, // bow, tunic, spear, leather armour, sword, iron armour, gold, beer
