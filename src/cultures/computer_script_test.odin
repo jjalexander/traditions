@@ -785,6 +785,83 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	testing.expect_value(t, a.retreats, 1)
 }
 
+// The user's rule: once an army has destroyed the defenders, it tears down the
+// target's whole base, house after house, then goes home; the next army goes
+// for that player again though nothing of his can hurt it, while a player
+// whose defenders it never beat is left alone (player 4).
+@(test)
+script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (attack))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.player = 0
+	append(&view.houses, Player_House_View{workplace = 0, house = 1, name = "stock_tent", kind = .Storage, x = 10, y = 10})
+	// Two stay home (defend-keep); four stand by player 3's base.
+	for i in 0 ..< 6 {
+		x := i < 2 ? 11 + i : 68 + i
+		s := Player_Settler_View{settler = 1 + i, job = 85, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, x = x, y = 12}
+		for &need in s.needs { need = 100 }
+		append(&view.settlers, s)
+	}
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 31, player = 3, x = 84, y = 10})
+	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Soldier, job = 85})
+	// Player 4: a house and no soldier, nearer home.
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 40, player = 4, x = 30, y = 10})
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	count :: proc(orders: []Player_Command) -> (houses: [2]int, creatures, home: int) {
+		for order in orders {
+			#partial switch c in order {
+			case Command_Attack_House:
+				switch c.workplace {
+				case 30: houses[0] += 1
+				case 31: houses[1] += 1
+				}
+			case Command_Attack: creatures += 1
+			case Command_Go_To: home += 1
+			}
+		}
+		return
+	}
+	view.seconds = 30 * 60 + 1
+	houses, creatures, home := count(script_think(a, &view))
+	testing.expect(t, a.war.active && a.war.target == 3 && len(a.war.soldiers) == 4)
+	testing.expect_value(t, creatures, 4)
+	// The defender falls: they go for his houses, the nearest first.
+	ordered_remove(&view.others, 0)
+	view.seconds += 3
+	houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, houses, [2]int{4, 0})
+	testing.expect(t, a.war.active && a.war.razing[3] && !a.war.razing[4])
+	// Orders that hold are not given again.
+	for &s in view.settlers { s.fighting = true }
+	view.seconds += 3
+	houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, houses, [2]int{0, 0})
+	// The first house falls: the next.
+	ordered_remove(&view.foreign_houses, 0)
+	for &s in view.settlers { s.fighting = false }
+	view.seconds += 3
+	houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, houses, [2]int{0, 4})
+	// None left: home.
+	ordered_remove(&view.foreign_houses, 0)
+	view.seconds += 3
+	houses, creatures, home = count(script_think(a, &view))
+	testing.expect_value(t, home, 4)
+	testing.expect(t, !a.war.active)
+	testing.expect_value(t, a.retreats, 0)
+	// He builds again with no soldier: the next army goes for him, not for
+	// player 4.
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 32, player = 3, x = 90, y = 10})
+	view.seconds += SCRIPT_WAR_REST + 1
+	houses, creatures, home = count(script_think(a, &view))
+	testing.expect(t, a.war.active && a.war.target == 3)
+}
+
 // The user's rule: a boy who grows up while the food feeds more people than
 // there are (the staffed food houses' estimate, or a rising food stock) goes
 // to a barracks holding a kit; not when the food would not feed one more, nor
