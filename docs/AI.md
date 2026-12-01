@@ -623,10 +623,11 @@ and once every house of his row is full and none is being built, another goes up
 house only to replace one whose good is gone. No rule places a site of a row that gathers from the
 land (woodcutter, stone collector, clay worker, miners; not shepherds, farms or food houses) while
 a site of it is being built or a house of it still has its good within its men's reach
-(`ai_gatherer_live`, refusal `Gatherer_Live`); build-workshop skips such a row. Only
-build-clearing's tent by a reserved spot no woodcutter reaches is exempt: it clears a building
-spot [O: the user saw the Vikings add a second woodcutter's tent beside a full one with trees in
-reach and staff it with three trainees; docs/research/ai/second_woodcutter.md]. Shoes are no
+(`ai_gatherer_live`, refusal `Gatherer_Live`); build-workshop skips such a row [O: the user saw
+the Vikings add a second woodcutter's tent beside a full one with trees in reach and staff it with
+three trainees; docs/research/ai/second_woodcutter.md]. A reserved building spot no woodcutter
+reaches needs no tent either: the nearest tent's men walk out to it (Spots reserved while their
+trees are cleared, below). Shoes are no
 kit [O: the user: "shoes are not required for warriors"]: the shoemaker's workshop is worked only
 while its master still has to unlock the leather workshop; after that pursue-kit keeps it no longer
 (`ai_kit_release`: a kept house that makes nothing the kit's chain needs, `ai_kit_chain`, is
@@ -1057,13 +1058,17 @@ row from planning a second one (`Planned` refusal); after `SCRIPT_PLAN_PATIENCE`
 dropped, the row waits out its site-retry and then searches without counting the trees as gone for
 another 1200 s (`no_clear`), since the same search would find the same spot. A well's reservation
 counts the trees on the cells its water holes would be dug as on the spot too. While a spot
-waits (`clearing-waiting`) every woodcutter's tent takes 3 men instead of 2, and
-`build-clearing woodworker_tent` puts a woodcutter's tent by a spot no woodcutter of his reaches (no
-door of the row within its reach of the spot), one site of the row at a time. A gatherer clears a
+waits (`clearing-waiting`) every woodcutter's tent takes 3 men instead of 2. A gatherer clears a
 spot `CLEARING_REACH_FACTOR` (2 [A]) times as far from his door as he searches for other work
-(`clearing_reach`), and that wider reach is the one build-clearing tests [O: the user: the Vikings'
-barracks spot at 268,248 waited in uncut trees from minute 46; their only woodcutter's tent, 249,214,
-was full (3/3), no man was free for a second tent, and the spot lay beyond its ground]. This is an order the
+(`clearing_reach`) [O: the user: the Vikings' barracks spot at 268,248 waited in uncut trees from
+minute 46; their only woodcutter's tent, 249,214, was full (3/3), no man was free for a second tent,
+and the spot lay beyond its ground]. A spot beyond that reach is cleared by the woodcutters of his
+staffed woodcutter's tent nearest it, however far (`clearing_far_woodcutter`); they take the trees on
+it, or cut their way in from the reachable tree nearest it within 32 cells, and a tree they cannot
+walk to is left out once tried [O: the user: "woodcutters should be able to go outside their work
+ranges to clear trees blocking a building site"]. Before, `build-clearing woodworker_tent` put a
+new woodcutter's tent by such a spot; that action is gone, since a second tent of the row while one
+has trees is not built (`ai_gatherer_live`, the user's rule). This is an order the
 original's human cannot give; the original clears forest with the scout's "Clear forest" instead
 (research/production/wells_growth_planting.md §6.5), which the engine does not have.
 

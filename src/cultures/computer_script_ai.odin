@@ -2988,8 +2988,9 @@ ai_one_only :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 // house of such a row goes up only to replace one whose good is gone
 // (ai_replaced) [O: the user saw the Vikings add a second woodcutter's tent
 // beside a full one with trees in reach and staff it with three trainees;
-// research/ai/second_woodcutter.md]. Not checked for the woodcutter's tent
-// build-clearing puts by a reserved spot no woodcutter reaches.
+// research/ai/second_woodcutter.md]. A reserved spot beyond his woodcutters'
+// reach needs no tent of its own: the nearest tent's men walk out to clear it
+// (clearing_target).
 ai_gatherer_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	if row == nil || ai_shears(row.jobs) || ai_sows(row) || ai_food_resource(row) != nil { return false }
 	if _, gathers := player_view_land_good(view, row); !gathers { return false }
@@ -3474,48 +3475,13 @@ ai_tend_plans :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
-// ai_clearing_centre: the oldest spot he reserved that none of his woodcutters
-// reaches (no woodcutter's door of the row within the reach he clears spots
-// from, clearing_reach, of the spot; one being built counts), so
-// build-clearing puts one there.
-ai_clearing_centre :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> (centre: [2]int, ok: bool) {
-	reach := clearing_reach(row.reach > 0 ? row.reach : SCRIPT_SITE_NEAR)
-	plans: for c in player_view_clearings(view) {
-		for &h in view.houses {
-			if h.house != row.house { continue }
-			dx, dy, has := player_view_door(view, h.workplace)
-			if !has { dx, dy = h.x, h.y }
-			if cell_steps(dx, dy, c.x, c.y) <= reach { continue plans }
-		}
-		for &s in view.sites {
-			if s.house != row.house { continue }
-			dx, dy := player_view_site_door(view, s.house, s.x, s.y)
-			if cell_steps(dx, dy, c.x, c.y) <= reach { continue plans }
-		}
-		return {c.x, c.y}, true
-	}
-	return {}, false
-}
-
-// ai_build_clearing (build-clearing <house>): a site of the row (a woodcutter's
-// tent) by a reserved spot no woodcutter of his reaches, one site of the row at
-// a time.
-ai_build_clearing :: proc(a: ^Script_Ai, view: ^Player_View, name: string) {
-	row := ai_menu_named(view, name)
-	if row == nil { return }
-	for &s in view.sites { if s.house == row.house { return } }
-	if centre, ok := ai_clearing_centre(a, view, row); ok { ai_place(a, view, row, false, centre, clearing = true) }
-}
-
 // ai_place puts a site of the row in the near rings (and, with `far`, the
 // wider ones after), within the site limits; a failed search is not tried
 // again for site-retry seconds (with `retry`; ai_replaced keeps its own wait).
-// `clearing`: build-clearing's woodcutter's tent by a reserved spot, which
-// ai_gatherer_live does not hold back.
-ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true, clearing := false) -> bool {
+ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true) -> bool {
 	if row == nil { a.refused[.No_Row] += 1; return false }
 	if ai_one_only(view, row) { a.refused[.One_Only] += 1; return false }
-	if !clearing && ai_gatherer_live(a, view, row) { a.refused[.Gatherer_Live] += 1; return false }
+	if ai_gatherer_live(a, view, row) { a.refused[.Gatherer_Live] += 1; return false }
 	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if ai_planned(a, view, row.house) { a.refused[.Planned] += 1; return false }
@@ -3998,7 +3964,6 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	case .Disable_Self: a.disabled[rule] = true
 	case .Build: ai_place(a, view, ai_menu_named(view, act.arg))
 	case .Build_Far: ai_place(a, view, ai_menu_named(view, act.arg), true)
-	case .Build_Clearing: ai_build_clearing(a, view, act.arg)
 	case .Build_Food: ai_build_food(a, view)
 	case .Scale_Bread: ai_scale_bread(a, view)
 	case .Build_Dwelling:

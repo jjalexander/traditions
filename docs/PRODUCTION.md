@@ -253,7 +253,11 @@ from turning finite wood, pelts and iron into goods nobody uses [O: the user].
   fruit gatherer the ripe bush); for a woodcutter: every tree or log whose
   BaseArea meets the house's ExtendedArea, or whose ExtendedArea meets its BaseArea (the test the
   placement check makes), nearest his door first. While none on the spot is within his reach (deep
-  in a forest), he fells the reachable one nearest the spot, so he cuts his way in. Seedlings still
+  in a forest), he fells the reachable one nearest the spot, so he cuts his way in. A spot beyond
+  every woodcutter's reach (twice his search range, `clearing_reach`) is cleared by the woodcutters
+  of the player's staffed woodcutter's tent nearest it, however far they must walk
+  (`clearing_far_woodcutter`) [O: the user: "woodcutters should be able to go outside their work
+  ranges to clear trees blocking a building site"]. Seedlings still
   take root on a reserved spot (trees do not keep to people's plans, the user's rule); the
   woodcutter cuts them as he clears it. The walk grid counts per cell how many of its
   covers and ExtendedAreas are trees' or logs' (`tree_covers`, `tree_extended`), so the placement

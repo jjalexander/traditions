@@ -39,4 +39,10 @@ The user chose: another house of a gatherer's row goes up only as a replacement.
 refuses a site of a row that gathers from the land while a site of it stands or a house of it is
 not `ai_land_dead`; build-workshop skips such a row and pursue-kit no longer asks for one
 [V: ai_gatherer_live; unit test `script_no_second_gatherer_while_one_has_its_good`, not yet run].
-build-clearing's tent is exempt. Not yet measured in an autoplay or the live game [U].
+Not yet measured in an autoplay or the live game [U].
+
+build-clearing, which put a woodcutter's tent by a reserved spot no woodcutter reached, was first
+kept exempt, then removed at the user's word: "woodcutters should be able to go outside their work
+ranges to clear trees blocking a building site". The men of the player's staffed woodcutter's tent
+nearest such a spot now walk out to it however far (`clearing_far_woodcutter`,
+economy_clearing.odin) [V; unit test `the_nearest_woodcutters_tent_clears_a_far_spot`, not yet run].

@@ -951,6 +951,36 @@ a_seedling_roots_on_a_reserved_spot :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_nearest_woodcutters_tent_clears_a_far_spot :: proc(t: ^testing.T) {
+	// A reserved spot beyond every woodcutter's reach is cleared by the men of
+	// the player's staffed woodcutter's tent nearest it (the user's rule): not
+	// an empty one, a site, another player's or one gathering another good.
+	economy: Economy
+	defer delete(economy.stocks)
+	defer delete(economy.doors)
+	economy.gatherable[GOOD_WOOD] = true
+	economy.gatherable[GOOD_GRAIN] = true
+	session: Job_Session
+	defer delete(session.workplaces)
+	tent :: proc(economy: ^Economy, session: ^Job_Session, player, x, workers, good: int, building := false) {
+		stock: House_Stock
+		stock.outgoing = {good}
+		append(&economy.stocks, stock)
+		append(&economy.doors, [2]int{x, 10})
+		append(&session.workplaces, Job_Workplace{player = player, x = x, y = 10, workers = workers, building = building})
+	}
+	tent(&economy, &session, 0, 10, 3, GOOD_WOOD)       // 0: far from the spot
+	tent(&economy, &session, 0, 60, 3, GOOD_WOOD)       // 1: the nearest staffed one
+	tent(&economy, &session, 0, 95, 0, GOOD_WOOD)       // 2: nearer, empty
+	tent(&economy, &session, 0, 96, 3, GOOD_WOOD, true) // 3: nearer, a site
+	tent(&economy, &session, 1, 97, 3, GOOD_WOOD)       // 4: nearer, another player's
+	tent(&economy, &session, 0, 98, 3, GOOD_GRAIN)      // 5: nearer, gathers grain
+	testing.expect_value(t, clearing_far_woodcutter(&economy, &session, 0, 100, 10), 1)
+	testing.expect_value(t, clearing_far_woodcutter(&economy, &session, 1, 100, 10), 4)
+	testing.expect_value(t, clearing_far_woodcutter(&economy, &session, 2, 100, 10), -1)
+}
+
+@(test)
 growth_applies_the_event_one_step_with_its_chance :: proc(t: ^testing.T) {
 	f: Trades_Fixture
 	defer destroy_trades_fixture(&f)

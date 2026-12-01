@@ -138,17 +138,36 @@ clearing_remove :: proc(economy: ^Economy, houses: ^House_Set, player, x, y: int
 	ordered_remove(&economy.clearings, i)
 }
 
-// clearing_target is, for a woodcutter of the player working from `door`
-// whose search reaches `range` steps (clearing_reach of it for spots), what
-// to take first: the nearest tree or log on one of
-// his player's reserved spots (or, for a well, on the cells its water holes
-// would be dug) that he can reach; where none on a spot can be reached yet,
-// or the spot is free but still waits (its door walled in by trees), the
-// reachable one nearest to that spot, so he cuts his way in. -1 when no
-// reserved spot of his lies within his reach. `on_spot` tells which. Any
-// gatherer takes what gives his good on a spot (a stone collector the stone, a
-// fruit gatherer the ripe bush); only a woodcutter cuts his way in.
-clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Task, player, good, door_x, door_y, range: int) -> (target: int, on_spot: bool) {
+// clearing_far_woodcutter: the player's woodcutter's house with a worker
+// whose door lies nearest (x, y), the lowest workplace on a tie; -1 for none.
+clearing_far_woodcutter :: proc(economy: ^Economy, session: ^Job_Session, player, x, y: int) -> int {
+	best, best_distance := -1, max(int)
+	for &place, w in session.workplaces {
+		if place.player != player || place.destroyed || place.building || place.workers <= 0 || w >= len(economy.stocks) { continue }
+		if good, gathers := house_gathers_from_land(economy, w); !gathers || good != GOOD_WOOD { continue }
+		door := w < len(economy.doors) ? economy.doors[w] : [2]int{place.x, place.y}
+		if d := cell_steps(door[0], door[1], x, y); d < best_distance { best, best_distance = w, d }
+	}
+	return best
+}
+
+// clearing_target is, for a gatherer of the player working at `workplace`
+// from `door` whose search reaches `range` steps (clearing_reach of it for
+// spots), what to take first: the nearest tree or log on one of his player's
+// reserved spots (or, for a well, on the cells its water holes would be dug)
+// that he can reach; where none on a spot can be reached yet, or the spot is
+// free but still waits (its door walled in by trees), the reachable one
+// nearest to that spot, so he cuts his way in. -1 when no reserved spot of
+// his lies within his reach. `on_spot` tells which. Any gatherer takes what
+// gives his good on a spot (a stone collector the stone, a fruit gatherer the
+// ripe bush); only a woodcutter cuts his way in. A spot beyond the reach of
+// his door is cleared by the woodcutters of the player's woodcutter's house
+// nearest it (clearing_far_woodcutter), however far that is [O: the user:
+// "woodcutters should be able to go outside their work ranges to clear trees
+// blocking a building site"]; what they take there is looked for within
+// 2 CLEARING_NEAR of the spot by plain distance, and a tree they cannot walk
+// to is left out once tried (task.unreachable).
+clearing_target :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, task: ^Walker_Task, player, workplace, good, door_x, door_y, range: int) -> (target: int, on_spot: bool) {
 	if len(economy.clearings) == 0 || economy.landscape == nil || houses == nil { return -1, false }
 	reach := clearing_reach(range)
 	field := &economy.resources
@@ -159,10 +178,12 @@ clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Tas
 	best_on := false
 	cells := make([dynamic][2]int, context.temp_allocator)
 	for &c in economy.clearings {
-		if c.player != player || cell_steps(door_x, door_y, c.x, c.y) > reach + CLEARING_NEAR { continue }
+		if c.player != player { continue }
+		near := cell_steps(door_x, door_y, c.x, c.y) <= reach + CLEARING_NEAR
+		if !near && (good != GOOD_WOOD || session == nil || clearing_far_woodcutter(economy, session, player, c.x, c.y) != workplace) { continue }
 		element, found := construction_footprint(economy, houses, c.house)
 		if !found { continue }
-		if !built { area = work_area_build(economy, door_x, door_y, reach); built = true }
+		if near && !built { area = work_area_build(economy, door_x, door_y, reach); built = true }
 		// A well's holes need ground no object covers (well_hole_fits).
 		holes: Well_Dig_Plan
 		if house_is_well(houses, c.house) { holes, _ = well_dig_plan(economy, element, c.x, c.y, c.auto ? .Gatherable : .Trees) }
@@ -184,7 +205,7 @@ clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Tas
 				}
 			}
 			if !touches { continue }
-			if field.claimed[i] >= 0 || field.timer[i] > 0 || !work_area_has(&area, x, y) { continue }
+			if field.claimed[i] >= 0 || field.timer[i] > 0 || (near && !work_area_has(&area, x, y)) { continue }
 			if clearing_unreachable(task, i) || economy_near_enemy(economy, player, x, y) { continue }
 			if d := cell_distance(door_x, door_y, x, y); d < spot_distance { spot, spot_distance = i, d }
 		}
@@ -195,7 +216,8 @@ clearing_target :: proc(economy: ^Economy, houses: ^House_Set, task: ^Walker_Tas
 				if !clearing_gives(economy, e, GOOD_WOOD) { continue }
 				if field.claimed[i] >= 0 || field.timer[i] > 0 { continue }
 				x, y := int(field.x[i]), int(field.y[i])
-				if !work_area_has(&area, x, y) || clearing_unreachable(task, i) || economy_near_enemy(economy, player, x, y) { continue }
+				if near ? !work_area_has(&area, x, y) : cell_steps(x, y, c.x, c.y) > 2 * CLEARING_NEAR { continue }
+				if clearing_unreachable(task, i) || economy_near_enemy(economy, player, x, y) { continue }
 				if d := cell_distance(c.x, c.y, x, y); d < toward_distance { toward, toward_distance = i, d }
 			}
 			if toward >= 0 {
