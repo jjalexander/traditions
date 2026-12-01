@@ -60,5 +60,18 @@ In the user's live game, and in autoplay f_005 seeds 1-3, player 2 (Native Ameri
 spent stonemason's tent at 31,314 with one at 9,362 (site placed at minute 66 in seed 1). The map's
 nearest stone placement lies 37 cell steps from that anchor [D: f_005.map placements]. The AI's land
 memory marks it dead from the time it stands, it never takes a worker, and holding 0.6 stone it is
-never torn down [O: ground lines, minutes 112-299]. Not yet explained: the site search should need 3
-stone placements within 30 walked steps of the anchor.
+never torn down [O: ground lines, minutes 112-299].
+
+Traced in f_005 seed 1 (a temporary print at the site placement, and the ground line's
+`door= nearest= reach=` fields, kept in autoplay):
+- At placement (minute 65) the search counted exactly the 3 placements it needs within 30 walked
+  steps of the anchor: stone at 25,364, 23,366 and 14,384 [O]. None of them is on the map at the
+  start, so something laid them during play.
+- By minute 110 none is left: from the door (8,365) the nearest stone is 31 cell steps off and no
+  stone lies within the men's walked reach of 40 [O].
+- The old tent at 31,314 died the same way: a stone 15 cell steps from its door, none in its walked
+  reach [O].
+- Refunds and surplus piles are laid as the good's pile elements, which the land search leaves out
+  (`player_view_land_spots`) [V: construction_drop_goods, economy.odin pile_elements]. What laid
+  these three, and whether a pile's later stages are pile elements too, is [U]. The fix waits for
+  that answer.

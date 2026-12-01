@@ -567,6 +567,22 @@ autoplay_trace_ground :: proc(view: ^Player_View, ai: ^Computer_Player, session:
 		if dead && h.workplace < len(economy.stocks) {
 			stock := &economy.stocks[h.workplace]
 			for good in stock.outgoing { fmt.sbprintf(&line, " out%d=%d.%d", good, stock.tenths[good] / 10, stock.tenths[good] % 10) }
+			// A land gatherer's good: the nearest placement giving it, in cell
+			// steps from the door, and how many its men's walked reach holds.
+			if good, land := ai_land_house(view, &h); land && good >= 0 {
+				dx, dy, has_door := player_view_door(view, h.workplace)
+				if !has_door { dx, dy = h.x, h.y }
+				nearest := -1
+				field := &economy.resources
+				for i in economy.resource_list {
+					element := field.element[i]
+					if element < 0 || !resource_gives(field, int(element), good) { continue }
+					if d := cell_steps(dx, dy, int(field.x[i]), int(field.y[i])); nearest < 0 || d < nearest { nearest = d }
+				}
+				spots := make([dynamic][2]int, context.temp_allocator)
+				player_view_land_spots(view, good, dx, dy, SCRIPT_GATHER_SEARCH, &spots)
+				fmt.sbprintf(&line, " door=%d,%d nearest=%d reach=%d", dx, dy, nearest, len(spots))
+			}
 			for &walker in economy.pool.walkers {
 				if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) || session.settlers[walker.settler].workplace != h.workplace { continue }
 				fmt.sbprintf(&line, " [%d %v carry=%d]", walker.settler, walker.task.phase, walker.task.carry)
