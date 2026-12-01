@@ -63,6 +63,19 @@ house_is_defended :: proc(session: ^Job_Session, workplace: int) -> bool {
 	return jobs != nil && jobs.state & HOUSE_STATE_DEFENDED != 0
 }
 
+// house_shelters_archers: an archer inside the house shoots from it at
+// enemies within its ExplorationRadius, whatever brought him in (stationed,
+// eating, sleeping): a store (State 8, the supply tent included) or a
+// defended house (State 128: towers, warehouses, headquarters), not a
+// barracks [O: the user: any archer inside a store, tower or headquarters
+// shoots; the original shoots only from Guard_House, stationed archers, and
+// Civil_defense, sheltering civilians].
+house_shelters_archers :: proc(session: ^Job_Session, workplace: int) -> bool {
+	jobs := family_house_jobs(session, workplace)
+	if jobs == nil || jobs.state & HOUSE_STATE_BARRACKS != 0 { return false }
+	return jobs.state & (HOUSE_STATE_STORAGE | HOUSE_STATE_DEFENDED) != 0
+}
+
 // job_is_archer: the archer class that stationing accepts (0x415d09): the
 // Indian (40) and Eskimo (44) archers and the Viking Archer I..III (79..81).
 job_is_archer :: proc(job: int) -> bool {

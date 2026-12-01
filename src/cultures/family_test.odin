@@ -382,6 +382,35 @@ tower_world_lines :: proc() -> [12]Cif_Line {
 	}
 }
 
+// Any archer inside a store (the supply tent too), a tower or a headquarters
+// shoots from it, whatever brought him in; not from a barracks, defended or
+// not, nor from a workshop (the user's rule).
+@(test)
+archers_shoot_from_inside_stores_towers_and_headquarters :: proc(t: ^testing.T) {
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := [?]Cif_Line{
+		{kind = 1, text = "Control"},
+		{kind = 2, text = "MapFile \"x.map\""},
+		{kind = 1, text = "StartUp"},
+		{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+		{kind = 2, text = "SetHouse 0 \"tower_house\" 60 40 1"},
+		{kind = 2, text = "SetHouse 0 \"war_tent\" 60 60 1"},
+		{kind = 2, text = "SetHouse 0 \"woodworker_tent\" 20 40 1"},
+		{kind = 2, text = "SetHouse 0 \"stock_tent\" 20 60 1"},
+	}
+	testing.expect(t, build_economy_world(&fixture, lines[:], {}))
+	session := &fixture.base.session
+	supply_tent := family_place(session, 20, 60)
+	testing.expect(t, !house_is_defended(session, supply_tent))
+	testing.expect(t, house_shelters_archers(session, supply_tent))
+	testing.expect(t, house_shelters_archers(session, family_place(session, 40, 40)))
+	testing.expect(t, house_shelters_archers(session, family_place(session, 60, 40)))
+	testing.expect(t, !house_shelters_archers(session, family_place(session, 60, 60)))
+	testing.expect(t, !house_shelters_archers(session, family_place(session, 20, 40)))
+	testing.expect(t, !house_shelters_archers(session, -1))
+}
+
 @(private = "file")
 tower_guard_inside :: proc(fixture: ^Economy_World_Fixture) -> bool {
 	economy := &fixture.base.economy

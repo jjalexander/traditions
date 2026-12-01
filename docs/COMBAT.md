@@ -339,6 +339,16 @@ facing `int(angle * 0.159155 * 32 + 47.5) % 32`, and an arc of `((2t-1)^2-1) * (
 scaled by `ARROW_ARC_PIXELS` [A], from 24 pixels above the shooter's feet [A]; the Eskimos'
 archers throw snowballs.
 
+**Any archer inside shoots (the user's rule, not the original).** An archer-class soldier inside a
+store (State 8, the supply tent included, which takes no stationed archers), a tower or a
+headquarters (State 128), not a barracks, shoots from it in the same way, whatever brought him
+in: stationed, eating or asleep (`house_shelters_archers`; the garrison body is built in
+`viewer_combat.odin`). The radius is the house's ExplorationRadius (supply tent 20, warehouse and
+headquarters 15, tower 20). The original shoots from a house only in Guard_House (stationed
+archers) and Civil_defense (civilians sheltering after the alarm) [research/combat/behaviour.md
+§4.7, §4.8]; a soldier who walked in to eat or sleep did not shoot [O: the user: archers in the
+warehouse should be able to shoot arrows].
+
 ## config/combat.yaml
 
 The file mirrors the original's data, so each value maps to where it comes
@@ -504,6 +514,8 @@ archers, swordsmen and spearmen by rank I-III, and the total), and
   The engine hides them and never targets them; melee is unaffected, since the
   house is tested first on every cell.
 - Forced exit below `forced_exit_below` (10%): the user's rule, see Buildings.
+- Any archer inside a store, tower or headquarters shoots, not only a stationed one: the user's
+  rule, see Towers and stationed archers.
 - No ruin, dust or BuildingDown sound when a house falls. The ruin needs
   landscape elements placed at run time with their `AddNextLandscape` decay
   chain (ruin_03 -> ruin_02 -> ruin_01 -> ruin_00 -> removed; its step timing

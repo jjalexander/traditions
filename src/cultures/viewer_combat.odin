@@ -375,18 +375,22 @@ viewer_combat_fill_bodies :: proc(viewer: ^Viewer) {
 		// A soldier in the idle cycle takes his decisions from combat's selector.
 		walker.combat_idle = combat.config.rules.idle_engage && body.unit >= 0 && body.flags & MASTER_TYPE_SOLDIER != 0 && !body.workplace
 		// An archer inside the defended house he is stationed in (the
-		// economy's Guard role): Guard_House shoots from its entry cell.
+		// economy's Guard role), or inside any store, tower or headquarters
+		// for whatever errand (house_shelters_archers, the user's rule):
+		// Guard_House shoots from its entry cell.
 		body.garrison = false
 		economy := &viewer.jobs.economy.economy
-		if walker.hidden && !walker.dead && walker.task.role == .Guard && walker.inside == entry.workplace && entry.workplace >= 0 && entry.workplace < len(economy.doors) {
-			place := &viewer.jobs.session.workplaces[entry.workplace]
+		inside := walker.inside
+		stationed := walker.task.role == .Guard && inside == entry.workplace
+		if walker.hidden && !walker.dead && inside >= 0 && inside < len(economy.doors) && (stationed || job_is_archer(entry.jobs.job) && house_shelters_archers(&viewer.jobs.session, inside)) {
+			place := &viewer.jobs.session.workplaces[inside]
 			body.garrison = true
-			body.garrison_house = entry.workplace
+			body.garrison_house = inside
 			body.garrison_radius = 0
 			if viewer.map_view.has_house_set && place.house >= 0 && place.house < len(viewer.map_view.house_set.houses) {
 				body.garrison_radius = viewer.map_view.house_set.houses[place.house].exploration_radius
 			}
-			door := economy.doors[entry.workplace]
+			door := economy.doors[inside]
 			body.x, body.y = door[0], door[1]
 			body.moving = false
 			body.heading = -1
