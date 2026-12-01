@@ -31,6 +31,8 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify11 | 513a415 | keep-staffed leaves a supplier alone, reach loops refused, garrison draws none, kits in stock drawn last |
 | verify12 | c7a1bd2 | a recruit on his way is not free, one recruit at a time, idle tradesmen recruited |
 | verify13 | 8119cce | no idle builder recruited, nor a man a site of his trade will want; kits in stock only with a staffed barracks |
+| verify14 | 10d5313 | a recruit on no errand and fed and rested to 50 %; recruit-order trace (kit_chains_verify9.md) |
+| verify15 | (this commit) | the recruit bar at 30 % |
 
 ## Summary
 

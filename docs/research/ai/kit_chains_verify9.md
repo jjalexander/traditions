@@ -271,8 +271,49 @@ and f_005 seed 1 were rerun at 8119cce. The runs matched verify13: the same end 
   (f_005_1 player 3) got 23 the same way [O]. The recruits who end up dead ("gone", 122 of 457 in
   verify10) fit this, though not every death was traced to it [I].
 - **Fix** (docs/AI.md, Soldiers; `ai_recruit_fit`): arm-recruits and the draft send only a man on
-  no errand, fed and rested to `SCRIPT_KIT_FIT` (50 % [A], the bar archers and war parties already
-  use). Untracked men have no needs and pass, as in task 51's own check.
+  no errand, fed and rested to `SCRIPT_RECRUIT_FIT` (30 % [A]). Untracked men have no needs and
+  pass, as in task 51's own check.
+- **A 50 % bar was tried first (verify14, 10d5313) and armed fewer men** [O]:
+
+  | | verify13 | verify14 (50 %) |
+  |---|---|---|
+  | Recruit orders / men sent | 563 / 432 | 386 / 386 |
+  | Recruits who are soldiers at the end | 358 | 311 |
+  | Warriors armed (spear / archer / sword) | 427 (294 / 96 / 37) | 386 (265 / 88 / 33) |
+  | People | 2662 | 2654 |
+
+  - Repeat orders went to 0, but f_010_2 player 1 armed 1 man instead of 9. He sent nobody after
+    minute 236, with 7-19 free men and full spear and archer kits in his barracks; a free job-0 man
+    stood idle to the end [O].
+  - Of the 176 rtrace orders made on no errand, 21 went to 17 men above both lines but under 50 %
+    sleep, all of whom a 50 % bar would have kept back [O]. One who sleeps outdoors gets 1000
+    (10 %) per sleep (`outdoor_sleep`, needs.odin) [V], so he wakes at about 35 % and never
+    reaches 50 %; at home it is 5000.
+  - So the bar is 30 %: 5 points above the walk-out line, about 2 minutes of walking at the sleep
+    drain seen in the trace (sleep 3110 → 2880 in 60 s) [O][A].
+
+verify15 (the 30 % bar) [O]:
+
+| | verify13 | verify14 (50 %) | verify15 (30 %) |
+|---|---|---|---|
+| Recruit orders / men sent | 563 / 432 | 386 / 386 | 409 / 409 |
+| Orders to a man below a line / breaking off an errand | not traced | 0 / 1 | 0 / 1 |
+| Recruits who are soldiers at the end | 358 | 311 | 328 |
+| Warriors armed (spear / archer / sword) | 427 (294 / 96 / 37) | 386 (265 / 88 / 33) | 409 (277 / 91 / 41) |
+| People | 2662 | 2654 | 2642 |
+| Players ending with no pelt (held / fetchable) | 13 / 18 | 12 / 16 | 14 / 17 |
+
+- Repeat orders are gone, and no order went to a man who would walk out again.
+- Warriors armed are within the range of verify9-13 (403-435), though the lowest since verify10.
+  Most of the fall against verify13 is three players: f_005_1 player 1 (28 → 21), f_010_1 player
+  4 (27 → 21) and f_010_2 player 1 (9 → 5).
+  - f_005_1 player 1 diverged from verify13 around minute 200 [O]. His barracks held no full kit
+    from minute 198 to 217 (no leather armour), and after that 21 spear kits with 0-1 free men.
+    The limit there is goods, then men, not the bar.
+  - f_010_2 player 1 sent the same first three men in both runs [O]. Settler 247, who starved under
+    63 orders in verify13, was sent once in verify15, after he had eaten (food 4267), and armed. The
+    4 fewer are men who grew up about minute 284 and were drafted at full needs in verify13 (so not
+    men the bar holds back); verify15 drafted none [O], cause not traced [U].
 
 ## What the verify9 traces could not show (gaps; all traced since c33a213)
 

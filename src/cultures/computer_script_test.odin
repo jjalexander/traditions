@@ -1547,8 +1547,8 @@ script_recruits_idle_tradesmen_one_at_a_time :: proc(t: ^testing.T) {
 		#partial switch c {
 		case .Hungry, .Tired, .Fed:
 			hunter.tracked = true
-			hunter.needs[.Food] = c == .Hungry ? SCRIPT_KIT_FIT - 1 : 100
-			hunter.needs[.Sleep] = c == .Tired ? SCRIPT_KIT_FIT - 1 : SCRIPT_KIT_FIT
+			hunter.needs[.Food] = c == .Hungry ? SCRIPT_RECRUIT_FIT - 1 : 100
+			hunter.needs[.Sleep] = c == .Tired ? SCRIPT_RECRUIT_FIT - 1 : SCRIPT_RECRUIT_FIT
 		case .Eating:
 			hunter.errand = .Eat
 		}
