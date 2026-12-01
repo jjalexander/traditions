@@ -381,8 +381,11 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 
 // A player with no store builds one, paid for or not (store-count, build-store,
 // ai_storeless_store): one that fell to an attack was never rebuilt
-// [O: verify24, f_010 player 0; research/ai/hunters_without_store.md]. With
-// his store standing the rule places nothing.
+// [O: verify24, f_010 player 0; research/ai/hunters_without_store.md]. It goes
+// up where his people stand (ai_people_middle), not by the house listed first,
+// the farm 34 cells off [O: the user's game, the Native Americans' new store
+// by a hunter's tent 55 cells from his people]. With his store standing the
+// rule places nothing.
 @(test)
 a_player_without_a_store_builds_one :: proc(t: ^testing.T) {
 	run :: proc(t: ^testing.T, with_store: bool) -> (placed: bool, x, y: int) {
@@ -393,6 +396,8 @@ a_player_without_a_store_builds_one :: proc(t: ^testing.T) {
 			if !with_store && line.text == "SetHouse 0 \"stock_tent\" 40 60 1" { continue }
 			append(&mission, line)
 		}
+		// Two of his three people stand where the store stood.
+		append(&mission, Cif_Line{kind = 2, text = "SetCreature 0 0 44 64 1"})
 		if !testing.expect(t, place_fixture(&f, mission[:])) { return }
 		view: Player_View
 		defer destroy_player_view(&view)
@@ -418,8 +423,9 @@ a_player_without_a_store_builds_one :: proc(t: ^testing.T) {
 	}
 	placed, x, y := run(t, false)
 	testing.expect(t, placed)
-	// By his houses: the farm at (40, 26) is the only one left.
-	if placed { testing.expectf(t, cell_steps(x, y, 40, 26) <= 20, "store site at (%d, %d)", x, y) }
+	// By his people at (40-44, 64), not by the farm at (40, 26), the only
+	// house left.
+	if placed { testing.expectf(t, cell_steps(x, y, 40, 64) <= 12 && cell_steps(x, y, 40, 26) > 20, "store site at (%d, %d)", x, y) }
 	placed, _, _ = run(t, true)
 	testing.expect(t, !placed)
 }

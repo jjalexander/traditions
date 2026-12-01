@@ -776,6 +776,16 @@ player_view_walkable :: proc(view: ^Player_View, x, y: int) -> bool {
 	return !walk_grid_blocked(&economy.grid, x, y)
 }
 
+// player_view_open_near: the cell one may stand on fewest steps from (x, y)
+// over the blocked ground round it, (x, y) itself when open
+// (walk_grid_nearest_open); false without a map or with none near.
+player_view_open_near :: proc(view: ^Player_View, x, y: int) -> (ox, oy: int, ok: bool) {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return x, y, false }
+	ox, oy, _, ok = walk_grid_nearest_open(&economy.grid, x, y)
+	return
+}
+
 // player_view_door is the door cell of one of his houses; false without one.
 player_view_door :: proc(view: ^Player_View, workplace: int) -> (x, y: int, ok: bool) {
 	economy := view.place_world.economy

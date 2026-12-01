@@ -51,8 +51,10 @@ method 405.
   `y`, `workers`, `places`, `stock` (non-zero goods by name).
 - `sites`: `workplace`, `name`, `x`, `y`, `steps`, `build_time`.
 - `script` (only when the script AI plays him): `births`, `recruits`, `drafted`, `kitted`,
-  `promoted`, `stationed`, `armies`, `wars`, `attacks`, `retreats`, `stormed`, `war_active`,
-  `war_target`, `army` (soldiers in the army out now), and `kit`: the warrior he decided to train
+  `promoted`, `stationed`, `armies`, `wars`, `attacks`, `retreats`, `stormed`, `disbanded` (armies
+  that broke up getting ready), `called_off` (and for want of food), `food_short` (armies not formed
+  for want of food), `war_active`, `war_preparing` (the army is getting ready: sleep, then eat),
+  `war_target`, `army` (soldiers in the army now), and `kit`: the warrior he decided to train
   next (`target`, e.g. `Spearman_1`, empty before the first decision), the latest step toward its
   kit (`step`: `Staff`, `Build`, `Unstaffed`, `Material`, `Retrying`, `Blocked` or `None`), the
   `house` and `good` it concerned, `picks` (decisions made) and `stalls` (warriors set aside after

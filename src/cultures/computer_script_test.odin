@@ -1,5 +1,6 @@
 package cultures
 
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -905,9 +906,9 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 }
 
 // The user's rule: once an army has destroyed the defenders, it tears down the
-// target's whole base, house after house, then goes home; the next army goes
-// for that player again though nothing of his can hurt it, while a player
-// whose defenders it never beat is left alone (player 4).
+// target's whole base, house after house, then goes home. A player with no
+// defence is the weakest target; of two such, the one with more houses goes
+// first, though farther (player 4's two against player 3's one rebuilt).
 @(test)
 script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (attack))")
@@ -928,8 +929,6 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 31, player = 3, x = 84, y = 10})
 	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Soldier, job = 85})
-	// Player 4: a house and no soldier, nearer home.
-	append(&view.foreign_houses, Player_Foreign_House{workplace = 40, player = 4, x = 30, y = 10})
 	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
 	count :: proc(orders: []Player_Command) -> (houses: [2]int, creatures, home: int) {
 		for order in orders {
@@ -955,7 +954,7 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	view.seconds += 3
 	houses, creatures, home = count(script_think(a, &view))
 	testing.expect_value(t, houses, [2]int{4, 0})
-	testing.expect(t, a.war.active && a.war.razing[3] && !a.war.razing[4])
+	testing.expect(t, a.war.active && a.war.target == 3)
 	// Orders that hold are not given again.
 	for &s in view.settlers { s.fighting = true }
 	view.seconds += 3
@@ -974,12 +973,82 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	testing.expect_value(t, home, 4)
 	testing.expect(t, !a.war.active)
 	testing.expect_value(t, a.retreats, 0)
-	// He builds again with no soldier: the next army goes for him, not for
-	// player 4.
+	// He builds again with no soldier: the next army goes for him.
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 32, player = 3, x = 90, y = 10})
 	view.seconds += SCRIPT_WAR_REST + 1
 	houses, creatures, home = count(script_think(a, &view))
 	testing.expect(t, a.war.active && a.war.target == 3)
+	// Player 4, two houses and no soldier, farther: he goes first.
+	clear(&a.war.soldiers)
+	a.war.active, a.war.preparing = false, false
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 40, player = 4, x = 100, y = 10})
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 41, player = 4, x = 104, y = 10})
+	view.seconds += SCRIPT_WAR_REST + 1
+	houses, creatures, home = count(script_think(a, &view))
+	testing.expect(t, a.war.active && a.war.target == 4)
+}
+
+// The army walks to a house's door, not its cell (no ground to walk on), and
+// passes over a house it finds no way to for the next [O: probe, f_005 and
+// f_010, armies sent to tear a base down went home at once, their goal a
+// house's cell].
+@(test)
+script_an_army_walks_to_a_door_and_passes_over_a_house_out_of_reach :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (attack))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	W :: 80
+	economy: Economy
+	economy.has_world = true
+	economy.grid = make_walk_grid(W, 40)
+	defer destroy_walk_grid(&economy.grid)
+	defer delete(economy.doors)
+	for len(economy.doors) < 32 { append(&economy.doors, [2]int{0, 0}) }
+	economy.doors[0] = {5, 22}
+	// House 30 at (50, 20): it and the cells round it are the house; its door
+	// (50, 22) is open. House 31 at (34, 20), nearer: a ring of rock 3 cells
+	// out closes it and its door in.
+	economy.doors[30] = {50, 22}
+	economy.doors[31] = {34, 22}
+	for y in 0 ..< 40 {
+		for x in 0 ..< W {
+			if cell_steps(x, y, 50, 20) <= 1 || cell_steps(x, y, 34, 20) <= 1 || cell_steps(x, y, 34, 20) == 3 {
+				economy.grid.flags[y * W + x] = WALK_BLOCKED
+			}
+		}
+	}
+	houses: House_Set
+	defer delete(houses.houses)
+	append(&houses.houses, House_Definition{})
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.place_world = Player_Place_World{economy = &economy, houses = &houses}
+	view.player = 0
+	append(&view.houses, Player_House_View{workplace = 0, house = 1, name = "stock_tent", kind = .Storage, x = 5, y = 20})
+	for i in 0 ..< 6 {
+		s := Player_Settler_View{settler = 1 + i, job = 85, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, x = 6 + i, y = 24}
+		for &need in s.needs { need = 100 }
+		append(&view.settlers, s)
+	}
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 50, y = 20})
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 31, player = 3, x = 34, y = 20})
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view.seconds = 30 * 60 + 1
+	script_think(a, &view)
+	script_test_ready(a, &view)
+	// Out, gathered where it stands: the way goes to house 30's door.
+	testing.expect(t, a.war.active && a.war.target == 3 && a.war.has_rally)
+	testing.expect(t, slice.contains(a.war.no_way[:], 31))
+	testing.expect_value(t, a.war.goal_from, [2]int{50, 22})
+	testing.expect_value(t, a.war.unreachable[3], 0)
+	// The next leg: toward it.
+	view.seconds += 3
+	walks := 0
+	for order in script_think(a, &view) {
+		if c, ok := order.(Command_Go_To); ok && c.x > 12 { walks += 1 }
+	}
+	testing.expect_value(t, walks, 4)
 }
 
 // script_test_ready plays out the getting ready of the army formed this turn,
