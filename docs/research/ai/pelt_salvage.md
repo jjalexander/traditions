@@ -119,12 +119,12 @@ Same three games (`test-tmp/carry`):
   walk steps of the store; `test-tmp/carry2`). It did not help that player, and in seed 1 it
   tore down two houses a minute apart. Reverted.
 
-## Open
+## Left as intended
 
 - Players can still end with no pelt, no tent site and nothing hunting (seed 2 players 0 and 4 in
-  `carry`). Salvage needs a site (or a herd in reach for an unpaid one) and a house within 40
-  cells of it. Why supply-pelts placed nothing for them is not traced.
-- A tent site with no house it may take within 40 cells still waits (seed 2 player 1 above).
+  `carry`), and a tent site with no house it may take within 40 cells still waits (seed 2
+  player 1 above). The user's decision: a faction that cannot get the goods it needs is finished;
+  no further rule is wanted [O: the user]. Not traced further.
 - `SCRIPT_SALVAGE_WAIT` (60 s), `SCRIPT_SALVAGE_REACH` (12), `SCRIPT_SALVAGE_NEAR` (40) and
   `SCRIPT_SALVAGE_PATIENCE` (600 s) are guessed (docs/TO_MEASURE.md).
 - Unit test: `script_a_tent_site_without_a_pelt_salvages_a_house` (computer_script_test.odin).
