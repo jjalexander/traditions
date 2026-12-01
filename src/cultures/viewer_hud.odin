@@ -12,7 +12,7 @@ import rl "vendor:raylib"
 // - Goods: every good a faction has stored in its houses (stores, workshops and
 //   huts alike), one row per good (all of them, held or not, but Cadaver,
 //   which belongs to no faction), one column per faction; the goods are in
-//   their groups (Building, Food and drink, ...: Good_Group, goods.odin), each
+//   their groups (Building, Food, ...: Good_Group, goods.odin), each
 //   under a heading row.
 // A click on a toggle, or its key (M, P, I), hides and shows its panel; all are
 // shown when a mission starts.

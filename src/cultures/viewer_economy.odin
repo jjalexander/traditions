@@ -125,6 +125,11 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 		if !found { return }
 		goods, error := parse_goods(bytes)
 		if error != .None { destroy_good_set(&goods); fmt.eprintfln("ECONOMY: goods table rejected (%v)", error); return }
+		// The names shown (gg_text), else the section names.
+		if names_bytes, names_found := render_asset_bytes(&viewer.assets, GOOD_NAMES_PATH); names_found {
+			names, names_error := parse_language_table(names_bytes)
+			if names_error == .None { good_set_take_names(&goods, names) } else { destroy_language_table(&names); fmt.eprintfln("ECONOMY: goods names rejected (%v)", names_error) }
+		}
 		ve.goods, ve.has_goods = goods, true
 	}
 	// The economy's values (config/economy.yaml over the built-in ones).

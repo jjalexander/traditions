@@ -22,7 +22,8 @@ MAX_GOOD_PILES :: 8
 // in groups by what they are used for, each group in production-chain order
 // (the user's design, not taken from the original):
 // - Building: what construction sites take.
-// - Food and drink: what settlers eat, and its chain (grain, flour, water).
+// - Food: what settlers eat, and what the bakery makes it from (grain, flour,
+//   water; water is not drunk, only baked and brewed with).
 // - Raw materials: what workshops turn into finished goods.
 // - Settler goods: the household and work items a settler owns (tools, boots,
 //   furniture, crockery, oil) and the temple's mushrooms that become oil.
@@ -39,7 +40,7 @@ Good_Group :: enum {
 
 GOOD_GROUP_NAMES :: [Good_Group]string {
 	.Building  = "Building",
-	.Food      = "Food and drink",
+	.Food      = "Food",
 	.Materials = "Raw materials",
 	.Settler   = "Settler goods",
 	.Military  = "Military",
@@ -92,10 +93,21 @@ Good_Set :: struct {
 	goods:      [dynamic]Good_Definition,
 	// Index in goods by Type, -1 for a Type no section declares.
 	by_type:    [GOOD_TYPES]int,
+	// The shown names (GOOD_NAMES_PATH), by NameText row; owned by the set.
+	names:      Language_Table,
+	has_names:  bool,
+}
+
+// good_set_take_names gives the set its shown-names table, which it then owns
+// (a table it had before is freed).
+good_set_take_names :: proc(set: ^Good_Set, names: Language_Table) {
+	if set.has_names { destroy_language_table(&set.names) }
+	set.names, set.has_names = names, true
 }
 
 destroy_good_set :: proc(set: ^Good_Set) {
 	if set == nil { return }
+	if set.has_names { destroy_language_table(&set.names) }
 	delete(set.goods)
 	destroy_definition(&set.definition)
 	set^ = Good_Set{}
@@ -150,9 +162,17 @@ find_good_type :: proc(set: ^Good_Set, name: string) -> (int, bool) {
 	return 0, false
 }
 
+// good_name is the name a good is shown by: its NameText row of the names
+// table, as the original shows it ("wooden tool" for the section "Tools A"
+// [D: job-data.md, goods table]); the goods.cif section name without a table
+// or row. Scripts still name goods by section (find_good_type).
 good_name :: proc(set: ^Good_Set, type: int) -> string {
 	if type < 0 || type >= GOOD_TYPES || set.by_type[type] < 0 { return "?" }
-	return set.goods[set.by_type[type]].name
+	good := &set.goods[set.by_type[type]]
+	if set.has_names && good.has_name_text {
+		if name, found := language_table_entry(&set.names, good.name_text); found && name != "" { return name }
+	}
+	return good.name
 }
 
 // good_pile is the pile element drawn for `amount` goods of a Type: the first
