@@ -1498,13 +1498,23 @@ f_010 an Inuit army's walks were refused 264 times of 280. On f_005 (seed 1, 140
 **Then the whole base (the user's rule).** Once an army has destroyed the defenders, it tears down
 the enemy's whole base [O: the user: if an attack destroys all the defending soldiers, the attackers
 should start destroying the whole enemy base]. When nothing that can hurt it is left near the army or
-near the house it went for, it goes for every house of the target, sites too (`ai_war_raze`): each
-soldier attacks the target's house nearest him within 18 cells of the army's middle; with none there
-the army marches to the door of the one nearest its middle, passing over a house none of it can walk
-to for the next (`no_way`, for that army). His people are still spared. A soldier of his who
-comes near, or a manned tower, is fought first, as before. The army goes home once none of his
-houses is left, or none can be walked to (that player is then left alone 10 minutes), or when it
-falls back as before: soldiers who go hungry or tired leave it. The original's Attack task hits a
+near the house it went for, it kills his people and goes for every house of the target, sites too
+(`ai_war_raze`): each soldier attacks the nearest of the target's adults within 18 cells of the
+army's middle (children cannot be struck, combat.yaml `targets.children`, 0x415b8c), else the
+target's house nearest him there; with none there the army marches to the door of the house nearest
+its middle, passing over a house none of it can walk to for the next (`no_way`, for that army), and
+with no house left to the nearest of his people [O: the user, asked whether armies should kill
+civilians so a faction can be eliminated: yes]. While his defenders stand his people are left alone,
+as before. A soldier of his who comes near, or a manned tower, is fought first. The army goes home
+once nothing of his is left, or none of it can be walked to (that player is then left alone 10
+minutes), or when it falls back as before: soldiers who go hungry or tired leave it. A player with
+people on the map and no house left is still a target (the defence counted round the nearest of
+them); one with houses and nobody on the map (all dead) is none. A player is eliminated once nobody
+of his is left (needs_world.odin, 0x41b92d); his children grow up before they can be killed.
+- verify36 against verify35: players wiped out 0 → 17 of 36, killed 520 → 1997, people 3649 →
+  1509, houses lost 1501 → 707 (fewer were rebuilt), soldiers 496 → 341, score -6717 → -38730. On
+  f_005 seed 1 the Mayans were the only tribe left at minute 300; on f_010 seeds 1 and 3 the Mayans
+  and at most one Viking [O: research/ai/verification_autoplay.md]. The original's Attack task hits a
 hostile house at its task cell before creatures [V 0x4608b9, research/ai/computer_player.md §5.4].
 - **The march to a house.** Its walking distances were flooded from the house's own cell, which no
   one stands on, and the flood never left it: every army whose defenders were gone and that had to
@@ -1519,7 +1529,7 @@ hostile house at its task cell before creatures [V 0x4608b9, research/ai/compute
 - verify35 against verify33 (both with this and the defenceless rule above): houses lost 295 →
   1501, attack orders 7593 → 23524, armies 209 → 76 (each stays out tearing houses down), killed
   536 → 520, people 4065 → 3649, warriors armed 528 → 512, score 38270 → -6717. Nobody was wiped
-  out: his people are spared, so a player who lost his base rebuilt it, and 13 of 36 player-games
+  out: his people were still spared then, so a player who lost his base rebuilt it, and 13 of 36 player-games
   lost 60-167 houses [O: research/ai/verification_autoplay.md].
 - verify27 against verify26 (f_001/f_005/f_010 x seeds 1-3, 300 minutes): houses lost (demolitions
   included) 163 → 364,
@@ -1533,10 +1543,12 @@ hostile house at its task cell before creatures [V 0x4608b9, research/ai/compute
     of his 4 stores; player 0's people 102 → 52, warriors 58 → 11.
   - f_005: player 0 lost 47 houses in seed 2 and 20 in seed 3 (4-6 before).
   [O: research/ai/verification_autoplay.md]
-- Unit test `script_an_army_that_beat_the_defenders_tears_the_base_down`: the defender falls, the
-  army attacks the nearest house, then the next, goes home with none left, and the next army goes
-  for that player with no defence; a player with no defence and more houses, though farther, goes
-  first. `script_an_army_walks_to_a_door_and_passes_over_a_house_out_of_reach`: on a map, the army
+- Unit test `script_an_army_that_beat_the_defenders_tears_the_base_down`: the man and the child by
+  the army are left alone while the defender stands; he falls, the army kills the man (never the
+  child), then attacks the nearest house, then the next, goes home with none left, and the next army
+  goes for that player with no defence; a player with no defence and more houses, though farther,
+  goes first; one with a woman left and no house is still a target, one with a house and nobody on
+  the map is none. `script_an_army_walks_to_a_door_and_passes_over_a_house_out_of_reach`: on a map, the army
   passes over a house rock closes in and walks to the other's door.
 
 **Every defender, those in towers too (the user's rule).** An attack is meant to kill all the

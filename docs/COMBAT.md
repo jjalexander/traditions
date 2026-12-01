@@ -300,8 +300,9 @@ hostile soldiers, where the original takes the nearest hostile adult when no sol
 blow or arrow that lands on the captured cell or a neighbour hits a hostile house only when it is
 the striker's Attack-house target, and a civilian only when he is the striker's target, where the
 original hits the first hostile house, then the first hostile adult on the cells
-(`combat_scan_cells`). An explicit attack order on a civilian or a house still works. `false` gives
-the original's targeting; the combat tests that check it set it so.
+(`combat_scan_cells`). An explicit attack order on a civilian or a house still works: the script
+AI's armies give them once a target's defenders are gone (docs/AI.md, Then the whole base). `false`
+gives the original's targeting; the combat tests that check it set it so.
 
 ## Neutral players' soldiers fight (the user's rule, not the original)
 
