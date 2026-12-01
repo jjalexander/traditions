@@ -553,18 +553,27 @@ player_view_resource_near :: proc(view: ^Player_View, resource: Player_Map_Resou
 // out), and not within `covered_range` steps of any cell of `covered` (the
 // doors of the shepherds already on them). Reads the map only.
 player_view_sheep_count :: proc(view: ^Player_View, x, y, range: int, covered: [][2]int = nil, covered_range := 0) -> int {
+	n, _ := player_view_sheep_near(view, x, y, range, covered, covered_range)
+	return n
+}
+
+// player_view_sheep_near: player_view_sheep_count's sheep, and the walk in
+// steps to the nearest of them (-1 with none).
+player_view_sheep_near :: proc(view: ^Player_View, x, y, range: int, covered: [][2]int = nil, covered_range := 0) -> (count, nearest: int) {
+	nearest = -1
 	economy := view.place_world.economy
-	if economy == nil || !economy.has_world { return 0 }
+	if economy == nil || !economy.has_world { return }
 	area := work_area_build(economy, x, y, range)
-	n := 0
 	sheep: for &animal in economy.animals.animals {
 		if animal.state == .Gone || (animal.job != ANIMAL_SHEEP && animal.job != ANIMAL_SHEEP_NUDE) { continue }
 		ax, ay := animal_cell(&animal)
 		if !work_area_has(&area, ax, ay) || economy_near_enemy(economy, view.player, ax, ay) { continue }
 		for c in covered { if cell_steps(c[0], c[1], ax, ay) <= covered_range { continue sheep } }
-		n += 1
+		count += 1
+		d := area.open ? cell_steps(x, y, ax, ay) : int(area.dist[work_area_index(&area, ax, ay)])
+		if nearest < 0 || d < nearest { nearest = d }
 	}
-	return n
+	return
 }
 
 // player_view_any_sheep: a sheep, woolly or shorn, stands anywhere on the map

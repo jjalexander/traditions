@@ -14,6 +14,8 @@ place_creature_lines := []Cif_Line{
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"miller_trainee\""}, {kind = 2, text = "MasterJob 52"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"},
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"farmer_trainee\""}, {kind = 2, text = "MasterJob 58"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 30"},
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"berrycollector_master\""}, {kind = 2, text = "MasterJob 9"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 60"},
+	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"shepherd_trainee\""}, {kind = 2, text = "MasterJob 63"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 100"},
+	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"sheep\""}, {kind = 2, text = "MasterJob 185"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 1"}, {kind = 2, text = "WalkOn 128 8"},
 }
 
 @(private = "file")
@@ -21,6 +23,7 @@ place_good_lines := []Cif_Line{
 	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Food\""}, {kind = 2, text = "Type 2"}, {kind = 2, text = "Gfx \"good_food_01\" 1"},
 	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Pelt\""}, {kind = 2, text = "Type 4"},
 	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Grain\""}, {kind = 2, text = "Type 6"}, {kind = 2, text = "Gfx \"good_grain_01\" 1"},
+	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Wool\""}, {kind = 2, text = "Type 9"},
 }
 
 @(private = "file")
@@ -32,13 +35,15 @@ place_house_lines := []Cif_Line{
 	{kind = 2, text = "Inhabitant 52"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 0 6 20 1 0 0"}, {kind = 2, text = "Stock 1 4 20 1 0 0"},
 	{kind = 1, text = "House"}, {kind = 2, text = "Name \"berrycollector_house\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
 	{kind = 2, text = "Inhabitant 9"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 2 20 1 0 0"},
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"shepherd_house\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
+	{kind = 2, text = "Inhabitant 63"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 9 20 1 0 0"},
 }
 
 @(private = "file")
 place_tribe_lines := []Cif_Line{
 	{kind = 1, text = "TribeDescription"}, {kind = 2, text = "TribeId 0"},
-	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\""},
-	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\""},
+	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\""},
+	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\""},
 	{kind = 2, text = "AllowedJobs 0 99"},
 }
 
@@ -76,7 +81,7 @@ PLACE_SIZE :: 80
 PLACE_GREEN_ROWS :: 20
 
 @(private = "file")
-place_fixture :: proc(f: ^Trades_Fixture, mission: []Cif_Line = nil, placements: []Trades_Placement = nil) -> bool {
+place_fixture :: proc(f: ^Trades_Fixture, mission: []Cif_Line = nil, placements: []Trades_Placement = nil, spawns: []Animal_Spawn = nil) -> bool {
 	error: Definition_Error
 	f.jobs, error = build_job_fixture(place_creature_lines, place_house_lines, place_level_lines, place_tribe_lines)
 	if error != .None { return false }
@@ -118,11 +123,17 @@ place_fixture :: proc(f: ^Trades_Fixture, mission: []Cif_Line = nil, placements:
 	cells := make([][2]int, len(f.session.settlers), context.temp_allocator)
 	speeds := make([]f32, len(f.session.settlers), context.temp_allocator)
 	for settler, i in f.session.settlers { cells[i] = {settler.x, settler.y}; speeds[i] = 0.5 }
+	types := make([]Animal_Type, MAX_JOB_NUMBER + 1, context.temp_allocator)
+	for &creature in f.jobs.creatures.types {
+		if creature.master_type & MASTER_TYPE_ANIMAL == 0 { continue }
+		types[creature.master_job] = Animal_Type{known = true, huntable = creature.huntable, water = creature.walk_on & 2 != 0, corpse = -1, step_seconds = 0.5}
+	}
 	timings := build_job_timings(&f.jobs.creatures, &f.animations, context.temp_allocator)
 	begin_economy_world(&f.economy, &f.session, &f.jobs.houses, &f.goods, Economy_World{
 		width = size, height = size, ground = ground, landscape = &f.landscape,
 		placements = placed[:], element_for_name = names[:],
 		cells = cells, speeds = speeds, timings = timings, ground_patterns = patterns,
+		animal_types = types, animal_spawns = spawns,
 	})
 	return true
 }
@@ -231,6 +242,34 @@ a_mill_is_not_placed_on_its_farm_s_green_land :: proc(t: ^testing.T) {
 	order, ok := a.orders[0].(Command_Place_Site)
 	if !testing.expect(t, ok) { return }
 	testing.expectf(t, !player_view_footprint_green(&view, row.house, order.x, order.y), "mill at (%d, %d) stands on green land", order.x, order.y)
+}
+
+// A shepherd's site through the whole search (ai_place round the store, whose
+// door is at (40, 62)): by a flock 14 steps east of the store it goes beside the
+// flock, not at the nearest free cell with a sheep within SCRIPT_SHEEP_RANGE;
+// with the flock beyond that range of every cell of the near rings there is
+// none [O: verify18, f_010 player 0's huts went up by the store, 12-21 steps from
+// their flock, and made about half the wool].
+@(test)
+a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
+	{
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		spawns := []Animal_Spawn{{job = ANIMAL_SHEEP, x = 54, y = 62, count = 2, source = 7}}
+		testing.expect(t, place_fixture(&f, spawns = spawns))
+		x, y, ok := place_try(&f, "shepherd_house")
+		if testing.expect(t, ok) {
+			testing.expectf(t, cell_steps(x, y, 54, 62) <= 5, "shepherd's site at (%d, %d), %d steps from the flock", x, y, cell_steps(x, y, 54, 62))
+		}
+	}
+	{
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		spawns := []Animal_Spawn{{job = ANIMAL_SHEEP, x = 78, y = 78, count = 2, source = 7}}
+		testing.expect(t, place_fixture(&f, spawns = spawns))
+		_, _, ok := place_try(&f, "shepherd_house")
+		testing.expect(t, !ok)
+	}
 }
 
 // A shepherd's house (the trades fixture's, at (20, 20), a trainee in it):

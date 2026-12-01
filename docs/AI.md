@@ -1637,6 +1637,10 @@ their men before the first site, so they never built [O: the user].
       steps of its placement cell (`SCRIPT_SHEEP_RANGE` [A]). With 8 steps, f_010's player 1
       found no site in two games of three: his flock seldom stood that near a free cell [O:
       verify17, research/ai/shepherd_sites_verify16.md].
+    - Among those, the site goes by the flock: as a gatherer's, its score adds
+      `SCRIPT_GATHER_WEIGHT` (2) times the walk to the nearest sheep. Without that, 15 steps let a
+      cell by the store win, and f_010's player 0's huts made about half the wool [O: verify18].
+      Unit test `a_shepherd_s_site_goes_beside_the_flock`, through the whole search.
     - Sheep within 20 steps of a door of his shepherds' houses or sites do not count
       (`SCRIPT_SHEEP_REACH` [A]), as for fruit farms.
     - With no sheep left on the map outside an enemy's keep, no site is searched for. The kit

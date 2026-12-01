@@ -2627,7 +2627,19 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				}
 				if resource, has := needs.?; has {
 					if resource == .Sheep {
-						if player_view_sheep_count(view, ax, ay, SCRIPT_SHEEP_RANGE, shepherds[:], SCRIPT_SHEEP_REACH) == 0 { continue }
+						n, nearest := player_view_sheep_near(view, ax, ay, SCRIPT_SHEEP_RANGE, shepherds[:], SCRIPT_SHEEP_REACH)
+						if n == 0 { continue }
+						// As a gatherer's, its score adds SCRIPT_GATHER_WEIGHT times
+						// the walk to the nearest sheep: the shepherd walks there for
+						// every fleece, and the farther a sheep stands, the likelier it
+						// has moved on when he arrives. Without it a cell by the
+						// store beat one by the flock [O: verify18, f_010 player 0's
+						// huts made 66 / 67 / 67 wool against 107 / 64 / 130 at 8
+						// steps].
+						if walking {
+							walk += SCRIPT_GATHER_WEIGHT * nearest
+							if walk > best_walk || (walk == best_walk && d >= best_d) { continue }
+						}
 					} else {
 						range := resource == .Fish ? SCRIPT_FISH_RANGE : SCRIPT_GAME_RANGE
 						if !player_view_resource_near(view, resource, ax, ay, range) { continue }

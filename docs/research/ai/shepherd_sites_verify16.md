@@ -70,6 +70,28 @@ standing, with no sheep in their area, wool made, trips that found the sheep gon
   weapon workshops at ten of each military good (2b04319), so those totals do not measure this
   change.
 
+## verify18: 15 steps, teardown at the shepherd's 40-step search
+
+| Run | Houses ever / standing | No sheep in area | Wool made | Gone, of trips |
+|---|---|---|---|---|
+| verify18 | 14 / 14 | 0 | 1667 | 608 of 2045 (30 %) |
+
+- f_010 player 1 now has a hut in all three seeds (135,30: 44 / 47 / 68 wool). In seed 1 it went
+  up at about minute 130. The search at minute 57 failed even at 15 steps; the kit then went on
+  to the swordsman and tried the shepherd's house again only later.
+- Still no sheepless hut, no stacking (f_005 seed 2 player 1: one hut), and no hut torn down in a
+  game.
+- **But trips lost rose from 13 to 30 %.** The nearest qualifying cell to the store won, now up to
+  15 steps from the flock. f_010 player 0's huts made 66 / 67 / 67 wool against 107 / 64 / 130 in
+  verify17, and f_005 seed 2 player 0's hut stood 21 steps off its flock (26 wool, 90 of 114
+  trips lost).
+- Hence the score: as a gatherer's, a shepherd's site adds 2 (`SCRIPT_GATHER_WEIGHT`) times its
+  walk to the nearest sheep (docs/AI.md, Where sites go). Unit test
+  `a_shepherd_s_site_goes_beside_the_flock`: without the score the site went 11 steps from the
+  flock, with it beside it.
+- People 4553 and men armed 645, against 4501 and 632 in verify17 (same main merge, so these are
+  comparable between the two).
+
 ## Every other house that depends on its place
 
 Checked in the code [V: computer_script_ai.odin `ai_find_site`, `ai_place`, `ai_food_room`]:
