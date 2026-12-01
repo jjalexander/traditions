@@ -176,8 +176,8 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
 
 The build menu (`construction_menu`) and the computer players' view
 (`player_view_build`) list a tribe's houses by the Viking house each stands for,
-so the menu keeps the Viking order and the brains' Viking-named plans apply to
-every tribe; the house built is the tribe's own. In 20-minute brain3 autoplays of
+so the menu keeps the Viking order and the computer players' Viking-named plans apply to
+every tribe; the house built is the tribe's own. In 20-minute autoplays of the earlier brain v3 (removed) on
 c1_11, c1_03 and f_009 the Maya, Native American and Inuit players build from
 the tree (for example the Native Americans a joiner and a farm). For the Inuit
 and Native Americans the weapon workshops and barracks are reachable, and the

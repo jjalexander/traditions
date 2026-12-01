@@ -462,7 +462,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 	// takes and makes), a dwelling's families and the materials it costs.
 	clear(&view.menu)
 	for house in view.build_menu {
-		// Named as the Viking house it stands for, the names the brains plan with.
+		// Named as the Viking house it stands for, the names the script plans with.
 		row := Player_Menu_House{house = house, name = house_logic_name(houses, house), kind = player_house_kind(houses.houses[house].state)}
 		if entry_name_equal(row.name, SCHOOL_HOUSE) { row.kind = .School }
 		if house < len(book.houses) {
@@ -503,8 +503,8 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 	view.place_world = Player_Place_World{economy = economy, session = session, houses = houses}
 }
 
-// Player_Place_World is what the placement test reads; opaque to a brain,
-// which calls player_view_check_place.
+// Player_Place_World is what the placement test reads; opaque to a computer
+// player, which calls player_view_check_place.
 Player_Place_World :: struct {
 	economy: ^Economy,
 	session: ^Job_Session,

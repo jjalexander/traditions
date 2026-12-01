@@ -34,7 +34,7 @@ method 405.
   `peace_minutes`, `peace_soldiers`, `most_soldiers` (the most living soldiers any player has, for the
   soldier rule), `leader` (who has them, -1 none), `over`, `ended_at` (seconds).
 - `players`: every player with a living settler or a standing house:
-  - `player`, `tribe`, `computer` (the brain playing him: `script`, `brain3`, ...; empty for none or
+  - `player`, `tribe`, `computer` (the computer player playing him: `script`; empty for none or
     the human), `eliminated`;
   - `alive`, `men`, `women`, `children`, `soldiers`, `soldiers_top_rank` (rank III), `soldiers_by_job`
     (job number: count; 79-81 archers, 82-84 swordsmen, 85-87 spearmen, other numbers the tribes'

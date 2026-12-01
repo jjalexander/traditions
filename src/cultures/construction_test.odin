@@ -292,45 +292,6 @@ construction_placement_checks_each_rule :: proc(t: ^testing.T) {
 	construction_expect(t, &bare, 0, Command_Place_Site{house = CONSTRUCTION_TENT, x = 30, y = 40}, .No_Economy)
 }
 
-// Brain v2's site search (computer_brain2.odin) picks only anchors the
-// preview accepts (player_view_check_place), nearest the store first, and
-// skips a type whose resource the map does not show.
-@(test)
-brain2_site_search_uses_the_preview_check :: proc(t: ^testing.T) {
-	f: Construction_Fixture
-	defer construction_fixture_destroy(&f)
-	if !construction_fixture(t, &f) { return }
-	economy, session, houses := &f.base.economy, &f.base.session, &f.base.jobs.houses
-	view: Player_View
-	defer destroy_player_view(&view)
-	player_view_build(&view, 0, session, economy, houses, nil, nil)
-	// The build window's row: the tent's set 0, wood x3 and a pelt.
-	testing.expect(t, len(view.menu) > 0 && view.menu[0].house == CONSTRUCTION_TENT)
-	if len(view.menu) > 0 { testing.expect(t, view.menu[0].needed == [CONSTRUCTION_SLOTS]int{3, 0, 0, 1, 0}) }
-	x, y, found := brain2_find_site(&view, CONSTRUCTION_TENT, 40, 46, nil)
-	testing.expect(t, found)
-	testing.expect_value(t, construction_check_place(economy, session, houses, 0, CONSTRUCTION_TENT, x, y), Command_Refusal.None)
-	testing.expect(t, max(abs(x - 40), abs(y - 46)) >= BRAIN2_SITE_NEAR)
-	// Once a site stands there, the next search takes another accepted anchor.
-	construction_expect(t, &f.world, 0, Command_Place_Site{house = CONSTRUCTION_TENT, x = x, y = y}, .None)
-	player_view_build(&view, 0, session, economy, houses, nil, nil)
-	x2, y2, found2 := brain2_find_site(&view, CONSTRUCTION_TENT, 40, 46, nil)
-	testing.expect(t, found2 && (x2 != x || y2 != y))
-	testing.expect_value(t, construction_check_place(economy, session, houses, 0, CONSTRUCTION_TENT, x2, y2), Command_Refusal.None)
-	// No game and no fish on this map: a hunter's or fisher's site is not found.
-	_, _, found3 := brain2_find_site(&view, CONSTRUCTION_TENT, 40, 46, Player_Map_Resource.Game)
-	testing.expect(t, !found3)
-	testing.expect(t, !player_view_resource_near(&view, .Fish, 40, 46, 10))
-	// Brain v3's wider rings (Q3', G1) keep the same rules: an anchor beyond
-	// brain v2's reach that the preview accepts, and none for a hunter here.
-	if fx, fy, ffound := brain3_find_far(&view, CONSTRUCTION_TENT, 40, 46); ffound {
-		testing.expect(t, max(abs(fx - 40), abs(fy - 46)) > BRAIN2_SITE_REACH)
-		testing.expect_value(t, construction_check_place(economy, session, houses, 0, CONSTRUCTION_TENT, fx, fy), Command_Refusal.None)
-	}
-	_, _, far_game := brain3_find_far(&view, CONSTRUCTION_TENT, 40, 46, Player_Map_Resource.Game)
-	testing.expect(t, !far_game)
-}
-
 @(test)
 a_builder_picks_up_a_fallen_log_when_no_store_holds_wood :: proc(t: ^testing.T) {
 	// The store has no wood: the builders take the wood lying near the site

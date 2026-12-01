@@ -321,7 +321,8 @@ SCRIPT_SN_NAMES := [Script_Sn]string{
 	.Guard_Bonus = "guard-bonus",
 }
 
-// The engine side's defaults: the values brains v0-v4 measured (docs/AI.md).
+// The engine side's defaults: the values measured with the earlier brain
+// players v0-v4, since removed (docs/AI.md).
 // Policy, not game data.
 SCRIPT_SN_DEFAULTS := [Script_Sn]int{
 	.Builders = 2,

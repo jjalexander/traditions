@@ -5,27 +5,27 @@ package cultures
 // carries out exactly as it does the human's (player_command_apply). He gets
 // no other access to the world: no cheats.
 //
-// The rule is structural: a brain is a Computer_Think proc. It is given its
-// own memory and the view, nothing else, and returns the orders; the harness
-// gives them through the mission's command path (computer_player_turn). A
-// brain's file names none of the mission's state (computer_brain_test.odin
-// checks the source).
+// The rule is structural: a computer player is a Computer_Think proc. It is
+// given its own memory and the view, nothing else, and returns the orders; the
+// harness gives them through the mission's command path (computer_player_turn).
+// The script player's files name none of the mission's state
+// (computer_player_test.odin checks the source).
 
 COMPUTER_THINK_SECONDS :: 1.0
 
 // Computer_Think reads the view and returns the orders to give this turn. The
-// slice may live in context.temp_allocator or in the brain's memory; it is
-// read before the next turn. `memory` is the brain's own, made with it.
+// slice may live in context.temp_allocator or in the player's memory; it is
+// read before the next turn. `memory` is the player's own, made with it.
 Computer_Think :: #type proc(memory: rawptr, view: ^Player_View) -> []Player_Command
 
 Computer_Player :: struct {
 	name:    string,
 	player:  int,
-	// The brain's own memory and its procs; destroy frees the memory.
+	// The player's own memory and its procs; destroy frees the memory.
 	memory:  rawptr,
 	think:   Computer_Think,
 	destroy: proc(memory: rawptr),
-	// The previous turn's orders and their results, shown to the brain in the
+	// The previous turn's orders and their results, shown to the player in the
 	// next view (Player_View.last_orders, last_results).
 	last_orders:      [dynamic]Player_Command,
 	last_results:     [dynamic]Command_Refusal,

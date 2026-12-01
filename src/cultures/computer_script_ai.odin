@@ -7,7 +7,7 @@ import "core:slice"
 // which sends idle villagers to work and places the buildings a script asks
 // for, it does the work no rule names every turn, and it carries out the
 // facts and actions the rules use. It reads only the player's view and acts
-// only by Player_Commands, like the human (computer_brain_test.odin scans the
+// only by Player_Commands, like the human (computer_player_test.odin scans the
 // source).
 //
 // Always on, every turn (the settings are strategic numbers):
@@ -2405,8 +2405,8 @@ ai_can_staff :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House)
 }
 
 // ai_detachable_for: a man (not kept) working in a workshop that makes no food
-// and no building material has one of these trades on his list; brain v2's
-// staffing test for a new food house (the staffing pass then sends him).
+// and no building material has one of these trades on his list: the staffing
+// test for a new food house (the staffing pass then sends him).
 ai_detachable_for :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set) -> bool {
 	for &s in view.settlers {
 		if !s.takes_workplace || s.workplace < 0 || s.slot != .Worker || ai_reserved(a, s.settler) { continue }
@@ -3921,9 +3921,9 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 // have staffed the new house: a free man with its trade, else the only kind of
 // worker staff-empty-food takes (a workshop's that makes neither food nor
 // building material, not kept). Then the food row with the fewest live houses
-// that a man can staff, where the map shows its game or fish (brain v2's rings
-// only: tents in the wider rings were measured and lost men killed,
-// docs/AI.md). Births count each food worker (ai_staffed_capacity), so a full
+// that a man can staff, where the map shows its game or fish (the near rings
+// only: tents in the wider rings were measured with the earlier brain v3 and
+// lost men killed, docs/AI.md). Births count each food worker (ai_staffed_capacity), so a full
 // house counts as much as the houses it saves.
 @(private = "file")
 ai_build_food :: proc(a: ^Script_Ai, view: ^Player_View) {
@@ -4252,8 +4252,8 @@ ai_release_for_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 
 // staff-empty-food: a food house standing without workers gets the nearest
 // free man who can staff it; where none can, a man from a workshop that makes
-// no food and no building material, sent straight there (brain v2's F2
-// detached him and left the rest to the staffing pass). The free man was once
+// no food and no building material, sent straight there (the earlier brain
+// v2 detached him and left the rest to the staffing pass). The free man was once
 // left to fill-places, which waits while a food house stands empty: the
 // Vikings' berry collector's house stood empty all game beside 6-14 free men
 // who could work it, and held their barracks without a carrier [O: the user:

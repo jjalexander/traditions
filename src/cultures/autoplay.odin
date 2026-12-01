@@ -8,7 +8,7 @@ import "core:time"
 import rl "vendor:raylib"
 
 // The autoplay harness (docs/AI.md): `--autoplay <map> --minutes N [--seed S]
-// [--ai noop|refuse|brain0|brain1] [--out file.csv] [--expect file.csv]
+// [--ai noop|refuse|script] [--out file.csv] [--expect file.csv]
 // [--expect-hash H]`. It loads the map as the game does (a hidden window,
 // since the mission's tables come with its sprites), gives every faction that
 // has people to a computer player, runs the simulation as fast as it goes
@@ -867,16 +867,12 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 }
 
 // computer_player_make makes the named computer player: noop (the baseline),
-// refuse (only refused orders) or brain0 (computer_brain.odin).
+// refuse (only refused orders) or script (computer_script.odin, with its
+// variants below).
 computer_player_make :: proc(name: string, player: int, seed: u32) -> (Computer_Player, bool) {
 	switch name {
 	case "", "noop": return computer_player_noop(player, seed), true
 	case "refuse": return computer_player_refuse(player, seed), true
-	case "brain0": return computer_player_brain0(player, seed), true
-	case "brain1": return computer_player_brain1(player, seed), true
-	case "brain2": return computer_player_brain2(player, seed), true
-	case "brain3": return computer_player_brain3(player, seed), true
-	case "brain4": return computer_player_brain4(player, seed), true
 	case "script": return computer_player_script(player, seed)
 	}
 	// script:PATH plays another script file.
@@ -899,30 +895,6 @@ computer_player_make :: proc(name: string, player: int, seed: u32) -> (Computer_
 		}
 		return ai, true
 	}
-	// brain4-s4 is brain v4 without S4 (docs/AI.md).
-	if strings.has_prefix(name, "brain4-") {
-		off: bit_set[Brain4_Rule]
-		for part in strings.split(name[len("brain4-"):], "-", context.temp_allocator) {
-			found := false
-			for rule in Brain4_Rule {
-				if strings.equal_fold(part, fmt.tprint(rule)) { off += {rule}; found = true }
-			}
-			if !found { return {}, false }
-		}
-		return computer_player_brain4(player, seed, off), true
-	}
-	// Ablation runs: brain3-w1-p1 is brain v3 without W1 and P1 (docs/AI.md).
-	if strings.has_prefix(name, "brain3-") {
-		off: bit_set[Brain3_Rule]
-		for part in strings.split(name[len("brain3-"):], "-", context.temp_allocator) {
-			found := false
-			for rule in Brain3_Rule {
-				if strings.equal_fold(part, fmt.tprint(rule)) { off += {rule}; found = true }
-			}
-			if !found { return {}, false }
-		}
-		return computer_player_brain3(player, seed, off), true
-	}
 	return {}, false
 }
 
@@ -935,7 +907,7 @@ autoplay_apply :: proc(user: rawptr, player: int, command: Player_Command) -> (b
 // the metrics differ from the expected ones.
 run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> (ok: bool, mismatch: bool) {
 	if _, known := computer_player_make(options.ai, 0, 0); !known {
-		fmt.eprintfln("AUTOPLAY unknown computer player %q (noop, refuse, brain0, brain1, brain2, brain3, brain4)", options.ai)
+		fmt.eprintfln("AUTOPLAY unknown computer player %q (noop, refuse, script, script:PATH, script+NAME=VALUE)", options.ai)
 		return false, false
 	}
 	rl.SetTraceLogLevel(.WARNING)
@@ -1281,7 +1253,8 @@ autoplay_print_start :: proc(viewer: ^Viewer, present: [MAX_JOB_PLAYERS]bool) {
 }
 
 // autoplay_print_houses prints a faction's houses at the end of the run (name,
-// workers/places, carriers, food in stock) and, for brain v0, what it ordered.
+// workers/places, carriers, food in stock) and, for the script player, what it
+// ordered and how its economy stands.
 autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 	b := strings.builder_make(context.temp_allocator)
 	for &h in view.houses {
@@ -1307,14 +1280,6 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		for job in 0 ..= MAX_JOB_NUMBER { if job_set_has(s.trades, job) { fmt.sbprintf(&rows, " %d", job) } }
 		fmt.printfln("AUTOPLAY end idle %d: settler %d job %d studying=%v trades:%s", view.player, s.settler, s.job, s.studying, strings.to_string(rows))
 	}
-	if ai.name == "brain0" && ai.memory != nil {
-		m := (^Brain0_Memory)(ai.memory)
-		fmt.printfln("AUTOPLAY end brain0 %d: assigned=%d trade_changes=%d enrolled=%d bonus_spent=%d posts_set=%d", view.player, m.assigned, m.trade_changes, m.enrolled, m.bonus_spent, m.posts_set)
-	}
-	brain1_memory: ^Brain1_Memory
-	if ai.name == "brain1" { brain1_memory = (^Brain1_Memory)(ai.memory) }
-	brain2_memory: ^Brain2_Memory
-	if ai.name == "brain2" { brain2_memory = (^Brain2_Memory)(ai.memory) }
 	if ai.name == "script" && ai.memory != nil {
 		sa := (^Script_Ai)(ai.memory)
 		acted := strings.builder_make(context.temp_allocator)
@@ -1435,42 +1400,6 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		for &u in view.unlocks { fmt.sbprintf(&locks, " %s<-%d%s(trade=%s)", u.house, u.job, job_set_has(view.mastered, u.job) ? "*" : "", ai_kit_trade_house(view, u.job)) }
 		fmt.printfln("AUTOPLAY end offer %d: menu:%s | mastered:%s | locked:%s", view.player, strings.to_string(offered), strings.to_string(masters), strings.to_string(locks))
 		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d disbanded=%d called_off=%d food_short=%d prep_seconds=%.0f stormed=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.disbanded, sa.called_off, sa.food_short, sa.prep_seconds, sa.stormed, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
-	}
-	brain3_memory: ^Brain3_Memory
-	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }
-	if ai.name == "brain4" && ai.memory != nil {
-		m4 := (^Brain4_Memory)(ai.memory)
-		brain3_memory = (^Brain3_Memory)(m4.inner.memory)
-		fmt.printfln("AUTOPLAY end brain4 %d: fed_free=%d fed_moved=%d fed_assigned=%d food_workers=%d", view.player, m4.fed_free, m4.fed_moved, m4.fed_assigned, brain4_food_workers(brain3_memory, view))
-	}
-	if brain3_memory != nil {
-		m3 := brain3_memory
-		brain2_memory = (^Brain2_Memory)(m3.inner.memory)
-		students, soldiers := 0, 0
-		for &s in view.settlers {
-			if s.studying { students += 1 }
-			if s.class == .Soldier { soldiers += 1 }
-		}
-		menu_names := strings.builder_make(context.temp_allocator)
-		for &row in view.menu { fmt.sbprintf(&menu_names, " %s", row.name) }
-		mastered := strings.builder_make(context.temp_allocator)
-		for job in 0 ..= MAX_JOB_NUMBER { if job_set_has(view.mastered, job) { fmt.sbprintf(&mastered, " %d", job) } }
-		fmt.printfln("AUTOPLAY end brain3 %d: filled=%d released=%d pioneers=%d enrolled=%d studying=%d path_sites=%d workshop_sites=%d school_sites=%d barracks_sites=%d barracks_carriers=%d recruits=%d kitted=%d food_sites=%d dead_released=%d quarry_moves=%d far_sites=%d defend_orders=%d bread_sites=%d soldiers=%d unlocks_gained=%d idle_without_place=%d", view.player, m3.filled, m3.released, m3.pioneers, m3.enrolled, students, m3.path_sites, m3.workshop_sites, m3.school_sites, m3.barracks_sites, m3.barracks_carriers, m3.recruits, m3.kitted, m3.food_sites, m3.dead_released, m3.quarry_moves, m3.far_sites, m3.defend_orders, m3.bread_sites, soldiers, brain3_unlocks_gained(view), brain3_idle_without_place(view))
-		fmt.printfln("AUTOPLAY end menu %d:%s", view.player, strings.to_string(menu_names))
-		fmt.printfln("AUTOPLAY end mastered %d:%s", view.player, strings.to_string(mastered))
-	}
-	if brain2_memory != nil {
-		m := brain2_memory
-		brain1_memory = (^Brain1_Memory)(m.inner.memory)
-		fmt.printfln("AUTOPLAY end brain2 %d: sites_placed=%d finished=%d food=%d homes=%d schools=%d barracks=%d births_held=%d builders_made=%d builders_sent=%d detached=%d homes_filled=%d", view.player, m.sites_placed, m.sites_finished, m.food_sites, m.home_sites, m.school_sites, m.barracks_sites, m.births_held, m.builders_made, m.builders_sent, m.detached, m.homes_filled)
-	}
-	if brain1_memory != nil {
-		m := brain1_memory
-		if m.staffing.memory != nil {
-			b := (^Brain0_Memory)(m.staffing.memory)
-			fmt.printfln("AUTOPLAY end brain0 %d: assigned=%d trade_changes=%d enrolled=%d bonus_spent=%d posts_set=%d", view.player, b.assigned, b.trade_changes, b.enrolled, b.bonus_spent, b.posts_set)
-		}
-		fmt.printfln("AUTOPLAY end brain1 %d: homes=%d searches=%d boys=%d girls=%d eat=%d sleep=%d recruits=%d beer=%d leaves=%d", view.player, m.homes, m.searches, m.boys, m.girls, m.eat_orders, m.sleep_orders, m.recruits, m.beer, m.leaves)
 	}
 }
 

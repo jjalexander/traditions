@@ -16,7 +16,7 @@ import rl "vendor:raylib"
 //
 // Start sets the local player (the human's slot, or none) and which players a
 // computer plays; when the mission has loaded, each of those gets the scripted
-// computer player (LOBBY_COMPUTER_BRAIN), which thinks once per game second as in the
+// computer player (LOBBY_COMPUTER_PLAYER), which thinks once per game second as in the
 // autoplay harness and orders only through player_command_apply.
 
 LOBBY_CHAT_LISTBOX :: "Chat Listbox"
@@ -53,7 +53,7 @@ LOBBY_CHAT_RECT :: rl.Rectangle{195, 361, 445, 80}
 LOBBY_STATUS_RECT :: rl.Rectangle{180, 455, 500, 30}
 
 // The computer player a lobby Computer slot gets, and its seed.
-LOBBY_COMPUTER_BRAIN :: "script" // config/ai/default.per (docs/AI.md, "Scripted computer players")
+LOBBY_COMPUTER_PLAYER :: "script" // config/ai/default.per (docs/AI.md, "Scripted computer players")
 LOBBY_COMPUTER_SEED :: u32(1)
 
 lobby_row_rect :: proc(index: int) -> rl.Rectangle {
@@ -257,7 +257,7 @@ viewer_begin_computers :: proc(viewer: ^Viewer) {
 	if !viewer.jobs.active { return }
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !viewer.computer_slots[p] { continue }
-		ai, known := computer_player_make(LOBBY_COMPUTER_BRAIN, p, LOBBY_COMPUTER_SEED)
+		ai, known := computer_player_make(LOBBY_COMPUTER_PLAYER, p, LOBBY_COMPUTER_SEED)
 		if !known { continue }
 		viewer.computers[p] = ai
 		viewer.computers_live = true

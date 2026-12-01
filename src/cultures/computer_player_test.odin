@@ -4,17 +4,17 @@ import "core:mem"
 import "core:strings"
 import "core:testing"
 
-// Computer players, phase 2 (docs/AI.md): the fair start, per-settler walk
-// orders, the no-cheat structure, refused orders changing nothing, and brain
-// v0's staffing on the job session fixture (job_session_mission_lines):
-// player 0 has a civilian (0), a woodworker trainee (1) working in the
-// woodworker tent, a woodworker master (2), a woman (3) and two constructors
-// (5, 6); player 1 a constructor (4). Workplaces: player 0's woodworker tent
-// (0), joiner tent (1, one place, joiner trainee 59 or master 16) and school
-// (2), player 1's woodworker tent (3).
+// Computer players (docs/AI.md): the peace treaty, the fair start, per-settler
+// walk orders, the no-cheat structure, refused orders changing nothing and the
+// autoplay CSV check. The fixture is the job session's
+// (job_session_mission_lines): player 0 has a civilian (0), a woodworker
+// trainee (1) working in the woodworker tent, a woodworker master (2), a woman
+// (3) and two constructors (5, 6); player 1 a constructor (4). Workplaces:
+// player 0's woodworker tent (0), joiner tent (1) and school (2), player 1's
+// woodworker tent (3).
 
 @(private = "file")
-Brain_Fixture :: struct {
+Computer_Fixture :: struct {
 	jobs:    Job_Fixture,
 	mission: Mission_Definition,
 	data:    [dynamic]u8,
@@ -23,7 +23,7 @@ Brain_Fixture :: struct {
 }
 
 @(private = "file")
-brain_fixture :: proc(t: ^testing.T, f: ^Brain_Fixture) {
+computer_fixture :: proc(t: ^testing.T, f: ^Computer_Fixture) {
 	error: Definition_Error
 	f.jobs, error = build_rules_fixture()
 	testing.expect_value(t, error, Definition_Error.None)
@@ -35,7 +35,7 @@ brain_fixture :: proc(t: ^testing.T, f: ^Brain_Fixture) {
 }
 
 @(private = "file")
-brain_fixture_destroy :: proc(f: ^Brain_Fixture) {
+computer_fixture_destroy :: proc(f: ^Computer_Fixture) {
 	destroy_job_session(&f.session)
 	destroy_mission(&f.mission)
 	delete(f.data)
@@ -50,7 +50,7 @@ fixture_apply :: proc(user: rawptr, player: int, command: Player_Command) -> (bo
 // One turn of `ai` for its player on the fixture: build the view, think, give
 // the orders through player_command_apply.
 @(private = "file")
-fixture_turn :: proc(f: ^Brain_Fixture, ai: ^Computer_Player, view: ^Player_View, seconds: f64) {
+fixture_turn :: proc(f: ^Computer_Fixture, ai: ^Computer_Player, view: ^Player_View, seconds: f64) {
 	player_view_build(view, ai.player, &f.session, nil, nil, nil, nil)
 	view.seconds = seconds
 	computer_player_turn(ai, view, fixture_apply, &f.world)
@@ -150,9 +150,9 @@ walk_orders_belong_to_each_creature :: proc(t: ^testing.T) {
 
 @(test)
 refused_orders_change_nothing :: proc(t: ^testing.T) {
-	f: Brain_Fixture
-	brain_fixture(t, &f)
-	defer brain_fixture_destroy(&f)
+	f: Computer_Fixture
+	computer_fixture(t, &f)
+	defer computer_fixture_destroy(&f)
 	economy: Economy
 	defer delete(economy.stocks)
 	defer delete(economy.merchants)
@@ -189,111 +189,12 @@ refused_orders_change_nothing :: proc(t: ^testing.T) {
 	testing.expect(t, economy.stocks[3] == stock)
 }
 
+// The no-cheat structure: the script player's source names none of the
+// mission's state and none of the procs that change it. It reads its
+// Player_View and returns orders.
 @(test)
-brain0_staffs_a_workplace_through_the_trade_list :: proc(t: ^testing.T) {
-	f: Brain_Fixture
-	brain_fixture(t, &f)
-	defer brain_fixture_destroy(&f)
-	view: Player_View
-	defer destroy_player_view(&view)
-	ai := computer_player_brain0(0, 1)
-	defer destroy_computer_player(&ai)
-	memory := (^Brain0_Memory)(ai.memory)
-	// The woodworker tent has its trainee; the joiner tent (22,20) nobody. The
-	// nearest free men are the constructors (14,10), whose list lacks the
-	// joiner trade and whose courses lack it too; the master woodworker (12,10)
-	// is next, and his certificate opens joiner trainee: Change Trade.
-	fixture_turn(&f, &ai, &view, 0)
-	testing.expect_value(t, len(ai.last_orders), 1)
-	testing.expect(t, ai.last_orders[0] == Player_Command(Command_Change_Trade{settler = 2, job = 59}))
-	testing.expect_value(t, ai.last_results[0], Command_Refusal.None)
-	testing.expect_value(t, len(memory.pending), 1)
-	// Next turn he holds the trade: Assign workplace.
-	fixture_turn(&f, &ai, &view, 1)
-	testing.expect_value(t, len(ai.last_orders), 1)
-	testing.expect(t, ai.last_orders[0] == Player_Command(Command_Assign_Workplace{settler = 2, workplace = 1}))
-	testing.expect_value(t, ai.last_results[0], Command_Refusal.None)
-	testing.expect_value(t, f.session.settlers[2].workplace, 1)
-	testing.expect_value(t, len(memory.pending), 0)
-	// Every workplace is staffed: later passes give no orders.
-	fixture_turn(&f, &ai, &view, 10)
-	testing.expect_value(t, len(ai.last_orders), 0)
-	// The other player's men are never ordered.
-	testing.expect_value(t, f.session.settlers[4].jobs.job, 55)
-}
-
-@(test)
-brain0_sends_a_man_to_school_for_a_certificate :: proc(t: ^testing.T) {
-	f: Brain_Fixture
-	brain_fixture(t, &f)
-	defer brain_fixture_destroy(&f)
-	// The master woodworker is gone; the tribe has a master joiner, so the
-	// school teaches joiner trainee, which no list offers a constructor.
-	job_session_kill(&f.session, 2)
-	job_set_insert(&f.session.tribes[0].mastered, 16)
-	view: Player_View
-	defer destroy_player_view(&view)
-	ai := computer_player_brain0(0, 1)
-	defer destroy_computer_player(&ai)
-	fixture_turn(&f, &ai, &view, 0)
-	testing.expect_value(t, len(ai.last_orders), 1)
-	testing.expect(t, ai.last_orders[0] == Player_Command(Command_Enroll{settler = 5, school = 2, trainee = 59}))
-	testing.expect_value(t, ai.last_results[0], Command_Refusal.None)
-	testing.expect(t, f.session.settlers[5].jobs.studying)
-	// While he studies nothing more is ordered for the joiner tent.
-	fixture_turn(&f, &ai, &view, 5)
-	testing.expect_value(t, len(ai.last_orders), 0)
-	// The course ends: he is a master joiner and goes to work.
-	job_session_update(&f.session, STUDY_SECONDS)
-	testing.expect_value(t, f.session.settlers[5].jobs.job, 16)
-	fixture_turn(&f, &ai, &view, 130)
-	testing.expect(t, len(ai.last_orders) == 1 && ai.last_orders[0] == Player_Command(Command_Assign_Workplace{settler = 5, workplace = 1}))
-	testing.expect_value(t, f.session.settlers[5].workplace, 1)
-}
-
-@(test)
-brain0_rests_a_refused_man_and_spends_bonus_points :: proc(t: ^testing.T) {
-	f: Brain_Fixture
-	brain_fixture(t, &f)
-	defer brain_fixture_destroy(&f)
-	view: Player_View
-	defer destroy_player_view(&view)
-	ai := computer_player_brain0(0, 1)
-	defer destroy_computer_player(&ai)
-	f.session.settlers[1].jobs.bonus_points = 2
-	f.session.settlers[1].jobs.characteristics[.Strength] = MAX_CHARACTERISTIC
-	fixture_turn(&f, &ai, &view, 0)
-	spent := 0
-	for order in ai.last_orders {
-		if c, ok := order.(Command_Spend_Bonus); ok {
-			// Strength is full, so stamina.
-			testing.expect(t, c == Command_Spend_Bonus{settler = 1, characteristic = .Stamina})
-			spent += 1
-		}
-	}
-	testing.expect_value(t, spent, 1)
-	// A refused order rests the man: the Change Trade given at turn 0 is
-	// refused when it is shown back as refused.
-	memory := (^Brain0_Memory)(ai.memory)
-	append(&ai.last_orders, Command_Assign_Workplace{settler = 0, workplace = 1})
-	append(&ai.last_results, Command_Refusal.Full)
-	fixture_turn(&f, &ai, &view, 1)
-	rested := false
-	for r in memory.resting { if r.settler == 0 { rested = true } }
-	testing.expect(t, rested)
-}
-
-// The no-cheat structure: the brain's source names none of the mission's
-// state and none of the procs that change it. It reads its Player_View and
-// returns orders.
-@(test)
-brain0_source_reads_only_the_view :: proc(t: ^testing.T) {
+script_player_source_reads_only_the_view :: proc(t: ^testing.T) {
 	sources := [?][2]string{
-		{"computer_brain.odin", #load("computer_brain.odin", string)},
-		{"computer_brain1.odin", #load("computer_brain1.odin", string)},
-		{"computer_brain2.odin", #load("computer_brain2.odin", string)},
-		{"computer_brain3.odin", #load("computer_brain3.odin", string)},
-		{"computer_brain4.odin", #load("computer_brain4.odin", string)},
 		{"computer_script.odin", #load("computer_script.odin", string)},
 		{"computer_script_ai.odin", #load("computer_script_ai.odin", string)},
 	}
@@ -303,15 +204,7 @@ brain0_source_reads_only_the_view :: proc(t: ^testing.T) {
 		}
 	}
 	// The harness's think signature: memory and view in, orders out.
-	think: Computer_Think = brain0_think
-	testing.expect(t, think != nil)
-	think = brain1_think
-	testing.expect(t, think != nil)
-	think = brain2_think
-	testing.expect(t, think != nil)
-	think = brain3_think
-	testing.expect(t, think != nil)
-	think = brain4_think
+	think: Computer_Think = script_think
 	testing.expect(t, think != nil)
 }
 

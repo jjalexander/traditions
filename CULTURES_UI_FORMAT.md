@@ -406,7 +406,7 @@ is a spectator game.
 
 Start gives the mission its setup (`lobby_setup`): the local player is the Human's slot (the
 windows, orders and notices follow it), or none with no Human. Each Computer slot gets the latest
-computer player (brain3, `LOBBY_COMPUTER_BRAIN`) when the mission has loaded; it thinks once per
+computer player (the rule script, `LOBBY_COMPUTER_PLAYER`) when the mission has loaded; it thinks once per
 game second, as in the autoplay harness, and orders through `player_command_apply` (docs/AI.md).
 With no local player the camera is free, the windows open with the foreign player's view, and every
 order the mouse or a window gives is refused; the build window has nothing to build.
