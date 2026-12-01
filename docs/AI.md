@@ -939,6 +939,19 @@ minutes or more.
   wells than bakeries, else a bakery. Nothing while a chain house stands unstaffed, a chain site or
   reservation stands, or within 360 s of the last one (`SCRIPT_BREAD_SETTLE`). All these values are
   guesses (docs/TO_MEASURE.md).
+- No bakery or mill beside one that waits (`ai_copy_waits`, as build-workshop: still being built,
+  a place open, not measured for a whole window yet, or short of flour or grain most of last
+  window). Flour and grain piled in the stores while the houses lacked them (fetched too slowly,
+  not made too slowly), so the stock tests stayed quiet, food did not rise, and bakery after
+  bakery went up [O: the user saw the Vikings build far too many bakeries in an 874-minute f_005
+  game; verify39 f_001 seed 2: the Vikings' 6 bakeries by 4 mills and 2 farms, mills mostly
+  without grain, bakeries without flour, the first bakery baking 355 and the last two 37 and 29].
+  verify40 against verify39, 9 games of 300 minutes [O: autoplay]: bakeries standing at the end
+  46 → 15, those that baked under 50 17 → 2, the most one player had 6 → 4; starved 2 → 2, the
+  average food bar 63 % → 61 %. Per surviving player half the bakeries baked 70-90 % of the bread
+  (f_001 seed 2's Vikings 1018 with 6 → 687 with 3; seed 3's 1198 with 6 → 995 with 3): the extra
+  bakers' own fetching had carried some flour. Fewer players survived the war (22 wiped out against
+  18), so the run totals (people 1330 → 1098, bread 5247 → 2903) are not the chain's.
 - Before 2026-11-29 the trigger was the food baked against the food eaten (food made minus the
   stock's change). A first trend version built a bakery only when the food stock would run out
   within 30 minutes: births wait for a healthy stock, so the tribe grows only as fast as food
@@ -1210,7 +1223,8 @@ woodcutters:
 | 3 | 3 smelters, 3 breweries, 3 mills, 2 toolsmiths, 2 swordsmiths | none | 988 / 936 |
 | 4 | 2 smelters, 2 mills | 2 smelters, 2 mills, 2 swordsmiths | 972 / 1066 |
 
-Bakeries still multiply (up to 7) through `scale-bread`, which this check does not cover.
+Bakeries still multiplied (up to 7) through `scale-bread`, which this check did not cover; it now
+does (the bread chain, above).
 
 **Carriers for every workshop short of an input.** Every workshop with an input store takes one
 carrier besides its worker [M 16.3: "max. 1"; `house_takes_carrier`]; gatherers' huts, mines and the

@@ -4108,7 +4108,8 @@ ai_bread_staffable :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_
 // its men; with a mill standing), a mill for flour, then, for food, a well
 // when most bakeries lack water and he has fewer wells than bakeries, else a
 // bakery. Nothing while a chain house stands unstaffed, a chain site or
-// reservation stands, or within SCRIPT_BREAD_SETTLE of the last one placed.
+// reservation stands, or within SCRIPT_BREAD_SETTLE of the last one placed;
+// no bakery or mill while one of its kind waits on its input.
 @(private = "file")
 ai_scale_bread :: proc(a: ^Script_Ai, view: ^Player_View) {
 	b := &a.bread
@@ -4153,7 +4154,16 @@ ai_scale_bread :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// More farmers before another farm: keep-staffed fills its free places.
 	if role == .Farm && farm_open { return }
 	row := ai_bread_row(view, role)
-	if row == nil || ((role == .Bakery || role == .Mill) && !ai_bread_staffable(a, view, row)) { return }
+	// No bakery or mill beside one that waits (ai_copy_waits: still being
+	// built, a place open, not yet measured, or short of flour or grain most
+	// of last window): it would wait on the same goods. Flour and grain piled
+	// in the stores while the houses lacked them, so the stock tests stayed
+	// quiet, food did not rise, and bakery after bakery went up [O: the user
+	// saw the Vikings build far too many bakeries in a 874-minute f_005 game;
+	// verify39 f_001 seed 2, the Vikings' 6 bakeries by 4 mills and 2 farms,
+	// the mills mostly without grain and the bakeries without flour: the first
+	// bakery baked 355, the last two 37 and 29].
+	if row == nil || ((role == .Bakery || role == .Mill) && (!ai_bread_staffable(a, view, row) || ai_copy_waits(a, view, row))) { return }
 	if ai_place(a, view, row) { b.placed_at = view.seconds }
 }
 
