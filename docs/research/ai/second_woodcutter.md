@@ -1,0 +1,42 @@
+# The Vikings' second woodcutter's tent on Heirs of Vinland
+
+Our engine, not the original [O]. In the user's game on f_005 (all five players computers, built
+from 311125c), the Vikings (player 0) put up a second woodcutter's tent while the first was full
+and still had trees in reach, and filled it with three trainees.
+
+## What the API showed (minute 138, game-state API)
+
+- Woodcutter's tent workplace 46 at 250,216: 3 of 3 men, all woodcutter masters [O].
+- Woodcutter's tent workplace 153 at 235,206, 15 cells away: 3 of 3 men, all woodcutter trainees
+  [O].
+- Wood held 29 (100 by minute 165); no sites [O].
+- Script kit: target Archer_1, step Making, house woodworker_tent, good wood, 12 picks, 11 stalls,
+  unchanged at minute 165 [O]. With wood held, a pass that stops at the woodcutter's tent comes
+  through the building-material path (a house of the kit's chain cannot be paid for in wood) [V:
+  ai_kit_build, ai_pursue_house]; the note may also be left from passes before food-short stopped
+  the rule [I].
+
+## Which rule built it
+
+The API keeps no site history, and no autoplay was run (the user's wish), so which rule placed the
+second tent is [U]. Two rules can, and both then fill it with free men who have the trade on their
+list, trainees:
+- pursue-kit: wood as a building material of the kit's chain, every woodcutter's tent full, none
+  being built and no wood held: another tent of the row, staffed to its places
+  (`ai_pursue_house`, `material`) [V].
+- build-workshop (`idle-without-place >= 3`, food not wanted): the affordable, staffable workshop
+  row with the fewest copies, none of which still waits (`ai_copy_waits`); a full woodcutter's tent
+  does not wait, and the wood held is not looked at [V]; fill-places then fills its places [V].
+
+build-clearing (a tent by a reserved spot no woodcutter reaches) and `ai_replaced` (a dead
+house's replacement) are unlikely: the only house placed just before it, the iron smelter at
+242,216, lies 8 cells from the first tent's door, and the first tent still has trees in reach [O,
+I].
+
+## The rule now
+
+The user chose: another house of a gatherer's row goes up only as a replacement. `ai_place`
+refuses a site of a row that gathers from the land while a site of it stands or a house of it is
+not `ai_land_dead`; build-workshop skips such a row and pursue-kit no longer asks for one
+[V: ai_gatherer_live; unit test `script_no_second_gatherer_while_one_has_its_good`, not yet run].
+build-clearing's tent is exempt. Not yet measured in an autoplay or the live game [U].

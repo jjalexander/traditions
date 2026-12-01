@@ -619,7 +619,14 @@ where the master who unlocks it works is pursued the same way (a shoemaker for t
 workshop). A standing house's missing inputs (pelts for the leather workshop and the shoemaker,
 iron and wood for the armourer) are followed back, up to `SCRIPT_KIT_DEPTH` (5) links, and so are
 the building materials a house of the chain cannot be paid for: their gatherer takes his full crew,
-and once every house of his row is full and none is being built, another goes up. Shoes are no
+and once every house of his row is full and none is being built, another goes up, but a gatherer's
+house only to replace one whose good is gone. No rule places a site of a row that gathers from the
+land (woodcutter, stone collector, clay worker, miners; not shepherds, farms or food houses) while
+a site of it is being built or a house of it still has its good within its men's reach
+(`ai_gatherer_live`, refusal `Gatherer_Live`); build-workshop skips such a row. Only
+build-clearing's tent by a reserved spot no woodcutter reaches is exempt: it clears a building
+spot [O: the user saw the Vikings add a second woodcutter's tent beside a full one with trees in
+reach and staff it with three trainees; docs/research/ai/second_woodcutter.md]. Shoes are no
 kit [O: the user: "shoes are not required for warriors"]: the shoemaker's workshop is worked only
 while its master still has to unlock the leather workshop; after that pursue-kit keeps it no longer
 (`ai_kit_release`: a kept house that makes nothing the kit's chain needs, `ai_kit_chain`, is

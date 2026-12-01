@@ -807,6 +807,39 @@ script_a_resting_workshops_carrier_goes_where_he_is_wanted :: proc(t: ^testing.T
 	testing.expect_value(t, sent_to(script_think(a, &view)), 3)
 }
 
+// The user's rule: no second woodcutter's tent while one still has trees in
+// reach; a replacement once its trees are gone; none beside a site of the row.
+@(test)
+script_no_second_gatherer_while_one_has_its_good :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (set-goal 1 1))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	economy: Economy
+	economy.gatherable[GOOD_WOOD] = true
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.place_world = Player_Place_World{economy = &economy}
+	view.seconds = 10000
+	append(&view.menu, Player_Menu_House{house = 1, name = "woodworker_tent", kind = .Workshop, places = 3, outgoing = {GOOD_WOOD}})
+	row := &view.menu[0]
+	// None standing: the first may go up.
+	testing.expect(t, !ai_gatherer_live(a, &view, row))
+	tent := Player_House_View{workplace = 0, house = 1, name = "woodworker_tent", kind = .Workshop, places = 3, workers = 3}
+	tent.stock.outgoing = {GOOD_WOOD}
+	append(&view.houses, tent)
+	// A full tent with its trees in reach: no second.
+	testing.expect(t, ai_gatherer_live(a, &view, row))
+	testing.expect(t, !ai_place(a, &view, row))
+	testing.expect_value(t, a.refused[.Gatherer_Live], 1)
+	// Its trees gone for longer than the ground memory: a replacement may go up.
+	append(&a.land, Script_Ground{workplace = 0, seen = view.seconds - f64(a.sn[.Ground_Memory]) - 1})
+	testing.expect(t, !ai_gatherer_live(a, &view, row))
+	// A site of the row is being built: no other.
+	append(&view.sites, Player_Site_View{house = 1})
+	testing.expect(t, ai_gatherer_live(a, &view, row))
+}
+
 @(test)
 script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (house-workers))")

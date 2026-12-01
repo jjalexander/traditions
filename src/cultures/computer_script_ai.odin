@@ -2961,6 +2961,7 @@ Place_Refusal :: enum {
 	Planned,      // a spot of the row is reserved while its trees are cleared
 	One_Only,     // a military workshop of the row stands or is being built
 	Pelt_Reserve, // it costs pelts kept for a hunter's tent (ai_pelts_held)
+	Gatherer_Live, // a house of the gatherer's row still has its good in reach (ai_gatherer_live)
 }
 
 // SCRIPT_MILITARY_GOODS: goods only the barracks takes: a soldier's kit
@@ -2978,6 +2979,25 @@ SCRIPT_MILITARY_GOODS :: Good_Mask{GOOD_SPEAR, GOOD_BOW, GOOD_SWORD, GOOD_IRON_A
 // instance"].
 ai_one_only :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	return row.outgoing & SCRIPT_MILITARY_GOODS != {} && ai_count_type(view, row.house) > 0
+}
+
+// ai_gatherer_live: the row gathers a good from the land (a woodcutter's,
+// stone collector's, clay worker's or miner's house; not a shepherd's, a farm
+// or a food house) and he has a site of it, or a house of it whose good is
+// still within its men's reach (not ai_land_dead). The user's rule: another
+// house of such a row goes up only to replace one whose good is gone
+// (ai_replaced) [O: the user saw the Vikings add a second woodcutter's tent
+// beside a full one with trees in reach and staff it with three trainees;
+// research/ai/second_woodcutter.md]. Not checked for the woodcutter's tent
+// build-clearing puts by a reserved spot no woodcutter reaches.
+ai_gatherer_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	if row == nil || ai_shears(row.jobs) || ai_sows(row) || ai_food_resource(row) != nil { return false }
+	if _, gathers := player_view_land_good(view, row); !gathers { return false }
+	for &s in view.sites { if s.house == row.house { return true } }
+	for &h in view.houses {
+		if h.house == row.house && !ai_land_dead(a, view, h.workplace) { return true }
+	}
+	return false
 }
 
 // ai_food_room: an own food house of the row, with live ground, has a free
@@ -3484,15 +3504,18 @@ ai_build_clearing :: proc(a: ^Script_Ai, view: ^Player_View, name: string) {
 	row := ai_menu_named(view, name)
 	if row == nil { return }
 	for &s in view.sites { if s.house == row.house { return } }
-	if centre, ok := ai_clearing_centre(a, view, row); ok { ai_place(a, view, row, false, centre) }
+	if centre, ok := ai_clearing_centre(a, view, row); ok { ai_place(a, view, row, false, centre, clearing = true) }
 }
 
 // ai_place puts a site of the row in the near rings (and, with `far`, the
 // wider ones after), within the site limits; a failed search is not tried
 // again for site-retry seconds (with `retry`; ai_replaced keeps its own wait).
-ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true) -> bool {
+// `clearing`: build-clearing's woodcutter's tent by a reserved spot, which
+// ai_gatherer_live does not hold back.
+ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true, clearing := false) -> bool {
 	if row == nil { a.refused[.No_Row] += 1; return false }
 	if ai_one_only(view, row) { a.refused[.One_Only] += 1; return false }
+	if !clearing && ai_gatherer_live(a, view, row) { a.refused[.Gatherer_Live] += 1; return false }
 	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if ai_planned(a, view, row.house) { a.refused[.Planned] += 1; return false }
@@ -4296,7 +4319,7 @@ ai_build_workshop :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &row in view.menu {
 		if row.kind != .Workshop || row.places <= 0 { continue }
 		if ai_retrying(a, view, row.house) || !ai_affordable(view, &row) || !ai_supplied(view, &row) || !ai_can_staff(a, view, &row) || ai_food_room(a, view, &row) { continue }
-		if ai_copy_waits(a, view, &row) || ai_one_only(view, &row) { continue }
+		if ai_copy_waits(a, view, &row) || ai_one_only(view, &row) || ai_gatherer_live(a, view, &row) { continue }
 		if n := ai_count_type(view, row.house); n < best_n { best, best_n = &row, n }
 	}
 	ai_place(a, view, best)
@@ -5636,8 +5659,10 @@ ai_pursue_house :: proc(a: ^Script_Ai, view: ^Player_View, name: string, good, d
 			if ai_pursue_good(a, view, input, depth + 1, visited, false) { return true }
 		}
 		// A material still short with every house of the row full and none
-		// being built: another of the row.
-		if material && view.goods[good] <= 0 {
+		// being built: another of the row, but not of a gatherer's row while
+		// one of it still has its good in reach (ai_gatherer_live, the user's
+		// rule).
+		if material && view.goods[good] <= 0 && !ai_gatherer_live(a, view, ai_menu_named(view, name)) {
 			room, building := false, false
 			for &o in view.houses { if o.name == name && !ai_land_dead(a, view, o.workplace) && o.workers + ai_queued(a, o.workplace) < o.places { room = true } }
 			for &s in view.sites { if r := ai_menu_row(view, s.house); r != nil && r.name == name { building = true } }
