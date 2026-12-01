@@ -475,10 +475,14 @@ nothing names it and it is no longer drawn.
 
 After the combat cases, the barracks smoke places a barracks for player 0 (c1_10 has none) with a
 sword, an iron armour and 2 gold. A man is recruited, armed as Swordsman I, promoted to II and sent
-out; the smoke checks the job and the drawn unit (`soldier_b`). The tower smoke stations an archer
-of player 0 (made Archer I if he has none) in the nearest defended house and places a hostile
-soldier 6 or more cells away. It expects arrows in flight, hits and the target's life falling, and
-captures `test-tmp/game-tower-arrow.png` with an arrow drawn.
+out; the smoke checks the job and the drawn unit (`soldier_b`). A second man is made Spearman I
+and left standing 20 s (`test-tmp/game-spearman.png`). Both must be drawn with their new type's walk
+style and idle waits, and every rank 79..87 must have a drawable type. The tower smoke stations an
+archer of player 0 (made Archer I if he has none) in the nearest defended house and places a hostile
+soldier 6 or more cells away: a soldier, since with `spare_harmless` the tower's search passes
+civilians by (a hostile adult will do only without it). It expects
+arrows in flight, hits and the target's life falling, and captures `test-tmp/game-tower-arrow.png`
+with an arrow drawn.
 
 ## Differences from the original
 
