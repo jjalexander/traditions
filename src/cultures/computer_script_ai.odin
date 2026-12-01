@@ -5877,6 +5877,20 @@ ai_base :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 	return x / len(view.houses), y / len(view.houses), true
 }
 
+// ai_soldiers_middle: the middle of his soldiers on the map (none inside a
+// house); false with none.
+ai_soldiers_middle :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
+	n := 0
+	for &s in view.settlers {
+		if s.class != .Soldier || s.inside { continue }
+		x += s.x
+		y += s.y
+		n += 1
+	}
+	if n == 0 { return 0, 0, false }
+	return x / n, y / n, true
+}
+
 // ai_war_fit: a soldier of his on the map, free (no house, no errand, no
 // order this turn), fed and rested enough to march (the army tops him up
 // before it sets out, ai_war_prepare).
@@ -5935,12 +5949,17 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 // leaves the army; at half its starting strength, or one man, it falls back
 // home, and the next army waits SCRIPT_WAR_REST. Once nothing that can hurt
 // it is left there (or was none), it kills the target's people and tears down
-// his whole base (ai_war_raze).
+// his whole base (ai_war_raze). With no house of his left, his soldiers' middle
+// stands for his base: the war goes on from where they are, and "home" is
+// there [O: the user saw Player 1's army stand idle in Player 0's base, with
+// a war on it, once Player 1's houses and civilians were all killed: the war
+// was stepped only while he had a base].
 @(private = "file")
 ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if view.peace || view.player < 0 || view.player >= COMBAT_PLAYERS { return }
 	ai_watch_threat(a, view)
 	bx, by, has_base := ai_base(view)
+	if !has_base { bx, by, has_base = ai_soldiers_middle(view) }
 	if !has_base { return }
 	if a.war.active { ai_war_step(a, view, bx, by); return }
 	if view.seconds < a.war.next_decide { return }

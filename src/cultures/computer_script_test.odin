@@ -1272,6 +1272,42 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	testing.expect(t, a.war.active && a.war.target == 4)
 }
 
+// With no house of his left, his army's war goes on from where its soldiers
+// stand [O: the user saw Player 1's army stand idle in Player 0's base once
+// Player 1's houses and civilians were all killed].
+@(test)
+script_an_army_with_no_base_left_fights_on :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (attack))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.player = 0
+	append(&view.houses, Player_House_View{workplace = 0, house = 1, name = "stock_tent", kind = .Storage, x = 10, y = 10})
+	for i in 0 ..< 4 {
+		s := Player_Settler_View{settler = 1 + i, job = 85, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, x = 70 + i, y = 12}
+		for &need in s.needs { need = 100 }
+		append(&view.settlers, s)
+	}
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
+	append(&view.others, Player_Foreign_Settler{settler = 61, player = 3, x = 74, y = 12, class = .Man})
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	view.seconds = 30 * 60 + 1
+	script_think(a, &view)
+	script_test_ready(a, &view)
+	testing.expect(t, a.war.active && a.war.target == 3)
+	// His last house falls: the army goes on killing the target's man.
+	clear(&view.houses)
+	view.seconds += 3
+	on_man := 0
+	for order in script_think(a, &view) {
+		if o, ok := order.(Command_Attack); ok && o.target == 61 { on_man += 1 }
+	}
+	testing.expect_value(t, on_man, 4)
+	testing.expect(t, a.war.active && a.war.target == 3)
+}
+
 // The army walks to a house's door, not its cell (no ground to walk on), and
 // passes over a house it finds no way to for the next [O: probe, f_005 and
 // f_010, armies sent to tear a base down went home at once, their goal a

@@ -871,6 +871,12 @@ minutes), or when it falls back as before: soldiers who go hungry or tired leave
 people on the map and no house left is still a target (the defence counted round the nearest of
 them); one with houses and nobody on the map (all dead) is none. A player is eliminated once nobody
 of his is left (needs_world.odin, 0x41b92d); his children grow up before they can be killed.
+A player with no house left fights on: his soldiers' middle stands for his base (`ai_soldiers_middle`),
+so his army's war goes on from where it stands and "home" is there. Before, the attack rule stopped
+as soon as he had no base, and a war under way was never stepped again [O: the user's game on
+f_005 at 218:38, Player 1 (Native Americans) with 18 spearmen, no house and no civilian left, its war
+on Player 0 under way, stood idle in Player 0's base, which had no soldier]. A new army still needs
+the food to feed it, which a player with no house has none of.
 - verify36 against verify35: players wiped out 0 → 17 of 36, killed 520 → 1997, people 3649 →
   1509, houses lost 1501 → 707 (fewer were rebuilt), soldiers 496 → 341, score -6717 → -38730. On
   f_005 seed 1 the Mayans were the only tribe left at minute 300; on f_010 seeds 1 and 3 the Mayans
