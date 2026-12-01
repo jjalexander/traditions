@@ -201,6 +201,13 @@ experience or tools [M 11.10.3.1.1].
     `nearest_ground_good`) with the nearest house to collect from, and takes the ground good unless
     it lies more than that many steps farther. With no house to collect from he takes it whatever
     its distance within his range.
+  - **What a site lacks first** (the user's rule). After the empty-store wood rule, a store
+    carrier takes the nearest good lying within his range that his player's sites need beyond what
+    his houses hold for builders (`site_short_goods`: needed less delivered and built in, summed
+    over his sites, against the goods in his stores and the products in his houses not yet
+    promised), before the houses' goods and the nearest other ground good. A torn-down house's
+    refunded pelt lay for 30 minutes while carriers took logs nearer the store [O:
+    research/ai/pelt_salvage.md].
   - **Nearly full houses first** (the user's rule; the original's store carriers go nearest first
     [M 11.10.5.3.2]). A house whose output row has at most `store_carriers.near_full_room` (1 [A])
     goods of room left, after the goods carriers already come for (`store_output_room`), is
@@ -642,7 +649,7 @@ for carriers is ours [A].
 - Unit tests: production_test.odin (rates and truncation, timings from creature
   slots, sweep period, cycle durations and drift), economy_test.odin,
   economy_world_test.odin (felling, delivery tenths, certificate after five,
-  conservation of goods), pathfinding_test.odin, walkers_test.odin,
+  conservation of goods, store carriers' ground goods and a site's lacking material), pathfinding_test.odin, walkers_test.odin,
   economy_storage_test.odin (a store takes any amount, script stock goes in
   whole, window buttons and Shift, demand from searches and its decay, no
   storage config keys, reload) and economy_merchant_test.odin (fill by

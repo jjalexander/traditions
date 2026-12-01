@@ -349,6 +349,11 @@ Script_Ai :: struct {
 	pelt_brake_since: f64,
 	pelt_sites:     int,
 	pelt_released:  int,
+	// The last house torn down for its pelt (ai_pelt_salvage): when, where
+	// its refund lies, and how many so far.
+	pelt_salvage_at:   f64,
+	pelt_salvage_spot: [2]int,
+	pelt_salvaged:     int,
 	// Men a workshop gave back with its military goods held (ai_kit_glut_release).
 	kit_released:   int,
 }
@@ -3083,8 +3088,13 @@ ai_pelt_user_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_Vi
 // workshop goes, the worker first, then the carrier, one a pass: refusing
 // only new men left the staffed ones fetching the last pelts into their
 // input rows. They come back through the staffing once the brake is off.
+//
+// While his huntsman's site waits for its pelts they go at once, without the
+// settling wait: the site is no glimpse of game, and the wait let the
+// shoemaker's carrier take the pelt the site was placed on [O: autoplay
+// f_005 seed 1, Vikings, minutes 146-151; research/ai/pelt_salvage.md].
 ai_pelt_release :: proc(a: ^Script_Ai, view: ^Player_View) {
-	if !ai_pelt_settled(a, view) { return }
+	if !ai_pelt_settled(a, view) && !(ai_pelt_brake(a, view) && ai_tent_site_owes(view)) { return }
 	for &h in view.houses {
 		if !ai_pelt_user_held(a, view, &h) { continue }
 		for slot in ([]Workplace_Slot{.Worker, .Carrier}) {
@@ -3106,6 +3116,7 @@ ai_pelt_release :: proc(a: ^Script_Ai, view: ^Player_View) {
 // 120: every tribe's tent dead, 12-35 animals 41-80 steps from the store].
 ai_supply_pelts :: proc(a: ^Script_Ai, view: ^Player_View) {
 	ai_pelt_release(a, view)
+	ai_pelt_salvage(a, view)
 	row := ai_tent_row(view)
 	if row == nil || ai_hunting_live(a, view) || ai_retrying(a, view, row.house) { return }
 	// One tent at a time: a site still waiting for its pelt is coming.
@@ -3114,6 +3125,131 @@ ai_supply_pelts :: proc(a: ^Script_Ai, view: ^Player_View) {
 	target, ok := ai_pelt_target(a, view)
 	if !ok { return }
 	if ai_place(a, view, row, true, target) { a.pelt_sites += 1 }
+}
+
+// ai_tent_site_owes: a huntsman's site of his still waits for pelts.
+ai_tent_site_owes :: proc(view: ^Player_View) -> bool {
+	for &s in view.sites {
+		if ai_hunts(ai_menu_row(view, s.house)) && ai_site_owes_pelts(&s) { return true }
+	}
+	return false
+}
+
+// SCRIPT_SALVAGE_WAIT: seconds after a house is torn down for its pelt before
+// another may be, while the order takes effect and the refund is laid.
+// SCRIPT_SALVAGE_REACH: how far from that house's anchor, in cell steps, its
+// refund is looked for (the refund lies within refund_reach, 10). Guessed
+// (docs/TO_MEASURE.md).
+SCRIPT_SALVAGE_WAIT :: 60
+SCRIPT_SALVAGE_REACH :: 12
+
+// SCRIPT_SALVAGE_NEAR: how far, in cell steps, the door of a house torn down
+// for a tent's pelt may be from the site's door: the site's builders pick up
+// a good no house holds where it lies within pickup_cells (50) of the site,
+// and the refund lies within refund_reach (10) of the house [O: autoplay
+// f_005 seed 1, before the store carriers took a site's lacking material
+// first: three residence tents' pelts lay 30 minutes uncollected 55-60 cells
+// from the tent site; the fourth, 48 away, was fetched by its builder]. Letting
+// a house within the store carriers' reach go as well, now that they take such
+// a pelt first, helped in no measured game and once tore down two houses a
+// minute apart [O: research/ai/pelt_salvage.md]. SCRIPT_SALVAGE_PATIENCE:
+// seconds a refund lying uncollected holds the next salvage back. Guessed
+// (docs/TO_MEASURE.md).
+SCRIPT_SALVAGE_NEAR :: 40
+SCRIPT_SALVAGE_PATIENCE :: 600
+
+// ai_pelt_salvage_house: the house he would tear down for its pelt refund
+// (half each of its building materials, rounded up, so one pelt from a house
+// that cost one) when nothing else can bring a pelt; nil for none. Only a
+// house whose row the build window offers and costs pelts; never a store, a
+// barracks, a school, a defended house, a huntsman's house, a kept workshop, or one holding pelts
+// or a whole product. The least useful first [O: the user chose salvaging a
+// working house]:
+//   0. a spare (another of its type stands) empty house that is neither
+//      dwelling nor workshop (a well);
+//   1. a dwelling with nobody living in it;
+//   2. a workshop with no man in it;
+//   3. any other house of a type of which another stands,
+// fewest people first. The only house of its type that is in use is never
+// taken, nor one whose door is farther than SCRIPT_SALVAGE_NEAR from `near`
+// (the tent site's door, or where its site is searched for).
+ai_pelt_salvage_house :: proc(a: ^Script_Ai, view: ^Player_View, near: [2]int) -> ^Player_House_View {
+	best: ^Player_House_View
+	best_rank, best_people := max(int), max(int)
+	for &h in view.houses {
+		row := ai_menu_row(view, h.house)
+		if row == nil || ai_row_pelts(row) <= 0 || ai_hunts(row) { continue }
+		d := ai_house_door(view, &h)
+		if cell_steps(d[0], d[1], near[0], near[1]) > SCRIPT_SALVAGE_NEAR { continue }
+		if h.kind == .Storage || h.kind == .Barracks || h.kind == .School || h.stations { continue }
+		if ai_kept(a, &h) || stock_units(&h.stock, GOOD_PELT) > 0 || ai_holds_goods(view, &h) { continue }
+		others := 0
+		for &o in view.houses { if o.house == h.house && o.workplace != h.workplace { others += 1 } }
+		people := h.workers + h.carriers + h.residents
+		rank := -1
+		switch {
+		case h.kind != .Dwelling && h.kind != .Workshop && people == 0 && others > 0: rank = 0
+		case h.kind == .Dwelling && h.residents == 0: rank = 1
+		case h.kind == .Workshop && people == 0: rank = 2
+		case others > 0: rank = 3
+		}
+		if rank < 0 { continue }
+		if rank < best_rank || (rank == best_rank && people < best_people) { best, best_rank, best_people = &h, rank, people }
+	}
+	return best
+}
+
+// ai_pelt_salvage_due: his huntsman's site waits for pelts that nothing he
+// holds can pay (ai_pelts_spare below 0), and no pelt is on its way: none
+// carried by his people, none lying by the last house he tore down for one,
+// which went at least SCRIPT_SALVAGE_WAIT ago.
+ai_pelt_salvage_due :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
+	if !ai_tent_site_owes(view) || ai_pelts_spare(view) >= 0 { return false }
+	for &s in view.settlers { if s.carry == GOOD_PELT { return false } }
+	if a.pelt_salvaged > 0 {
+		if view.seconds - a.pelt_salvage_at < SCRIPT_SALVAGE_WAIT { return false }
+		spot := a.pelt_salvage_spot
+		if view.seconds - a.pelt_salvage_at < SCRIPT_SALVAGE_PATIENCE && player_view_goods_lying(view, GOOD_PELT, spot[0], spot[1], SCRIPT_SALVAGE_REACH) > 0 { return false }
+	}
+	return true
+}
+
+// salvage-pelts (within supply-pelts): his huntsman's site waits for a pelt
+// nothing can bring (ai_pelt_salvage_due), so a house is torn down for its
+// refund (ai_pelt_salvage_house), near enough the site that its builders pick
+// the pelt up where it lies. Not where a pelt has no pile element: its refund
+// would be lost. Every house costs a pelt and only hunting brings pelts in, so
+// without this a tent site that lost its pelt froze every pelt-costing house
+// for good [O: autoplay f_005 seed 1, the Vikings' tent site at 207,206 stood
+// at 24/32 from minute 159 on, with no pelt held; the same in the user's game;
+// research/ai/pelt_salvage.md].
+ai_pelt_salvage :: proc(a: ^Script_Ai, view: ^Player_View) {
+	if !ai_pelt_salvage_due(a, view) || !player_view_good_piles(view, GOOD_PELT) { return }
+	h: ^Player_House_View
+	for &s in view.sites {
+		if !ai_hunts(ai_menu_row(view, s.house)) || !ai_site_owes_pelts(&s) { continue }
+		dx, dy := player_view_site_door(view, s.house, s.x, s.y)
+		if h = ai_pelt_salvage_house(a, view, {dx, dy}); h != nil { break }
+	}
+	if h == nil { return }
+	append(&a.orders, Command_Demolish{workplace = h.workplace})
+	a.pelt_salvage_at = view.seconds
+	a.pelt_salvage_spot = {h.x, h.y}
+	a.pelt_salvaged += 1
+}
+
+// ai_pelt_salvage_site: the row is the huntsman's house, he has no site of
+// it, holds its other materials but not its pelts, a pelt refund can lie on
+// the ground and a house near `at`, where the site is searched for, could be
+// torn down for it (ai_pelt_salvage_house): its site is placed unpaid, and
+// salvage-pelts pays its pelt. Only with a search centre (supply-pelts' herd).
+ai_pelt_salvage_site :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, at: Maybe([2]int)) -> bool {
+	centre, has := at.?
+	if !has || !ai_hunts(row) || !player_view_good_piles(view, GOOD_PELT) { return false }
+	for &s in view.sites { if ai_hunts(ai_menu_row(view, s.house)) { return false } }
+	unpelted := row^
+	for slot in 0 ..< CONSTRUCTION_SLOTS { if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_PELT { unpelted.needed[slot] = 0 } }
+	return ai_affordable(view, &unpelted) && ai_pelt_salvage_house(a, view, centre) != nil
 }
 
 ai_may_place :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
@@ -3246,7 +3382,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if ai_planned(a, view, row.house) { a.refused[.Planned] += 1; return false }
 	storeless := ai_storeless_store(view, row)
-	if !ai_affordable(view, row) && !ai_first_wood_hut(a, view, row) && !ai_first_mill(view, row) && !storeless { a.refused[.Unaffordable] += 1; return false }
+	if !ai_affordable(view, row) && !ai_first_wood_hut(a, view, row) && !ai_first_mill(view, row) && !storeless && !ai_pelt_salvage_site(a, view, row, at) { a.refused[.Unaffordable] += 1; return false }
 	if !storeless && ai_pelt_reserve_blocks(a, view, row) { a.refused[.Pelt_Reserve] += 1; return false }
 	// Every rule that builds (build-food, build-workshop, build) fills a food
 	// house's free places before a second of its row [O: Bone Valley seed 1,

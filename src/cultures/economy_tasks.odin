@@ -573,7 +573,8 @@ farm_field_doors :: proc(economy: ^Economy, session: ^Job_Session, player: int) 
 // it leaves alone what lies within reach of one of the player's staffed huts
 // that gathers that good, and anything near an enemy he knows of. Returns the
 // placement and its cell_distance, -1 for none.
-nearest_ground_good :: proc(economy: ^Economy, session: ^Job_Session, task: ^Walker_Task, stock: ^House_Stock, centre_x, centre_y, range, player: int) -> (best, best_distance: int) {
+// With `only`, just those goods.
+nearest_ground_good :: proc(economy: ^Economy, session: ^Job_Session, task: ^Walker_Task, stock: ^House_Stock, centre_x, centre_y, range, player: int, only: Good_Mask = {}) -> (best, best_distance: int) {
 	Hut :: struct { door: [2]int, good: int }
 	huts := make([dynamic]Hut, context.temp_allocator)
 	for &place, w in session.workplaces {
@@ -591,6 +592,7 @@ nearest_ground_good :: proc(economy: ^Economy, session: ^Job_Session, task: ^Wal
 		if element < 0 { continue }
 		good := int(field.lies_as[element])
 		if good < 0 || good >= GOOD_TYPES || stock_room(stock, good) <= 0 { continue }
+		if only != {} && good not_in only { continue }
 		if good != GOOD_WOOD {
 			pile := false
 			for k in 0 ..< economy.pile_counts[good] { if int(economy.pile_elements[good][k]) == int(element) { pile = true; break } }
@@ -606,6 +608,37 @@ nearest_ground_good :: proc(economy: ^Economy, session: ^Job_Session, task: ^Wal
 		best, best_distance = i, distance
 	}
 	return
+}
+
+// site_short_goods: the building materials the player's sites still need
+// (needed - delivered - used, summed over his sites) beyond what his houses
+// hold for builders to fetch (a store's goods and a house's products, those
+// not promised already).
+site_short_goods :: proc(economy: ^Economy, session: ^Job_Session, player: int) -> Good_Mask {
+	owed: [CONSTRUCTION_SLOTS]int
+	owes := false
+	for &place, i in session.workplaces {
+		if place.player != player || place.destroyed || i >= len(economy.builds) || !economy.builds[i].building { continue }
+		b := &economy.builds[i]
+		for slot in 0 ..< CONSTRUCTION_SLOTS {
+			if n := b.needed[slot] - b.delivered[slot] - b.used[slot]; n > 0 { owed[slot] += n; owes = true }
+		}
+	}
+	if !owes { return {} }
+	held: [CONSTRUCTION_SLOTS]int
+	for &place, i in session.workplaces {
+		if place.player != player || place.destroyed || i >= len(economy.stocks) { continue }
+		stock := &economy.stocks[i]
+		for slot in 0 ..< CONSTRUCTION_SLOTS {
+			good := CONSTRUCTION_SLOT_GOODS[slot]
+			if stock.storage || good in stock.outgoing { held[slot] += stock_available(stock, good) }
+		}
+	}
+	short: Good_Mask
+	for slot in 0 ..< CONSTRUCTION_SLOTS {
+		if owed[slot] > held[slot] { short += {CONSTRUCTION_SLOT_GOODS[slot]} }
+	}
+	return short
 }
 
 // nearest_lying is the nearest unclaimed placement within `range` cell steps
@@ -1249,6 +1282,17 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		if stock_units(stock, GOOD_WOOD) == 0 && stock_room(stock, GOOD_WOOD) > 0 {
 			if placement := nearest_lying(economy, session, task, GOOD_WOOD, door[0], door[1], timing.search_steps, player); placement >= 0 {
 				task_begin_pickup(economy, index, placement)
+				return
+			}
+		}
+		// A building material his sites need beyond what his houses hold, lying
+		// within reach (a refund pile): first, before the nearest log and the
+		// houses' goods (the user's rule). Pelts refunded by a torn-down house
+		// otherwise lay for 30 minutes while carriers took logs nearer the
+		// store [O: autoplay f_005 seed 1, research/ai/pelt_salvage.md].
+		if short := site_short_goods(economy, session, player); short != {} {
+			if ground, _ := nearest_ground_good(economy, session, task, stock, door[0], door[1], timing.search_steps, player, short); ground >= 0 {
+				task_begin_pickup(economy, index, ground)
 				return
 			}
 		}

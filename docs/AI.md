@@ -2330,9 +2330,39 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
     tent sites placed on such pelts stood at 24/32 to the end, counting as hunting [O].
   - **No tent comes down with pelts in it** (`ai_tear_down_food`): the demolish refund drops them on
     the ground, 8 to 16 at a time [O]. The store carriers empty it first.
-  The `AUTOPLAY end pelts` line prints spare pelts, the hold, the tents placed and the rows held
-  back. Unit test (`script_a_long_dead_tent_lets_a_new_one_go_up`); measured in the verification
-  matrix ([verification autoplays](research/ai/verification_autoplay.md)).
+  - **A house is torn down for a tent's pelt (`ai_pelt_salvage`, within `supply-pelts`).** On Heirs
+    of Vinland the Vikings' tent site stood at 24/32 for good with no pelt held anywhere, in the
+    user's game and in autoplay (seed 1, from minute 159). The shoemaker's carrier had taken the last
+    pelt out of the dead tent while the site was placed on it [O: research/ai/pelt_salvage.md]. Salvage of
+    dead houses could not help, because every other house that cost a pelt was in use. The user chose to
+    have a working house salvaged [O: the user]. Now:
+    - while his huntsman's site owes pelts his spare pelts cannot pay (`ai_pelts_spare` below 0),
+      no pelt is carried by his people, and none lies within 12 steps of the last house torn down
+      for one (that wait ends after 600 s), at least 60 s back (`SCRIPT_SALVAGE_REACH`,
+      `SCRIPT_SALVAGE_PATIENCE`, `SCRIPT_SALVAGE_WAIT` [A]), one house is torn down. Its refund
+      (half its materials, rounded up, so one pelt) is picked up where it lies by the site's
+      builders, who take a good no house holds within `pickup_cells` (50) of their site;
+    - the house (`ai_pelt_salvage_house`) is one whose row costs a pelt and whose door is within
+      40 cells of the site's door (`SCRIPT_SALVAGE_NEAR` [A]: before the store carriers took a
+      site's lacking material first, pelts farther out lay uncollected for 30 minutes [O]; a wider
+      reach by the store carriers' range helped in no measured game).
+      Never a store, barracks, school, defended house, huntsman's house, kept workshop, or one
+      holding pelts or a whole product. The least useful goes first: a spare empty well, an empty
+      dwelling, an empty workshop, then any house of a type of which another stands, fewest
+      people first. The only house of its type in use is never taken;
+    - with no huntsman's site and no pelt, supply-pelts may place a tent site unpaid where he
+      holds its other materials and such a house stands within 40 cells of the herd it searches
+      round (`ai_pelt_salvage_site`, in `ai_place`), so salvage can pay it;
+    - neither where a pelt has no ground pile element (`player_view_good_piles`): its refund
+      would be lost.
+  - **The pelt is kept for the waiting site (`ai_pelt_release`).** While his huntsman's site owes
+    pelts and the brake is on, the pelt workshops' men leave at once, without the ground-memory
+    settling wait that let the shoemaker's carrier take the site's pelt.
+  The `AUTOPLAY end pelts` line prints spare pelts, the hold, the tents placed, the rows held
+  back, the men released and the houses salvaged. Unit tests (`script_a_long_dead_tent_lets_a_new_one_go_up`,
+  `script_a_tent_site_without_a_pelt_salvages_a_house`); measured in the verification
+  matrix ([verification autoplays](research/ai/verification_autoplay.md)) and on Heirs of
+  Vinland ([pelt salvage](research/ai/pelt_salvage.md)).
 - **Young trees (`land-growing`).** A woodcutter's ground counts as live while a tree in any stage of
   growth stands in reach, not only a full-grown one [O: the user]. `player_view_land_growing` follows
   each landscape's `next_grow` chain.
