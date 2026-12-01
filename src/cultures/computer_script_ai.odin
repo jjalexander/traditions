@@ -4874,12 +4874,14 @@ ai_kit_glut :: proc(view: ^Player_View, h: ^Player_House_View, at: int) -> bool 
 
 // ai_staffing_held: no rule sends a man into the house: it would use up the
 // pelts kept for a hunter's tent (ai_pelt_brake), its military goods are held
-// (ai_kit_glut), or its good, sheep, game or fish is gone (ai_land_dead,
-// ai_ground_dead): demolish-exhausted gave a dead woodcutter's tent's men back
-// and keep-staffed sent them in again, so it stood at 2-3 of 3 men [O: probe
-// after verify19, f_005 seed 3].
+// (ai_kit_glut), or its good or sheep is gone (ai_land_dead):
+// demolish-exhausted gave a dead woodcutter's tent's men back and keep-staffed
+// sent them in again, so it stood at 2-3 of 3 men [O: probe after verify19,
+// f_005 seed 3]. A food house whose game or fish is out of view keeps
+// ai_open_places' rule: game walks back in, and with this gate on them too the
+// kits stalled more and men armed fell by a third [O: verify20 against base20].
 ai_staffing_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	if ai_land_dead(a, view, h.workplace) || ai_ground_dead(a, view, h.workplace) { return true }
+	if ai_land_dead(a, view, h.workplace) { return true }
 	return ai_pelt_user_held(a, view, h) || ai_kit_glut(view, h, SCRIPT_KIT_GOODS_RESUME)
 }
 
@@ -5119,10 +5121,13 @@ ai_kit_note :: proc(a: ^Script_Ai, name: string, step: Kit_Step, good: int) {
 // supply its inputs, build it, or work the trade that unlocks it.
 @(private = "file")
 ai_pursue_house :: proc(a: ^Script_Ai, view: ^Player_View, name: string, good, depth: int, visited: ^Good_Mask, material: bool) -> bool {
-	// Standing: the house of the row with the most workers.
+	// Standing: the house of the row with the most workers. Not one whose good
+	// is gone: it takes nobody and makes nothing, and stands only until a
+	// replacement is found (ai_replaced); the kit waited at such a woodcutter's
+	// tent as unstaffed [O: verify20, 534 minute samples].
 	standing: ^Player_House_View
 	for &h in view.houses {
-		if h.name != name || !ai_kit_producer_kind(h.kind) { continue }
+		if h.name != name || !ai_kit_producer_kind(h.kind) || ai_land_dead(a, view, h.workplace) { continue }
 		if standing == nil || h.workers > standing.workers { standing = &h }
 	}
 	if standing != nil {
@@ -5158,7 +5163,7 @@ ai_pursue_house :: proc(a: ^Script_Ai, view: ^Player_View, name: string, good, d
 		// being built: another of the row.
 		if material && view.goods[good] <= 0 {
 			room, building := false, false
-			for &o in view.houses { if o.name == name && o.workers + ai_queued(a, o.workplace) < o.places { room = true } }
+			for &o in view.houses { if o.name == name && !ai_land_dead(a, view, o.workplace) && o.workers + ai_queued(a, o.workplace) < o.places { room = true } }
 			for &s in view.sites { if r := ai_menu_row(view, s.house); r != nil && r.name == name { building = true } }
 			if !room && !building {
 				if row := ai_menu_named(view, name); row != nil && ai_kit_build(a, view, row, good, depth, visited) { return true }
