@@ -450,6 +450,27 @@ nearest_supply_within_search :: proc(economy: ^Economy, session: ^Job_Session, p
 
 // nearest_prayer_site is the nearest house whose element has MotivateReligion
 // (any player's), -1 for none.
+// TRIBE_TEMPLE_RELIGION: the prayer value of a tribe's temple, the Viking
+// temple's [D: landscapedefs.cif `temple` MotivateReligion 50].
+TRIBE_TEMPLE_RELIGION :: 50
+
+// house_prayer_value: a house's value as a prayer site (needs.site_value): its
+// element's MotivateReligion; a temple whose element carries none, the Viking
+// temple's. The tribes' temples are drawn with their own buildings (`maya_cult`,
+// `eskimoes_Cult`, `indians_temple`), none of which carries the key, so a tribe
+// without a headquarters had nowhere to pray and its level 4-5 workers never
+// worked (the user's rule) [O: the user's game on f_005, the Mayan spearmaker
+// praying in his workshop for 25 minutes; research/needs/tribe_prayer_sites.md].
+house_prayer_value :: proc(houses: ^House_Set, house, motivate_religion: int) -> int {
+	if motivate_religion > 0 || houses == nil || house < 0 || house >= len(houses.houses) { return motivate_religion }
+	for name in ([]string{house_logic_name(houses, house), houses.houses[house].name}) {
+		switch name {
+		case "temple", "maya_temple", "eskimoes_temple", "indians_temple": return TRIBE_TEMPLE_RELIGION
+		}
+	}
+	return motivate_religion
+}
+
 nearest_prayer_site :: proc(economy: ^Economy, from_x, from_y: int) -> int {
 	best, best_distance := -1, max(int)
 	for value, i in economy.needs.site_value {

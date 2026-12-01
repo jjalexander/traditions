@@ -278,7 +278,10 @@ the job session before the needs config loads; [V] like the cap 10), the equipme
   Eat (home: walk home, then the home visit; else the nearest store, producer or ripe bush within
   reach: take, eat), sleep (home: hidden for the stay, then task 35; controlled or homeless: a nap),
   pray (the nearest house whose element has `MotivateReligion`, read into
-  `Landscape_Element.motivate_religion`; 309-tick prayer, +3 x its value), talk (the events above),
+  `Landscape_Element.motivate_religion`; a tribe's temple, whose element has none, counts as 50, the
+  Viking temple's: `house_prayer_value`, the user's rule [O: the Mayan spearmaker never worked
+  with nowhere to pray; research/needs/tribe_prayer_sites.md]; 309-tick prayer, +3 x its value),
+  talk (the events above),
   equip (walk to the source, take, equip on the spot), Waiting (72 ticks where he is). An errand
   that fails (no source, a failed path, the partner gone) runs `task_need_fail`, the failed handler.
   A finished errand sends a worker back to his house; a housekeeper inside her home decides there.

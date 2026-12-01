@@ -159,6 +159,26 @@ tribe_variants_append_after_the_original_houses :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(set.houses), original + len(roles))
 }
 
+// A tribe's temple prays like the Viking temple, though its own building's
+// element carries no MotivateReligion (the user's rule); other houses keep
+// their element's value [O: the user's Mayan spearmaker, no prayer site].
+@(test)
+a_tribe_temple_is_a_prayer_site :: proc(t: ^testing.T) {
+	set := tribe_house_test_set()
+	defer destroy_house_set(&set)
+	add_tribe_house_variants(&set)
+	temple, found := find_house(&set, "tribe2:temple")
+	testing.expect(t, found)
+	testing.expect_value(t, house_prayer_value(&set, temple, 0), TRIBE_TEMPLE_RELIGION)
+	school, _ := find_house(&set, "tribe2:school_house")
+	testing.expect_value(t, house_prayer_value(&set, school, 0), 0)
+	// An element's own value stands (a graveyard's 100).
+	testing.expect_value(t, house_prayer_value(&set, temple, 100), 100)
+	hunter, _ := find_house(&set, "hunter_tent")
+	testing.expect_value(t, house_prayer_value(&set, hunter, 0), 0)
+	testing.expect_value(t, house_prayer_value(nil, temple, 0), 0)
+}
+
 @(test)
 tribe_trees_map_the_viking_lines_onto_variants :: proc(t: ^testing.T) {
 	set := tribe_house_test_set()

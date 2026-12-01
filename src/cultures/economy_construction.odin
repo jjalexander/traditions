@@ -663,7 +663,7 @@ construction_finish_setup :: proc(economy: ^Economy, houses: ^House_Set, workpla
 	economy.stocks[workplace] = house_stock_for(houses, house, &economy.config)
 	if workplace < len(economy.needs.site_value) && economy.has_world {
 		if element, found := construction_footprint(economy, houses, house); found {
-			economy.needs.site_value[workplace] = economy.landscape.elements[element].motivate_religion
+			economy.needs.site_value[workplace] = house_prayer_value(houses, house, economy.landscape.elements[element].motivate_religion)
 		}
 	}
 	construction_drop_order(economy, workplace)

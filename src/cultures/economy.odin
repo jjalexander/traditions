@@ -804,9 +804,10 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 		if definition.has_temp_landscape {
 			if element, found := find_landscape(set, definition.temp_landscape); found {
 				stamp_element(&economy.grid, set, element, place.x, place.y, true)
-				// A prayer site: its element's MotivateReligion (needs.odin).
+				// A prayer site: its element's MotivateReligion, a tribe's temple
+				// the Viking temple's (house_prayer_value).
 				w := len(economy.doors) - 1
-				if w < len(economy.needs.site_value) { economy.needs.site_value[w] = set.elements[element].motivate_religion }
+				if w < len(economy.needs.site_value) { economy.needs.site_value[w] = house_prayer_value(houses, place.house, set.elements[element].motivate_religion) }
 			}
 		}
 	}
