@@ -14,24 +14,28 @@ import rl "vendor:raylib"
 //   which belongs to no faction), one column per faction; the goods are in
 //   their groups (Building, Food, ...: Good_Group, goods.odin), each
 //   under a heading row.
-// A click on a toggle, or its key (M, P, I), hides and shows its panel; all are
-// shown when a mission starts.
+// - Map: the minimap in the bottom-left corner (viewer_minimap.odin).
+// A click on a toggle, or its key (M, P, I, F10), hides and shows its panel;
+// all are shown when a mission starts.
 
 Hud_Panel :: enum {
 	Military,
 	Civilians,
 	Goods,
+	Minimap,
 }
 
 HUD_PANEL_LABELS :: [Hud_Panel]cstring {
 	.Military  = "Military [M]",
 	.Civilians = "Civilians [P]",
 	.Goods     = "Goods [I]",
+	.Minimap   = "Map [F10]",
 }
 HUD_PANEL_KEYS :: [Hud_Panel]rl.KeyboardKey {
 	.Military  = .M,
 	.Civilians = .P,
 	.Goods     = .I,
+	.Minimap   = .F10,
 }
 
 // The panels' text size: smaller than the notices', so the tables fit.
@@ -119,19 +123,22 @@ hud_toggle_rects :: proc() -> (rects: [Hud_Panel]rl.Rectangle) {
 	return
 }
 
-// hud_takes_point: a window point lies on one of the toggles or on the goods
-// panel shown, which take the pointer from the map.
+// hud_takes_point: a window point lies on one of the toggles, on the goods
+// panel shown or on the minimap shown, which take the pointer from the map.
 hud_takes_point :: proc(viewer: ^Viewer, position: rl.Vector2) -> bool {
 	for rect in hud_toggle_rects() {
 		if rl.CheckCollisionPointRec(position, rect) { return true }
 	}
+	if .Minimap not_in viewer.hud_hidden && rl.CheckCollisionPointRec(position, viewer.minimap.rect) { return true }
 	return .Goods not_in viewer.hud_hidden && rl.CheckCollisionPointRec(position, viewer.hud_goods.rect)
 }
 
-// hud_toggle_pointer reports whether the pointer is over a toggle or the goods
-// panel (so the click, wheel and right-drag do not reach the map), flips the
-// toggle clicked, and scrolls the goods: the wheel by HUD_SCROLL_ROWS a notch,
-// a press or drag on the scrollbar's track to that point of the list.
+// hud_toggle_pointer reports whether the pointer is over a toggle, the
+// minimap or the goods panel (so the click, wheel and right-drag do not reach
+// the map), flips the toggle clicked, moves the view to the point of the
+// minimap pressed (minimap_pointer), and scrolls the goods: the wheel by
+// HUD_SCROLL_ROWS a notch, a press or drag on the scrollbar's track to that
+// point of the list.
 hud_toggle_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer) -> bool {
 	if !viewer.jobs.active { return false }
 	rects := hud_toggle_rects()
@@ -140,6 +147,7 @@ hud_toggle_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer) -> bool {
 		if pointer.left_pressed { viewer.hud_hidden ~= {panel} }
 		return true
 	}
+	if minimap_pointer(viewer, pointer) { return true }
 	scroll := &viewer.hud_goods
 	if .Goods in viewer.hud_hidden || !rl.CheckCollisionPointRec(pointer.position, scroll.rect) { return false }
 	hidden_rows := scroll.rows - scroll.visible
@@ -339,7 +347,7 @@ draw_goods_panel :: proc(viewer: ^Viewer, x0, y0, max_height: i32) -> (width, he
 
 // draw_game_hud draws the toggle bar and the panels shown: the goods on the
 // left (its list is the longest), then military and civilians under it to
-// their right.
+// their right, and the minimap in the bottom-left corner, under the goods.
 // Nothing without a running mission. Drawn on the window.
 draw_game_hud :: proc(viewer: ^Viewer) {
 	draw_game_hud_in(viewer, rl.GetScreenHeight())
@@ -354,6 +362,7 @@ draw_game_hud_on_layer :: proc(viewer: ^Viewer) {
 
 // draw_game_hud_in draws it in an area `area_height` pixels tall.
 draw_game_hud_in :: proc(viewer: ^Viewer, area_height: i32) {
+	viewer.minimap.rect = {}
 	if !viewer.jobs.active { return }
 	rects := hud_toggle_rects()
 	labels := HUD_PANEL_LABELS
@@ -367,8 +376,16 @@ draw_game_hud_in :: proc(viewer: ^Viewer, area_height: i32) {
 	}
 	x := i32(rects[.Military].x)
 	top := i32(rects[.Military].y + rects[.Military].height) + HUD_PANEL_GAP
+	// The minimap's corner is kept free of the goods list.
+	bottom := area_height - 12
+	if .Minimap not_in viewer.hud_hidden {
+		if _, height := minimap_size(viewer); height > 0 {
+			draw_minimap(viewer, x + MINIMAP_FRAME, bottom - MINIMAP_FRAME - height)
+			bottom -= height + 2 * MINIMAP_FRAME + HUD_PANEL_GAP
+		}
+	}
 	if .Goods not_in viewer.hud_hidden {
-		width, height := draw_goods_panel(viewer, x, top, area_height - top - 12)
+		width, height := draw_goods_panel(viewer, x, top, bottom - top)
 		if height > 0 { x += width + HUD_PANEL_GAP }
 	}
 	y := top

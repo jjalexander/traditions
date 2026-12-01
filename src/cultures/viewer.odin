@@ -112,6 +112,7 @@ Viewer :: struct {
 	// The HUD panels hidden by their toggles (viewer_hud.odin); all shown by default.
 	hud_hidden:    bit_set[Hud_Panel],
 	hud_goods:     Hud_Goods_Scroll,
+	minimap:       Minimap,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -1743,6 +1744,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	defer game_api_stop(&viewer.api)
 	defer if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
 	defer if viewer.frame_layer.id != 0 { rl.UnloadRenderTexture(viewer.frame_layer) }
+	defer minimap_release(&viewer.minimap)
 	defer {
 		delete(viewer.game_map)
 		delete(viewer.game_notice)
@@ -2511,6 +2513,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				prepare_selection_heart(&viewer, game_time)
 				fit, source := draw_game_layer(&viewer, game_time)
 				prepare_viewer_jobs(&viewer, game_time)
+				minimap_prepare(&viewer)
 				resume_frame_target()
 				// Cover, not fit: the window is filled edge to edge so the mission never
 				// shows black bars around the play area.
