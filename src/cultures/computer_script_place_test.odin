@@ -284,6 +284,9 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 	Outcome :: struct {
 		demolished, released, placed: bool,
 		site:                         [2]int,
+		// Its free places at the end (ai_open_places): none, so no man of its
+		// trade is held out of the army for it (ai_recruit_for).
+		open:                         int,
 	}
 	run :: proc(t: ^testing.T, house_line, creature_line, house: string, placements: []Trades_Placement = nil, spawns: []Animal_Spawn = nil) -> (o: Outcome) {
 		f: Trades_Fixture
@@ -317,6 +320,7 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 				}
 			}
 		}
+		for &h in view.houses { if h.workplace == workplace { o.open = ai_open_places(a, &view, &h) } }
 		return
 	}
 	FARM :: "SetHouse 0 \"berrycollector_house\" 20 70 1"
@@ -334,6 +338,7 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 	{
 		o := run(t, FARM, COLLECTOR, "berrycollector_house")
 		testing.expect(t, !o.placed && !o.demolished && o.released)
+		testing.expect_value(t, o.open, 0)
 	}
 	{
 		spawns := []Animal_Spawn{{job = ANIMAL_SHEEP, x = 72, y = 62, count = 2, source = 7}}
@@ -346,6 +351,7 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 	{
 		o := run(t, SHEPHERD, TRAINEE, "shepherd_house")
 		testing.expect(t, !o.placed && !o.demolished && o.released)
+		testing.expect_value(t, o.open, 0)
 	}
 }
 

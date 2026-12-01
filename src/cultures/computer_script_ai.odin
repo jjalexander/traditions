@@ -1895,6 +1895,11 @@ SCRIPT_CREW_MEMORY :: 30.0
 // filled up again each time one came [O: the user saw 6 hunters of two tents
 // wait for a rabbit, chase it, and wait again].
 ai_open_places :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> int {
+	// A house whose good is gone takes nobody either: it stands only until a
+	// replacement is found (ai_replaced), and its free places kept every man of
+	// its trade out of the army (ai_recruit_for) [O: verify21, f_010 seed 3
+	// player 0 sent no recruit with 16-35 free men and full kits].
+	if ai_land_dead(a, view, h.workplace) { return 0 }
 	if !ai_makes_food(h) { return h.places }
 	if ai_ground_dead(a, view, h.workplace) { return 0 }
 	for g in a.ground {
@@ -1996,7 +2001,7 @@ ai_food_staffing_open :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 ai_food_places_waiting :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	n := 0
 	for &h in view.houses {
-		if !ai_makes_food(&h) || h.places <= 0 || h.workers > 0 || ai_ground_dead(a, view, h.workplace) || ai_queued(a, h.workplace) > 0 { continue }
+		if !ai_makes_food(&h) || h.places <= 0 || h.workers > 0 || ai_ground_dead(a, view, h.workplace) || ai_land_dead(a, view, h.workplace) || ai_queued(a, h.workplace) > 0 { continue }
 		if staffer, ok := ai_food_staffer(a, view, &h); ok && staffer != nil { n += 1 }
 	}
 	for &s in view.sites {
@@ -3346,14 +3351,15 @@ ai_next_path_row :: proc(a: ^Script_Ai, view: ^Player_View, goal: string) -> ^Pl
 	return nil
 }
 
-// ai_idle_without_place: free men (not builders) no open place could take.
-ai_idle_without_place :: proc(view: ^Player_View) -> int {
+// ai_idle_without_place: free men (not builders) no open place could take (a
+// house whose good is gone has none, ai_land_dead).
+ai_idle_without_place :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	n := 0
 	for &s in view.settlers {
 		if !ai_free(&s) || ai_is_builder(&s) { continue }
 		open := false
 		for &h in view.houses {
-			if h.kind != .Workshop || h.workers >= h.places { continue }
+			if h.kind != .Workshop || h.workers >= h.places || ai_land_dead(a, view, h.workplace) { continue }
 			if job, _ := ai_trade_for(&s, h.jobs); job >= 0 { open = true; break }
 		}
 		if !open { n += 1 }
@@ -3384,7 +3390,7 @@ ai_anyone_for :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set) -> bool 
 // master job, -1 for none.
 ai_certificate_wanted :: proc(a: ^Script_Ai, view: ^Player_View) -> int {
 	for &h in view.houses {
-		if h.kind != .Workshop || h.workers > 0 || h.places <= 0 || !ai_is_path(a, h.name) { continue }
+		if h.kind != .Workshop || h.workers > 0 || h.places <= 0 || ai_land_dead(a, view, h.workplace) || !ai_is_path(a, h.name) { continue }
 		master := ai_unlock_job(view, h.name)
 		if master < 0 || !job_set_has(view.mastered, master) { continue }
 		if !ai_anyone_for(a, view, h.jobs) { return master }
@@ -3410,11 +3416,11 @@ ai_course_for :: proc(view: ^Player_View, s: ^Player_Settler_View, master: int) 
 	return -1
 }
 
-// ai_school_needed: an empty workshop employs a trade a free man can study
-// but not take from his list.
-ai_school_needed :: proc(view: ^Player_View) -> bool {
+// ai_school_needed: an empty workshop whose good is not gone (ai_land_dead)
+// employs a trade a free man can study but not take from his list.
+ai_school_needed :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 	for &h in view.houses {
-		if h.kind != .Workshop || h.workers > 0 || h.places <= 0 { continue }
+		if h.kind != .Workshop || h.workers > 0 || h.places <= 0 || ai_land_dead(a, view, h.workplace) { continue }
 		for &s in view.settlers {
 			if !ai_free(&s) { continue }
 			if job, _ := ai_trade_for(&s, h.jobs); job >= 0 { continue }
@@ -3540,7 +3546,7 @@ ai_fact :: proc(a: ^Script_Ai, view: ^Player_View, f: ^Script_Fact) -> bool {
 		n := 0
 		for &s in view.settlers { if ai_free(&s) && !ai_reserved(a, s.settler) { n += 1 } }
 		return num(f, n)
-	case .Idle_Without_Place: return num(f, ai_idle_without_place(view))
+	case .Idle_Without_Place: return num(f, ai_idle_without_place(a, view))
 	case .Food: return num(f, view.goods[GOOD_FOOD])
 	case .Goods:
 		for g, i in SCRIPT_GOOD_NAMES { if g == f.arg { return num(f, view.goods[i]) } }
@@ -3574,7 +3580,7 @@ ai_fact :: proc(a: ^Script_Ai, view: ^Player_View, f: ^Script_Fact) -> bool {
 		row := ai_menu_named(view, f.arg)
 		return row != nil && ai_affordable(view, row) && !ai_retrying(a, view, row.house)
 	case .Homeless_Left: return ai_homeless_left(view)
-	case .School_Needed: return ai_school_needed(view)
+	case .School_Needed: return ai_school_needed(a, view)
 	case .Certificate_Wanted: return ai_certificate_wanted(a, view) >= 0
 	case .Makes_Kit: return ai_makes_kit(view)
 	case .Bread_Wanted:
@@ -3937,7 +3943,8 @@ ai_build_workshop :: proc(a: ^Script_Ai, view: ^Player_View) {
 ai_copy_waits :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	for &s in view.sites { if s.house == row.house { return true } }
 	for &h in view.houses {
-		if h.house != row.house { continue }
+		// Not one whose good is gone: it waits for nothing but a replacement.
+		if h.house != row.house || ai_land_dead(a, view, h.workplace) { continue }
 		if h.workers + ai_queued(a, h.workplace) < h.places { return true }
 		if h.stock.incoming == {} { continue }
 		entry: ^Script_Bread_House
@@ -4005,7 +4012,7 @@ ai_release_for_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 @(private = "file")
 ai_staff_empty_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
-		if !ai_makes_food(&h) || h.workers > 0 || h.places <= 0 || ai_queued(a, h.workplace) > 0 || ai_ground_dead(a, view, h.workplace) { continue }
+		if !ai_makes_food(&h) || h.workers > 0 || h.places <= 0 || ai_queued(a, h.workplace) > 0 || ai_ground_dead(a, view, h.workplace) || ai_land_dead(a, view, h.workplace) { continue }
 		staffer, ok := ai_food_staffer(a, view, &h)
 		if !ok || staffer == nil { continue }
 		// A worker taken from his workshop: one a call.
@@ -4116,7 +4123,7 @@ ai_feed :: proc(a: ^Script_Ai, view: ^Player_View) {
 @(private = "file")
 ai_pioneer :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
-		if h.kind != .Workshop || h.workers > 0 || h.places <= 0 || !ai_is_path(a, h.name) || ai_queued(a, h.workplace) > 0 { continue }
+		if h.kind != .Workshop || h.workers > 0 || h.places <= 0 || ai_land_dead(a, view, h.workplace) || !ai_is_path(a, h.name) || ai_queued(a, h.workplace) > 0 { continue }
 		free_man := false
 		for &s in view.settlers {
 			if !ai_free(&s) || ai_reserved(a, s.settler) { continue }
@@ -4407,7 +4414,7 @@ ai_quarry :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if ai_material_held(view, CONSTRUCTION_SLOT_GOODS[stone_slot]) - owed >= needed { return }
 	for &h in view.houses {
 		if h.kind != .Workshop || CONSTRUCTION_SLOT_GOODS[stone_slot] not_in h.stock.outgoing { continue }
-		if h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+		if h.workers + ai_queued(a, h.workplace) >= ai_open_places(a, view, &h) { continue }
 		for pass in 0 ..< 2 {
 			for &s in view.settlers {
 				if !s.takes_workplace || s.studying || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
