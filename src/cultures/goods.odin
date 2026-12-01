@@ -27,8 +27,10 @@ MAX_GOOD_PILES :: 8
 // - Raw materials: what workshops turn into finished goods.
 // - Settler goods: the household and work items a settler owns (tools, boots,
 //   furniture, crockery, oil) and the temple's mushrooms that become oil.
-// - Military: the barracks' weapons and armour (tunic and leather armour are
-//   rank-I armour, BARRACKS_ROWS), gold for promotions, beer for its stock.
+// - Military: the archer's and the spearman's kits (bow and tunic, spear and
+//   leather armour, BARRACKS_ROWS), gold for promotions, beer for the barracks.
+// - Swordsman kit: sword and iron armour (the user's choice: a group of its
+//   own).
 // Cadaver (27) is no faction's good and in no list.
 Good_Group :: enum {
 	Building,
@@ -36,14 +38,16 @@ Good_Group :: enum {
 	Materials,
 	Settler,
 	Military,
+	Swordsman_Kit,
 }
 
 GOOD_GROUP_NAMES :: [Good_Group]string {
-	.Building  = "Building",
-	.Food      = "Food",
-	.Materials = "Raw materials",
-	.Settler   = "Settler goods",
-	.Military  = "Military",
+	.Building      = "Building",
+	.Food          = "Food",
+	.Materials     = "Raw materials",
+	.Settler       = "Settler goods",
+	.Military      = "Military",
+	.Swordsman_Kit = "Swordsman kit",
 }
 
 // The listed goods by Type, in list order. Types: 0 stone, 1 wood, 2 food,
@@ -57,7 +61,8 @@ GOOD_LIST_ORDER :: [27]int {
 	6, 7, 2, 8,                // grain, flour, food, water
 	4, 9, 10, 19, 5,           // pelt, wool, iron ore, iron, gold ore
 	12, 13, 16, 17, 18, 24, 25, // tools, boots, furniture, crockery, mushrooms, oil
-	21, 15, 20, 14, 22, 23, 11, 26, // bow, tunic, spear, leather armour, sword, iron armour, gold, beer
+	21, 15, 20, 14, 11, 26,    // bow, tunic, spear, leather armour, gold, beer
+	22, 23,                    // sword, iron armour
 }
 
 // good_group is the list group of a good Type (Building for Cadaver or a Type
@@ -68,7 +73,8 @@ good_group :: proc(good: int) -> Good_Group {
 	case 2, 6, 7, 8:                   return .Food
 	case 4, 5, 9, 10, 19:              return .Materials
 	case 12, 13, 16, 17, 18, 24, 25:   return .Settler
-	case 11, 14, 15, 20, 21, 22, 23, 26: return .Military
+	case 11, 14, 15, 20, 21, 26:       return .Military
+	case 22, 23:                       return .Swordsman_Kit
 	}
 	return .Building
 }
