@@ -28,7 +28,6 @@
 (defconst settle-timer 6)
 (defconst attack-timer 7)
 (defconst bread-goal 1)
-(defconst population-limit 80)
 
 ; ------------------------------------------------------------------ start
 
@@ -48,7 +47,9 @@
 ; ------------------------------------------------------------------ families
 ; Marriage and births once a minute. A birth needs the food to be healthy
 ; (stock 1 a head, average food bar 35 %) and the staffed food houses to feed
-; everyone, the births already ordered and the newborn.
+; everyone, the births already ordered and the newborn. There is no people
+; limit (the user's decision; the original's computer player stops at its
+; UnitLimit, 80 by default): only the food holds births back.
 
 ; Important workers marry: a single man in a food house or a workshop is told
 ; to look for a wife (the women are not sent to look), and a married one moves
@@ -64,7 +65,6 @@
 	(timer-triggered family-timer)
 	(food-healthy)
 	(birth-capacity)
-	(population < population-limit)
 =>
 	(give-births))
 
