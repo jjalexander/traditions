@@ -46,6 +46,7 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify25 | 7fa72bb | a dead house without a replacement comes down when a site wants its refund |
 | verify26 | 960e95e | a player with no store builds one, paid for or not; same games as verify25 (no store fell). The rule's effect was measured on replays of verify24's store losses (hunters_without_store.md) |
 | verify27 | 41dbf33 | an army that beat the defenders tears the whole base down (docs/AI.md, "Then the whole base"): houses lost 163 → 364, people 4583 → 4313, warriors armed 708 → 605, score 53364 → 43086, nobody wiped out |
+| verify28 | b83f06a | armies set out only with food and sleep at 90 % (was 50 %), soldiers in no army kept there. Against verify27: army minutes 399 → 551 (mean stretch 5.3 → 7.3 minutes), armies formed 331 → 212, attack orders 9810 → 5664, houses lost 364 → 323, killed 493 → 571, people 4313 → 4307, warriors armed 605 → 501, food stored 10197 → 8817, starved 4 → 16 (13 of them f_001 seed 3 player 0, razed by the garrison, which had not attacked him in verify27), score 43086 → 39342; nobody wiped out. f_010 player 2's soldiers hovered at 86-89 food and missed the line: 15-19 armies against 44-53 |
 
 ## Summary
 
