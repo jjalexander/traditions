@@ -546,8 +546,15 @@ command_barracks :: proc(world: ^Player_World, c: Command_Barracks) {
 	case .Leave:
 		order_leave_barracks(economy, session, command_walker(world, c.settler))
 	case:
-		// The new job at +6 and +8 (0x415f9e onwards).
-		job_session_grow(session, c.settler, row.new_job)
+		// The new job at +6 and +8 (0x415fc3): the table's, as it is (0x415e88)
+		// [V]. The Inuit and Native Americans have no Viking warriors, and no
+		// barracks in the original (their Ice barracks and barracks variant are
+		// this engine's, docs/JOB_SYSTEM.md), so their recruit becomes the
+		// warrior the original creates for his tribe instead (0x41102b,
+		// tribe_creation_job), whose body their head overlays fit; in a Viking
+		// body they drew headless.
+		tribe := entry.player >= 0 && entry.player < MAX_JOB_PLAYERS ? session.tribes[entry.player].tribe : -1
+		job_session_grow(session, c.settler, tribe_creation_job(tribe, row.new_job))
 	}
 }
 

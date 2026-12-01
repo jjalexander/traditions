@@ -137,6 +137,81 @@ overlay_library_name :: proc(head: bool, index: int) -> string {
 	return head ? fmt.tprintf("Overlay_Head_%02d", index) : fmt.tprintf("Overlay_Cap_%02d", index)
 }
 
+// The other tribes' head art covers only what the original has them do: the
+// Inuit head 09 and 10 (each a whole fur parka, as large as the body) and the
+// Native American 11 and 12 have no frames for most Viking work and carry
+// animations, the Maya 13 and 14 for a few crafts [D, head coverage probe,
+// docs/research/rendering/head_fallback.md]. This engine gives those tribes the
+// Viking tree (docs/JOB_SYSTEM.md), so their people play those animations, and
+// the original's renderer, which skips a missing overlay frame (0x484760),
+// would show them headless and, for the Inuit, coatless. Where a person's own
+// head has no frame, head_source (engine design) draws:
+//
+//  1. his own head at the matching frame of his plain walk, for a carry or tool
+//     walk whose head sits where the plain walk's does: a reference head (the
+//     first of his substitutes with both frames) may move at most
+//     HEAD_DONOR_SHIFT pixels between the two. The men's carry walks pass (0-2);
+//     the women's pots and box walks, the load on the head, do not (10-13);
+//  2. else the first of his substitutes with a frame there.
+//
+// The Viking heads keep the original's gaps (the baker and potter frames some
+// lack are its own authoring): they have no substitutes.
+HEAD_DONOR_SHIFT :: 2
+
+// head_substitutes lists the heads drawn for a head without a frame, in order:
+// the tribe's other heads of his kind first, then Viking heads chosen by look.
+// Through an Inuit colour table head 04 draws a brown hood, the closest to the
+// parka; the Maya heads' black hair and headband suit the Native Americans.
+head_substitutes :: proc(head: int) -> []u8 {
+	@(static, rodata) inuit_man := [?]u8{4, 3, 2, 1, 0}
+	@(static, rodata) inuit_woman := [?]u8{6, 17}
+	@(static, rodata) native_man := [?]u8{11, 12, 13, 14, 4, 3, 2, 1, 0}
+	@(static, rodata) maya_man := [?]u8{13, 14, 4, 3, 2, 1, 0}
+	@(static, rodata) other_woman := [?]u8{17, 6}
+	@(static, rodata) boy := [?]u8{7}
+	@(static, rodata) girl := [?]u8{8}
+	switch head {
+	case 9:      return inuit_man[:]
+	case 10:     return inuit_woman[:]
+	case 11, 12: return native_man[:]
+	case 13, 14: return maya_man[:]
+	case 15:     return boy[:]
+	case 16:     return girl[:]
+	case 17:     return other_woman[:]
+	}
+	return nil
+}
+
+// Head_Sprite_Lookup is a head's sprite for a bob, false when the head's
+// library has no frame there.
+Head_Sprite_Lookup :: #type proc(data: rawptr, head, bob: int) -> (^Sprite, bool)
+
+// head_source is the head and bob a person's head layer shows on a body bob.
+// donor_bob is the matching frame of his plain walk, -1 when the animation is
+// no carry or tool walk. Without any frame it returns the head and bob as
+// they are, which draw nothing, as in the original.
+head_source :: proc(head, bob, donor_bob: int, lookup: Head_Sprite_Lookup, data: rawptr) -> (int, int) {
+	if _, own := lookup(data, head, bob); own { return head, bob }
+	substitutes := head_substitutes(head)
+	if donor_bob >= 0 {
+		if _, own_donor := lookup(data, head, donor_bob); own_donor {
+			for reference in substitutes {
+				here, here_ok := lookup(data, int(reference), bob)
+				there, there_ok := lookup(data, int(reference), donor_bob)
+				if !here_ok || !there_ok { continue }
+				if abs(here.hotspot_x - there.hotspot_x) <= HEAD_DONOR_SHIFT && abs(here.hotspot_y - there.hotspot_y) <= HEAD_DONOR_SHIFT {
+					return head, donor_bob
+				}
+				break
+			}
+		}
+	}
+	for substitute in substitutes {
+		if _, ok := lookup(data, int(substitute), bob); ok { return int(substitute), bob }
+	}
+	return head, bob
+}
+
 // person_overlays_seed seeds a stream apart from the colour draws, so rolling
 // overlays leaves every colour as it was. The original draws both from one
 // global generator (0x41be55), whose order is not reproduced.
