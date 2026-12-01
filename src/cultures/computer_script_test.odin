@@ -264,12 +264,9 @@ script_rules_fire_in_order_with_goals_timers_and_disable_self :: proc(t: ^testin
 	testing.expect_value(t, a.sn[.Builders], SCRIPT_SN_DEFAULTS[.Builders])
 }
 
-// A weapon workshop gives its man back once SCRIPT_KIT_GOODS_MAX of its good
-// is held and its last piece is out, and takes nobody again until the stock
-// is below SCRIPT_KIT_GOODS_RESUME; a workshop making anything else is never
-// capped.
+// A weapon workshop with plenty of bows held keeps its worker and takes a man.
 @(test)
-script_kit_glut_stops_a_weapon_workshop :: proc(t: ^testing.T) {
+script_plentiful_weapon_workshop_stays_staffed :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (fill-places))")
 	ai := computer_player_from_script(0, 1, script)
 	defer destroy_computer_player(&ai)
@@ -285,72 +282,12 @@ script_kit_glut_stops_a_weapon_workshop :: proc(t: ^testing.T) {
 	worker := Player_Settler_View{settler = 1, job = 65, workplace = 0, slot = .Worker, home = -1, partner = -1, in_house = -1, carry = -1, adult = true, takes_workplace = true}
 	append(&view.settlers, worker)
 	job_set_insert(&view.mastered, 65)
-	view.goods[GOOD_CROCKERY] = 100
-	testing.expect(t, !ai_kit_glut(&view, &view.houses[1], SCRIPT_KIT_GOODS_MAX))
-
-	// Below the cap: he keeps working.
-	view.goods[GOOD_BOW] = SCRIPT_KIT_GOODS_MAX - 1
-	ai_kit_glut_release(a, &view)
-	testing.expect_value(t, len(a.orders), 0)
-	// At the cap with a finished bow still in the house: it is carried out first.
-	view.goods[GOOD_BOW] = SCRIPT_KIT_GOODS_MAX
-	view.houses[0].stock.tenths[GOOD_BOW] = 10
-	ai_kit_glut_release(a, &view)
-	testing.expect_value(t, len(a.orders), 0)
-	// Out of the house: he goes.
-	view.houses[0].stock.tenths[GOOD_BOW] = 0
-	ai_kit_glut_release(a, &view)
-	if testing.expect_value(t, len(a.orders), 1) {
-		d, ok := a.orders[0].(Command_Detach_Workplace)
-		testing.expect(t, ok && d.settler == 1)
-	}
-	testing.expect_value(t, a.kit_released, 1)
-
-	// Nobody is sent back while SCRIPT_KIT_GOODS_RESUME or more are held.
-	clear(&a.orders)
+	view.goods[GOOD_BOW] = 100
+	// Plenty held: the workshop keeps its man (the engine rests a master).
+	testing.expect(t, !ai_staffing_held(a, &view, &view.houses[0]))
 	view.houses[0].workers = 0
 	view.settlers[0].workplace = -1
-	view.goods[GOOD_BOW] = SCRIPT_KIT_GOODS_RESUME
-	testing.expect(t, !ai_send(a, &view, &view.settlers[0], 0, view.houses[0].jobs))
-	view.goods[GOOD_BOW] = SCRIPT_KIT_GOODS_RESUME - 1
 	testing.expect(t, ai_send(a, &view, &view.settlers[0], 0, view.houses[0].jobs))
-}
-
-// The equipment is capped as the military goods are: a joiner's tent full of
-// wooden tools gives its man back once his tribe has a joiner master, and
-// before that he works on to his certificate.
-@(test)
-script_kit_glut_stops_a_tool_workshop_once_mastered :: proc(t: ^testing.T) {
-	script, _, _ := script_parse("(defrule (true) => (fill-places))")
-	ai := computer_player_from_script(0, 1, script)
-	defer destroy_computer_player(&ai)
-	a := (^Script_Ai)(ai.memory)
-	view: Player_View
-	defer destroy_player_view(&view)
-	JOINER :: 16
-	joiner := Player_House_View{workplace = 0, house = 1, name = "joiner_tent", kind = .Workshop, places = 1, workers = 1}
-	job_set_insert(&joiner.jobs, JOINER)
-	joiner.stock.incoming = {GOOD_WOOD}
-	joiner.stock.outgoing = {GOOD_TOOLS_A}
-	append(&view.houses, joiner)
-	worker := Player_Settler_View{settler = 1, job = JOINER, workplace = 0, slot = .Worker, home = -1, partner = -1, in_house = -1, carry = -1, adult = true, takes_workplace = true}
-	append(&view.settlers, worker)
-	view.goods[GOOD_TOOLS_A] = 93
-
-	// No joiner master in his tribe yet: he works on.
-	ai_kit_glut_release(a, &view)
-	testing.expect_value(t, len(a.orders), 0)
-	testing.expect(t, !ai_staffing_held(a, &view, &view.houses[0]))
-	// With one, the tools are capped: he goes.
-	job_set_insert(&view.mastered, JOINER)
-	ai_kit_glut_release(a, &view)
-	if testing.expect_value(t, len(a.orders), 1) {
-		d, ok := a.orders[0].(Command_Detach_Workplace)
-		testing.expect(t, ok && d.settler == 1)
-	}
-	testing.expect(t, ai_staffing_held(a, &view, &view.houses[0]))
-	view.goods[GOOD_TOOLS_A] = SCRIPT_KIT_GOODS_RESUME - 1
-	testing.expect(t, !ai_staffing_held(a, &view, &view.houses[0]))
 }
 
 // A soldier in no army eats and sleeps up to SCRIPT_KIT_FIT, what an army

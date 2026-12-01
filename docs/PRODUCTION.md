@@ -160,6 +160,18 @@ to the 52 ticks is not yet measured].
 row is full [I: the original's gate is not traced]. Nothing scales time by
 experience or tools [M 11.10.3.1.1].
 
+**Enough is enough (the user's rule, for every player; the original has none).**
+A master (his job has a trainee job, `job_is_master`) whose workshop makes a
+tool, shoes or a military good (`ENOUGH_STOCK_GOODS`: wooden and iron tools,
+shoes, spear, bow, sword, iron and leather armour, tunic, beer) starts no
+cycle and fetches no input while his player's standing houses hold
+`workshops.enough_stock` (economy.yaml, 10 [A]; 0 turns it off) of the product
+(`workshop_has_enough`, `player_goods_held`). He stays in the house, carries a
+full output row out as before, and works again once the stock is below it. A
+trainee works on to his certificate. The house's carrier still tops up its
+input rows, which hold only their capacity. The rule keeps a staffed workshop
+from turning finite wood, pelts and iron into goods nobody uses [O: the user].
+
 ## Gathering (resources.odin)
 
 - A good lies where an element has its piles' Mode (13 stone, 11 wood, 35 food,

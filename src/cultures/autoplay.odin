@@ -1263,6 +1263,12 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		if food := stock_units(&h.stock, GOOD_FOOD); food > 0 { fmt.sbprintf(&b, "(food %d)", food) }
 	}
 	fmt.printfln("AUTOPLAY end houses %d:%s", view.player, strings.to_string(b))
+	// His goods over all his houses, by the script's names: what piled up.
+	goods := strings.builder_make(context.temp_allocator)
+	for good in 0 ..< GOOD_TYPES {
+		if view.goods[good] > 0 { fmt.sbprintf(&goods, " %s=%d", SCRIPT_GOOD_NAMES[good], view.goods[good]) }
+	}
+	fmt.printfln("AUTOPLAY end goods %d:%s", view.player, strings.to_string(goods))
 	// Houses whose outline covers green land (the farmer's ground), farms
 	// included, with their anchors.
 	green := strings.builder_make(context.temp_allocator)

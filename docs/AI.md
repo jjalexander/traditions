@@ -302,7 +302,8 @@ The harness works as follows:
 - It writes one CSV row per player per game minute, minute 0 included.
 - At the end it prints:
   - a summary per player and a total `score=` line;
-  - each faction's houses (workers/places, carriers, food);
+  - each faction's houses (workers/places, carriers, food) and its goods over all houses by the
+    script's names (`end goods`);
   - each faction's families (`end families`: dwellings with residents of all dwellings, families
     of the dwellings' capacity, homed adults, married couples, the session's marriage and birth
     counters, living children and babies, barracks-kind houses and the beer in them, all beer).
@@ -1226,21 +1227,20 @@ wanted; no worker leaves another house for it. 240 minutes, f_005, all players:
 
 Goods made rise; the score, which counts people and stores too, moves either way.
 
-**A cap on military goods and equipment held.** A staffed workshop works on while it has inputs,
-and a store takes any amount (docs/PRODUCTION.md, Storage: no limit), so a weapon workshop piled up
-goods no recruit came for [O: the user saw 139 spears and 43 bows in the Vikings' stock and 66 bows
-in player 1's, and called it wasteful]. Tools, shoes and military equipment are made only in
-limited numbers, so as not to waste finite goods like iron [O: the user; in his game player 2's
-Native Americans held 93 wooden tools for 19 men at minute 57, made by one joiner master]. A
-workshop whose every product is capped (`SCRIPT_CAPPED_GOODS`: the military goods, wooden tools,
-iron tools and shoes) gives its men back, the worker first, then the carrier, one a staffing pass,
-once `SCRIPT_KIT_GOODS_MAX` (10 [A]) of each of its goods is held and no finished piece is left in
-it or in a man's hands (`ai_kit_glut_release`). No rule sends a man back (`ai_staffing_held`,
-checked in `ai_send`, `ai_staff`, fill-places and the pending trade changes) until the stock is
-below `SCRIPT_KIT_GOODS_RESUME` (5 [A]); the gap keeps one armed recruit, or one man's worn-out
-tool, from bringing the man back for a single piece. The cap holds only once his tribe has a master
-of one of the house's trades: before that its man works on to his certificate (about 500 s of
-work, docs/JOB_SYSTEM.md), since the joiner master is the one who may become the spearmaker.
+**Enough tools, shoes and military goods: the master rests.** A staffed workshop works on while
+it has inputs, and a store takes any amount (docs/PRODUCTION.md, Storage: no limit), so a weapon
+workshop piled up goods no recruit came for [O: the user saw 139 spears and 43 bows in the
+Vikings' stock and 66 bows in player 1's, and called it wasteful], and player 2's Native Americans
+held 93 wooden tools for 19 men at minute 57, made by one joiner master [O: the user's game, API].
+Tools, shoes and military equipment are made only in limited numbers, so as not to waste finite
+goods like iron [O: the user]. The first answer was the script's: at 10 held the workshop gave its
+men back, and below 5 it took them again. A busy workshop never let its man go, since he refilled
+the output row as the carriers emptied it (f_001's player 0 made 230 tunics, 19 always in the
+house [O: verify37]). The user keeps such buildings staffed instead: the worker becomes a master,
+then sits in the house while his faction's stock of his good over all its buildings is high enough
+[O: the user]. That is now the engine's rule for every player (docs/PRODUCTION.md, Workshop
+cycle): the script keeps these workshops staffed like any other, and a master rests while his
+player holds `workshops.enough_stock` (10 [A]) of the product.
 
 **One workshop per military good.** Spears, bows, swords, iron armour, leather armour and tunics go
 only into a soldier's kit at the barracks [V 0x4ab0c8, research/combat/data.md], and beer only into

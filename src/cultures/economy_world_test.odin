@@ -195,6 +195,43 @@ a_worker_carries_a_full_row_to_the_store_even_with_a_carrier :: proc(t: ^testing
 }
 
 @(test)
+a_master_rests_while_his_player_holds_enough_of_his_product :: proc(t: ^testing.T) {
+	// The joiner with wood in his tent: as a master he starts no cycle while
+	// his player's buildings hold trades.enough_stock wooden tools (the
+	// headquarters' count), and works once they hold one fewer; a trainee
+	// works on to his certificate (the user's rule).
+	Case :: enum { Master_Enough, Master_One_Short, Trainee_Enough }
+	for c in Case {
+		fixture: Economy_World_Fixture
+		defer destroy_economy_world_fixture(&fixture)
+		lines := worker_errand_lines()
+		testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+		economy, session := &fixture.base.economy, &fixture.base.session
+		// The test book's master/trainee pair: woodworker 7 and 50 (the rule
+		// asks only whether the worker is a master).
+		MASTER :: 7
+		joiner, hq := 0, 1
+		trainee, has_trainee := job_trainee(&session.book, MASTER)
+		testing.expect(t, has_trainee)
+		session.settlers[0].jobs.job = c == .Trainee_Enough ? trainee : MASTER
+		enough := economy.config.trades.enough_stock
+		testing.expect(t, enough > 0)
+		stock_add(&economy.stocks[joiner], GOOD_WOOD, 3)
+		stock_add(&economy.stocks[hq], GOOD_TOOLS_A, c == .Master_One_Short ? enough - 1 : enough)
+		testing.expect(t, workshop_has_enough(economy, session, 0, 0, GOOD_TOOLS_A) == (c != .Master_One_Short && c != .Trainee_Enough))
+		run_economy(&fixture, 60)
+		switch c {
+		case .Master_Enough:
+			testing.expect_value(t, economy.counts.cycles, 0)
+			testing.expect_value(t, stock_units(&economy.stocks[joiner], GOOD_WOOD), 3)
+			testing.expect_value(t, session.settlers[0].workplace, joiner)
+		case .Master_One_Short, .Trainee_Enough:
+			testing.expect(t, economy.counts.cycles >= 1)
+		}
+	}
+}
+
+@(test)
 a_worker_fetches_a_missing_input_nobody_is_bringing :: proc(t: ^testing.T) {
 	// No wood and no carrier on his way with any: he fetches wood from the
 	// headquarters himself, though his house counts a carrier; with wood

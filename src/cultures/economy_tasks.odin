@@ -270,6 +270,44 @@ house_product :: proc(stock: ^House_Stock) -> int {
 	return -1
 }
 
+// The equipment a man fetches for himself and wears out (docs/NEEDS.md, R9
+// and R10): wooden tools, iron tools, shoes (goods.cif Type 12, 13, 16 [D]).
+GOOD_TOOLS_A :: 12
+GOOD_TOOLS_B :: 13
+GOOD_SHOES :: 16
+
+// ENOUGH_STOCK_GOODS: the goods a master makes only while his player holds
+// fewer than trades.enough_stock of them: the equipment and the military goods
+// (a soldier's kit and his beer). Made on, they use up wood, pelts and iron,
+// which are finite [O: the user: tools, shoes and military equipment are to be
+// made in limited numbers so as not to waste finite resources like iron].
+ENOUGH_STOCK_GOODS :: Good_Mask{GOOD_TOOLS_A, GOOD_TOOLS_B, GOOD_SHOES, GOOD_SPEAR, GOOD_BOW, GOOD_SWORD, GOOD_IRON_ARMOUR, GOOD_LEATHER_ARMOUR, GOOD_TUNIC, GOOD_BEER}
+
+// player_goods_held: units of the good in all his standing houses (stores,
+// workshops, barracks; not building sites), as his windows add them up.
+player_goods_held :: proc(economy: ^Economy, session: ^Job_Session, player, good: int) -> int {
+	held := 0
+	for &place, w in session.workplaces {
+		if place.player != player || place.destroyed || place.building || w >= len(economy.stocks) { continue }
+		held += stock_units(&economy.stocks[w], good)
+	}
+	return held
+}
+
+// workshop_has_enough: the settler is a master of his trade, the product is
+// one of ENOUGH_STOCK_GOODS, and his player's buildings hold
+// trades.enough_stock of it or more. He then starts no cycle and fetches no
+// input, and stays in his house until the stock falls below it. A trainee
+// works on to his certificate [O: the user: he keeps such buildings staffed,
+// lets the worker become a master, and then the master can sit around while
+// the faction's stock of his good over all its buildings is high enough].
+workshop_has_enough :: proc(economy: ^Economy, session: ^Job_Session, player, settler, product: int) -> bool {
+	enough := economy.config.trades.enough_stock
+	if enough <= 0 || product < 0 || product not_in ENOUGH_STOCK_GOODS { return false }
+	if settler < 0 || settler >= len(session.settlers) || !job_is_master(&session.book, session.settlers[settler].jobs.job) { return false }
+	return player_goods_held(economy, session, player, product) >= enough
+}
+
 // house_full_output is the first of the house's outputs whose row is full
 // (a huntsman's Pelt or Food, a workshop's second product), -1 for none.
 house_full_output :: proc(stock: ^House_Stock) -> int {
@@ -1206,7 +1244,10 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		for good in 0 ..< GOOD_TYPES {
 			if good in stock.incoming && stock_units(stock, good) < 1 { missing = good; break }
 		}
-		if product >= 0 && !stock_full(stock, product) && missing < 0 {
+		// A master whose player holds enough of his product rests in the house
+		// (workshop_has_enough); a full row is still carried out below.
+		enough := workshop_has_enough(economy, session, player, walker.settler, product)
+		if product >= 0 && !enough && !stock_full(stock, product) && missing < 0 {
 			// One whole good of every raw material (0x45473f).
 			for good in 0 ..< GOOD_TYPES { if good in stock.incoming { stock_take(stock, good, 1) } }
 			task.phase = .Producing
@@ -1221,6 +1262,10 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 				task_begin_delivery(economy, index, full, target)
 				return
 			}
+		}
+		if enough {
+			task_wait_inside(walker, TASK_RETRY_SECONDS)
+			return
 		}
 		// A missing input nobody is bringing (no carrier on his way with
 		// one): he fetches it himself, carrier in the house or not. Every

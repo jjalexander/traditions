@@ -89,6 +89,11 @@ Trades_Config :: struct {
 	// ground: a full row stops its house's work (the user's rule; the
 	// original's carriers go nearest first [M 11.10.5.3.2]).
 	near_full_room: int,
+	// A master in a workshop making a good of ENOUGH_STOCK_GOODS (tools,
+	// shoes, military goods) starts no work while his player's buildings hold
+	// this many of it; 0 turns it off (the user's rule [A]; the original has
+	// none: its stores destroy what passes their clamp).
+	enough_stock: int,
 }
 
 trades_default_config :: proc() -> Trades_Config {
@@ -134,6 +139,7 @@ trades_default_config :: proc() -> Trades_Config {
 		farm_field_radius = 6,
 		ground_bonus_steps = 3,
 		near_full_room = 1,
+		enough_stock = 10,
 	}
 }
 
@@ -217,5 +223,9 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 	if node, found := yaml_get(doc, "store_carriers"); found && node.kind == .Map {
 		config_keys(reader, node, {"near_full_room"})
 		config_int(reader, node, "near_full_room", &config.near_full_room, -1, 255)
+	}
+	if node, found := yaml_get(doc, "workshops"); found && node.kind == .Map {
+		config_keys(reader, node, {"enough_stock"})
+		config_int(reader, node, "enough_stock", &config.enough_stock, 0, BIG)
 	}
 }
