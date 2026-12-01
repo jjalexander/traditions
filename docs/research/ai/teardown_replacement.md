@@ -118,8 +118,11 @@ run-to-run swing; verify24's 591 is just below that range.
     must be paid for in wood and a pelt; that path probably carries part of the remaining gap
     [I, not traced].
   - In f_010 seed 3 player 0's two dead hunter's tents, a hunter sat inside from about minute
-    170 to 240 with whole pelts that did not move (`Inside carry=-1`, 1.6 and 2.0 pelts). base20
-    has the same code path; not followed up here.
+    170 to 264-272 with whole pelts that did not move (`Inside carry=-1`, 1.6 and 2.0 pelts).
+    Traced in `hunters_without_store.md`: player 0's only store had fallen to player 2's attack
+    at minute 81, the AI never builds another, and a hunter carries goods out only to a store.
+    The same store losses (f_010 player 0, seeds 2 and 3, minutes 88 and 81) are verify24's
+    6 and 0 warriors against base20's 44 and 47.
   - **The refund the Inuit lived on.** On f_010 player 3 (Inuit) starts without wood. His first
     woodcutter's site (`ai_first_wood_hut`) waited at 0 of 32 until his fished-out tents came
     down at about minute 45, and their demolition refund built it (base20, all three seeds:
@@ -128,7 +131,8 @@ run-to-run swing; verify24's 591 is just below that range.
     three seeds. He arms nobody in either run; his people were 55, 49 and 54 against 36, 43
     and 35. The user allowed salvage (below).
   - f_010's games were the same in verify22, 23 and 24; f_010 players 0 in seeds 2 and 3 arm
-    6 and 0 against 44 and 47 (no armour made; not traced further).
+    6 and 0 against 44 and 47: both lost their only store to player 2 early and never rebuilt
+    it (`hunters_without_store.md`).
 - Games diverge from about minute 4, so single players differ run to run; the totals and the
   invariants above are what compare.
 

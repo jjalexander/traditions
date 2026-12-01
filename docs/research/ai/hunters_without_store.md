@@ -1,0 +1,69 @@
+# Hunters sitting in dead tents with pelts: the player had no store (Dec 2026)
+
+Our engine, not the original: every figure is **[O]** (observed in autoplay) unless tagged. Runs
+as in `verification_autoplay.md`; `teardown_replacement.md` raised the question.
+
+## What was seen
+
+In verify24, f_010 seed 3, player 0 (Vikings) had two dead hunter's tents, each with one hunter
+`Inside carry=-1` holding whole pelts:
+
+- 237,142: dead from about minute 120. Pelts fell from 14.6 to 1.6 by minute 170, then held at
+  1.6 until minute 270.
+- 209,146: dead from about minute 170. It held 2.0 pelts to minute 264.
+
+Both men left between minutes 266 and 274, as the pelts fell to 0.6 and 0.0. Over the nine games
+of verify24 these were the only tents where a man sat inside with a whole pelt for 10 minutes or
+more. verify25 has one more: f_010 seed 2, player 3, hunter_tent 21,18. That one is normal: 12
+scattered single minutes (44, 57, 97, ...), each the 180 s wait before a hunter carries goods out
+(TASK_CARRY_OUT_AFTER_SECONDS), with deliveries in between.
+
+## Why they sat there
+
+1. **Player 0 had no store.** Its menu line reads `stores=1` up to minute 80 and `stores=0`
+   from minute 81 to the end. Its only store was its starting headquarters
+   (`headquarter_tent_house`).
+2. **It was lost to an attack** [I: from the timing]. At minute 80 player 2 was at war with
+   player 0 (`war: target=0`), and its attack counter rose from 0 to 68, then 116 at minute 81;
+   `near_enemy=24` on player 0's line. No trace line names the destroyed house.
+3. **A hunter carries goods out only to a store with room** [V: `task_carry_out_idle` and the
+   Hunter branch of `task_decide`, economy_tasks.odin, both through
+   `nearest_storage_with_room`]. With no store, each search fails and he waits inside
+   (`task_wait_inside`), every TASK_RETRY_SECONDS, for as long as the store is missing.
+4. **The AI keeps the last man while the tent holds a whole good** [V: `ai_tear_down_food`,
+   computer_script_ai.odin]. With no replacement, `ai_holds_goods` returns before
+   `ai_release_last_worker`. The goods can never be carried out, so he stays.
+5. **The pelts were not lost.** With no store, only builders could have taken them: a pelt is a
+   building material, and builders fetch from any house that holds one (`nearest_supply`). The
+   last falls, at minutes 264-272, came while a residence tent and a big home were being built
+   (the trace's `sites 0:` lines) [I: the fetch source is not traced]. Player 0's fetchable
+   pelts read 3, the tents' whole pelts (`4:23/3`).
+
+## The root: a lost store is never rebuilt
+
+`config/ai/default.per` has no rule that builds a store [D: no store or stock row in it]. The
+only code that places a store is the outpost rule (`ai_outpost_store`), off by default
+(`Outposts = 0`) [V: computer_script.odin]. A computer player whose only store falls stays
+without one for the rest of the game. In these runs it then never got enough wood together for
+a store tent anyway (`1:2/0`, 0-7 held): the wood its woodcutter made went to other sites.
+
+Players that lost every store, and when:
+
+| Run | Player-game (minute) | Attacker at war with him then |
+|---|---|---|
+| base20 | f_005 seed 1 P0 (252), f_010 seed 3 P0 (213) | P3, P2 |
+| verify24 | f_010 seed 2 P0 (88), f_010 seed 3 P0 (81) | P2, P2 |
+| verify25 | none | |
+
+- verify24's two are its largest losses of warriors against base20: f_010 player 0 armed 6
+  and 0 in seeds 2 and 3, against 44 and 47 in base20, where the store fell late or not at all.
+  `teardown_replacement.md` had left this loss untraced.
+- When the store falls depends on how the war goes, which differs run to run once games diverge.
+  The teardown rule did not take the store; this is a separate gap.
+
+## Possible fixes (not made)
+
+- Rebuild a store when none stands, before other sites take the wood, much as
+  `ai_first_wood_hut` places the first wood hut although it cannot be paid for.
+- Let the last man of a dead house go when no store could take its goods: they stay in the
+  house for builders, and he works elsewhere.
