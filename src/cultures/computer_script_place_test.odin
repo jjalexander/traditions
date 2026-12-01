@@ -379,6 +379,51 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 	}
 }
 
+// A player with no store builds one, paid for or not (store-count, build-store,
+// ai_storeless_store): one that fell to an attack was never rebuilt
+// [O: verify24, f_010 player 0; research/ai/hunters_without_store.md]. With
+// his store standing the rule places nothing.
+@(test)
+a_player_without_a_store_builds_one :: proc(t: ^testing.T) {
+	run :: proc(t: ^testing.T, with_store: bool) -> (placed: bool, x, y: int) {
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		mission := make([dynamic]Cif_Line, context.temp_allocator)
+		for line in place_mission_lines {
+			if !with_store && line.text == "SetHouse 0 \"stock_tent\" 40 60 1" { continue }
+			append(&mission, line)
+		}
+		if !testing.expect(t, place_fixture(&f, mission[:])) { return }
+		view: Player_View
+		defer destroy_player_view(&view)
+		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+		store := -1
+		for &r in view.menu {
+			r.needed = {}
+			// A store tent's cost, 3 wood and a pelt, none of which he holds.
+			if r.kind == .Storage { r.needed = {3, 0, 0, 1, 0}; store = r.house }
+		}
+		if !testing.expect(t, store >= 0) { return }
+		testing.expect_value(t, view.goods[GOOD_WOOD], 0)
+		script, _, _ := script_parse("(defrule (store-count == 0) => (build-store))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		a.next_staff, a.next_homes = 1e9, 1e9
+		view.seconds = 10
+		for order in script_think(a, &view) {
+			if c, ok := order.(Command_Place_Site); ok && c.house == store { placed, x, y = true, c.x, c.y }
+		}
+		return
+	}
+	placed, x, y := run(t, false)
+	testing.expect(t, placed)
+	// By his houses: the farm at (40, 26) is the only one left.
+	if placed { testing.expectf(t, cell_steps(x, y, 40, 26) <= 20, "store site at (%d, %d)", x, y) }
+	placed, _, _ = run(t, true)
+	testing.expect(t, !placed)
+}
+
 // A tribe whose only woodcutter's tent is dead (no tree within its search) may
 // place a new one it cannot pay for, as a tribe with none may
 // (ai_first_wood_hut): the dead tent stands until a replacement is found, and

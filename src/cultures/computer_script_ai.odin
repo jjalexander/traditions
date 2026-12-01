@@ -2132,6 +2132,35 @@ ai_first_mill :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 // SCRIPT_MILL: the mill's house name, every tribe's.
 SCRIPT_MILL :: "miller_house"
 
+// ai_storeless_store: the row is a store and he has none, standing or a site. Its
+// site is placed though he cannot pay for it yet, and the pelt reserve does
+// not hold it back: without a store no hunter, gatherer or workshop puts
+// goods away, and nothing else of the AI builds one [O: verify24, f_010 player
+// 0 lost his only store to an attack at minutes 81 and 88 (seeds 3 and 2) and
+// never had one again; his hunters sat in dead tents with pelts they could
+// take nowhere, and he armed 0 and 6 men against 47 and 44 in base20;
+// research/ai/hunters_without_store.md].
+ai_storeless_store :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	return row.kind == .Storage && ai_count_kind(view, .Storage) == 0
+}
+
+// build-store: with no store, standing or a site, a site of the cheapest store
+// row the build window offers (ai_storeless_store) [O: the user wants a lost store
+// rebuilt].
+@(private = "file")
+ai_build_store :: proc(a: ^Script_Ai, view: ^Player_View) {
+	if ai_count_kind(view, .Storage) > 0 { return }
+	best: ^Player_Menu_House
+	best_cost := max(int)
+	for &row in view.menu {
+		if row.kind != .Storage { continue }
+		cost := 0
+		for n in row.needed { cost += n }
+		if cost < best_cost { best, best_cost = &row, cost }
+	}
+	if best != nil { ai_place(a, view, best) }
+}
+
 // ai_first_wood_hut: the row gathers wood and he has no house or site that
 // does. Its site is placed though he cannot pay for it yet: its builders
 // bring fallen logs to it, so a tribe that starts without wood (the Inuit on
@@ -3141,8 +3170,9 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if ai_planned(a, view, row.house) { a.refused[.Planned] += 1; return false }
-	if !ai_affordable(view, row) && !ai_first_wood_hut(a, view, row) && !ai_first_mill(view, row) { a.refused[.Unaffordable] += 1; return false }
-	if ai_pelt_reserve_blocks(a, view, row) { a.refused[.Pelt_Reserve] += 1; return false }
+	storeless := ai_storeless_store(view, row)
+	if !ai_affordable(view, row) && !ai_first_wood_hut(a, view, row) && !ai_first_mill(view, row) && !storeless { a.refused[.Unaffordable] += 1; return false }
+	if !storeless && ai_pelt_reserve_blocks(a, view, row) { a.refused[.Pelt_Reserve] += 1; return false }
 	// Every rule that builds (build-food, build-workshop, build) fills a food
 	// house's free places before a second of its row [O: Bone Valley seed 1,
 	// build-workshop put a fourth huntsman's tent beside one with 1 man of 3].
@@ -3583,6 +3613,7 @@ ai_fact :: proc(a: ^Script_Ai, view: ^Player_View, f: ^Script_Fact) -> bool {
 	case .Dwelling_Count: return num(f, ai_count_kind(view, .Dwelling))
 	case .School_Count: return num(f, ai_count_kind(view, .School))
 	case .Barracks_Count: return num(f, ai_count_kind(view, .Barracks))
+	case .Store_Count: return num(f, ai_count_kind(view, .Storage))
 	case .Can_Build:
 		row := ai_menu_named(view, f.arg)
 		return row != nil && ai_affordable(view, row) && !ai_retrying(a, view, row.house)
@@ -3644,6 +3675,7 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 		for &row in view.menu {
 			if row.kind == .Barracks && ai_place(a, view, &row, true) { break }
 		}
+	case .Build_Store: ai_build_store(a, view)
 	case .Build_Workshop: ai_build_workshop(a, view)
 	case .Build_Path: ai_place(a, view, ai_next_path_row(a, view, act.arg))
 	case .Fill_Places: ai_fill_places(a, view)

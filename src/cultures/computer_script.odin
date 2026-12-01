@@ -76,6 +76,7 @@ Script_Fact_Kind :: enum u8 {
 	Dwelling_Count,
 	School_Count,
 	Barracks_Count,
+	Store_Count,
 	Can_Build,
 	Homeless_Left,
 	School_Needed,
@@ -141,6 +142,7 @@ SCRIPT_FACTS := [?]Script_Fact_Info{
 	{"dwelling-count", .Dwelling_Count, .Num},
 	{"school-count", .School_Count, .Num},
 	{"barracks-count", .Barracks_Count, .Num},
+	{"store-count", .Store_Count, .Num},
 	{"can-build", .Can_Build, .Arg},
 	{"homeless-left", .Homeless_Left, .Bool},
 	{"school-needed", .School_Needed, .Bool},
@@ -167,6 +169,7 @@ Script_Action_Kind :: enum u8 {
 	Build_Clearing,
 	Build_School,
 	Build_Barracks,
+	Build_Store,
 	Build_Workshop,
 	Build_Path,
 	Fill_Places,
@@ -220,6 +223,7 @@ SCRIPT_ACTIONS := [?]Script_Action_Info{
 	{"build-clearing", .Build_Clearing, .Arg},
 	{"build-school", .Build_School, .None},
 	{"build-barracks", .Build_Barracks, .None},
+	{"build-store", .Build_Store, .None},
 	{"build-workshop", .Build_Workshop, .None},
 	{"build-path", .Build_Path, .Arg},
 	{"fill-places", .Fill_Places, .None},
@@ -612,7 +616,7 @@ script_read_action :: proc(r: ^Script_Reader, n: ^Script_Node) -> (action: Scrip
 		if action.index < 1 || action.index > SCRIPT_GOALS { return {}, script_fail(r, n.line, "goal %d is not 1-%d", action.index, SCRIPT_GOALS) }
 	case .Enable_Timer, .Disable_Timer:
 		if action.index < 1 || action.index > SCRIPT_TIMERS { return {}, script_fail(r, n.line, "timer %d is not 1-%d", action.index, SCRIPT_TIMERS) }
-	case .Set_Sn, .Disable_Self, .Build, .Build_Far, .Build_Food, .Scale_Bread, .Build_Dwelling, .Build_Clearing, .Build_School, .Build_Barracks, .Build_Workshop, .Build_Path, .Fill_Places, .Release_For_Food, .Staff_Empty_Food, .Staff_Chain_Carriers, .Keep_Staffed, .Feed, .Pioneer, .Enroll_Certificate, .Release_Dead_Ground, .Demolish_Exhausted, .Quarry, .Arm_Recruits, .Pursue_Kit, .Supply_Pelts, .Defend, .Attack, .Seek_Spouses, .Give_Births, .House_Workers, .Court_Workers:
+	case .Set_Sn, .Disable_Self, .Build, .Build_Far, .Build_Food, .Scale_Bread, .Build_Dwelling, .Build_Clearing, .Build_School, .Build_Barracks, .Build_Store, .Build_Workshop, .Build_Path, .Fill_Places, .Release_For_Food, .Staff_Empty_Food, .Staff_Chain_Carriers, .Keep_Staffed, .Feed, .Pioneer, .Enroll_Certificate, .Release_Dead_Ground, .Demolish_Exhausted, .Quarry, .Arm_Recruits, .Pursue_Kit, .Supply_Pelts, .Defend, .Attack, .Seek_Spouses, .Give_Births, .House_Workers, .Court_Workers:
 	}
 	return action, true
 }

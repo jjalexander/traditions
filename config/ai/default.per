@@ -242,6 +242,15 @@
 ; ------------------------------------------------------------------ building
 ; Every 15 seconds.
 
+; A store first, paid for or not, when he has none: one that fell to an attack
+; was never rebuilt, and without it no goods are put away [O: the user;
+; research/ai/hunters_without_store.md].
+(defrule
+	(timer-triggered build-timer)
+	(store-count == 0)
+=>
+	(build-store))
+
 ; Building materials first: a tribe without a woodcutter or a stone collector
 ; (the Inuit on Heirs of Vinland start with neither, and with no wood) builds
 ; one, as soon as it can afford it.
