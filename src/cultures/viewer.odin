@@ -109,6 +109,8 @@ Viewer :: struct {
 	pan_active:    bool,
 	// G toggles the houses' ground overlay: footprint, clear ring and door.
 	show_ground:   bool,
+	// M hides and shows the military HUD (viewer_military.odin), shown by default.
+	hide_military: bool,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -838,6 +840,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 		}
 		if rl.IsKeyPressed(.HOME) { viewer_center_map(viewer) }
 		if viewer.mode == .Game && rl.IsKeyPressed(.G) { viewer.show_ground = !viewer.show_ground }
+		if viewer.mode == .Game && rl.IsKeyPressed(.M) { viewer.hide_military = !viewer.hide_military }
 		// F9 switches the world's pixel art filter (render_sharp.odin).
 		if viewer.mode == .Game && rl.IsKeyPressed(.F9) {
 			pixel_art_filter = pixel_art_filter == .Sharp ? .Smooth : .Sharp
@@ -1447,7 +1450,8 @@ smoke_require_known_absent_art :: proc(view: ^Map_View, label: string, expected:
 // capture_mission_layer renders the mission exactly as the game does and writes it to disk,
 // so deterministic runs can inspect a frame without depending on window presentation.
 // `pulse_seconds` sets the selection pulse clock; the world itself is drawn at time 0.
-capture_mission_layer :: proc(viewer: ^Viewer, path: string, pulse_seconds: f64 = 0) {
+// `overlay`, when given, draws over the world (a HUD the window would show).
+capture_mission_layer :: proc(viewer: ^Viewer, path: string, pulse_seconds: f64 = 0, overlay: proc(viewer: ^Viewer) = nil) {
 	view_width, view_height := game_view_size(viewer)
 	if viewer.game_layer.id == 0 || viewer.game_layer.texture.width != i32(view_width) || viewer.game_layer.texture.height != i32(view_height) {
 		if viewer.game_layer.id != 0 { rl.UnloadRenderTexture(viewer.game_layer) }
@@ -1466,6 +1470,7 @@ capture_mission_layer :: proc(viewer: ^Viewer, path: string, pulse_seconds: f64 
 	}
 	draw_selected_work_area(viewer, &viewer.camera)
 	draw_clearings(viewer, &viewer.camera)
+	if overlay != nil { overlay(viewer) }
 	// raylib keeps its geometry queued; reading or unbinding the target first would export an
 	// empty layer and land the sprites on the window instead.
 	rlgl.DrawRenderBatchActive()
@@ -2402,6 +2407,11 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 						rl.CloseWindow()
 						os.exit(2)
 					}
+					if !smoke_military_hud(&viewer, "test-tmp/game-military-hud.png") {
+						fmt.eprintln("SMOKE GAME military: the HUD's counts do not match the session's soldiers")
+						rl.CloseWindow()
+						os.exit(2)
+					}
 					viewer_set_mode(&viewer, .GUI)
 				} else {
 					fmt.eprintln("SMOKE GAME combat: c1_10 did not start")
@@ -2498,6 +2508,8 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 				// Cover, not fit: the window is filled edge to edge so the mission never
 				// shows black bars around the play area.
 				rl.DrawTexturePro(viewer.game_layer.texture, source, fit, rl.Vector2{}, 0, rl.WHITE)
+				// Under the windows and the chart, which cover it.
+				draw_military_hud(&viewer)
 				draw_viewer_jobs(&viewer, rl.GetScreenWidth(), rl.GetScreenHeight())
 				draw_game_notices(&viewer)
 				viewer.map_view.walker_alpha = 1

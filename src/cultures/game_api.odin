@@ -159,8 +159,8 @@ game_api_build_view :: proc(viewer: ^Viewer, view: ^Player_View, p: int) {
 	player_view_build(view, p, &jobs.session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 }
 
-// game_api_present: the players with a living settler or a standing house.
-@(private = "file")
+// game_api_present: the players with a living settler or a standing house
+// (also the rows of the military HUD, viewer_military.odin).
 game_api_present :: proc(session: ^Job_Session) -> (present: [MAX_JOB_PLAYERS]bool) {
 	for &s in session.settlers {
 		if !s.dead && s.player >= 0 && s.player < MAX_JOB_PLAYERS { present[s.player] = true }

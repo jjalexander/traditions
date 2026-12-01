@@ -482,7 +482,10 @@ archer of player 0 (made Archer I if he has none) in the nearest defended house 
 soldier 6 or more cells away: a soldier, since with `spare_harmless` the tower's search passes
 civilians by (a hostile adult will do only without it). It expects
 arrows in flight, hits and the target's life falling, and captures `test-tmp/game-tower-arrow.png`
-with an arrow drawn.
+with an arrow drawn. Last, the military HUD's counts (`viewer_military.odin`, `M` in the game) must
+match every player's living soldiers, each under one weapon and one rank (the panel's ten columns:
+archers, swordsmen and spearmen by rank I-III, and the total), and
+`test-tmp/game-military-hud.png` shows the panel over the mission.
 
 ## Differences from the original
 
