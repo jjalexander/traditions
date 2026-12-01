@@ -650,7 +650,7 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 				case s.workplace >= 0: stationed += 1
 				case s.inside: inside += 1
 				case s.errand != .None: errand += 1
-				case s.needs[.Food] < SCRIPT_WAR_FIT || s.needs[.Sleep] < SCRIPT_WAR_FIT:
+				case s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT:
 					unfit += 1
 					fmt.sbprintf(&unfit_list, " %d:%d/%d%s", s.job, s.needs[.Food], s.needs[.Sleep], s.tracked ? "" : "u")
 				case ai_in_army(sa, s.settler): army += 1
@@ -659,9 +659,22 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 			}
 			fmt.sbprintf(&line, " promote: gold=%d on_kit=%d stationed=%d inside=%d errand=%d unfit=%d[%s] army=%d free=%d |", gold, on_kit, stationed, inside, errand, unfit, strings.to_string(unfit_list), army, free)
 		}
+		// The army getting ready: its soldiers still to sleep, to eat, and ready,
+		// and the seconds since it formed.
+		if w := &sa.war; w.active && w.preparing {
+			sleep, eat, ready := 0, 0, 0
+			for &warrior in w.soldiers {
+				switch warrior.prep {
+				case .Sleep: sleep += 1
+				case .Eat: eat += 1
+				case .Ready: ready += 1
+				}
+			}
+			fmt.sbprintf(&line, " prep: target=%d sleep=%d eat=%d ready=%d age=%.0f |", w.target, sleep, eat, ready, view.seconds - w.prep_since)
+		}
 		// The army out: its target, rally point, middle, the soldiers within 4
 		// cells of the rally point, the most tries, the walks ordered and refused.
-		if w := &sa.war; w.active {
+		if w := &sa.war; w.active && !w.preparing {
 			cx, cy, there, tries := 0, 0, 0, 0
 			for &warrior in w.soldiers {
 				if s := ai_settler(view, warrior.settler); s != nil {
@@ -1409,7 +1422,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		locks := strings.builder_make(context.temp_allocator)
 		for &u in view.unlocks { fmt.sbprintf(&locks, " %s<-%d%s(trade=%s)", u.house, u.job, job_set_has(view.mastered, u.job) ? "*" : "", ai_kit_trade_house(view, u.job)) }
 		fmt.printfln("AUTOPLAY end offer %d: menu:%s | mastered:%s | locked:%s", view.player, strings.to_string(offered), strings.to_string(masters), strings.to_string(locks))
-		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d stormed=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.stormed, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
+		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d disbanded=%d prep_dropped=%d prep_seconds=%.0f stormed=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.disbanded, sa.prep_dropped, sa.prep_seconds, sa.stormed, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 	brain3_memory: ^Brain3_Memory
 	if ai.name == "brain3" { brain3_memory = (^Brain3_Memory)(ai.memory) }

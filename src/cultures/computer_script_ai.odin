@@ -42,13 +42,6 @@ SCRIPT_EAT_BELOW :: 30
 SCRIPT_SLEEP_BELOW :: 25
 SCRIPT_EAT_REACH :: 50
 SCRIPT_KIT_FIT :: 50
-// Food and sleep (percent) a soldier needs to set out on an attack, and what a
-// soldier in no army is kept at: full, within half a store meal (+20 %; a
-// soldier's nap fills his sleep) [O: the user: attacks should be launched on
-// full food and sleep. At 50 an army set out with 20-25 points before its men
-// left it to eat or sleep at 30 and 25, and in verify27 no base was finished;
-// A: 90, as exactly 100 lasts only until the next needs tick].
-SCRIPT_WAR_FIT :: 90
 SCRIPT_BEER_BELOW :: 100
 SCRIPT_KIT_WAIT :: 120.0
 SCRIPT_GROUND_PERIOD :: 15.0
@@ -181,6 +174,10 @@ Script_Warrior :: struct {
 	// him not moving, to tell a stalled walk.
 	x, y:    int,
 	stalls:  int,
+	// While the army gets ready (ai_war_prepare): what he still has to do, and
+	// until when no new nap or meal is ordered for him.
+	prep:      enum u8 {Sleep, Eat, Ready},
+	prep_wait: f64,
 }
 
 // Script_War: the army out on an attack (ai_attack): the target player, the
@@ -192,6 +189,9 @@ Script_War :: struct {
 	strength:    int,
 	soldiers:    [dynamic]Script_Warrior,
 	next_decide: f64,
+	// Getting ready before it sets out (ai_war_prepare), and since when.
+	preparing:   bool,
+	prep_since:  f64,
 	// The cell the army gathers at before its next leg (ai_war_step), and
 	// since when it waits there.
 	rally:       [2]int,
@@ -303,6 +303,11 @@ Script_Ai :: struct {
 	// Armies sent out, wars declared, armies that fell back, and the attack
 	// orders given.
 	armies, wars, retreats, attacks: int,
+	// Armies that broke up after getting ready (too few left, or no player
+	// weak enough then), soldiers left out for not being ready in time, and
+	// the seconds armies spent getting ready (ai_war_prepare).
+	disbanded, prep_dropped: int,
+	prep_seconds:            f64,
 	// Walks to a rally point ordered, and refused (ai_war_march).
 	marches, marches_refused: int,
 	courted, rehoused: int,
@@ -1203,8 +1208,9 @@ ai_on_kit :: proc(a: ^Script_Ai, settler: int) -> bool {
 
 // ai_soldier_needs sends a controlled man to eat below SCRIPT_EAT_BELOW and
 // to sleep below SCRIPT_SLEEP_BELOW. A soldier in no army is kept fit to
-// march: he eats, then sleeps, until both are at SCRIPT_WAR_FIT, what
-// ai_war_fit asks. With the low lines alone a soldier, who has no home and
+// march: he eats, then sleeps, until both are at SCRIPT_KIT_FIT, what
+// ai_war_fit asks; an army getting ready for its attack sees to its own men
+// (ai_war_prepare). With the low lines alone a soldier, who has no home and
 // eats at a store (+20 a meal, docs/NEEDS.md), went from under 30 to under 50
 // and never joined an army [O: the user saw the Mayans, with 24 soldiers to
 // the others' 1-16, never attack; at 655:07 none of their 17 soldiers on the
@@ -1214,11 +1220,12 @@ ai_soldier_needs :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &s in view.settlers {
 		if !s.controlled || s.inside || s.errand != .None || !s.tracked { continue }
 		if ai_named(a, s.settler) || ai_on_kit(a, s.settler) { continue }
+		if a.war.preparing && ai_in_army(a, s.settler) { continue }
 		eat_below, sleep_below := SCRIPT_EAT_BELOW, SCRIPT_SLEEP_BELOW
 		if s.class == .Soldier && !ai_in_army(a, s.settler) {
 			// The urgent need first: a soldier at 45 food and 20 sleep naps.
 			urgent := s.needs[.Food] < SCRIPT_EAT_BELOW || s.needs[.Sleep] < SCRIPT_SLEEP_BELOW
-			if !urgent { eat_below, sleep_below = SCRIPT_WAR_FIT, SCRIPT_WAR_FIT }
+			if !urgent { eat_below, sleep_below = SCRIPT_KIT_FIT, SCRIPT_KIT_FIT }
 		}
 		if s.needs[.Food] < eat_below && ai_food_in_reach(view, s.x, s.y) {
 			append(&a.orders, Command_Eat{settler = s.settler, x = s.x, y = s.y})
@@ -5506,10 +5513,11 @@ ai_base :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 }
 
 // ai_war_fit: a soldier of his on the map, free (no house, no errand, no
-// order this turn), with full food and sleep (SCRIPT_WAR_FIT).
+// order this turn), fed and rested enough to march (the army tops him up
+// before it sets out, ai_war_prepare).
 ai_war_fit :: proc(a: ^Script_Ai, s: ^Player_Settler_View) -> bool {
 	if s.class != .Soldier || s.inside || s.workplace >= 0 || s.errand != .None { return false }
-	if s.needs[.Food] < SCRIPT_WAR_FIT || s.needs[.Sleep] < SCRIPT_WAR_FIT { return false }
+	if s.needs[.Food] < SCRIPT_KIT_FIT || s.needs[.Sleep] < SCRIPT_KIT_FIT { return false }
 	return !ai_named(a, s.settler) && !ai_on_kit(a, s.settler)
 }
 
@@ -5531,7 +5539,10 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 // soldiers on the map (by rank) near the house it would go for, plus the
 // archers stationed in his towers there at guard-bonus percent. The army goes for the
 // weakest such player it is attack-ratio percent as strong as (the nearer one
-// on a tie), declaring war first as the original does (0x45f640). Each soldier
+// on a tie). It first gets ready (ai_war_prepare: each soldier sleeps until
+// his sleep is full, then eats until his food is full), then picks its target
+// again with the soldiers it has left and sets out, declaring war first as the
+// original does (0x45f640). Each soldier
 // then attacks a soldier of the target, or a hostile one, within 18 cells of
 // him, else the target's house nearest his base (the Attack task, §5.4). A
 // soldier who goes hungry or tired, goes into a house or takes another order
@@ -5559,6 +5570,19 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if len(army) < max(a.sn[.Attack_Min], 2) { return }
 	strength := 0
 	for f in army { strength += ai_soldier_rank(f.s.job) }
+	best := ai_war_target(a, view, strength, bx, by)
+	if best < 0 { return }
+	clear(&a.war.soldiers)
+	a.war.active, a.war.target, a.war.strength = true, best, strength
+	a.war.preparing, a.war.prep_since = true, view.seconds
+	for f in army { append(&a.war.soldiers, Script_Warrior{settler = f.s.settler}) }
+	ai_war_step(a, view, bx, by)
+}
+
+// ai_war_target: the player an army of this strength goes for (ai_attack); -1
+// for none.
+@(private = "file")
+ai_war_target :: proc(a: ^Script_Ai, view: ^Player_View, strength, bx, by: int) -> int {
 	best, best_d, best_def := -1, max(int), max(int)
 	for p in 0 ..< COMBAT_PLAYERS {
 		// A friend (the mission's diplomacy, 70) is never attacked.
@@ -5587,15 +5611,86 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 		d := ai_distance(hx, hy, bx, by)
 		if defence < best_def || (defence == best_def && d < best_d) { best, best_d, best_def = p, d, defence }
 	}
-	if best < 0 { return }
-	if !view.hostile_to[best] {
-		append(&a.orders, Command_Declare_War{target = best})
+	return best
+}
+
+// Food and sleep (percent) that count as full for an army getting ready: a
+// nap fills a soldier's sleep and his last store meal fills his food, but one
+// needs tick (15 s) takes them to 99 [A]; a meal at 99 would be wasted.
+// SCRIPT_WAR_PREPARE: seconds an army waits for its last soldier to be ready;
+// SCRIPT_WAR_PREP_WAIT: seconds before a soldier whose nap or meal has not
+// begun is sent again [A].
+SCRIPT_WAR_FULL :: 99
+SCRIPT_WAR_PREPARE :: 240.0
+SCRIPT_WAR_PREP_WAIT :: 6.0
+
+// ai_war_prepare: an army gets ready before it sets out (the user's rule: the
+// soldiers sleep until 100 %, then eat until 100 %, then the attack starts).
+// Each soldier naps until his sleep is full (a soldier's nap fills it,
+// docs/NEEDS.md), then eats at a store, meal after meal (+20 % each), until
+// his food is full; with no food within reach he goes as he is. One who
+// leaves the map, is no soldier now or is stationed in a house leaves the
+// army. Once every soldier is ready, or after SCRIPT_WAR_PREPARE (those still
+// eating or asleep then are left out), it picks its target again with the
+// soldiers it has (ai_war_target) and sets out, declaring war first; with
+// fewer than attack-min (two at least) or no player weak enough, it breaks up.
+@(private = "file")
+ai_war_prepare :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
+	w := &a.war
+	late := view.seconds - w.prep_since >= SCRIPT_WAR_PREPARE
+	ready := 0
+	for i := len(w.soldiers) - 1; i >= 0; i -= 1 {
+		warrior := &w.soldiers[i]
+		s := ai_settler(view, warrior.settler)
+		if s == nil || s.class != .Soldier || s.workplace >= 0 {
+			ordered_remove(&w.soldiers, i)
+			continue
+		}
+		// Asleep, eating, in a house, ordered this turn or just sent.
+		busy := s.errand != .None || s.inside || ai_named(a, s.settler) || view.seconds < warrior.prep_wait
+		if warrior.prep == .Sleep && !busy && s.needs[.Sleep] >= SCRIPT_WAR_FULL { warrior.prep = .Eat }
+		if warrior.prep == .Eat && !busy && (s.needs[.Food] >= SCRIPT_WAR_FULL || !ai_food_in_reach(view, s.x, s.y)) { warrior.prep = .Ready }
+		switch warrior.prep {
+		case .Sleep:
+			if busy || late { continue }
+			append(&a.orders, Command_Sleep{settler = s.settler})
+			warrior.prep_wait = view.seconds + SCRIPT_WAR_PREP_WAIT
+		case .Eat:
+			if busy || late { continue }
+			append(&a.orders, Command_Eat{settler = s.settler, x = s.x, y = s.y})
+			warrior.prep_wait = view.seconds + SCRIPT_WAR_PREP_WAIT
+		case .Ready:
+			ready += 1
+		}
+	}
+	if !late && ready < len(w.soldiers) { return }
+	strength := 0
+	for i := len(w.soldiers) - 1; i >= 0; i -= 1 {
+		if w.soldiers[i].prep != .Ready {
+			ordered_remove(&w.soldiers, i)
+			a.prep_dropped += 1
+			continue
+		}
+		if s := ai_settler(view, w.soldiers[i].settler); s != nil { strength += ai_soldier_rank(s.job) }
+	}
+	a.prep_seconds += view.seconds - w.prep_since
+	w.preparing = false
+	target := -1
+	if len(w.soldiers) >= max(a.sn[.Attack_Min], 2) { target = ai_war_target(a, view, strength, bx, by) }
+	if target < 0 {
+		// They stay where they are; idle soldiers are seen to as before.
+		clear(&w.soldiers)
+		w.active = false
+		w.next_decide = view.seconds + SCRIPT_WAR_DECIDE
+		a.disbanded += 1
+		return
+	}
+	if !view.hostile_to[target] {
+		append(&a.orders, Command_Declare_War{target = target})
 		a.wars += 1
 	}
-	clear(&a.war.soldiers)
-	a.war.active, a.war.target, a.war.strength = true, best, strength
-	a.war.house = ai_target_house(view, best, bx, by)
-	for f in army { append(&a.war.soldiers, Script_Warrior{settler = f.s.settler}) }
+	w.target, w.strength = target, strength
+	w.house = ai_target_house(view, target, bx, by)
 	a.armies += 1
 	ai_war_step(a, view, bx, by)
 }
@@ -5603,6 +5698,7 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 @(private = "file")
 ai_war_step :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 	w := &a.war
+	if w.preparing { ai_war_prepare(a, view, bx, by); return }
 	strength := 0
 	for i := len(w.soldiers) - 1; i >= 0; i -= 1 {
 		s := ai_settler(view, w.soldiers[i].settler)
