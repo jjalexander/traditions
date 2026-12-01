@@ -1452,10 +1452,15 @@ already hostile to, he declares war (`Command_Declare_War`: his own attitude fal
 original does at 0x45f640). The army moves as one, and goes first only for what can hurt it (the
 user's rule): the target's soldiers (or any hostile one) and his houses with archers in them, never
 his other people; his other houses only once his defenders are gone (below). A player with nothing
-of the kind near the house it would go for is not attacked at all, unless an army of his already
-beat that player's defenders. The march follows the walking way to the goal, the nearest such target within 25
-cells of that house: the walking distances are flooded from the goal (again for a new goal or every
-60 s). The army first gathers at the soldier nearest its middle; once two thirds of it stand within
+of the kind near the house it would go for is the weakest target of all: the army finds no defender
+there and tears his base down (below). On equal defence the player with more houses standing goes
+first, then the nearer [A] (`ai_war_target`). Before, such a player was not attacked at all unless
+an army had already beaten his defenders: in the user's game on f_005 the Mayans, with 38 soldiers
+after the treaty, sent armies only to the Native Americans whose defenders they had beaten, never
+to the Vikings or the second Native tribe, neither of which had a soldier near the house an army
+would go for [O: the game-state API]. The march follows the walking way to the goal, the nearest such target within 25
+cells of that house (a house's door, `ai_house_goal`): the walking distances are flooded from the
+open cell nearest the goal (again for a new goal or every 60 s). The army first gathers at the soldier nearest its middle; once two thirds of it stand within
 4 cells of the rally point, or after 60 s for the slowest, the next rally point is the cell within 12
 cells of that soldier that is fewest steps from the goal [A] (`ai_war_march`). When no soldier can
 walk to the goal, the army goes home and that player is left alone for 10 minutes [A]. When one is
@@ -1480,12 +1485,26 @@ the enemy's whole base [O: the user: if an attack destroys all the defending sol
 should start destroying the whole enemy base]. When nothing that can hurt it is left near the army or
 near the house it went for, it goes for every house of the target, sites too (`ai_war_raze`): each
 soldier attacks the target's house nearest him within 18 cells of the army's middle; with none there
-the army marches to the one nearest its middle. His people are still spared. A soldier of his who
+the army marches to the door of the one nearest its middle, passing over a house none of it can walk
+to for the next (`no_way`, for that army). His people are still spared. A soldier of his who
 comes near, or a manned tower, is fought first, as before. The army goes home once none of his
 houses is left, or none can be walked to (that player is then left alone 10 minutes), or when it
-falls back as before: soldiers who go hungry or tired leave it. From then on that player is a target
-for the next army though nothing of his can hurt it (`razing`). The original's Attack task hits a
+falls back as before: soldiers who go hungry or tired leave it. The original's Attack task hits a
 hostile house at its task cell before creatures [V 0x4608b9, research/ai/computer_player.md §5.4].
+- **The march to a house.** Its walking distances were flooded from the house's own cell, which no
+  one stands on, and the flood never left it: every army whose defenders were gone and that had to
+  walk to the next house went home at once, and that player was left alone 10 minutes. In probe runs
+  of f_005 and f_010 (seeds 1-3, 300 minutes) that ended 123 armies, the goal a blocked cell each
+  time and the house's door open in 121; 38 marches to a defender or a manned house failed the same
+  way; 15 armies were beaten. In the user's game the Mayans sent 35 armies by minute 597, most of
+  them home within seconds of setting out [O: probe and the game-state API,
+  research/ai/verification_autoplay.md, verify35]. The flood now starts at the open cell nearest
+  the goal, and a house's goal is its door.
+- verify35 against verify33 (both with this and the defenceless rule above): houses lost 295 →
+  1501, attack orders 7593 → 23524, armies 209 → 76 (each stays out tearing houses down), killed
+  536 → 520, people 4065 → 3649, warriors armed 528 → 512, score 38270 → -6717. Nobody was wiped
+  out: his people are spared, so a player who lost his base rebuilt it, and 13 of 36 player-games
+  lost 60-167 houses [O: research/ai/verification_autoplay.md].
 - verify27 against verify26 (f_001/f_005/f_010 x seeds 1-3, 300 minutes): houses lost (demolitions
   included) 163 → 364,
   attack orders 3548 → 9810, armies 232 → 331, killed 541 → 493, people 4583 → 4313, warriors
@@ -1500,7 +1519,9 @@ hostile house at its task cell before creatures [V 0x4608b9, research/ai/compute
   [O: research/ai/verification_autoplay.md]
 - Unit test `script_an_army_that_beat_the_defenders_tears_the_base_down`: the defender falls, the
   army attacks the nearest house, then the next, goes home with none left, and the next army goes
-  for that player with no defence while a player it never beat is left alone.
+  for that player with no defence; a player with no defence and more houses, though farther, goes
+  first. `script_an_army_walks_to_a_door_and_passes_over_a_house_out_of_reach`: on a map, the army
+  passes over a house rock closes in and walks to the other's door.
 
 **Every defender, those in towers too (the user's rule).** An attack is meant to kill all the
 defenders, the archers inside towers included. A soldier who leaves the army on the enemy's ground
@@ -1982,7 +2003,12 @@ A computer player with no store, standing or a site, places one first in every b
 takes the cheapest store row the build window offers and places it paid for or not, past the
 pelt reserve (`ai_storeless_store`); its builders wait for the materials [O: the user wants a
 lost store rebuilt]. Every player starts with a store; the rule acts only once his last one
-falls.
+falls. The site goes up where his people stand: the search starts at the cell of his settler (no
+soldier, on the map) nearest the median of them all (`ai_people_middle`, through `ai_centre`), as
+does every site he places while he has no store. Before, it started at the house listed first [O:
+the user saw the Native Americans' new store put up in a forest by a hunter's tent at the edge of
+their land, 55 cells from where their 134 people stood after the Mayans tore their base down; in
+a probe run (f_010 seed 1) player 0's new store stood with 8 of his 76 people within 15 cells].
 
 - Before, nothing built a store but the outpost rule, off by default. A player whose only store
   fell to an attack stayed without one: no hunter, gatherer or workshop could put goods away,
@@ -1993,7 +2019,8 @@ falls.
   store tent's site went up that minute or the next and stood 3-5 minutes later, and player 0
   armed 37 and 29 [O: research/ai/hunters_without_store.md].
 - Unit test `a_player_without_a_store_builds_one`: without a store, a store tent's site goes up
-  by his houses though he holds none of its wood or pelt; with one, nothing.
+  by his people, not by the farm he has left, though he holds none of its wood or pelt; with one,
+  nothing.
 
 ### Why the Mayans on Heirs of Vinland stop building
 
