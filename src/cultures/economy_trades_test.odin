@@ -470,6 +470,34 @@ the_hunter_spares_a_species_last_animals :: proc(t: ^testing.T) {
 	testing.expect(t, found)
 }
 
+// A carcass in reach comes before a living animal, though the animal stands
+// nearer (the user's rule) [O: the user saw a huntsman go after a living
+// animal while a carcass lay nearby].
+@(test)
+the_hunter_takes_a_carcass_before_a_nearer_animal :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("hunter_tent", 56)
+	spawns := []Animal_Spawn{{job = 180, x = 22, y = 20, count = 1, source = 7}, {job = 180, x = 32, y = 26, count = 1, source = 8}}
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns}))
+	economy := &f.economy
+	world := &economy.animals
+	near, far := -1, -1
+	for &animal, i in world.animals {
+		x, _ := animal_cell(&animal)
+		if x < 27 { near = i } else { far = i }
+	}
+	testing.expect(t, near >= 0 && far >= 0)
+	// Both alive: the nearer animal.
+	target, found := hunt_find(economy, 20, 20, 40)
+	testing.expect(t, found && target.animal == near)
+	// The far one killed: its carcass, not the nearer living one.
+	corpse := animal_kill(economy, &f.landscape, far)
+	testing.expect(t, corpse >= 0)
+	target, found = hunt_find(economy, 20, 20, 40)
+	testing.expect(t, found && target.cadaver == corpse && target.animal == -1)
+}
+
 // A full Pelt row stops the huntsman even while his Food row has room (the
 // food was taken, the pelts were not): he does not hunt on past the row.
 @(test)

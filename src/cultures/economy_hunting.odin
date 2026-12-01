@@ -6,7 +6,8 @@ package cultures
 //
 // - **Huntsman** (jobs 56/12, task 11 Work_GoHunting): from his working area's
 //   centre (his door [I]) the nearest cell, within JobWalkRange, holding a
-//   cadaver piece (Mode 31) or a huntable animal; nothing reserves it. A piece:
+//   cadaver piece (Mode 31), else a huntable animal (a piece first: the user's
+//   rule, hunt_find); nothing reserves it. A piece:
 //   he walks there, picks it up (1002) and carries it home. An animal: he walks
 //   to it; once it is on his cell or a neighbour, or within hex distance 16, he
 //   stops it for 240 ticks (0x4130ce) and plays Prick (2000) when it is that
@@ -102,8 +103,11 @@ Hunt_Target :: struct {
 }
 
 // hunt_find is the hunter's search (0x455f48 from the centre, count 1): the
-// nearest cadaver piece or huntable animal within `range` steps; animals in
-// water are left out [I: the walk-flag search never offers water cells].
+// nearest cadaver piece within `range` steps, else the nearest huntable animal;
+// animals in water are left out [I: the walk-flag search never offers water
+// cells]. A piece comes before any animal, however much nearer the animal (the
+// user's rule; the original takes the nearer of the two [I]) [O: the user saw
+// a huntsman go after a living animal while a carcass lay nearby].
 hunt_find :: proc(economy: ^Economy, centre_x, centre_y, range: int, player := -1) -> (target: Hunt_Target, found: bool) {
 	best := max(int)
 	target = Hunt_Target{animal = -1, cadaver = -1}
@@ -120,6 +124,7 @@ hunt_find :: proc(economy: ^Economy, centre_x, centre_y, range: int, player := -
 			found = true
 		}
 	}
+	if found { return }
 	world := &economy.animals
 	for &animal, i in world.animals {
 		if animal.state == .Gone || !animal_huntable(world, &animal) || animal_hunt_kept(economy, &animal) { continue }

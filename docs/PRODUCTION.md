@@ -414,8 +414,11 @@ Research: animal_trades.md §2.
 Research: animal_trades.md §3-5 and §8. Each try starts in his house with his
 product's row not full; with nothing found he waits there and looks again.
 
-- **Huntsman** (hunter_tent): the nearest cadaver piece or huntable land
-  animal within JobWalkRange of his door. A piece is fetched like a gatherer's
+- **Huntsman** (hunter_tent): the nearest cadaver piece within JobWalkRange of
+  his door, else the nearest huntable land animal there. A piece comes first
+  however much nearer an animal stands (the user's rule; the original takes the
+  nearer of the two [I]) [O: the user saw a huntsman go after a living animal
+  while a carcass lay nearby]. A piece is fetched like a gatherer's
   good. An animal is walked to; within 1 step he plays Prick (event at frame
   16), within 16 he throws (SpearThrow, event at 12, flight max(3, 2d + 3)
   ticks); farther he walks again, up to 4 retries per hunt. The target stands
