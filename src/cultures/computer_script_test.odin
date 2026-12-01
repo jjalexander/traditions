@@ -150,6 +150,48 @@ script_kit_glut_stops_a_weapon_workshop :: proc(t: ^testing.T) {
 	testing.expect(t, ai_send(a, &view, &view.settlers[0], 0, view.houses[0].jobs))
 }
 
+// A soldier in no army eats and sleeps up to SCRIPT_KIT_FIT, what an army
+// asks (ai_war_fit), the more urgent need first; a civilian only below
+// SCRIPT_EAT_BELOW and SCRIPT_SLEEP_BELOW.
+@(test)
+script_idle_soldiers_eat_and_sleep_to_war_fitness :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (set-goal 1 1))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.seconds = 100
+	store := Player_House_View{workplace = 0, house = 1, kind = .Storage}
+	store.stock.storage = true
+	store.stock.tenths[GOOD_FOOD] = 100
+	append(&view.houses, store)
+	man :: proc(id: int, class: Settler_Class, food, sleep: int) -> Player_Settler_View {
+		s := Player_Settler_View{settler = id, class = class, workplace = -1, home = -1, partner = -1, in_house = -1, carry = -1, adult = true, controlled = true, tracked = true}
+		s.needs[.Food], s.needs[.Sleep] = food, sleep
+		return s
+	}
+	append(&view.settlers,
+		man(1, .Soldier, 40, 80),  // eats
+		man(2, .Soldier, 80, 40),  // sleeps
+		man(3, .Soldier, 45, 20),  // sleep is urgent: sleeps
+		man(4, .Soldier, 60, 60),  // fit: nothing
+		man(5, .Man, 40, 40))      // a civilian above the low lines: nothing
+	orders := script_think(a, &view)
+	got: [6]string
+	for order in orders {
+		#partial switch c in order {
+		case Command_Eat: got[c.settler] = "eat"
+		case Command_Sleep: got[c.settler] = "sleep"
+		}
+	}
+	testing.expect_value(t, got[1], "eat")
+	testing.expect_value(t, got[2], "sleep")
+	testing.expect_value(t, got[3], "sleep")
+	testing.expect_value(t, got[4], "")
+	testing.expect_value(t, got[5], "")
+}
+
 @(test)
 script_feed_moves_a_surplus_worker_in_one_turn :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (food-short) => (feed))")
