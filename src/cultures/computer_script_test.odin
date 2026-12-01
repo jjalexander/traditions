@@ -708,6 +708,52 @@ script_builders_repair_a_damaged_house :: proc(t: ^testing.T) {
 }
 
 @(test)
+script_a_resting_workshops_carrier_goes_where_he_is_wanted :: proc(t: ^testing.T) {
+	// The spearmaker's master rests while 10 spears are held: his carrier goes
+	// to a store's free place, or to a bakery that has none; with 9 spears, or
+	// a trainee still working, he stays.
+	script, _, _ := script_parse("(defrule (true) => (staff-chain-carriers))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	economy: Economy
+	economy.config.trades.enough_stock = 10
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.place_world = Player_Place_World{economy = &economy}
+	spears := Player_House_View{workplace = 1, kind = .Workshop, takes_carrier = true, workers = 1, carriers = 1, places = 1}
+	spears.stock.outgoing, spears.stock.incoming = {GOOD_SPEAR}, {GOOD_WOOD}
+	store := Player_House_View{workplace = 2, kind = .Storage, places = 3, x = 10}
+	job_set_insert(&store.jobs, SCRIPT_CARRIER_ROW)
+	append(&view.houses, spears, store)
+	master := Player_Settler_View{settler = 1, workplace = 1, slot = .Worker, master = true, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+	porter := Player_Settler_View{settler = 2, job = SCRIPT_CARRIER_ROW, workplace = 1, slot = .Carrier, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+	append(&view.settlers, master, porter)
+	sent_to :: proc(orders: []Player_Command) -> int {
+		for order in orders {
+			if c, ok := order.(Command_Assign_Workplace); ok && c.settler == 2 { return c.workplace }
+		}
+		return -1
+	}
+	view.goods[GOOD_SPEAR] = 10
+	testing.expect(t, ai_resting_workshop(&view, &view.houses[0]))
+	testing.expect_value(t, sent_to(script_think(a, &view)), 2)
+	view.goods[GOOD_SPEAR] = 9
+	testing.expect_value(t, sent_to(script_think(a, &view)), -1)
+	view.goods[GOOD_SPEAR] = 10
+	view.settlers[0].master = false
+	testing.expect_value(t, sent_to(script_think(a, &view)), -1)
+	view.settlers[0].master = true
+	// A bakery with a worker and no carrier wants him more.
+	bakery := Player_House_View{workplace = 3, kind = .Workshop, takes_carrier = true, workers = 1, places = 1, x = 20}
+	bakery.stock.outgoing, bakery.stock.incoming = {GOOD_FOOD}, {GOOD_GRAIN}
+	append(&view.houses, bakery)
+	append(&view.settlers, Player_Settler_View{settler = 3, workplace = 3, slot = .Worker, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true})
+	testing.expect_value(t, sent_to(script_think(a, &view)), 3)
+}
+
+@(test)
 script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (house-workers))")
 	ai := computer_player_from_script(0, 1, script)

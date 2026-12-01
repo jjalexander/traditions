@@ -940,10 +940,15 @@ ai_trade_job :: proc(s: ^Player_Settler_View, trainee, master: int) -> int {
 SCRIPT_REPAIRERS :: 2
 
 // ai_damaged: a finished house of his below full condition (the house window's
-// bar).
+// bar) whose door lies outside every known enemy's keep (economy_near_enemy):
+// builders sent while the enemy is at it are killed, and the enemy follows
+// them in [O: verify45, f_001: the garrison's attack orders rose from 216 to
+// 1987 and player 0 was dead by minute 41 in every seed].
 @(private = "file")
-ai_damaged :: proc(h: ^Player_House_View) -> bool {
-	return h.max_condition > 0 && h.condition < h.max_condition
+ai_damaged :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	if h.max_condition <= 0 || h.condition >= h.max_condition { return false }
+	d := ai_house_door(view, h)
+	return !player_view_near_enemy(view, d[0], d[1])
 }
 
 // ai_repairers: his builders repairing a house, and those sent to it this turn.
@@ -963,7 +968,7 @@ ai_repairers :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> int {
 ai_repair_target :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settler_View) -> int {
 	best, best_steps := -1, max(int)
 	for &h in view.houses {
-		if !ai_damaged(&h) || ai_repairers(a, view, h.workplace) >= SCRIPT_REPAIRERS { continue }
+		if !ai_damaged(view, &h) || ai_repairers(a, view, h.workplace) >= SCRIPT_REPAIRERS { continue }
 		d := ai_house_door(view, &h)
 		if n := cell_steps(s.x, s.y, d[0], d[1]); n < best_steps { best, best_steps = h.workplace, n }
 	}
@@ -984,7 +989,7 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// Repairers his damaged houses still want.
 	repairs := 0
 	for &h in view.houses {
-		if ai_damaged(&h) { repairs += max(SCRIPT_REPAIRERS - ai_repairers(a, view, h.workplace), 0) }
+		if ai_damaged(view, &h) { repairs += max(SCRIPT_REPAIRERS - ai_repairers(a, view, h.workplace), 0) }
 	}
 	if len(view.sites) == 0 && repairs == 0 {
 		// Nothing to build or repair: an idle crew builder carries at a store
@@ -4383,6 +4388,12 @@ ai_staff_empty_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 // 3, smelters, smithies and breweries stood empty of ore, iron and grain while
 // the stores held 26 ore, 11-20 iron and about 100 grain: the smith fetched
 // each himself].
+//
+// The carrier of a resting workshop (ai_resting_workshop) is taken first for
+// either, and with neither wanting one he goes to a store with a free place:
+// he has nothing to carry where he is [O: the user: a carrier should leave a
+// spearmaker's workshop while the faction holds 10 spears]. A resting
+// workshop gets no carrier.
 @(private = "file")
 ai_staff_chain_carriers :: proc(a: ^Script_Ai, view: ^Player_View) {
 	carrier: Job_Set
@@ -4395,17 +4406,24 @@ ai_staff_chain_carriers :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for tier in 0 ..< 2 {
 	for &h in view.houses {
 		if h.kind != .Workshop || !h.takes_carrier || h.carriers > 0 || h.workers == 0 || h.stock.incoming == {} { continue }
+		if ai_resting_workshop(view, &h) { continue }
 		chain := ai_makes_food(&h) || h.stock.outgoing & food_inputs != {}
 		if tier == 0 && !chain { continue }
 		if tier == 1 && (chain || wants_food || !ai_input_short(a, &h)) { continue }
 		if ai_queued(a, h.workplace) > 0 { continue }
-		for pass in 0 ..< 2 - tier {
+		// Pass 0 the carriers of resting workshops, 1 free men, 2 (chain
+		// workshops only) workers of surplus workshops.
+		for pass in 0 ..< 3 - tier {
 			best: ^Player_Settler_View
 			best_d := max(int)
 			for &s in view.settlers {
 				if !s.takes_workplace || s.studying || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
-				if pass == 0 && !ai_free(&s) { continue }
-				if pass == 1 {
+				switch pass {
+				case 0:
+					if !ai_resting_carrier(view, &s) { continue }
+				case 1:
+					if !ai_free(&s) { continue }
+				case 2:
 					if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
 					from := ai_house(view, s.workplace)
 					if from == nil || !ai_surplus_house(a, view, from) { continue }
@@ -4417,6 +4435,40 @@ ai_staff_chain_carriers :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 	}
 	}
+	// No workshop wants him: a resting workshop's carrier goes to the nearest
+	// store with a free place.
+	for &s in view.settlers {
+		if !ai_resting_carrier(view, &s) || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+		best: ^Player_House_View
+		best_d := max(int)
+		for &h in view.houses {
+			if h.kind != .Storage || h.workers + ai_queued(a, h.workplace) >= h.places { continue }
+			if job, _ := ai_trade_for(&s, h.jobs); job < 0 || !job_set_has(carrier, job) { continue }
+			if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &h, d }
+		}
+		if best != nil && ai_send(a, view, &s, best.workplace, best.jobs) { return }
+	}
+}
+
+// ai_resting_workshop: a staffed workshop whose product his houses hold
+// enough of (player_view_enough_stock) while its every worker is a master:
+// he rests there and fetches no input (workshop_has_enough, the engine's rule).
+ai_resting_workshop :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	enough := player_view_enough_stock(view)
+	if h.kind != .Workshop || h.workers == 0 || enough <= 0 { return false }
+	product := house_product(&h.stock)
+	if product < 0 || product not_in ENOUGH_STOCK_GOODS || view.goods[product] < enough { return false }
+	for &s in view.settlers {
+		if s.workplace == h.workplace && s.slot == .Worker && !s.master { return false }
+	}
+	return true
+}
+
+// ai_resting_carrier: a carrier in a resting workshop's carrier place.
+ai_resting_carrier :: proc(view: ^Player_View, s: ^Player_Settler_View) -> bool {
+	if s.workplace < 0 || s.slot != .Carrier || s.studying { return false }
+	h := ai_house(view, s.workplace)
+	return h != nil && ai_resting_workshop(view, h)
 }
 
 // ai_input_short: the house lacked a whole unit of an input (water aside, a

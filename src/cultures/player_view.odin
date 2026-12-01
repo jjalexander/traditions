@@ -583,6 +583,21 @@ player_view_sheep_near :: proc(view: ^Player_View, x, y, range: int, covered: []
 	return
 }
 
+// player_view_enough_stock: how many of a good his houses hold before its
+// master rests (trades.enough_stock, workshop_has_enough); 0 when masters
+// never rest or without an economy.
+player_view_enough_stock :: proc(view: ^Player_View) -> int {
+	economy := view.place_world.economy
+	return economy != nil ? max(economy.config.trades.enough_stock, 0) : 0
+}
+
+// player_view_near_enemy: (x, y) lies within the keep of a hostile soldier or
+// house he knows of (economy_near_enemy), as the map shows them.
+player_view_near_enemy :: proc(view: ^Player_View, x, y: int) -> bool {
+	economy := view.place_world.economy
+	return economy != nil && economy_near_enemy(economy, view.player, x, y)
+}
+
 // player_view_any_sheep: a sheep, woolly or shorn, stands anywhere on the map
 // outside an enemy's keep. Reads the map only.
 player_view_any_sheep :: proc(view: ^Player_View) -> bool {
