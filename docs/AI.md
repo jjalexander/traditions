@@ -1399,7 +1399,31 @@ a tower does no harm by itself, but its archers shoot from where they cannot be 
 rule; the original leaves them on the map at the door, so they are seen) [A]. Counting a player's
 whole army instead left every army on f_010 too weak to set out (7 against 13-30). The army goes
 for the weakest player it is
-`attack-ratio` (150) percent as strong as, nearer first on a tie. Before attacking a player he is not
+`attack-ratio` (150) percent as strong as, nearer first on a tie.
+
+**Getting ready (the user's rule).** The army does not set out at once [O: the user: the bot sends
+every warrior it is going to send on an attack to sleep; once they wake up at 100 % sleep, they go to
+eat; once everyone has been over 85 % food, the attack can be launched; they only have to reach
+those one after the other, not stay there] (`ai_war_prepare`). Every soldier of the army is sent to
+sleep, however rested. Once he has been seen asleep and is awake again with full sleep (a soldier's
+nap on the ground fills it, docs/NEEDS.md; full counts from 99 %, as one needs tick of 15 s takes
+100 % to 99 % [A]), he goes to eat at a store, meal after meal (+20 % each), until his food is over
+85 %; one already over 85 % after his nap eats nothing. He then counts as ready though his bars fall
+while the others finish. A soldier with no food within reach of a store (50 cells) goes as he is. A
+nap or meal that has not begun 6 s after it was ordered is ordered again [A]. The idle soldiers'
+needs rule leaves the army's men alone meanwhile. Once every soldier is ready, or after 240 s [A]
+(those still asleep or eating are then left out of the army), the army picks its target again with
+the soldiers it has and declares war; with fewer than `attack-min` (two at least) or no player it is
+strong enough for, it breaks up where it stands. The next army sends its soldiers to sleep again.
+Picking soldiers at 90 % instead and keeping idle soldiers there (verify28) formed fewer armies and
+lost score against setting out at 50 %; eating to 100 % (verify29) sent soldiers at 93-98 % to eat,
+2-7 points a meal, while 20-30 of them waited on one store holding 8-14 food, and the f_001
+garrison ate its whole stock and starved. With the 85 % line (verify30, against verify27 with no
+getting ready): score 43086 → 45424, warriors armed 605 → 647, houses lost 364 → 286, the
+garrison starved no one; an army took 56 s on average to get ready
+(research/ai/verification_autoplay.md).
+
+Before attacking a player he is not
 already hostile to, he declares war (`Command_Declare_War`: his own attitude falls to 30, as the
 original does at 0x45f640). The army moves as one, and goes first only for what can hurt it (the
 user's rule): the target's soldiers (or any hostile one) and his houses with archers in them, never

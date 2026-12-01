@@ -5541,8 +5541,8 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 // soldiers on the map (by rank) near the house it would go for, plus the
 // archers stationed in his towers there at guard-bonus percent. The army goes for the
 // weakest such player it is attack-ratio percent as strong as (the nearer one
-// on a tie). It first gets ready (ai_war_prepare: each soldier sleeps until
-// his sleep is full, then eats until his food is full), then picks its target
+// on a tie). It first gets ready (ai_war_prepare: each soldier sleeps, then
+// eats until his food is over 85 %), then picks its target
 // again with the soldiers it has left and sets out, declaring war first as the
 // original does (0x45f640). Each soldier
 // then attacks a soldier of the target, or a hostile one, within 18 cells of
