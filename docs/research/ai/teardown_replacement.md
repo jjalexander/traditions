@@ -62,6 +62,7 @@ the code before the rule, rerun so the comparison shares main's merge.
 | verify22 | 56 | 56 | 0 | 93 / 4 |
 | verify23 | 55 | 55 | 0 | 94 / 4 |
 | verify24 | 64 | 64 | 0 | 86 / 3 |
+| verify25 | 134 | 68 (66 salvaged) | 0 | 40 / 11 |
 
 | Run | Players ending with no pelt held | ... none fetchable | People | Warriors armed | Kills | Pelts held |
 |---|---|---|---|---|---|---|
@@ -71,6 +72,7 @@ the code before the rule, rerun so the comparison shares main's merge.
 | verify22 | 11 | 17 | 4628 | 495 | 1342 | 1285 |
 | verify23 | 11 | 16 | 4535 | 491 | 1340 | 1363 |
 | verify24 | 14 | 18 | 4707 | 591 | 1405 | 1144 |
+| verify25 | 10 | 15 | 4583 | 708 | 1512 | 1289 |
 
 Warriors armed in the runs before (verify16-19, same rules but for the shepherds'): 664, 632,
 645, 615 (shepherd_sites_verify16.md). So verify20-23's 464-495 was a real fall, not
@@ -124,9 +126,29 @@ run-to-run swing; verify24's 591 is just below that range.
     61-140 minutes without wood). Under the rule the dead fishers' tents stand, as no water
     with fish is left, so the site stays at 0 of 32 and he has no wood all 300 minutes, in all
     three seeds. He arms nobody in either run; his people were 55, 49 and 54 against 36, 43
-    and 35. Whether a dead house may come down without a replacement when its refund is
-    wanted is the user's decision.
+    and 35. The user allowed salvage (below).
   - f_010's games were the same in verify22, 23 and 24; f_010 players 0 in seeds 2 and 3 arm
     6 and 0 against 44 and 47 (no armour made; not traced further).
 - Games diverge from about minute 4, so single players differ run to run; the totals and the
   invariants above are what compare.
+
+## Salvage (verify25)
+
+The user allowed a dead house without a replacement to come down when its refund is wanted
+[O: the user]. `ai_salvage_wanted`: the house's demolition refund (half each of its building
+materials) holds a material a site of his still owes and his stock cannot cover. It still waits
+for its goods to be carried out, as before.
+
+- Warriors armed 708 (base20 697), people 4583 (4577), kills 1512 (1529), players ending with
+  no pelt 10 (11). The fall since verify20 is gone.
+- 134 dead houses came down: 68 with a replacement, 66 for their refund (fishers', hunters',
+  clay and stone collectors', miners' houses). Shells standing at minute 300: 40 empty (86 in
+  verify24).
+- f_010 player 3 (Inuit) without wood: 136, 47 and 64 minutes (base20: 61, 65, 140; verify24:
+  300 in each seed). Minutes without wood to fetch, all players: 3307 (base20 3372, verify24
+  4044).
+- No dead house kept two men for more than a minute. 11 dead non-hunter houses had a man at
+  minute 300 (base20 9, verify24 3); these are last men still carrying goods out, which the
+  invariant above does not count against [I, not checked one by one].
+- Unit test: `a_dead_house_comes_down_only_with_a_replacement`, its last case: a dead fruit
+  farm with no bushes anywhere comes down when a farm's site owes 4 wood he does not hold.

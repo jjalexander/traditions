@@ -43,6 +43,7 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify22 | 9631787 | a failed replacement search waits on its own, not in the row's retry wait |
 | verify23 | 65131be | a dead land house has no free places |
 | verify24 | b8e74bb | a dead wood hut no longer bars a first wood hut the tribe cannot pay for |
+| verify25 | 7fa72bb | a dead house without a replacement comes down when a site wants its refund |
 
 ## Summary
 

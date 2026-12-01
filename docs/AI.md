@@ -1828,14 +1828,21 @@ here and `release-dead-ground` (fished-out water, huntsman's tents with no game,
   before, and supply-pelts acted 68 times against 98 [O: research/ai/teardown_replacement.md].
 - With a replacement, the house comes down as before, once its goods are out.
 - Without one it stands. Once its goods are out its last man goes to other work too, so no man
-  waits in a house with nothing to do. It comes down once a later search finds a replacement.
+  waits in a house with nothing to do. It comes down once a later search finds a replacement,
+  or once its refund is wanted (salvage, below).
   This also keeps a shepherd's house standing on a map with no sheep left, and a fished-out tent
   where no water with fish is left.
-- **Open: a tribe that lived on a refund.** On f_010 the Inuit (player 3) start without wood.
-  Their first woodcutter's site waited at 0 of 32 until their fished-out tents were torn down,
-  and the demolition refund built it (base20, about minute 45). With the dead tents standing
-  the site stays at 0 of 32 all game, in all three seeds [O: verify22-24,
-  research/ai/teardown_replacement.md].
+- **Salvage: down for its refund** (`ai_salvage_wanted`). A dead house without a replacement
+  still comes down, once emptied, when its demolition refund (half each of its building
+  materials) holds a material a site of his still owes and his stock cannot cover [O: the user
+  allowed it]. On f_010 the Inuit (player 3) start without wood. Their first woodcutter's site
+  waited at 0 of 32 until their fished-out tents were torn down, and the refund built it
+  (base20, about minute 48, all three seeds). With the dead tents standing the site stayed at
+  0 of 32 all game, in all three seeds [O: verify22-24, research/ai/teardown_replacement.md].
+  With salvage (verify25) they went 47-136 minutes without wood, and the totals came back to
+  base20's: 708 warriors armed against 697, people 4583 against 4577; 66 of 134 dead houses
+  came down for their refund, and 40 empty shells stood at minute 300. The house's row cost
+  stands for its own; a house the window no longer offers is not salvaged.
 - **A dead land house takes nobody new** (`ai_staffing_held`, the gate every rule's sending
   passes, and `ai_land_dead`). `keep-staffed woodworker_tent 3`, which runs while a clearing spot
   waits, sent men back into a dead woodcutter's tent as fast as `demolish-exhausted` gave them
