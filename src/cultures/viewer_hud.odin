@@ -10,8 +10,8 @@ import rl "vendor:raylib"
 // - Civilians: the living people who are not soldiers, as men, women and
 //   children (babies count as children), and their total.
 // - Goods: every good a faction has stored in its houses (stores, workshops and
-//   huts alike), one row per good (all of them, held or not), one column per
-//   faction.
+//   huts alike), one row per good (all of them, held or not, but Cadaver,
+//   which belongs to no faction), one column per faction.
 // A click on a toggle, or its key (M, P, I), hides and shows its panel; all are
 // shown when a mission starts.
 
@@ -36,6 +36,20 @@ HUD_PANEL_KEYS :: [Hud_Panel]rl.KeyboardKey {
 HUD_PANEL_TEXT_SIZE :: 16
 HUD_PANEL_PADDING :: 6
 HUD_PANEL_GAP :: 6
+HUD_SCROLLBAR_WIDTH :: 12
+// Goods rows one wheel notch scrolls.
+HUD_SCROLL_ROWS :: 3
+
+// Hud_Goods_Scroll is the goods panel's scroll position and, from its last
+// draw, where it lay and how many rows it had and showed (hud_toggle_pointer).
+Hud_Goods_Scroll :: struct {
+	first:   int,
+	rows:    int,
+	visible: int,
+	rect:    rl.Rectangle,
+	// The scrollbar's track; empty when every row fits.
+	track:   rl.Rectangle,
+}
 
 Civilian_Count :: struct {
 	men, women, children, total: int,
@@ -58,12 +72,21 @@ civilian_counts :: proc(book: ^Job_Book, settlers: []Job_Settler) -> (counts: [M
 	return
 }
 
+// hud_good_listed: every good Type but Cadaver, which is no faction's: a
+// carcass lies in the open and hunters of any faction may take food from it.
+hud_good_listed :: proc(good: int) -> bool {
+	return good >= 0 && good < GOOD_TYPES && good != GOOD_CADAVER
+}
+
 // goods_counts sums the whole goods (stock_units) in every standing house of
 // each player; stocks are in the session's workplace order.
 goods_counts :: proc(workplaces: []Job_Workplace, stocks: []House_Stock) -> (counts: [MAX_JOB_PLAYERS][GOOD_TYPES]int) {
 	for &place, w in workplaces {
 		if place.destroyed || place.player < 0 || place.player >= MAX_JOB_PLAYERS || w >= len(stocks) { continue }
-		for good in 0 ..< GOOD_TYPES { counts[place.player][good] += stock_units(&stocks[w], good) }
+		for good in 0 ..< GOOD_TYPES {
+			if !hud_good_listed(good) { continue }
+			counts[place.player][good] += stock_units(&stocks[w], good)
+		}
 	}
 	return
 }
@@ -92,16 +115,19 @@ hud_toggle_rects :: proc() -> (rects: [Hud_Panel]rl.Rectangle) {
 	return
 }
 
-// hud_over_toggle: a window point lies on one of the toggles.
-hud_over_toggle :: proc(position: rl.Vector2) -> bool {
+// hud_takes_point: a window point lies on one of the toggles or on the goods
+// panel shown, which take the pointer from the map.
+hud_takes_point :: proc(viewer: ^Viewer, position: rl.Vector2) -> bool {
 	for rect in hud_toggle_rects() {
 		if rl.CheckCollisionPointRec(position, rect) { return true }
 	}
-	return false
+	return .Goods not_in viewer.hud_hidden && rl.CheckCollisionPointRec(position, viewer.hud_goods.rect)
 }
 
-// hud_toggle_pointer reports whether the pointer is over a toggle (so the
-// click, wheel and right-drag do not reach the map) and flips the one clicked.
+// hud_toggle_pointer reports whether the pointer is over a toggle or the goods
+// panel (so the click, wheel and right-drag do not reach the map), flips the
+// toggle clicked, and scrolls the goods: the wheel by HUD_SCROLL_ROWS a notch,
+// a press or drag on the scrollbar's track to that point of the list.
 hud_toggle_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer) -> bool {
 	if !viewer.jobs.active { return false }
 	rects := hud_toggle_rects()
@@ -110,7 +136,18 @@ hud_toggle_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer) -> bool {
 		if pointer.left_pressed { viewer.hud_hidden ~= {panel} }
 		return true
 	}
-	return false
+	scroll := &viewer.hud_goods
+	if .Goods in viewer.hud_hidden || !rl.CheckCollisionPointRec(pointer.position, scroll.rect) { return false }
+	hidden_rows := scroll.rows - scroll.visible
+	if hidden_rows > 0 {
+		if pointer.wheel != 0 { scroll.first -= int(pointer.wheel) * HUD_SCROLL_ROWS }
+		if pointer.left_down && rl.CheckCollisionPointRec(pointer.position, scroll.track) {
+			at := (pointer.position.y - scroll.track.y) / scroll.track.height
+			scroll.first = int(at * f32(hidden_rows) + 0.5)
+		}
+		scroll.first = clamp(scroll.first, 0, hidden_rows)
+	}
+	return true
 }
 
 hud_player_colour :: proc(viewer: ^Viewer, player: int) -> rl.Color {
@@ -141,8 +178,10 @@ Hud_Table_Row :: struct {
 
 // draw_hud_table draws a panel: the title over the label column, a header
 // row, then one row per entry; numbers right-aligned, zeros dimmed. A header
-// with a swatch (header_swatches[c]) has it drawn before its text.
-draw_hud_table :: proc(x0, y0: i32, title: cstring, headers: []cstring, header_swatches: []rl.Color, rows: []Hud_Table_Row) -> (width, height: i32) {
+// with a swatch (header_swatches[c]) has it drawn before its text. Only
+// `visible` rows from `first` are drawn (all when visible < 0), the columns
+// sized for every row so they keep their width while the table scrolls.
+draw_hud_table :: proc(x0, y0: i32, title: cstring, headers: []cstring, header_swatches: []rl.Color, rows: []Hud_Table_Row, first := 0, visible := -1) -> (width, height: i32) {
 	size := i32(HUD_PANEL_TEXT_SIZE)
 	padding := i32(HUD_PANEL_PADDING)
 	swatch := size - 4
@@ -160,9 +199,11 @@ draw_hud_table :: proc(x0, y0: i32, title: cstring, headers: []cstring, header_s
 		edge += gap + w
 		rights[c] = edge
 	}
+	start := clamp(first, 0, len(rows))
+	shown := rows[start:visible < 0 ? len(rows) : min(start + visible, len(rows))]
 	line := size + 5
 	width = padding * 2 + edge
-	height = padding * 2 + line * i32(len(rows) + 1)
+	height = padding * 2 + line * i32(len(shown) + 1)
 	rl.DrawRectangle(x0, y0, width, height, rl.Color{0, 0, 0, 150})
 	x, y := x0 + padding, y0 + padding
 	header_colour := rl.LIGHTGRAY
@@ -173,7 +214,7 @@ draw_hud_table :: proc(x0, y0: i32, title: cstring, headers: []cstring, header_s
 		rl.DrawText(header, x + rights[c] - text_width, y, size, header_colour)
 		if c < len(header_swatches) { hud_draw_swatch(x + rights[c] - text_width - 4 - swatch, y, header_swatches[c]) }
 	}
-	for row in rows {
+	for row in shown {
 		y += line
 		label_x := x
 		if row.has_swatch {
@@ -216,6 +257,7 @@ draw_civilian_panel :: proc(viewer: ^Viewer, x0, y0: i32) -> (width, height: i32
 // draw_goods_panel: one column per faction (its colour and number, "You" for
 // the local player), one row per good, held or not (zeros dimmed).
 draw_goods_panel :: proc(viewer: ^Viewer, x0, y0, max_height: i32) -> (width, height: i32) {
+	viewer.hud_goods.rect = {}
 	session := &viewer.jobs.session
 	ve := &viewer.jobs.economy
 	if !ve.active { return }
@@ -238,6 +280,7 @@ draw_goods_panel :: proc(viewer: ^Viewer, x0, y0, max_height: i32) -> (width, he
 	rows: [GOOD_TYPES]Hud_Table_Row
 	n := 0
 	for good in 0 ..< GOOD_TYPES {
+		if !hud_good_listed(good) { continue }
 		held := false
 		for c in 0 ..< columns {
 			cells[good][c] = counts[players[c]][good]
@@ -255,19 +298,28 @@ draw_goods_panel :: proc(viewer: ^Viewer, x0, y0, max_height: i32) -> (width, he
 		rows[0] = Hud_Table_Row{label = "nothing stored", colour = rl.Color{140, 140, 140, 255}}
 		n = 1
 	}
-	// Too tall for the space below y0: the list wraps into blocks side by side,
-	// as even as they can be, each under its own header row.
+	// Too tall for the space below y0: as many rows as fit are shown, from the
+	// scroll position, with a scrollbar on the right.
+	scroll := &viewer.hud_goods
 	line := i32(HUD_PANEL_TEXT_SIZE + 5)
-	per_block := max(int((max_height - 2 * HUD_PANEL_PADDING) / line) - 1, 4)
-	blocks := (n + per_block - 1) / per_block
-	per_block = (n + blocks - 1) / blocks
-	x := x0
-	for first := 0; first < n; first += per_block {
-		block_width, block_height := draw_hud_table(x, y0, "Goods", headers[:columns], swatches[:columns], rows[first:min(first + per_block, n)])
-		x += block_width + HUD_PANEL_GAP
-		width = x - x0 - HUD_PANEL_GAP
-		height = max(height, block_height)
+	visible := min(max(int((max_height - 2 * HUD_PANEL_PADDING) / line) - 1, 4), n)
+	scroll.rows, scroll.visible = n, visible
+	scroll.first = clamp(scroll.first, 0, n - visible)
+	width, height = draw_hud_table(x0, y0, "Goods", headers[:columns], swatches[:columns], rows[:n], scroll.first, visible)
+	scroll.track = {}
+	if visible < n {
+		bar := i32(HUD_SCROLLBAR_WIDTH)
+		track_y := y0 + HUD_PANEL_PADDING + line
+		track_height := height - 2 * HUD_PANEL_PADDING - line
+		rl.DrawRectangle(x0 + width, y0, bar, height, rl.Color{0, 0, 0, 150})
+		scroll.track = rl.Rectangle{f32(x0 + width + 2), f32(track_y), f32(bar - 4), f32(track_height)}
+		rl.DrawRectangleRec(scroll.track, rl.Color{60, 60, 60, 200})
+		thumb_height := max(track_height * i32(visible) / i32(n), 12)
+		thumb_y := track_y + (track_height - thumb_height) * i32(scroll.first) / i32(n - visible)
+		rl.DrawRectangle(x0 + width + 2, thumb_y, bar - 4, thumb_height, rl.LIGHTGRAY)
+		width += bar
 	}
+	scroll.rect = rl.Rectangle{f32(x0), f32(y0), f32(width), f32(height)}
 	return
 }
 

@@ -110,10 +110,11 @@ smoke_military_hud :: proc(viewer: ^Viewer, capture: string) -> bool {
 		fmt.printfln("SMOKE GAME civilians player %d: men %d women %d children %d total %d (expected %d)",
 			p, v.men, v.women, v.children, v.total, expected_civilians[p])
 	}
-	hidden := viewer.hud_hidden
+	// The layer's goods panel lies in layer pixels: the window's is kept.
+	hidden, goods := viewer.hud_hidden, viewer.hud_goods
 	viewer.hud_hidden = {}
 	capture_mission_layer(viewer, capture, overlay = draw_game_hud_on_layer)
-	viewer.hud_hidden = hidden
+	viewer.hud_hidden, viewer.hud_goods = hidden, goods
 	fmt.printfln("SMOKE GAME military rows %d counts ok %v capture %s", rows, ok, capture)
 	return ok && rows > 0
 }

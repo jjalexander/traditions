@@ -98,7 +98,9 @@ goods_counts_sum_standing_houses_per_player :: proc(t: ^testing.T) {
 	stocks[1].tenths[GOOD_FOOD] = 25 // two and a half: two whole goods
 	stocks[2].tenths[GOOD_FOOD] = 10
 	stocks[3].tenths[GOOD_FOOD] = 90 // fallen
+	stocks[0].tenths[GOOD_CADAVER] = 40 // no faction's
 	counts := goods_counts(workplaces, stocks)
+	testing.expect_value(t, counts[0][GOOD_CADAVER], 0)
 	testing.expect_value(t, counts[0][GOOD_FOOD], 5)
 	testing.expect_value(t, counts[1][GOOD_FOOD], 1)
 	testing.expect_value(t, counts[2][GOOD_FOOD], 0)
