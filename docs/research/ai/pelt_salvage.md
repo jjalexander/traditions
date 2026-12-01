@@ -68,8 +68,8 @@ lay where they fell for 30 minutes. A trace of every pelt pile at minute 245 fou
 on the map, none claimed, none with a timer, none near an enemy. That count covers every
 player; about 20 lay in player 1's area.
 
-- A store carrier takes the **nearest** good lying within his reach (`nearest_ground_good`), and
-  only when no house's output is nearly full. With woodcutters felling all day, a log nearly
+- A store carrier took the **nearest** good lying within his reach (`nearest_ground_good`), and
+  only when no house's output was nearly full (changed since, see below). With woodcutters felling all day, a log nearly
   always lies nearer than a pelt [I: from the code; the pick per carrier is not traced].
 - A builder whose good no house holds picks it up where it lies within `pickup_cells` (50) of
   his site. The fourth salvaged house's pelt, at 249,230, 48 cells from the tent site, was
@@ -95,14 +95,36 @@ before (`test-tmp/pelts`):
   hunted until its game ran out at about minute 275. No other house came down for it.
 - Games diverge from the first minutes, so single players differ run to run.
 
+## Store carriers take what a site lacks first
+
+The user chose to have store carriers prefer ground goods a building site is waiting for [O:
+the user]. A store carrier now takes, after the empty-store wood rule, the nearest good lying
+within his reach that his player's sites need beyond what his houses hold for builders
+(`site_short_goods`), before the houses' goods and the nearest other ground good
+(docs/PRODUCTION.md, "What a site lacks first"). Unit test:
+`a_store_carrier_brings_a_material_a_site_lacks_before_a_nearer_log`.
+
+Same three games (`test-tmp/carry`):
+
+| | Before (`pelts`) | Salvage (`pelts8`) | Salvage and carriers (`carry`) |
+|---|---|---|---|
+| Huntsman's sites waiting for a pelt at minute 300 | 1 | 0 | 1 |
+| Houses salvaged | 0 | 3 | 2 |
+| Player-games ending with no spare pelt (spare ≤ 0) | 9 of 15 | 9 | 5 |
+| Player-games hunting at minute 300 | 7 | 4 | 5 |
+
+- The one waiting site (seed 2, player 1, Native Americans, 104,272) waited from minute 267: no
+  house he may take stood within 40 cells of it, so salvage could not act.
+- A further try also let salvage take a house within the store carriers' reach (door within 30
+  walk steps of the store; `test-tmp/carry2`). It did not help that player, and in seed 1 it
+  tore down two houses a minute apart. Reverted.
+
 ## Open
 
-- Several players end with no pelt, no tent site and nothing hunting: seed 1 players 3 and 4,
-  seed 2 players 0, 2, 3 and 4. Salvage needs a site (or a herd in reach for an unpaid one) and a
-  house within 40 cells of it. Why supply-pelts placed nothing for them is not traced.
-- Pelt refund piles lying uncollected across the map (above) are an economy matter: store
-  carriers prefer the nearest ground good. Whether carriers should prefer a good a site owes is
-  the user's decision.
+- Players can still end with no pelt, no tent site and nothing hunting (seed 2 players 0 and 4 in
+  `carry`). Salvage needs a site (or a herd in reach for an unpaid one) and a house within 40
+  cells of it. Why supply-pelts placed nothing for them is not traced.
+- A tent site with no house it may take within 40 cells still waits (seed 2 player 1 above).
 - `SCRIPT_SALVAGE_WAIT` (60 s), `SCRIPT_SALVAGE_REACH` (12), `SCRIPT_SALVAGE_NEAR` (40) and
   `SCRIPT_SALVAGE_PATIENCE` (600 s) are guessed (docs/TO_MEASURE.md).
 - Unit test: `script_a_tent_site_without_a_pelt_salvages_a_house` (computer_script_test.odin).

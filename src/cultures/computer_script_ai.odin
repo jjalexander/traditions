@@ -3094,11 +3094,13 @@ SCRIPT_SALVAGE_REACH :: 12
 // SCRIPT_SALVAGE_NEAR: how far, in cell steps, the door of a house torn down
 // for a tent's pelt may be from the site's door: the site's builders pick up
 // a good no house holds where it lies within pickup_cells (50) of the site,
-// and the refund lies within refund_reach (10) of the house. The store
-// carriers are no help: they take the nearest good lying, nearly always a
-// log [O: autoplay f_005 seed 1: three residence tents' pelts lay 30 minutes
-// uncollected 55-60 cells from the tent site; the fourth, 48 away, was
-// fetched by its builder; research/ai/pelt_salvage.md]. SCRIPT_SALVAGE_PATIENCE:
+// and the refund lies within refund_reach (10) of the house [O: autoplay
+// f_005 seed 1, before the store carriers took a site's lacking material
+// first: three residence tents' pelts lay 30 minutes uncollected 55-60 cells
+// from the tent site; the fourth, 48 away, was fetched by its builder]. Letting
+// a house within the store carriers' reach go as well, now that they take such
+// a pelt first, helped in no measured game and once tore down two houses a
+// minute apart [O: research/ai/pelt_salvage.md]. SCRIPT_SALVAGE_PATIENCE:
 // seconds a refund lying uncollected holds the next salvage back. Guessed
 // (docs/TO_MEASURE.md).
 SCRIPT_SALVAGE_NEAR :: 40

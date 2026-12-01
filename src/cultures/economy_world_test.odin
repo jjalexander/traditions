@@ -318,6 +318,53 @@ a_store_without_wood_takes_a_fallen_log_before_house_goods :: proc(t: ^testing.T
 }
 
 @(test)
+a_store_carrier_brings_a_material_a_site_lacks_before_a_nearer_log :: proc(t: ^testing.T) {
+	// The joiner's tools wait by the store and a log lies well beyond them.
+	// With a site of his needing more wood than his houses hold, the
+	// carrier's first trip is the log (the user's rule); without it, the
+	// tools. The store holds a wood, so the empty-store wood rule stays out.
+	first_good :: proc(t: ^testing.T, site_wants_wood: bool) -> int {
+		fixture: Economy_World_Fixture
+		defer destroy_economy_world_fixture(&fixture)
+		lines := [8]Cif_Line{
+			{kind = 1, text = "Control"},
+			{kind = 2, text = "MapFile \"x.map\""},
+			{kind = 1, text = "StartUp"},
+			{kind = 2, text = "SetHouse 0 \"headquarter_house\" 40 40 1"},
+			{kind = 2, text = "SetHouse 0 \"joiner_tent\" 44 40 1"},
+			{kind = 2, text = "SetHouse 0 \"joiner_tent\" 20 20 1"},
+			{kind = 2, text = "SetCreature 0 60 40 42 1"},
+			{kind = 2, text = "SetCreatureWork 40 42 40 40"},
+		}
+		testing.expect(t, build_economy_world(&fixture, lines[:], nil))
+		economy := &fixture.base.economy
+		session := &fixture.base.session
+		wood, tools :: 1, 12
+		joiner, site := 1, 2
+		economy.stocks[0].tenths[wood] = 10
+		economy.stocks[joiner].tenths[tools] = 30
+		testing.expect_value(t, construction_drop_goods(economy, 64, 56, wood, 1), 1)
+		testing.expect_value(t, site_short_goods(economy, session, 0), Good_Mask{})
+		if site_wants_wood {
+			session.workplaces[site].building = true
+			economy.builds[site].building = true
+			economy.builds[site].needed = {}
+			economy.builds[site].needed[construction_slot(wood)] = 5
+			testing.expect_value(t, site_short_goods(economy, session, 0), Good_Mask{wood})
+		}
+		held := stock_units(&economy.stocks[0], wood)
+		for _ in 0 ..< 180 {
+			run_economy(&fixture, 1)
+			if stock_units(&economy.stocks[0], wood) > held { return wood }
+			if stock_units(&economy.stocks[0], tools) > 0 { return tools }
+		}
+		return -1
+	}
+	testing.expect_value(t, first_good(t, true), 1)
+	testing.expect_value(t, first_good(t, false), 12)
+}
+
+@(test)
 a_store_carrier_collects_first_from_a_nearly_full_house :: proc(t: ^testing.T) {
 	// Two joiner's tents hold tools: the nearer has plenty of room left, the
 	// farther a full row. The carrier's first trip is to the full one (the

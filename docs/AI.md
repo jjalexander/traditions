@@ -2266,8 +2266,9 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
       (half its materials, rounded up, so one pelt) is picked up where it lies by the site's
       builders, who take a good no house holds within `pickup_cells` (50) of their site;
     - the house (`ai_pelt_salvage_house`) is one whose row costs a pelt and whose door is within
-      40 cells of the site's door (`SCRIPT_SALVAGE_NEAR` [A]: the store carriers take the nearest
-      good lying, nearly always a log, and pelts farther out lay uncollected for 30 minutes [O]).
+      40 cells of the site's door (`SCRIPT_SALVAGE_NEAR` [A]: before the store carriers took a
+      site's lacking material first, pelts farther out lay uncollected for 30 minutes [O]; a wider
+      reach by the store carriers' range helped in no measured game).
       Never a store, barracks, school, defended house, huntsman's house, kept workshop, or one
       holding pelts or a whole product. The least useful goes first: a spare empty well, an empty
       dwelling, an empty workshop, then any house of a type of which another stands, fewest
