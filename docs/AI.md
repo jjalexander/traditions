@@ -1094,7 +1094,10 @@ house counts the builders repairing it, which the view shows as the map does (`r
 house that still wants one (`Command_Repair`), before he goes to a site. A house whose door lies in
 a known enemy's keep (`economy_near_enemy`, the gatherers' rule: 12 cells of a hostile soldier, 15
 of a hostile house) waits: in verify45 builders went to houses the f_001 garrison was hitting, its
-attack orders rose from 216 to 1987, and player 0 was dead by minute 41 in every seed. While a house wants
+attack orders rose from 216 to 1987, and player 0 was dead by minute 41 in every seed. With the
+hold (verify46) player 0 on f_001 still falls in seeds 1 and 2 of 3: the garrison's war ends
+earlier and its next attack comes before he has soldiers (research/ai/repair_verify45.md). The
+user chose to keep repair as it is. While a house wants
 repairers and no site stands, the crew's carriers change back to builder, only as many as the idle
 crew builders leave wanted. The crew carries at a store only when nothing is to be built or repaired.
 A builder at a repair is not free: no other rule takes him, and he stays in the reserved crew.
