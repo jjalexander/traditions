@@ -61,9 +61,22 @@ Players that lost every store, and when:
 - When the store falls depends on how the war goes, which differs run to run once games diverge.
   The teardown rule did not take the store; this is a separate gap.
 
-## Possible fixes (not made)
+## Fix: a lost store is rebuilt
 
-- Rebuild a store when none stands, before other sites take the wood, much as
-  `ai_first_wood_hut` places the first wood hut although it cannot be paid for.
-- Let the last man of a dead house go when no store could take its goods: they stay in the
-  house for builders, and he works elsewhere.
+The user chose to have a lost store rebuilt [O: the user]. `build-store` (on
+`store-count == 0`, first among the building rules) places the cheapest store row, paid for or
+not and past the pelt reserve (`ai_storeless_store`; docs/AI.md, "A lost store is rebuilt").
+
+- **Replay.** verify24's code (b8e74bb) with only this commit added, f_010 seeds 2 and 3, 300
+  minutes (trace folder `test-tmp/probe24s`):
+
+  | Seed | Store lost | Store site placed | Store standing again | Player 0 armed (verify24 / replay) | Player 0 people |
+  |---|---|---|---|---|---|
+  | 2 | minute 88 | 88 | 91 | 6 / 37 | 232 / 191 |
+  | 3 | minute 81 | 82 | 86 | 0 / 29 | 149 / 191 |
+
+  No later store loss in either game.
+- **verify26** (current code with the rule) played out the same as verify25: no player lost
+  every store, so the rule never acted. Only the load-time lines differ.
+- Not done: letting a dead house's last man go when no store could take its goods. With a store
+  rebuilt within minutes, that case lasts minutes, not hours.

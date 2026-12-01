@@ -1898,6 +1898,26 @@ hand; the last two have the huntsman's pelt row too):
 
 The swings are mostly player 0, killed by soldiers on seeds 1 and 4 (score about -800).
 
+### A lost store is rebuilt
+
+A computer player with no store, standing or a site, places one first in every build pass
+(`build-store`, on `store-count == 0`, at the head of the building rules in `default.per`). It
+takes the cheapest store row the build window offers and places it paid for or not, past the
+pelt reserve (`ai_storeless_store`); its builders wait for the materials [O: the user wants a
+lost store rebuilt]. Every player starts with a store; the rule acts only once his last one
+falls.
+
+- Before, nothing built a store but the outpost rule, off by default. A player whose only store
+  fell to an attack stayed without one: no hunter, gatherer or workshop could put goods away,
+  his hunters sat in dead tents with pelts, and he never got the wood for a store together
+  [O: verify24, f_010 player 0, seeds 2 and 3, store lost at minutes 88 and 81 and armed 6
+  and 0, against 44 and 47 in base20; research/ai/hunters_without_store.md].
+- verify24's code with this rule, the same two games: the store fell at the same minutes, a new
+  store tent's site went up that minute or the next and stood 3-5 minutes later, and player 0
+  armed 37 and 29 [O: research/ai/hunters_without_store.md].
+- Unit test `a_player_without_a_store_builds_one`: without a store, a store tent's site goes up
+  by his houses though he holds none of its wood or pelt; with one, nothing.
+
 ### Why the Mayans on Heirs of Vinland stop building
 
 The user saw the Mayans on Heirs of Vinland (f_005, player 3) build nothing new [O: the user].

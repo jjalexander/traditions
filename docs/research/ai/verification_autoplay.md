@@ -44,6 +44,7 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify23 | 65131be | a dead land house has no free places |
 | verify24 | b8e74bb | a dead wood hut no longer bars a first wood hut the tribe cannot pay for |
 | verify25 | 7fa72bb | a dead house without a replacement comes down when a site wants its refund |
+| verify26 | 960e95e | a player with no store builds one, paid for or not; same games as verify25 (no store fell). The rule's effect was measured on replays of verify24's store losses (hunters_without_store.md) |
 
 ## Summary
 
