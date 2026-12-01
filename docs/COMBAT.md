@@ -264,7 +264,10 @@ cleared and he stays inside (Stay_in_barracks, task 51) until food or sleep fall
 he is told to leave. `Command_Barracks` gives the window's rows (table 0x4ab0c8, combat/data.md §7,
 ranged_verify.md C24): 0..8 arm and promote (rank I: weapon and armour, any non-soldier; ranks II
 and III: 2 gold, from the rank below), 9 beer (the beer bit and 200 units, offered under 100),
-10 Release (returns the rank-I kit, makes him a civilian), 11 Leave. An order puts the fighter's
+10 Release (returns the rank-I kit, makes him a civilian), 11 Leave. An Inuit or Native American
+recruit becomes his tribe's warrior (43, or 40/41/42), not the Viking one, so his heads fit his body.
+Such a warrior has rank I only, and his Release returns no kit (docs/JOB_SYSTEM.md, the tribes'
+barracks). An order puts the fighter's
 idle cycle on `.Errand` (`combat_begin_errand`), so the combat wake does not cancel it. The house
 window draws a minimal barracks section (`viewer_barracks_gui.odin`): the recruits inside, the rows
 offered to the chosen one and the kit in stock, at [A] positions. Eat! and Sleep! for soldiers and

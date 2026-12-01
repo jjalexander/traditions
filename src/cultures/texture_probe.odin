@@ -173,6 +173,7 @@ texture_probe_compare :: proc(viewer: ^Viewer) -> bool {
 			entry_index: int
 			drawable: bool
 			library_name := ""
+			bob := draw.frame
 			shadow := layer == 0
 			switch layer {
 			case 0:
@@ -183,15 +184,16 @@ texture_probe_compare :: proc(viewer: ^Viewer) -> bool {
 				entry_index, drawable = creature_texture(view, assets, index, draw.frame, false)
 				library_name = animation.bob_library
 			case:
-				overlay, head, ok := creature_overlay_index(&draw, layer == 2 ? MAP_LAYER_HEAD : MAP_LAYER_CAP)
+				overlay, head, overlay_bob, ok := creature_overlay_source(view, assets, &draw, draw.frame, layer == 2 ? MAP_LAYER_HEAD : MAP_LAYER_CAP)
 				if !ok { continue }
 				entry_index, drawable = creature_overlay_texture(view, assets, index, draw.frame, layer == 2 ? MAP_LAYER_HEAD : MAP_LAYER_CAP)
 				library_name = overlay_library_name(head, overlay)
+				bob = overlay_bob
 			}
 			library_index, found, decode_error := map_find_animation_library(view, assets, library_name)
 			sprite: ^Sprite
 			sprite_ok := false
-			if decode_error == .None && found { sprite, sprite_ok = bmd_bob(&assets.animation_libraries[library_index].library, draw.frame) }
+			if decode_error == .None && found { sprite, sprite_ok = bmd_bob(&assets.animation_libraries[library_index].library, bob) }
 			pixels: []rl.Color
 			pixels_ok := false
 			if sprite_ok { pixels, pixels_ok = sprite_rgba(sprite, &assets.remaps, &assets.identity_palette, draw.remap, shadow, context.temp_allocator, person) }

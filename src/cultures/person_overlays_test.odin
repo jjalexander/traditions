@@ -218,3 +218,51 @@ players_take_their_tribe_overlays_from_the_script :: proc(t: ^testing.T) {
 	testing.expect_value(t, ranges[1][5], OVERLAY_RANGE_NONE)
 	testing.expect_value(t, ranges[6][0], OVERLAY_RANGE_NONE)
 }
+
+// Fake head art for head_source: frames by (head, bob), each with a hotspot.
+@(private = "file")
+Fake_Heads :: struct {
+	frames: map[[2]int]Sprite,
+}
+
+@(private = "file")
+fake_head :: proc(data: rawptr, head, bob: int) -> (^Sprite, bool) {
+	heads := (^Fake_Heads)(data)
+	sprite, found := &heads.frames[[2]int{head, bob}]
+	return sprite, found
+}
+
+@(test)
+head_source_borrows_the_walk_frame_or_a_substitute :: proc(t: ^testing.T) {
+	heads: Fake_Heads
+	heads.frames = make(map[[2]int]Sprite, context.temp_allocator)
+	WALK :: 10 // the plain walk's frame
+	CARRY :: 20 // a carry walk's frame, the head where the walk's is
+	POTS :: 30 // a pots walk's frame, the head 10 pixels lower
+	BENT :: 40 // a work frame, no walk to borrow from
+	heads.frames[{9, WALK}] = Sprite{hotspot_x = -13, hotspot_y = -34}
+	heads.frames[{4, WALK}] = Sprite{hotspot_x = -5, hotspot_y = -31}
+	heads.frames[{4, CARRY}] = Sprite{hotspot_x = -4, hotspot_y = -33}
+	heads.frames[{4, BENT}] = Sprite{hotspot_x = 2, hotspot_y = -20}
+	heads.frames[{10, WALK}] = Sprite{hotspot_x = -13, hotspot_y = -37}
+	heads.frames[{6, WALK}] = Sprite{hotspot_x = -5, hotspot_y = -36}
+	heads.frames[{6, POTS}] = Sprite{hotspot_x = -3, hotspot_y = -26}
+	head, bob := 0, 0
+	// His own frame first.
+	head, bob = head_source(9, WALK, -1, fake_head, &heads)
+	testing.expect(t, head == 9 && bob == WALK)
+	// A carry walk borrows his walk frame: the reference head 04 moved 1 and 2 pixels.
+	head, bob = head_source(9, CARRY, WALK, fake_head, &heads)
+	testing.expect(t, head == 9 && bob == WALK)
+	// A work frame takes the first substitute with a frame there.
+	head, bob = head_source(9, BENT, -1, fake_head, &heads)
+	testing.expect(t, head == 4 && bob == BENT)
+	// The pots walk's head sits 10 pixels lower than the walk's: the woman's
+	// head 10 is not borrowed, her substitute 6 is drawn.
+	head, bob = head_source(10, POTS, WALK, fake_head, &heads)
+	testing.expect(t, head == 6 && bob == POTS)
+	// A Viking head has no substitutes: a missing frame stays missing, as in the original.
+	head, bob = head_source(0, BENT, -1, fake_head, &heads)
+	testing.expect(t, head == 0 && bob == BENT)
+	testing.expect(t, head_substitutes(0) == nil)
+}
