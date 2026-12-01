@@ -208,6 +208,17 @@ game_api_state :: proc(viewer: ^Viewer, computers: []Computer_Player, view: ^Pla
 	} else {
 		strings.write_string(&b, `,"truce":null`)
 	}
+	// The game decided (victory.odin): its winners and when.
+	v := &viewer.victory
+	fmt.sbprintf(&b, `,"over":%v,"winners":[`, v.over)
+	first_winner := true
+	for won, p in v.winners {
+		if !won { continue }
+		if !first_winner { strings.write_byte(&b, ',') }
+		first_winner = false
+		fmt.sbprintf(&b, "%d", p)
+	}
+	fmt.sbprintf(&b, `],"won_at":%.1f`, v.over ? v.seconds : 0)
 	strings.write_string(&b, `,"players":[`)
 	present := game_api_present(&jobs.session)
 	first := true

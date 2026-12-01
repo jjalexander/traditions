@@ -94,6 +94,7 @@ job_notice :: proc(jobs: ^Job_View, format: string, args: ..any) {
 // Missions without placed people or houses have no session.
 begin_viewer_jobs :: proc(viewer: ^Viewer) {
 	end_viewer_jobs(viewer)
+	viewer.victory = {}
 	jobs := &viewer.jobs
 	view := &viewer.map_view
 	if !viewer.map_loaded || !view.has_mission || !view.has_creature_set || !view.has_house_set { return }
@@ -462,6 +463,7 @@ viewer_jobs_sim_step :: proc(viewer: ^Viewer) {
 	viewer_sync_houses(viewer)
 	announce_job_events(jobs, viewer_local_player(viewer))
 	announce_needs_events(viewer)
+	viewer_check_victory(viewer)
 	announce_economy_events(viewer)
 	rebuild_house_signs(&viewer.map_view, &jobs.session)
 	viewer_sync_settler_looks(viewer)

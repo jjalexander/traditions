@@ -113,6 +113,8 @@ Viewer :: struct {
 	hud_hidden:    bit_set[Hud_Panel],
 	hud_goods:     Hud_Goods_Scroll,
 	minimap:       Minimap,
+	// Decided once the players left are all allies (victory.odin).
+	victory:       Victory,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -244,6 +246,12 @@ scaled_map_camera :: proc(camera: Map_Camera, scale: f32) -> Map_Camera {
 draw_game_notices :: proc(viewer: ^Viewer) {
 	width := rl.GetScreenWidth()
 	y := i32(12)
+	// A decided game (victory.odin): its winners, for good, above the rest.
+	if viewer.victory.over {
+		text := fmt.ctprintf("%s", victory_text(viewer))
+		rl.DrawText(text, (width - rl.MeasureText(text, HUD_TEXT_SIZE)) / 2, y, HUD_TEXT_SIZE, rl.GOLD)
+		y += HUD_TEXT_SIZE + 6
+	}
 	combat := &viewer.jobs.combat
 	if combat.active && combat_peace(&combat.state, &combat.config.rules) {
 		text := viewer_peace_text(combat, "Peace treaty  ")
@@ -1382,6 +1390,8 @@ viewer_sim_frame :: proc(viewer: ^Viewer, frame_seconds: f64) {
 		viewer.sim_running = true
 		return
 	}
+	// A decided game stops (victory.odin).
+	if viewer.victory.over { return }
 	// The count is taken once: a range bound is evaluated on every iteration.
 	steps := sim_clock_advance(&viewer.sim, frame_seconds)
 	for _ in 0 ..< steps {
