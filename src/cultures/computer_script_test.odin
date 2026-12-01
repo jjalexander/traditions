@@ -954,10 +954,13 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	testing.expect_value(t, a.retreats, 1)
 }
 
-// The user's rule: once an army has destroyed the defenders, it tears down the
-// target's whole base, house after house, then goes home. A player with no
-// defence is the weakest target; of two such, the one with more houses goes
-// first, though farther (player 4's two against player 3's one rebuilt).
+// The user's rules: the army leaves the target's people alone while his
+// defenders stand; once they are gone it kills his people (adults; children
+// cannot be struck), then tears down his whole base, house after house, and
+// goes home. A player with no defence is the weakest target; of two such, the
+// one with more houses goes first, though farther (player 4's two against
+// player 3's one rebuilt); one with people left and no house is a target too,
+// and one with houses and nobody on the map is none.
 @(test)
 script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (attack))")
@@ -978,62 +981,86 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 31, player = 3, x = 84, y = 10})
 	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Soldier, job = 85})
+	// His people: a man and a child by the army.
+	append(&view.others, Player_Foreign_Settler{settler = 61, player = 3, x = 74, y = 12, class = .Man})
+	append(&view.others, Player_Foreign_Settler{settler = 62, player = 3, x = 72, y = 12, class = .Child})
 	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
-	count :: proc(orders: []Player_Command) -> (houses: [2]int, creatures, home: int) {
+	// Attack orders on the defender (60), the man (61), the child (62).
+	Counts :: struct { houses: [2]int, on: [3]int, home: int }
+	count :: proc(orders: []Player_Command) -> (c: Counts) {
 		for order in orders {
-			#partial switch c in order {
+			#partial switch o in order {
 			case Command_Attack_House:
-				switch c.workplace {
-				case 30: houses[0] += 1
-				case 31: houses[1] += 1
+				switch o.workplace {
+				case 30: c.houses[0] += 1
+				case 31: c.houses[1] += 1
 				}
-			case Command_Attack: creatures += 1
-			case Command_Go_To: home += 1
+			case Command_Attack: if o.target >= 60 && o.target <= 62 { c.on[o.target - 60] += 1 }
+			case Command_Go_To: c.home += 1
 			}
 		}
 		return
 	}
 	view.seconds = 30 * 60 + 1
-	houses, creatures, home := count(script_think(a, &view))
-	houses, creatures, home = count(script_test_ready(a, &view))
+	c := count(script_think(a, &view))
+	c = count(script_test_ready(a, &view))
 	testing.expect(t, a.war.active && a.war.target == 3 && len(a.war.soldiers) == 4)
-	testing.expect_value(t, creatures, 4)
-	// The defender falls: they go for his houses, the nearest first.
+	// The defender first; his people are left alone while he stands.
+	testing.expect_value(t, c.on, [3]int{4, 0, 0})
+	// The defender falls: they kill the man, never the child, before the
+	// houses.
 	ordered_remove(&view.others, 0)
 	view.seconds += 3
-	houses, creatures, home = count(script_think(a, &view))
-	testing.expect_value(t, houses, [2]int{4, 0})
+	c = count(script_think(a, &view))
+	testing.expect_value(t, c.on, [3]int{0, 4, 0})
+	testing.expect_value(t, c.houses, [2]int{0, 0})
+	// He is dead: they go for the houses, the nearest first.
+	ordered_remove(&view.others, 0)
+	view.seconds += 3
+	c = count(script_think(a, &view))
+	testing.expect_value(t, c.houses, [2]int{4, 0})
 	testing.expect(t, a.war.active && a.war.target == 3)
+	houses, home := c.houses, c.home
 	// Orders that hold are not given again.
 	for &s in view.settlers { s.fighting = true }
 	view.seconds += 3
-	houses, creatures, home = count(script_think(a, &view))
+	houses = count(script_think(a, &view)).houses
 	testing.expect_value(t, houses, [2]int{0, 0})
 	// The first house falls: the next.
 	ordered_remove(&view.foreign_houses, 0)
 	for &s in view.settlers { s.fighting = false }
 	view.seconds += 3
-	houses, creatures, home = count(script_think(a, &view))
+	houses = count(script_think(a, &view)).houses
 	testing.expect_value(t, houses, [2]int{0, 4})
-	// None left: home.
+	// None left, only the child: home.
 	ordered_remove(&view.foreign_houses, 0)
 	view.seconds += 3
-	houses, creatures, home = count(script_think(a, &view))
+	home = count(script_think(a, &view)).home
 	testing.expect_value(t, home, 4)
 	testing.expect(t, !a.war.active)
 	testing.expect_value(t, a.retreats, 0)
 	// He builds again with no soldier: the next army goes for him.
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 32, player = 3, x = 90, y = 10})
 	view.seconds += SCRIPT_WAR_REST + 1
-	houses, creatures, home = count(script_think(a, &view))
+	script_think(a, &view)
 	testing.expect(t, a.war.active && a.war.target == 3)
-	// Player 4, two houses and no soldier, farther: he goes first.
+	// Player 4, two houses, a woman and no soldier, farther: he goes first.
 	clear(&a.war.soldiers)
 	a.war.active, a.war.preparing = false, false
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 40, player = 4, x = 100, y = 10})
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 41, player = 4, x = 104, y = 10})
+	append(&view.others, Player_Foreign_Settler{settler = 70, player = 4, x = 102, y = 12, class = .Woman})
 	view.seconds += SCRIPT_WAR_REST + 1
-	houses, creatures, home = count(script_think(a, &view))
+	script_think(a, &view)
+	testing.expect(t, a.war.active && a.war.target == 4)
+	// His houses gone, she is left: still a target. Player 3 keeps his house
+	// but nobody of his is on the map now: none.
+	clear(&a.war.soldiers)
+	a.war.active, a.war.preparing = false, false
+	for i := len(view.foreign_houses) - 1; i >= 0; i -= 1 { if view.foreign_houses[i].player == 4 { ordered_remove(&view.foreign_houses, i) } }
+	for i := len(view.others) - 1; i >= 0; i -= 1 { if view.others[i].player == 3 { ordered_remove(&view.others, i) } }
+	view.seconds += SCRIPT_WAR_REST + 1
+	script_think(a, &view)
 	testing.expect(t, a.war.active && a.war.target == 4)
 }
 
@@ -1082,6 +1109,8 @@ script_an_army_walks_to_a_door_and_passes_over_a_house_out_of_reach :: proc(t: ^
 	}
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 50, y = 20})
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 31, player = 3, x = 34, y = 20})
+	// One of his people, past house 30: houses first on the march.
+	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 56, y = 24, class = .Woman})
 	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
 	view.seconds = 30 * 60 + 1
 	script_think(a, &view)

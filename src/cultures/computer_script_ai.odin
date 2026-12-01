@@ -5647,8 +5647,8 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 // soldier who goes hungry or tired, goes into a house or takes another order
 // leaves the army; at half its starting strength, or one man, it falls back
 // home, and the next army waits SCRIPT_WAR_REST. Once nothing that can hurt
-// it is left there (or was none), it tears down the target's whole base
-// (ai_war_raze).
+// it is left there (or was none), it kills the target's people and tears down
+// his whole base (ai_war_raze).
 @(private = "file")
 ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if view.peace || view.player < 0 || view.player >= COMBAT_PLAYERS { return }
@@ -5694,12 +5694,26 @@ ai_war_target :: proc(a: ^Script_Ai, view: ^Player_View, strength, bx, by: int) 
 	for p in 0 ..< COMBAT_PLAYERS {
 		// A friend (the mission's diplomacy, 70) is never attacked.
 		if p == view.player || view.attitude[p] >= SCRIPT_FRIEND_AT_LEAST || view.seconds < a.war.unreachable[p] { continue }
-		house := ai_target_house(view, p, bx, by)
-		if house < 0 { continue }
+		// Nobody of his on the map (all dead, his houses left standing): no
+		// target.
+		people := false
+		for &o in view.others { if o.player == p { people = true; break } }
+		if !people { continue }
 		// What the army would meet: his soldiers and stationed archers within
-		// SCRIPT_WAR_LOCAL cells of the house it goes for.
+		// SCRIPT_WAR_LOCAL cells of the house it goes for; with no house left,
+		// of the nearest of his people (the user's rule: they are killed too).
+		house := ai_target_house(view, p, bx, by)
 		hx, hy := 0, 0
-		for &h in view.foreign_houses { if h.workplace == house { hx, hy = h.x, h.y } }
+		if house >= 0 {
+			for &h in view.foreign_houses { if h.workplace == house { hx, hy = h.x, h.y } }
+		} else {
+			best_v := max(int)
+			for &o in view.others {
+				if !ai_war_victim(&o, p) { continue }
+				if d := ai_distance(o.x, o.y, bx, by); d < best_v { hx, hy, best_v = o.x, o.y, d }
+			}
+			if best_v == max(int) { continue }
+		}
 		defence := 0
 		for &o in view.others {
 			if o.player == p && o.class == .Soldier && max(abs(o.x - hx), abs(o.y - hy)) <= SCRIPT_WAR_LOCAL { defence += ai_soldier_rank(o.job) }
@@ -5946,11 +5960,13 @@ ai_war_step :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 		}
 	}
 	if !beaten && !near_soldier && !near_house && !has_goal {
-		// Won: the defenders are gone. The army tears the target's base down,
-		// house after house, until none is left; a soldier of his who comes
-		// near is fought first, as above [O: the user: if an attack destroys
-		// all the defending soldiers, the attackers should start destroying the
-		// whole enemy base].
+		// Won: the defenders are gone. The army kills the target's people and
+		// tears his base down, house after house, until nothing is left; a
+		// soldier of his who comes near is fought first, as above [O: the
+		// user: if an attack destroys all the defending soldiers, the
+		// attackers should start destroying the whole enemy base; and, asked
+		// whether armies should kill civilians so a faction can be
+		// eliminated: yes].
 		if ai_war_raze(a, view, cx, cy) { return }
 	}
 	if beaten || (!near_soldier && !near_house && !has_goal) {
@@ -6023,39 +6039,65 @@ ai_war_fight :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) {
 	}
 }
 
-// ai_war_raze: the army tears the target's houses down, sites too: each
-// soldier attacks the target's house nearest him within SCRIPT_WAR_REACH of the
-// army's middle; with none there the army marches to the door of the one
-// nearest its middle (ai_war_march), passing over one no soldier of it can walk
-// to (`no_way`) for the next. The original's Attack task hits a hostile house at its
-// task cell first [V 0x4608b9, research/ai/computer_player.md §5.4]. False when
-// none of the target's houses is left, or none can be walked to (that player
-// then counts as out of reach for SCRIPT_WAR_UNREACHABLE).
+// ai_war_victim: one of the target's people the army kills once his defenders
+// are gone: an adult on the map (children cannot be struck, combat.yaml
+// targets.children, 0x415b8c).
+ai_war_victim :: proc(o: ^Player_Foreign_Settler, target: int) -> bool {
+	return o.player == target && (o.class == .Man || o.class == .Woman)
+}
+
+// ai_war_raze: the army destroys the target (the user's rules: his whole base
+// once the defenders are gone, and his people killed too): each soldier attacks
+// the nearest of his people (ai_war_victim) within SCRIPT_WAR_REACH of the
+// army's middle, else the nearest of his houses there, sites too; with none
+// there the army marches to the door of the house nearest its middle
+// (ai_war_march), passing over one no soldier of it can walk to (`no_way`) for
+// the next, and with no house left to the nearest of his people. The original's
+// Attack task hits a hostile house at its task cell first [V 0x4608b9,
+// research/ai/computer_player.md §5.4]. False when nothing of his is left, or
+// none of it can be walked to (that player then counts as out of reach for
+// SCRIPT_WAR_UNREACHABLE).
 @(private = "file")
 ai_war_raze :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool {
 	w := &a.war
-	has_house, near := false, false
+	has_any, near := false, false
 	for &h in view.foreign_houses {
 		if h.player != w.target { continue }
-		has_house = true
+		has_any = true
 		if max(abs(h.x - cx), abs(h.y - cy)) <= SCRIPT_WAR_REACH { near = true }
 	}
-	if !has_house { return false }
+	for &o in view.others {
+		if !ai_war_victim(&o, w.target) { continue }
+		has_any = true
+		if max(abs(o.x - cx), abs(o.y - cy)) <= SCRIPT_WAR_REACH { near = true }
+	}
+	if !has_any { return false }
 	if near {
 		for &warrior in w.soldiers {
 			s := ai_settler(view, warrior.settler)
+			order: type_of(warrior.order) = .None
 			target, best_d := -1, max(int)
-			for &h in view.foreign_houses {
-				if h.player != w.target || max(abs(h.x - cx), abs(h.y - cy)) > SCRIPT_WAR_REACH { continue }
-				if d := ai_distance(h.x, h.y, s.x, s.y); d < best_d { target, best_d = h.workplace, d }
+			for &o in view.others {
+				if !ai_war_victim(&o, w.target) || max(abs(o.x - cx), abs(o.y - cy)) > SCRIPT_WAR_REACH { continue }
+				if d := ai_distance(o.x, o.y, s.x, s.y); d < best_d { order, target, best_d = .Creature, o.settler, d }
+			}
+			if target < 0 {
+				for &h in view.foreign_houses {
+					if h.player != w.target || max(abs(h.x - cx), abs(h.y - cy)) > SCRIPT_WAR_REACH { continue }
+					if d := ai_distance(h.x, h.y, s.x, s.y); d < best_d { order, target, best_d = .House, h.workplace, d }
+				}
 			}
 			if target < 0 { continue }
 			// A refused order (ai_note_refusals clears it) counts as the same.
-			same := warrior.target == target && (warrior.order == .House || warrior.order == .None)
+			same := warrior.target == target && (warrior.order == order || warrior.order == .None)
 			if same && s.fighting { continue }
 			warrior.tries = same ? warrior.tries + 1 : 0
-			append(&a.orders, Command_Attack_House{settler = warrior.settler, workplace = target})
-			warrior.order, warrior.target = .House, target
+			if order == .Creature {
+				append(&a.orders, Command_Attack{settler = warrior.settler, target = target})
+			} else {
+				append(&a.orders, Command_Attack_House{settler = warrior.settler, workplace = target})
+			}
+			warrior.order, warrior.target = order, target
 			a.attacks += 1
 		}
 		w.has_rally = false
@@ -6073,6 +6115,14 @@ ai_war_raze :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool {
 		if ai_war_march(a, view, cx, cy, gx, gy) { return true }
 		append(&w.no_way, goal.workplace)
 	}
+	// No house of his left within walking reach: his people.
+	victim: ^Player_Foreign_Settler
+	victim_d := max(int)
+	for &o in view.others {
+		if !ai_war_victim(&o, w.target) { continue }
+		if d := ai_distance(o.x, o.y, cx, cy); d < victim_d { victim, victim_d = &o, d }
+	}
+	if victim != nil && ai_war_march(a, view, cx, cy, victim.x, victim.y) { return true }
 	w.unreachable[w.target] = view.seconds + SCRIPT_WAR_UNREACHABLE
 	return false
 }
