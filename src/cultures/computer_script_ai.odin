@@ -244,6 +244,10 @@ Script_Ai :: struct {
 	// Rows whose reservation was given up, searching without the trees
 	// counted as gone until then (ai_tend_plans).
 	no_clear: [dynamic]Script_Retry,
+	// Dead houses whose replacement search failed (`house`: the dead house's
+	// workplace), not searched again until `until` (ai_replaced). Apart from
+	// `retry`, which would keep every other rule off the row.
+	replacing: [dynamic]Script_Retry,
 	ground:   [dynamic]Script_Ground,
 	// When each land gatherer's house last had its good in its men's reach
 	// (ai_update_land, ai_demolish_exhausted).
@@ -430,6 +434,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.resting)
 	delete(a.retry)
 	delete(a.no_clear)
+	delete(a.replacing)
 	delete(a.ground)
 	delete(a.land)
 	delete(a.green_spots)
@@ -3117,8 +3122,8 @@ ai_build_clearing :: proc(a: ^Script_Ai, view: ^Player_View, name: string) {
 
 // ai_place puts a site of the row in the near rings (and, with `far`, the
 // wider ones after), within the site limits; a failed search is not tried
-// again for site-retry seconds.
-ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil) -> bool {
+// again for site-retry seconds (with `retry`; ai_replaced keeps its own wait).
+ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true) -> bool {
 	if row == nil { a.refused[.No_Row] += 1; return false }
 	if ai_one_only(view, row) { a.refused[.One_Only] += 1; return false }
 	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
@@ -3132,7 +3137,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if ai_food_room(a, view, row) { a.refused[.Room_Left] += 1; return false }
 	// No sheep left on the map: no shepherd's site to search the rings for.
 	if ai_shears(row.jobs) && !player_view_any_sheep(view) {
-		append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
+		if retry { append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])}) }
 		a.refused[.No_Site] += 1
 		return false
 	}
@@ -3196,7 +3201,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 			return true
 		}
 	}
-	append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])})
+	if retry { append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])}) }
 	a.refused[.No_Site] += 1
 	return false
 }
@@ -4170,7 +4175,12 @@ ai_holds_goods :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
 // the wider rings too, where its sites go (by its good, sheep, game or fish).
 // Searched for as soon as it is dead, while it is still being emptied. A house
 // comes down only once this holds [O: the user: a building should only be torn
-// down if a suitable replacement has been found].
+// down if a suitable replacement has been found]. A failed search waits
+// site-retry seconds in its own list, not the row's retry wait: that wait kept
+// supply-pelts from putting a hunter's tent by a herd while a dead tent's
+// search round the stores failed every two minutes, as build-food's once did
+// [O: verify20/21 against base20, men armed 464 against 697;
+// research/ai/verification_autoplay.md].
 @(private = "file")
 ai_replaced :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
 	for &o in view.houses {
@@ -4178,7 +4188,16 @@ ai_replaced :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) ->
 		if !ai_land_dead(a, view, o.workplace) && !ai_ground_dead(a, view, o.workplace) { return true }
 	}
 	for &s in view.sites { if s.house == h.house { return true } }
-	return ai_place(a, view, ai_menu_row(view, h.house), true)
+	index := -1
+	for r, i in a.replacing { if r.house == h.workplace { index = i } }
+	if index >= 0 && a.replacing[index].until > view.seconds { return false }
+	if ai_place(a, view, ai_menu_row(view, h.house), true, retry = false) {
+		if index >= 0 { unordered_remove(&a.replacing, index) }
+		return true
+	}
+	until := view.seconds + f64(a.sn[.Site_Retry])
+	if index >= 0 { a.replacing[index].until = until } else { append(&a.replacing, Script_Retry{house = h.workplace, until = until}) }
+	return false
 }
 
 // ai_release_last_worker gives back a worker of the house, the last one too;
