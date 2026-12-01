@@ -418,8 +418,11 @@ product's row not full; with nothing found he waits there and looks again.
   his door, else the nearest huntable land animal there. A piece comes first
   however much nearer an animal stands (the user's rule; the original takes the
   nearer of the two [I]) [O: the user saw a huntsman go after a living animal
-  while a carcass lay nearby]. A piece is fetched like a gatherer's
-  good. An animal is walked to; within 1 step he plays Prick (event at frame
+  while a carcass lay nearby]. verify44 against verify43 (9 games of 300
+  minutes; nothing else in the game logic changed between them) [O: autoplay]:
+  pelts held at the end 577 → 898, alive 1070 → 2086, warriors armed 369 →
+  541, players wiped out 22 → 7, houses lost 841 → 558, score −51367 →
+  −20091. A piece is fetched like a gatherer's good. An animal is walked to; within 1 step he plays Prick (event at frame
   16), within 16 he throws (SpearThrow, event at 12, flight max(3, 2d + 3)
   ticks); farther he walks again, up to 4 retries per hunt. The target stands
   still 240 ticks. The kill leaves the type's `Corpse` element (rabbit 2
