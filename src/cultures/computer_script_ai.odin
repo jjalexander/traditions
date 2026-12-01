@@ -208,6 +208,8 @@ Script_War :: struct {
 	goal_width:  int,
 	// Until when each player counts as out of his armies' walking reach.
 	unreachable: [COMBAT_PLAYERS]f64,
+	// Until when someone could strike back (ai_watch_threat).
+	threat_until: f64,
 	// The target's houses this army found no way to (ai_war_raze).
 	no_way:      [dynamic]int,
 }
@@ -312,9 +314,9 @@ Script_Ai :: struct {
 	// the food would not feed them (ai_war_prepare, ai_attack).
 	called_off:   int,
 	food_short:   int,
-	// Armies formed only because archers stationed in towers stood in for the
-	// men kept home (ai_attack).
-	guard_kept:   int,
+	// Armies formed keeping nobody home, as nobody could strike back
+	// (ai_attack, ai_watch_threat).
+	none_kept:    int,
 	prep_seconds: f64,
 	// Walks to a rally point ordered, and refused (ai_war_march).
 	marches, marches_refused: int,
@@ -5680,6 +5682,10 @@ ai_barracks_carrier_from_work :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Pla
 SCRIPT_WAR_REACH :: 18
 SCRIPT_WAR_DECIDE :: 10.0
 SCRIPT_WAR_REST :: 120.0
+// How long a sighting of an army's worth of foreign soldiers keeps his men at
+// home (ai_watch_threat): soldiers eating or asleep in a house are not seen
+// [A].
+SCRIPT_THREAT_HOLD :: 60.0
 // The defence an army weighs is what stands within this many cells of the
 // house it goes for [A: counting a player's whole army made every army on
 // f_010 too weak to set out, 7 against 13-30].
@@ -5723,15 +5729,22 @@ ai_war_fit :: proc(a: ^Script_Ai, s: ^Player_Settler_View) -> bool {
 	return !ai_named(a, s.settler) && !ai_on_kit(a, s.settler)
 }
 
-// ai_stationed_archers: his archers with a place in a tower or headquarters
-// (ai_station), inside or out eating and sleeping.
-ai_stationed_archers :: proc(view: ^Player_View) -> int {
-	n := 0
-	for &s in view.settlers {
-		if s.class != .Soldier || !job_is_archer(s.job) || s.workplace < 0 { continue }
-		if h := ai_house(view, s.workplace); h != nil && h.stations { n += 1 }
+// ai_watch_threat: someone could strike back while a player who is not his
+// friend (the mission's diplomacy, 70) has an army's worth of soldiers on the
+// map by his own measure (attack-min, two at least); remembered for
+// SCRIPT_THREAT_HOLD, as soldiers inside a house are not seen (view.others).
+ai_watch_threat :: proc(a: ^Script_Ai, view: ^Player_View) {
+	need := max(a.sn[.Attack_Min], 2)
+	counts: [COMBAT_PLAYERS]int
+	for &o in view.others {
+		if o.class != .Soldier || o.player < 0 || o.player >= COMBAT_PLAYERS || o.player == view.player { continue }
+		if view.attitude[o.player] >= SCRIPT_FRIEND_AT_LEAST { continue }
+		counts[o.player] += 1
+		if counts[o.player] >= need {
+			a.war.threat_until = max(a.war.threat_until, view.seconds + SCRIPT_THREAT_HOLD)
+			return
+		}
 	}
-	return n
 }
 
 // ai_target_house: the target player's house nearest his base; -1.
@@ -5746,8 +5759,8 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 
 // attack: the user's rule. No war and no attack during the peace treaty
 // (the game's, combat.yaml peace_minutes; view.peace). After it, every 10 s, his fit soldiers on
-// the map except the defend-keep nearest home (less one per archer stationed
-// in his towers) form an army when there are attack-min of them; its strength is their ranks summed. Against each other
+// the map except the defend-keep nearest home (none while nobody could strike
+// back, ai_watch_threat) form an army when there are attack-min of them; its strength is their ranks summed. Against each other
 // player with a house he can see, the defence he can see is that player's
 // soldiers on the map (by rank) near the house it would go for, plus the
 // archers stationed in his towers there at guard-bonus percent. The army goes for the
@@ -5769,6 +5782,7 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 @(private = "file")
 ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if view.peace || view.player < 0 || view.player >= COMBAT_PLAYERS { return }
+	ai_watch_threat(a, view)
 	bx, by, has_base := ai_base(view)
 	if !has_base { return }
 	if a.war.active { ai_war_step(a, view, bx, by); return }
@@ -5780,17 +5794,17 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if ai_war_fit(a, &s) { append(&field, Field{&s, ai_distance(s.x, s.y, bx, by)}) }
 	}
 	slice.sort_by(field[:], proc(l, r: Field) -> bool { return l.d < r.d })
-	// His archers stationed in towers and headquarters guard home already:
-	// each stands in for one of the defend-keep [O: the user's game on f_005
-	// at 854:37, the Mayans held 15 soldiers to the Vikings' none, 11 of them
-	// archers in towers; the other 4 were all the field, 2 stayed home and 2
-	// were too few for an army, so none set out].
-	need := max(a.sn[.Attack_Min], 2)
-	keep := min(max(a.sn[.Defend_Keep] - ai_stationed_archers(view), 0), len(field))
-	army := field[keep:]
 	// Two at least: a one-man army falls back at once (ai_war_step).
+	need := max(a.sn[.Attack_Min], 2)
+	keep := min(max(a.sn[.Defend_Keep], 0), len(field))
+	// Nobody who could strike back (ai_watch_threat): nobody stays home [O:
+	// the user's game on f_005 at 854:37, the Mayans held 15 soldiers to the
+	// Vikings' none, 11 of them archers in towers; the other 4 were all the
+	// field, 2 stayed home and 2 were too few for an army, so none set out].
+	none_kept := keep > 0 && view.seconds >= a.war.threat_until
+	if none_kept { keep = 0 }
+	army := field[keep:]
 	if len(army) < need { return }
-	guard_kept := len(field) - min(max(a.sn[.Defend_Keep], 0), len(field)) < need
 	strength := 0
 	for f in army { strength += ai_soldier_rank(f.s.job) }
 	best := ai_war_target(a, view, strength, bx, by)
@@ -5802,7 +5816,7 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 		a.food_short += 1
 		return
 	}
-	if guard_kept { a.guard_kept += 1 }
+	if none_kept { a.none_kept += 1 }
 	clear(&a.war.soldiers)
 	clear(&a.war.no_way)
 	a.war.active, a.war.target, a.war.strength = true, best, strength

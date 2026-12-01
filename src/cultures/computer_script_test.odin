@@ -848,6 +848,8 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 31, player = 3, x = 84, y = 10})
 	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Soldier, job = 85})
 	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	// Someone could strike back all along: two stay home (ai_watch_threat).
+	a.war.threat_until = 1e9
 	count :: proc(orders: []Player_Command) -> (war, houses, creatures, home: int) {
 		for order in orders {
 			#partial switch c in order {
@@ -960,6 +962,8 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	append(&view.others, Player_Foreign_Settler{settler = 61, player = 3, x = 74, y = 12, class = .Man})
 	append(&view.others, Player_Foreign_Settler{settler = 62, player = 3, x = 72, y = 12, class = .Child})
 	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	// Someone could strike back all along: two stay home (ai_watch_threat).
+	a.war.threat_until = 1e9
 	// Attack orders on the defender (60), the man (61), the child (62).
 	Counts :: struct { houses: [2]int, on: [3]int, home: int }
 	count :: proc(orders: []Player_Command) -> (c: Counts) {
@@ -1087,6 +1091,8 @@ script_an_army_walks_to_a_door_and_passes_over_a_house_out_of_reach :: proc(t: ^
 	// One of his people, past house 30: houses first on the march.
 	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 56, y = 24, class = .Woman})
 	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	// Someone could strike back all along: two stay home (ai_watch_threat).
+	a.war.threat_until = 1e9
 	view.seconds = 30 * 60 + 1
 	script_think(a, &view)
 	script_test_ready(a, &view)
@@ -1116,54 +1122,78 @@ script_test_ready :: proc(a: ^Script_Ai, view: ^Player_View) -> []Player_Command
 	return script_think(a, view)
 }
 
-// Archers stationed in towers stand in for the men kept home (defend-keep, 2):
-// four fit soldiers form no army alone, nor with one archer stationed, but do
-// with two [O: the user's game on f_005, the Mayans' 11 archers in towers and
-// 4 free spearmen never attacked the Vikings, who had no soldier].
+// While no player who is not his friend has an army's worth of soldiers on
+// the map (attack-min, 4), nobody stays home (defend-keep, 2): four fit
+// soldiers form an army against a player with none, though one with 1-3
+// soldiers elsewhere or a friend with 4 is about; one who is no friend with 4
+// keeps 2 at home, too few left to set out, and still 60 s after his soldiers
+// went out of sight [O: the user's game on f_005, the Mayans' 4 free spearmen
+// never attacked the Vikings, who had no soldier].
 @(test)
-script_stationed_archers_stand_in_for_the_men_kept_home :: proc(t: ^testing.T) {
-	script, _, _ := script_parse("(defrule (true) => (attack))")
-	ai := computer_player_from_script(0, 1, script)
-	defer destroy_computer_player(&ai)
-	a := (^Script_Ai)(ai.memory)
-	view: Player_View
-	defer destroy_player_view(&view)
-	view.player = 0
-	store := Player_House_View{workplace = 0, house = 1, name = "stock_tent", kind = .Storage, x = 10, y = 10}
-	store.stock.storage = true
-	store.stock.tenths[GOOD_FOOD] = 100
-	tower := Player_House_View{workplace = 1, house = 2, name = "tower_house", kind = .Other, places = 2, workers = 2, stations = true, x = 14, y = 10}
-	for job in 79 ..= 81 { job_set_insert(&tower.jobs, job) }
-	append(&view.houses, store, tower)
-	for i in 0 ..< 4 {
-		s := Player_Settler_View{settler = 1 + i, job = 85, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, controlled = true, tracked = true, x = 10 + i, y = 12}
-		s.needs[.Food], s.needs[.Sleep] = 60, 60
-		append(&view.settlers, s)
+script_nobody_stays_home_while_nobody_could_strike_back :: proc(t: ^testing.T) {
+	Run :: struct { ai: Computer_Player, a: ^Script_Ai, view: Player_View }
+	start :: proc(r: ^Run, foe_soldiers, foe_attitude: int) {
+		script, _, _ := script_parse("(defrule (true) => (attack))")
+		r.ai = computer_player_from_script(0, 1, script)
+		r.a = (^Script_Ai)(r.ai.memory)
+		r.view.player = 0
+		store := Player_House_View{workplace = 0, house = 1, name = "stock_tent", kind = .Storage, x = 10, y = 10}
+		store.stock.storage = true
+		store.stock.tenths[GOOD_FOOD] = 100
+		append(&r.view.houses, store)
+		for i in 0 ..< 4 {
+			s := Player_Settler_View{settler = 1 + i, job = 85, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, controlled = true, tracked = true, x = 10 + i, y = 12}
+			s.needs[.Food], s.needs[.Sleep] = 60, 60
+			append(&r.view.settlers, s)
+		}
+		// The target, player 3: a house and an unarmed man, no defence.
+		append(&r.view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
+		append(&r.view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Man, job = 1})
+		// Player 4's soldiers, far from both; with no house and no people
+		// besides, he is no target himself.
+		r.view.attitude[4] = foe_attitude
+		for i in 0 ..< foe_soldiers {
+			append(&r.view.others, Player_Foreign_Settler{settler = 70 + i, player = 4, x = 150, y = 150 + i, class = .Soldier, job = 85})
+		}
+		r.a.next_staff, r.a.next_homes, r.a.next_ground = 1e9, 1e9, 1e9
+		r.view.seconds = 30 * 60 + 1
+		script_think(r.a, &r.view)
 	}
-	// The target: a house and an unarmed man, no defence.
-	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
-	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Man, job = 1})
-	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
-	archer :: proc(view: ^Player_View, settler: int) {
-		s := Player_Settler_View{settler = settler, job = 79, class = .Soldier, workplace = 1, home = -1, partner = -1, in_house = 1, inside = true, adult = true, controlled = true, tracked = true, x = 14, y = 10}
-		s.needs[.Food], s.needs[.Sleep] = 40, 40
-		append(&view.settlers, s)
+	stop :: proc(r: ^Run) {
+		destroy_computer_player(&r.ai)
+		destroy_player_view(&r.view)
 	}
-	t0 := 30 * 60 + 1.0
-	view.seconds = t0
-	script_think(a, &view)
-	testing.expect(t, !a.war.active)
-	archer(&view, 10)
-	view.seconds = t0 + SCRIPT_WAR_DECIDE + 1
-	script_think(a, &view)
-	testing.expect(t, !a.war.active)
-	archer(&view, 11)
-	view.seconds = t0 + 2 * (SCRIPT_WAR_DECIDE + 1)
-	script_think(a, &view)
-	testing.expect(t, a.war.active && a.war.target == 3 && len(a.war.soldiers) == 4)
-	testing.expect_value(t, a.guard_kept, 1)
-	// The archers stay in the tower: they are no part of the army.
-	for w in a.war.soldiers { testing.expect(t, w.settler >= 1 && w.settler <= 4) }
+	cases := []struct { soldiers, attitude: int, formed: bool } {
+		{0, 0, true},
+		{3, 0, true},
+		{4, 70, true},
+		{4, 0, false},
+	}
+	for c in cases {
+		r: Run
+		start(&r, c.soldiers, c.attitude)
+		testing.expectf(t, r.a.war.active == c.formed, "player 4 with %d soldiers at attitude %d: formed %v", c.soldiers, c.attitude, r.a.war.active)
+		if c.formed {
+			testing.expect(t, r.a.war.target == 3 && len(r.a.war.soldiers) == 4)
+			testing.expect_value(t, r.a.none_kept, 1)
+		} else {
+			testing.expect_value(t, r.a.none_kept, 0)
+		}
+		stop(&r)
+	}
+	// Player 4's soldiers go out of sight (into a house): still kept home
+	// until SCRIPT_THREAT_HOLD has passed, then out.
+	r: Run
+	start(&r, 4, 0)
+	defer stop(&r)
+	t0 := r.view.seconds
+	resize(&r.view.others, 1)
+	r.view.seconds = t0 + SCRIPT_WAR_DECIDE + 1
+	script_think(r.a, &r.view)
+	testing.expect(t, !r.a.war.active)
+	r.view.seconds = t0 + SCRIPT_THREAT_HOLD + 1
+	script_think(r.a, &r.view)
+	testing.expect(t, r.a.war.active && len(r.a.war.soldiers) == 4)
 }
 
 // The user's rule: an army gets ready before it sets out. Every soldier is
@@ -1195,6 +1225,8 @@ script_an_army_sleeps_then_eats_before_it_sets_out :: proc(t: ^testing.T) {
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
 	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Soldier, job = 85})
 	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	// Someone could strike back all along: two stay home (ai_watch_threat).
+	a.war.threat_until = 1e9
 	// Three are enough to set out (four by default: three would break up).
 	a.sn[.Attack_Min] = 3
 	Count :: struct { war, walks: int, sleep, eat: [7]int }

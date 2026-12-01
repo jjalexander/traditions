@@ -348,10 +348,10 @@ headquarters 15, tower 20). The original shoots from a house only in Guard_House
 archers) and Civil_defense (civilians sheltering after the alarm) [research/combat/behaviour.md
 §4.7, §4.8]; a soldier who walked in to eat or sleep did not shoot [O: the user: archers in the
 warehouse should be able to shoot arrows]. The verification matrix (verify41, 9 games of 300
-minutes) played out exactly as before the rule (verify40): kills, houses lost and score all equal,
-so no computer player's archer was inside a store or headquarters with a hostile in reach there
-[O]; why not is unseen (their meals are ordered at a store's door, docs/AI.md "Getting ready")
-[U]. It matters where a player sends archers into a store by hand.
+minutes) played out exactly as before the rule (verify40): kills, houses lost and score all equal
+[O]. So no computer player's archer was likely ever inside a store or headquarters with a hostile
+in reach [I]; why not is unseen [U]. The rule is untested in play; it matters where a player sends
+archers into a store by hand.
 
 ## config/combat.yaml
 
