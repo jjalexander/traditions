@@ -1407,20 +1407,27 @@ eat; once everyone has been over 85 % food, the attack can be launched; they onl
 those one after the other, not stay there] (`ai_war_prepare`). Every soldier of the army is sent to
 sleep, however rested. Once he has been seen asleep and is awake again with full sleep (a soldier's
 nap on the ground fills it, docs/NEEDS.md; full counts from 99 %, as one needs tick of 15 s takes
-100 % to 99 % [A]), he goes to eat at a store, meal after meal (+20 % each), until his food is over
+100 % to 99 % [A]), he goes to eat, meal after meal (+20 % each), each meal ordered at the door of
+the nearest store or food house holding food (the food search from where he stands reaches only so
+far: on f_010 player 2 held 62-74 food for 15-22 meals, but 2-4 of its soldiers stood 54-55 cells
+from it [O: probe]), until his food is over
 85 %; one already over 85 % after his nap eats nothing. He then counts as ready though his bars fall
-while the others finish. A soldier with no food within reach of a store (50 cells) goes as he is. A
-nap or meal that has not begun 6 s after it was ordered is ordered again [A]. The idle soldiers'
-needs rule leaves the army's men alone meanwhile. Once every soldier is ready, or after 240 s [A]
-(those still asleep or eating are then left out of the army), the army picks its target again with
-the soldiers it has and declares war; with fewer than `attack-min` (two at least) or no player it is
-strong enough for, it breaks up where it stands. The next army sends its soldiers to sleep again.
+while the others finish. A nap or meal that has not begun 6 s after it was ordered is ordered again
+[A]. The idle soldiers' needs rule leaves the army's men alone meanwhile. No attack the food cannot
+feed [O: the user: if there is not enough food to feed the army, they should not go on the attack]:
+the army is not formed when the store meals (+20 % each) that take each of its soldiers over 85 %
+come to more than the food in his stores and food houses (homes' pantries are the families'); an
+army getting ready is called off when that comes true, and when not all are ready after 240 s [A]. After a call-off the next army waits 2
+minutes. Once every soldier is ready, the army picks its target again and declares war; with fewer
+than `attack-min` (two at least) or no player it is strong enough for, it breaks up where it stands.
+The next army sends its soldiers to sleep again.
 Picking soldiers at 90 % instead and keeping idle soldiers there (verify28) formed fewer armies and
 lost score against setting out at 50 %; eating to 100 % (verify29) sent soldiers at 93-98 % to eat,
 2-7 points a meal, while 20-30 of them waited on one store holding 8-14 food, and the f_001
 garrison ate its whole stock and starved. With the 85 % line (verify30, against verify27 with no
 getting ready): score 43086 → 45424, warriors armed 605 → 647, houses lost 364 → 286, the
-garrison starved no one; an army took 56 s on average to get ready
+garrison starved no one; an army took 56 s on average to get ready. With the food rule (verify32),
+the f_001 garrison stopped attacking once its food ran out; elsewhere armies were held back 5 times
 (research/ai/verification_autoplay.md).
 
 Before attacking a player he is not
