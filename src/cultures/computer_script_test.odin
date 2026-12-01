@@ -1116,6 +1116,56 @@ script_test_ready :: proc(a: ^Script_Ai, view: ^Player_View) -> []Player_Command
 	return script_think(a, view)
 }
 
+// Archers stationed in towers stand in for the men kept home (defend-keep, 2):
+// four fit soldiers form no army alone, nor with one archer stationed, but do
+// with two [O: the user's game on f_005, the Mayans' 11 archers in towers and
+// 4 free spearmen never attacked the Vikings, who had no soldier].
+@(test)
+script_stationed_archers_stand_in_for_the_men_kept_home :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (attack))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.player = 0
+	store := Player_House_View{workplace = 0, house = 1, name = "stock_tent", kind = .Storage, x = 10, y = 10}
+	store.stock.storage = true
+	store.stock.tenths[GOOD_FOOD] = 100
+	tower := Player_House_View{workplace = 1, house = 2, name = "tower_house", kind = .Other, places = 2, workers = 2, stations = true, x = 14, y = 10}
+	for job in 79 ..= 81 { job_set_insert(&tower.jobs, job) }
+	append(&view.houses, store, tower)
+	for i in 0 ..< 4 {
+		s := Player_Settler_View{settler = 1 + i, job = 85, class = .Soldier, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, controlled = true, tracked = true, x = 10 + i, y = 12}
+		s.needs[.Food], s.needs[.Sleep] = 60, 60
+		append(&view.settlers, s)
+	}
+	// The target: a house and an unarmed man, no defence.
+	append(&view.foreign_houses, Player_Foreign_House{workplace = 30, player = 3, x = 80, y = 10})
+	append(&view.others, Player_Foreign_Settler{settler = 60, player = 3, x = 82, y = 12, class = .Man, job = 1})
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	archer :: proc(view: ^Player_View, settler: int) {
+		s := Player_Settler_View{settler = settler, job = 79, class = .Soldier, workplace = 1, home = -1, partner = -1, in_house = 1, inside = true, adult = true, controlled = true, tracked = true, x = 14, y = 10}
+		s.needs[.Food], s.needs[.Sleep] = 40, 40
+		append(&view.settlers, s)
+	}
+	t0 := 30 * 60 + 1.0
+	view.seconds = t0
+	script_think(a, &view)
+	testing.expect(t, !a.war.active)
+	archer(&view, 10)
+	view.seconds = t0 + SCRIPT_WAR_DECIDE + 1
+	script_think(a, &view)
+	testing.expect(t, !a.war.active)
+	archer(&view, 11)
+	view.seconds = t0 + 2 * (SCRIPT_WAR_DECIDE + 1)
+	script_think(a, &view)
+	testing.expect(t, a.war.active && a.war.target == 3 && len(a.war.soldiers) == 4)
+	testing.expect_value(t, a.guard_kept, 1)
+	// The archers stay in the tower: they are no part of the army.
+	for w in a.war.soldiers { testing.expect(t, w.settler >= 1 && w.settler <= 4) }
+}
+
 // The user's rule: an army gets ready before it sets out. Every soldier is
 // sent to sleep, however rested; once he wakes with full sleep he eats, meal
 // after meal, until his food is over 85 %; the idle soldiers' needs rule leaves

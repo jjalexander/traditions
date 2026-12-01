@@ -746,7 +746,13 @@ a 30-minute peace treaty after which the computer players attack each other when
 are strong enough. The treaty is the game's, for every player (docs/COMBAT.md "Peace treaty"); the
 `attack` action (every 3 s, `default.per`) does nothing while it holds (`view.peace`). After it, every 10 s, his fit free soldiers on the map (not in a
 house, no errand, food and rest at least half) except the `defend-keep` (2) nearest home form an army
-if there are `attack-min` (4) of them. A soldier in no army is sent to eat, then to sleep, until both
+if there are `attack-min` (4) of them. Each archer with a place in one of his towers or headquarters
+(`ai_station`), inside or out eating, stands in for one of the men kept home: he guards it already
+(`ai_stationed_archers`) [A]. Before, those archers never counted: in the user's game on f_005 at
+854:37 the Mayans held 15 soldiers to the Vikings' none, 11 of them archers in towers; the 4 free
+spearmen were the whole field, 2 stayed home, 2 were too few, and no army set out though the
+Mayans and their Inuit allies would have won [O: the user; the game-state API]. The end report's
+`guard_kept` counts the armies formed only through this. A soldier in no army is sent to eat, then to sleep, until both
 are at half (`ai_soldier_needs`, `SCRIPT_KIT_FIT`); the more urgent need first (food under 30 %,
 sleep under 25 %). Sent only below those lower lines, a soldier, who has no home and eats at a store
 (+20 % a meal, docs/NEEDS.md), never reached half, and no army formed [O: the user saw the Mayans,
