@@ -33,6 +33,7 @@ warrior", "Pelts are kept for a huntsman's tent") and docs/PRODUCTION.md (breedi
 | verify13 | 8119cce | no idle builder recruited, nor a man a site of his trade will want; kits in stock only with a staffed barracks |
 | verify14 | 10d5313 | a recruit on no errand and fed and rested to 50 %; recruit-order trace (kit_chains_verify9.md) |
 | verify15 | f7e5ef5 | the recruit bar at 30 % |
+| verify16 | (no people limit) | give-births without `population < population-limit` (docs/AI.md, "No people limit") |
 
 ## Summary
 

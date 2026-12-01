@@ -330,6 +330,8 @@ verify15 (the 30 % bar) [O]:
     - So the draft skipped nobody. At the population limit a death lets births through. The army of
       a player at the limit is bounded by the limit itself (soldiers count as people), the
       follow-up already listed [I].
+- **The limit is gone since verify16** (the user's decision; docs/AI.md, "No people limit").
+  Warriors armed rose from 409 to 664, and the full kits left in barracks fell from 337 to 25 [O].
 
 ## What the verify9 traces could not show (gaps; all traced since c33a213)
 

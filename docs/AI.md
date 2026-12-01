@@ -1363,6 +1363,22 @@ player at the population limit (80-84), none starved; f_009 2429 → 3534, alive
 at 73:42, the truce ended and the war killed 90 (player 0 lost 30) [O: autoplay]. Soldiers still
 come mostly from the maps' start: kits stay short elsewhere (armour, stone, the barracks' carrier).
 
+**No people limit (the user's decision).** give-births no longer asks `population <
+population-limit` (80 in `config/ai/default.per`, the original's UnitLimit default,
+docs/research/ai/computer_player.md); only the food holds births back (food-healthy,
+birth-capacity). At 80 the kit-heavy players had full kits in their barracks and no man to arm, and
+a death was the only way to a birth (docs/research/ai/kit_chains_verify9.md). verify16 against
+verify15 (9 games, 300 minutes) [O: autoplay]:
+- People 2642 → 4609; grown players ended at 104-225 (up to 84 before).
+- Warriors armed 409 → 664 (spear / archer / sword 277 / 91 / 41 → 390 / 182 / 92). Full kits
+  left in barracks 337 → 25: goods, not men, are now the limit.
+- Starved 8 → 6. Starving at the end 12 → 11. Average food bar of the grown players 52 % → 66 %;
+  food stored 13266 → 10207.
+- Killed 164 → 391: more soldiers on every side. f_010's player 2, which the mission arms from
+  nothing, lost the most (f_010 seed 1: 68 → 55 alive).
+- Score 43096 → 53651. The f_005 games ran at 0.87-1.04 game minutes a second (about 1.0 before).
+Brain v1 keeps its own copy of the limit (`BRAIN1_POPULATION_LIMIT`), as the original's rule.
+
 **Peace treaty and attacks (the user's rule).** The original's computer player attacks only where
 the mission gives it AI Attack tasks (research/ai/computer_player.md §5.3); the user asked instead for
 a 30-minute peace treaty after which the computer players attack each other when they believe they
