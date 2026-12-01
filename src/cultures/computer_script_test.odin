@@ -1004,18 +1004,14 @@ script_an_army_sleeps_then_eats_before_it_sets_out :: proc(t: ^testing.T) {
 	testing.expect(t, !a.war.active)
 	testing.expect_value(t, c.sleep, [7]int{})
 	testing.expect_value(t, a.food_short, 1)
-	// Food enough, but none within reach of 3, who must eat: no army either.
+	// Food enough again: formed, though 3 stands far from it (he is sent to
+	// the store's door to eat). Not all ready in time: no attack.
 	view.houses[0].stock.tenths[GOOD_FOOD] = 100
 	army(&view)[0].x = 10 + SCRIPT_EAT_REACH + 10
 	view.seconds += SCRIPT_WAR_DECIDE
 	script_think(a, &view)
-	testing.expect(t, !a.war.active)
-	testing.expect_value(t, a.food_short, 2)
-	// Formed, but not all ready in time: no attack.
-	army(&view)[0].x = 12
-	view.seconds += SCRIPT_WAR_DECIDE
-	script_think(a, &view)
 	testing.expect(t, a.war.active && a.war.preparing)
+	testing.expect_value(t, a.food_short, 1)
 	view.seconds += SCRIPT_WAR_PREPARE
 	c = count(script_think(a, &view))
 	testing.expect(t, !a.war.active)

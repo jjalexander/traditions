@@ -5546,7 +5546,7 @@ ai_target_house :: proc(view: ^Player_View, target, bx, by: int) -> int {
 // archers stationed in his towers there at guard-bonus percent. The army goes for the
 // weakest such player it is attack-ratio percent as strong as (the nearer one
 // on a tie), when the food would feed it: the store meals that take each
-// soldier over 85 % food (one who must eat with food within his reach). It
+// soldier over 85 % food. It
 // first gets ready (ai_war_prepare: each soldier sleeps, then
 // eats until his food is over 85 %), then picks its target
 // again with the soldiers it has left and sets out, declaring war first as the
@@ -5580,15 +5580,10 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for f in army { strength += ai_soldier_rank(f.s.job) }
 	best := ai_war_target(a, view, strength, bx, by)
 	if best < 0 { return }
-	// Not enough food to feed the army, or a soldier who must eat with none he
-	// can walk to: no attack (the user's rule).
+	// Not enough food to feed the army: no attack (the user's rule).
 	meals := 0
-	for f in army {
-		need := ai_war_meals(f.s.needs[.Food])
-		if need > 0 && ai_soldier_food(view, f.s.x, f.s.y, SCRIPT_EAT_REACH) == 0 { meals = max(int); break }
-		meals += need
-	}
-	if meals > ai_soldier_food(view, 0, 0, -1) {
+	for f in army { meals += ai_war_meals(f.s.needs[.Food]) }
+	if meals > ai_soldier_food(view) {
 		a.food_short += 1
 		return
 	}
@@ -5654,17 +5649,27 @@ ai_war_meals :: proc(food: int) -> int {
 	return (SCRIPT_WAR_FED - food) / SCRIPT_WAR_MEAL + 1
 }
 
-// ai_soldier_food: the food a soldier can eat within reach cells of (x, y),
-// or anywhere for a negative reach: in stores and in the houses that give food
-// out (a home's pantry is the family's).
-ai_soldier_food :: proc(view: ^Player_View, x, y, reach: int) -> int {
+// ai_soldier_food: the food his soldiers can eat: in stores and in the houses
+// that give food out (a home's pantry is the family's).
+ai_soldier_food :: proc(view: ^Player_View) -> int {
 	n := 0
 	for &h in view.houses {
-		if !h.stock.storage && GOOD_FOOD not_in h.stock.outgoing { continue }
-		if reach >= 0 && ai_distance(x, y, h.x, h.y) > reach * reach { continue }
-		n += stock_units(&h.stock, GOOD_FOOD)
+		if h.stock.storage || GOOD_FOOD in h.stock.outgoing { n += stock_units(&h.stock, GOOD_FOOD) }
 	}
 	return n
+}
+
+// ai_soldier_food_door: the door of the house nearest (x, y) holding food a
+// soldier can eat; false with none.
+ai_soldier_food_door :: proc(view: ^Player_View, x, y: int) -> (dx, dy: int, ok: bool) {
+	best, best_d := -1, max(int)
+	for &h in view.houses {
+		if !h.stock.storage && GOOD_FOOD not_in h.stock.outgoing { continue }
+		if stock_units(&h.stock, GOOD_FOOD) == 0 { continue }
+		if d := ai_distance(x, y, h.x, h.y); d < best_d { best, best_d = h.workplace, d }
+	}
+	if best < 0 { return 0, 0, false }
+	return player_view_door(view, best)
 }
 
 // ai_war_call_off: the army getting ready breaks up where it stands; the next
@@ -5682,16 +5687,17 @@ ai_war_call_off :: proc(a: ^Script_Ai, view: ^Player_View) {
 // every soldier it will send is sent to sleep; once he wakes with full sleep
 // he goes to eat; once every one has been over 85 % food, the attack starts).
 // Each soldier is sent to sleep, however rested; once seen asleep and awake
-// again with full sleep (a soldier's nap fills it, docs/NEEDS.md) he eats at a
-// store, meal after meal (+20 % each), until his food is over SCRIPT_WAR_FED
+// again with full sleep (a soldier's nap fills it, docs/NEEDS.md) he eats at
+// the nearest house with food (sent to its door), meal after meal (+20 %
+// each), until his food is over SCRIPT_WAR_FED
 // (one already over it after his nap eats nothing). The bars need only get
 // there one after the other, not stay (the user's rule): his sleep may fall
 // while he eats, his food while he waits for the others, and each army sends
 // its soldiers to sleep again. One who leaves the map, is no soldier now or is
 // stationed in a house leaves the army. If the food left would not give its
-// soldiers the meals they still need, or one who must eat has none within
-// reach, the attack is called off (the user's rule: no attack the food cannot
-// feed); so it is when not all are ready after SCRIPT_WAR_PREPARE. Once all
+// soldiers the meals they still need, the attack is called off (the user's
+// rule: no attack the food cannot feed); so it is when not all are ready
+// after SCRIPT_WAR_PREPARE. Once all
 // are, it picks its target again (ai_war_target) and sets out, declaring war
 // first; with fewer than attack-min (two at least) or no player weak enough,
 // it breaks up.
@@ -5699,7 +5705,6 @@ ai_war_call_off :: proc(a: ^Script_Ai, view: ^Player_View) {
 ai_war_prepare :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 	w := &a.war
 	ready, meals := 0, 0
-	unfed := false
 	for i := len(w.soldiers) - 1; i >= 0; i -= 1 {
 		warrior := &w.soldiers[i]
 		s := ai_settler(view, warrior.settler)
@@ -5717,12 +5722,10 @@ ai_war_prepare :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 			continue
 		}
 		meals += ai_war_meals(s.needs[.Food])
-		if warrior.prep == .Eat && !busy && ai_soldier_food(view, s.x, s.y, SCRIPT_EAT_REACH) == 0 { unfed = true }
 	}
-	// Too little food for the meals its soldiers still need, or one who must
-	// eat with none he can walk to: no attack (the user's rule). Not all ready
-	// in time: none either.
-	if unfed || meals > ai_soldier_food(view, 0, 0, -1) {
+	// Too little food for the meals its soldiers still need: no attack (the
+	// user's rule). Not all ready in time: none either.
+	if meals > ai_soldier_food(view) {
 		ai_war_call_off(a, view)
 		a.called_off += 1
 		return
@@ -5739,7 +5742,13 @@ ai_war_prepare :: proc(a: ^Script_Ai, view: ^Player_View, bx, by: int) {
 		if warrior.prep == .Sleep {
 			append(&a.orders, Command_Sleep{settler = s.settler})
 		} else {
-			append(&a.orders, Command_Eat{settler = s.settler, x = s.x, y = s.y})
+			// To the door of the nearest house with food he can eat: from where
+			// he stands the food search reaches only so far [O: probe, f_010
+			// seed 1, player 2 held 62-74 food for 15-22 meals, but 2-4 of
+			// his soldiers stood 54-55 cells from it].
+			ex, ey := s.x, s.y
+			if dx, dy, ok := ai_soldier_food_door(view, s.x, s.y); ok { ex, ey = dx, dy }
+			append(&a.orders, Command_Eat{settler = s.settler, x = ex, y = ey})
 		}
 		warrior.prep_wait = view.seconds + SCRIPT_WAR_PREP_WAIT
 	}
