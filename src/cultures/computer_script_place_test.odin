@@ -233,6 +233,97 @@ a_mill_is_not_placed_on_its_farm_s_green_land :: proc(t: ^testing.T) {
 	testing.expectf(t, !player_view_footprint_green(&view, row.house, order.x, order.y), "mill at (%d, %d) stands on green land", order.x, order.y)
 }
 
+// A shepherd's house (the trades fixture's, at (20, 20), a trainee in it):
+// - a second one finds no site by sheep the first already reaches, but one by
+//   sheep it does not;
+// - with sheep, woolly or shorn, in reach it stands; with its sheep out of
+//   reach for ground-memory seconds it comes down;
+// - with no sheep on the map wool is out of a kit's reach (No_Sheep).
+// [O: verify16, 13 of 27 shepherds' houses stood with no sheep in reach; f_005
+// seed 2 player 1 put three on the same few sheep; the user saw useless
+// shepherds' houses.]
+@(test)
+a_shepherd_s_house_stands_by_sheep_and_comes_down_without_them :: proc(t: ^testing.T) {
+	Case :: enum { Near, Far, Shorn, None }
+	build :: proc(f: ^Trades_Fixture, c: Case) -> bool {
+		lines := trades_mission("shepherd_house", JOB_SHEPHERD_TRAINEE)
+		spawns := make([dynamic]Animal_Spawn, context.temp_allocator)
+		if c == .Near || c == .Shorn { append(&spawns, Animal_Spawn{job = ANIMAL_SHEEP, x = 23, y = 24, count = 2, source = 7}) }
+		if c == .Far { append(&spawns, Animal_Spawn{job = ANIMAL_SHEEP, x = 40, y = 40, count = 2, source = 7}) }
+		if !build_trades_fixture(f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns[:]}) { return false }
+		if c == .Shorn { for i in 0 ..< len(f.economy.animals.animals) { animal_set_job(&f.economy, i, ANIMAL_SHEEP_NUDE) } }
+		return true
+	}
+	// A second shepherd's site test (ai_find_site's) at a cell beside the
+	// case's sheep: sheep within SCRIPT_SHEEP_RANGE that no shepherd's house of
+	// his reaches. (This fixture's window does not offer the house, so the ring
+	// search itself is not run here.)
+	site :: proc(t: ^testing.T, c: Case) -> bool {
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		if !testing.expect(t, build(&f, c)) { return false }
+		view: Player_View
+		defer destroy_player_view(&view)
+		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+		if !testing.expect_value(t, len(view.houses), 1) || !testing.expect(t, ai_shears(view.houses[0].jobs)) { return false }
+		doors := make([dynamic][2]int, context.temp_allocator)
+		ai_shepherd_doors(&view, &doors)
+		testing.expect_value(t, len(doors), 1)
+		x, y := c == .Far ? 38 : 25, c == .Far ? 38 : 26
+		testing.expect(t, c == .None || player_view_sheep_count(&view, x, y, SCRIPT_SHEEP_RANGE) > 0)
+		return player_view_sheep_count(&view, x, y, SCRIPT_SHEEP_RANGE, doors[:], SCRIPT_SHEEP_REACH) > 0
+	}
+	{
+		row := Player_Menu_House{name = "shepherd_house"}
+		job_set_insert(&row.jobs, JOB_SHEPHERD_TRAINEE)
+		resource, has := ai_site_resource(&row).?
+		testing.expect(t, has && resource == .Sheep)
+		testing.expect(t, ai_food_resource(&row) == nil)
+	}
+	// The house is torn down within two passes of demolish-exhausted, the
+	// second after ground-memory seconds.
+	demolished :: proc(t: ^testing.T, c: Case) -> bool {
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		if !testing.expect(t, build(&f, c)) { return false }
+		view: Player_View
+		defer destroy_player_view(&view)
+		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+		script, _, _ := script_parse("(defrule (true) => (demolish-exhausted))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		a.next_staff, a.next_homes = 1e9, 1e9
+		for seconds in ([]f64{10, 10 + SCRIPT_GROUND_PERIOD + f64(a.sn[.Ground_Memory]) + 20}) {
+			view.seconds = seconds
+			for order in script_think(a, &view) {
+				if d, ok := order.(Command_Demolish); ok && d.workplace == view.houses[0].workplace { return true }
+			}
+		}
+		return false
+	}
+	testing.expect(t, !site(t, .Near))
+	testing.expect(t, site(t, .Far))
+	testing.expect(t, !site(t, .None))
+	testing.expect(t, !demolished(t, .Near))
+	testing.expect(t, !demolished(t, .Shorn))
+	testing.expect(t, demolished(t, .Far))
+	testing.expect(t, demolished(t, .None))
+	{
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		testing.expect(t, build(&f, .None))
+		view: Player_View
+		defer destroy_player_view(&view)
+		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+		testing.expect(t, !player_view_any_sheep(&view))
+		proven: Good_Mask
+		ai_kit_reach_why = {}
+		testing.expect(t, !ai_kit_house_reachable(&view, "shepherd_house", 0, &proven))
+		testing.expect_value(t, ai_kit_reach_why.fail, Kit_Reach_Fail.No_Sheep)
+	}
+}
+
 // A huntsman's tent (the trades fixture's, at (20, 20), 3 places) takes no
 // more hunters than the game its hunters can reach, one at least, and gives
 // back the men beyond it once that has lasted SCRIPT_CREW_MEMORY seconds [O:

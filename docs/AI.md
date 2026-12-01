@@ -1624,6 +1624,22 @@ their men before the first site, so they never built [O: the user].
     bushes within reach of another of his fruit farms or fruit farm sites do not count, so a second
     farm does not go up beside the first. Unit test only
     (`a_fruit_farm_needs_bushes_no_other_fruit_farm_reaches`), not measured in a game.
+  - **Shepherds' houses.** The user saw useless shepherd's huts. In verify16, 13 of 27 stood with
+    no sheep in their men's reach (the nearest 43-259 steps off). Their trainees had searched
+    thousands of times and sheared nothing, and f_005 seed 2 player 1 put three huts on the same
+    few sheep (wool made 118 / 6 / 3) [O: autoplay `shepherds` lines]. The shepherd searches 40
+    steps from his door, but a sheep stands still for only 20 s once picked (240 ticks), so trips
+    to far sheep find it gone. Huts whose nearest sheep stood within 6 steps lost 1-7 % of their
+    trips, those at 7-13 steps 12-61 %, those at 29 or more 95-97 % [O: verify15/16].
+    - A shepherd's site (`ai_site_resource`, `Sheep`) needs a sheep, woolly or shorn, within 8
+      steps of its placement cell (`SCRIPT_SHEEP_RANGE` [A]).
+    - Sheep within 20 steps of a door of his shepherds' houses or sites do not count
+      (`SCRIPT_SHEEP_REACH` [A]), as for fruit farms.
+    - With no sheep left on the map outside an enemy's keep, no site is searched for. The kit
+      reach test counts the shepherd's house, and with it the weaving mill whose master it trains,
+      out of reach (`No_Sheep`).
+    - Unit test `a_shepherd_s_house_stands_by_sheep_and_comes_down_without_them`; the site test is
+      checked directly, since the test world's window does not offer the house.
 - **Off the enemy.** Every site keeps 15 cells off hostile houses and soldiers
   (`SCRIPT_SITE_KEEP`); a gatherer, whose men walk out, keeps 40 (`SCRIPT_HOSTILE_KEEP` plus
   `SCRIPT_GATHER_ROAM`). This is what lets gatherers use the wider rings again: searching them
@@ -1764,7 +1780,12 @@ Gold is not counted. With workshop carriers, 240 minutes, seeds 2-4: before the 
 ### Exhausted houses are torn down
 
 A house that gathers from the land (not a farm) whose good has been gone from within 40 cells of
-its door for ground-memory seconds (180) gives its men back, one a turn, but its last. He carries
+its door, or a shepherd's with no sheep, woolly or shorn, within 20 (`SCRIPT_SHEEP_REACH`), for
+ground-memory seconds (180) gives its men back, one a turn, but its last (`ai_land_house` decides
+which houses are watched and torn down; a shepherd's is known by its own jobs). Sheep wander like
+game, and hunters' tents are deliberately not torn down (below), but a shepherd's house far from
+any sheep never shears again, and nothing else of the AI's uses it [O: the user saw useless
+shepherd's huts]. He carries
 the house's goods to a store (docs/PRODUCTION.md, nothing to work), and once it holds no whole good
 of its products it is demolished, one a turn (`demolish-exhausted` in `default.per`,
 `ai_demolish_exhausted`), and he is free for other work [O: the user wants the last worker to

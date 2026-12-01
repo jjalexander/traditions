@@ -511,11 +511,13 @@ Player_Place_World :: struct {
 	houses:  ^House_Set,
 }
 
-// Player_Map_Resource is a food source the map draws: fish in water seen from a
-// shore cell, or game (a huntable animal or a cadaver piece on land).
+// Player_Map_Resource is a source the map draws for a trade that lives on
+// animals: fish in water seen from a shore cell, game (a huntable animal or a
+// cadaver piece on land), or sheep (the shepherd's, shorn or not).
 Player_Map_Resource :: enum u8 {
 	Fish,
 	Game,
+	Sheep,
 }
 
 // player_view_resource_near answers what the human sees on the map round a
@@ -539,6 +541,41 @@ player_view_resource_near :: proc(view: ^Player_View, resource: Player_Map_Resou
 	case .Game:
 		_, found := hunt_find(economy, x, y, range)
 		return found
+	case .Sheep:
+		return player_view_sheep_count(view, x, y, range) > 0
+	}
+	return false
+}
+
+// player_view_sheep_count: the sheep, woolly or shorn (a shorn one grows its
+// wool back), a shepherd at (x, y) would reach within `range` steps walking
+// round what blocks the way, outside an enemy's keep (sheep_find leaves those
+// out), and not within `covered_range` steps of any cell of `covered` (the
+// doors of the shepherds already on them). Reads the map only.
+player_view_sheep_count :: proc(view: ^Player_View, x, y, range: int, covered: [][2]int = nil, covered_range := 0) -> int {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return 0 }
+	area := work_area_build(economy, x, y, range)
+	n := 0
+	sheep: for &animal in economy.animals.animals {
+		if animal.state == .Gone || (animal.job != ANIMAL_SHEEP && animal.job != ANIMAL_SHEEP_NUDE) { continue }
+		ax, ay := animal_cell(&animal)
+		if !work_area_has(&area, ax, ay) || economy_near_enemy(economy, view.player, ax, ay) { continue }
+		for c in covered { if cell_steps(c[0], c[1], ax, ay) <= covered_range { continue sheep } }
+		n += 1
+	}
+	return n
+}
+
+// player_view_any_sheep: a sheep, woolly or shorn, stands anywhere on the map
+// outside an enemy's keep. Reads the map only.
+player_view_any_sheep :: proc(view: ^Player_View) -> bool {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world { return false }
+	for &animal in economy.animals.animals {
+		if animal.state == .Gone || (animal.job != ANIMAL_SHEEP && animal.job != ANIMAL_SHEEP_NUDE) { continue }
+		ax, ay := animal_cell(&animal)
+		if !economy_near_enemy(economy, view.player, ax, ay) { return true }
 	}
 	return false
 }
