@@ -1401,10 +1401,11 @@ whole army instead left every army on f_010 too weak to set out (7 against 13-30
 for the weakest player it is
 `attack-ratio` (150) percent as strong as, nearer first on a tie. Before attacking a player he is not
 already hostile to, he declares war (`Command_Declare_War`: his own attitude falls to 30, as the
-original does at 0x45f640). The army moves as one, and goes only for what can hurt it (the user's
-rule): the target's soldiers (or any hostile one) and his houses with archers in them, never his
-other people or houses; a player with nothing of the kind near the house it would go for is not
-attacked at all. The march follows the walking way to the goal, the nearest such target within 25
+original does at 0x45f640). The army moves as one, and goes first only for what can hurt it (the
+user's rule): the target's soldiers (or any hostile one) and his houses with archers in them, never
+his other people; his other houses only once his defenders are gone (below). A player with nothing
+of the kind near the house it would go for is not attacked at all, unless an army of his already
+beat that player's defenders. The march follows the walking way to the goal, the nearest such target within 25
 cells of that house: the walking distances are flooded from the goal (again for a new goal or every
 60 s). The army first gathers at the soldier nearest its middle; once two thirds of it stand within
 4 cells of the rally point, or after 60 s for the slowest, the next rally point is the cell within 12
@@ -1417,13 +1418,41 @@ its own (the view shows whether a soldier is still on an attack, `fighting`; a w
 when he was found not moving on two looks, 6 s). A soldier who goes hungry or tired, enters a house,
 takes another order, or whose order ended or was refused more than 5 times for the same target or
 rally point [A] leaves the army. At half its starting strength, or with one man, the army falls back
-home and the next waits 2 minutes [A]. When nothing that can hurt it is left there it goes home too.
+home and the next waits 2 minutes [A]. When nothing that can hurt it is left there, it tears the
+base down (below), and goes home once none of the target's houses is left.
 The first version aimed its rally points along a straight line and counted a refused order as new,
 so a soldier whose walk was refused was sent again every 3 s for ever, each time with a path search
 over the whole map: in the user's game on f_005 an army of 16 stood gathered at its base from minute
 33 to past minute 138 without an attack while the game slowed [O: the game-state API]; in autoplay
 f_010 an Inuit army's walks were refused 264 times of 280. On f_005 (seed 1, 140 minutes) the army of
 17 now marches from its base to the Inuit by minute 36 with 2 walks refused, and attacks [O: autoplay].
+
+**Then the whole base (the user's rule).** Once an army has destroyed the defenders, it tears down
+the enemy's whole base [O: the user: if an attack destroys all the defending soldiers, the attackers
+should start destroying the whole enemy base]. When nothing that can hurt it is left near the army or
+near the house it went for, it goes for every house of the target, sites too (`ai_war_raze`): each
+soldier attacks the target's house nearest him within 18 cells of the army's middle; with none there
+the army marches to the one nearest its middle. His people are still spared. A soldier of his who
+comes near, or a manned tower, is fought first, as before. The army goes home once none of his
+houses is left, or none can be walked to (that player is then left alone 10 minutes), or when it
+falls back as before: soldiers who go hungry or tired leave it. From then on that player is a target
+for the next army though nothing of his can hurt it (`razing`). The original's Attack task hits a
+hostile house at its task cell before creatures [V 0x4608b9, research/ai/computer_player.md §5.4].
+- verify27 against verify26 (f_001/f_005/f_010 x seeds 1-3, 300 minutes): houses lost (demolitions
+  included) 163 → 364,
+  attack orders 3548 → 9810, armies 232 → 331, killed 541 → 493, people 4583 → 4313, warriors
+  armed 708 → 605, score 53364 → 43086. No player was wiped out: the armies left as their soldiers
+  went hungry or tired.
+  - f_010 seed 3: player 2's two armies (minutes 124-157) took 37 of player 0's houses and his
+    store twice. He rebuilt it both times ("A lost store is rebuilt"); his people fell 194 → 98,
+    his warriors 48 → 9. Player 2 sent no army after minute 157.
+  - f_001 seed 1: player 1, the garrison with no civilians, took 44 of player 0's houses and 3
+    of his 4 stores; player 0's people 102 → 52, warriors 58 → 11.
+  - f_005: player 0 lost 47 houses in seed 2 and 20 in seed 3 (4-6 before).
+  [O: research/ai/verification_autoplay.md]
+- Unit test `script_an_army_that_beat_the_defenders_tears_the_base_down`: the defender falls, the
+  army attacks the nearest house, then the next, goes home with none left, and the next army goes
+  for that player with no defence while a player it never beat is left alone.
 
 **Every defender, those in towers too (the user's rule).** An attack is meant to kill all the
 defenders, the archers inside towers included. A soldier who leaves the army on the enemy's ground
