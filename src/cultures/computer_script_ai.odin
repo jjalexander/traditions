@@ -2135,10 +2135,16 @@ SCRIPT_MILL :: "miller_house"
 // ai_first_wood_hut: the row gathers wood and he has no house or site that
 // does. Its site is placed though he cannot pay for it yet: its builders
 // bring fallen logs to it, so a tribe that starts without wood (the Inuit on
-// Heirs of Vinland) gets its lumber going [O: the user].
-ai_first_wood_hut :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
+// Heirs of Vinland) gets its lumber going [O: the user]. A wood hut whose
+// trees are gone (ai_land_dead) is none: it stands until a replacement is
+// found, and counting it kept a tribe out of wood from minute 129 to the end,
+// its last hut dead and no new one affordable [O: verify22, f_005 seed 1,
+// player 1]. `a` is nil in the kit reach check, which counts every standing
+// house.
+ai_first_wood_hut :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	if good, gathers := player_view_land_good(view, row); !gathers || good != GOOD_WOOD { return false }
 	for &h in view.houses {
+		if a != nil && ai_land_dead(a, view, h.workplace) { continue }
 		if other := ai_menu_row(view, h.house); other != nil {
 			if good, gathers := player_view_land_good(view, other); gathers && good == GOOD_WOOD { return false }
 		}
@@ -3134,7 +3140,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if !ai_may_place(a, view) { a.refused[.Site_Limit] += 1; return false }
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if ai_planned(a, view, row.house) { a.refused[.Planned] += 1; return false }
-	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) && !ai_first_mill(view, row) { a.refused[.Unaffordable] += 1; return false }
+	if !ai_affordable(view, row) && !ai_first_wood_hut(a, view, row) && !ai_first_mill(view, row) { a.refused[.Unaffordable] += 1; return false }
 	if ai_pelt_reserve_blocks(a, view, row) { a.refused[.Pelt_Reserve] += 1; return false }
 	// Every rule that builds (build-food, build-workshop, build) fills a food
 	// house's free places before a second of its row [O: Bone Valley seed 1,
@@ -5073,7 +5079,7 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, pro
 		if !building {
 			if r := ai_menu_named(view, name); r != nil {
 				incoming += r.incoming
-				if !ai_affordable(view, r) && !ai_first_wood_hut(view, r) {
+				if !ai_affordable(view, r) && !ai_first_wood_hut(nil, view, r) {
 					for slot in 0 ..< CONSTRUCTION_SLOTS {
 						if r.needed[slot] <= 0 { continue }
 						owed := 0
@@ -5280,7 +5286,7 @@ ai_kit_trade_house :: proc(view: ^Player_View, job: int) -> string {
 @(private = "file")
 ai_kit_build :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, good, depth: int, visited: ^Good_Mask) -> bool {
 	if ai_retrying(a, view, row.house) { ai_kit_note(a, row.name, .Retrying, good); return false }
-	if !ai_affordable(view, row) && !ai_first_wood_hut(view, row) {
+	if !ai_affordable(view, row) && !ai_first_wood_hut(a, view, row) {
 		for slot in 0 ..< CONSTRUCTION_SLOTS {
 			if row.needed[slot] <= 0 { continue }
 			owed := 0

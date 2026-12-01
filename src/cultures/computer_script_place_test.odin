@@ -16,10 +16,12 @@ place_creature_lines := []Cif_Line{
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"berrycollector_master\""}, {kind = 2, text = "MasterJob 9"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 60"},
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"shepherd_trainee\""}, {kind = 2, text = "MasterJob 63"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 100"},
 	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"sheep\""}, {kind = 2, text = "MasterJob 185"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 1"}, {kind = 2, text = "WalkOn 128 8"},
+	{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"woodworker_master\""}, {kind = 2, text = "MasterJob 7"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 4"}, {kind = 2, text = "JobWalkRange 100"},
 }
 
 @(private = "file")
 place_good_lines := []Cif_Line{
+	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Wood\""}, {kind = 2, text = "Type 1"},
 	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Food\""}, {kind = 2, text = "Type 2"}, {kind = 2, text = "Gfx \"good_food_01\" 1"},
 	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Pelt\""}, {kind = 2, text = "Type 4"},
 	{kind = 1, text = "Good"}, {kind = 2, text = "Name \"Grain\""}, {kind = 2, text = "Type 6"}, {kind = 2, text = "Gfx \"good_grain_01\" 1"},
@@ -37,13 +39,15 @@ place_house_lines := []Cif_Line{
 	{kind = 2, text = "Inhabitant 9"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 2 20 1 0 0"},
 	{kind = 1, text = "House"}, {kind = 2, text = "Name \"shepherd_house\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
 	{kind = 2, text = "Inhabitant 63"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 9 20 1 0 0"},
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"woodworker_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
+	{kind = 2, text = "Inhabitant 7"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 1 20 1 0 0"},
 }
 
 @(private = "file")
 place_tribe_lines := []Cif_Line{
 	{kind = 1, text = "TribeDescription"}, {kind = 2, text = "TribeId 0"},
-	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\""},
-	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\""},
+	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\""},
+	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\""},
 	{kind = 2, text = "AllowedJobs 0 99"},
 }
 
@@ -353,6 +357,48 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 		testing.expect(t, !o.placed && !o.demolished && o.released)
 		testing.expect_value(t, o.open, 0)
 	}
+}
+
+// A tribe whose only woodcutter's tent is dead (no tree within its search) may
+// place a new one it cannot pay for, as a tribe with none may
+// (ai_first_wood_hut): the dead tent stands until a replacement is found, and
+// counting it left tribes without wood to the end [O: verify23, 16 of 36
+// player-games ended with only dead woodcutter's tents and 47-202 minutes
+// without wood to fetch; base20, 1]. The kit reach check (`a` nil) still
+// counts it.
+@(test)
+a_dead_wood_hut_is_no_wood_hut :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	mission := make([dynamic]Cif_Line, context.temp_allocator)
+	append(&mission, ..place_mission_lines)
+	append(&mission, Cif_Line{kind = 2, text = "SetHouse 0 \"woodworker_tent\" 20 70 1"}, Cif_Line{kind = 2, text = "SetCreature 0 7 20 72 1"}, Cif_Line{kind = 2, text = "SetCreatureWork 20 72 20 70"})
+	if !testing.expect(t, place_fixture(&f, mission[:])) { return }
+	// No tree stands on the map; wood is a land good all the same.
+	f.economy.gatherable[GOOD_WOOD] = true
+	view: Player_View
+	defer destroy_player_view(&view)
+	player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+	row: ^Player_Menu_House
+	for &r in view.menu { if r.name == "woodworker_tent" { row = &r } }
+	if !testing.expect(t, row != nil) { return }
+	workplace := -1
+	for &h in view.houses { if h.name == "woodworker_tent" { workplace = h.workplace } }
+	if !testing.expect(t, workplace >= 0) { return }
+	script, _, _ := script_parse("(defrule (false) => (feed))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	a.next_staff, a.next_homes = 1e9, 1e9
+	view.seconds = 10
+	script_think(a, &view)
+	testing.expect(t, !ai_land_dead(a, &view, workplace))
+	testing.expect(t, !ai_first_wood_hut(a, &view, row))
+	view.seconds = 10 + SCRIPT_GROUND_PERIOD + f64(a.sn[.Ground_Memory]) + 20
+	script_think(a, &view)
+	testing.expect(t, ai_land_dead(a, &view, workplace))
+	testing.expect(t, ai_first_wood_hut(a, &view, row))
+	testing.expect(t, !ai_first_wood_hut(nil, &view, row))
 }
 
 // A shepherd's house (the trades fixture's, at (20, 20), a trainee in it):
