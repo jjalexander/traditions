@@ -118,6 +118,7 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 | File | Summary |
 |---|---|
 | ai/computer_player.md | The original computer player: per-player schedule, script conditions and tasks, staffing, builders, homes, births, rebuild-only construction, soldier allocation and fight loop, decision rules usable without cheating, every cheat (stock and soldier top-ups, free certificates, spawning, no fog), corrections to earlier notes |
+| ai/heirs_of_vinland_diplomacy.md | Heirs of Vinland (f_005): the five tribes and the mission's starting attitudes, the one alliance (Mayans and Eskimos) and the enemy pairs [D] |
 | ai/bone_valley_start.md | Bone Valley's five factions at the start: script lines that treat players differently (diplomacy, AI_UnitLimit, AddHouseStock), certificates at load, inventory per faction (houses, people, trades), and why the tribes die without orders (soldiers have no food source) |
 | ai/verification_autoplay.md | Our engine, not the original [O]: the verification autoplays (f_001/f_005/f_010 x seeds 1-3, 300 min) of the weighted warrior draw, kit reach, wild-animal breeding and the pelt reserve, run by run |
 | ai/kit_chains_verify9.md | Our engine, not the original [O][V]: why archer and swordsman kits rarely become soldiers in verify9 (kits left in barracks, recruits, the master-shepherd lock, sheep ignored by placement, wood hidden in input rows, reach-test cycles), with the findings that did not hold |
