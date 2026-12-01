@@ -883,7 +883,9 @@ script_test_ready :: proc(a: ^Script_Ai, view: ^Player_View) -> []Player_Command
 // sent to sleep, however rested; once he wakes with full sleep he eats, meal
 // after meal, until his food is over 85 %; the idle soldiers' needs rule leaves
 // them to it. War is declared and the march begins once all have been over
-// 85 %, or after SCRIPT_WAR_PREPARE without the ones still not ready.
+// 85 %. No attack when the food would not feed the army (the user's rule),
+// before it forms or while it gets ready, nor when not all are ready after
+// SCRIPT_WAR_PREPARE.
 @(test)
 script_an_army_sleeps_then_eats_before_it_sets_out :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (attack))")
@@ -954,18 +956,16 @@ script_an_army_sleeps_then_eats_before_it_sets_out :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.eat, [7]int{0, 0, 0, 0, 1, 0, 0})
 	testing.expect_value(t, c.war, 0)
 	testing.expect(t, a.war.preparing)
-	// 4 is still eating when the time is up: the three set out without him,
-	// 3 though his food fell back under 85 % meanwhile.
-	army(&view)[1].errand = .Eat
+	// 4 is over 85 % too: all four set out, 3 though his food fell back under
+	// 85 % meanwhile.
+	army(&view)[1].needs[.Food] = 90
 	army(&view)[0].needs[.Food] = 84
-	view.seconds = t0 + SCRIPT_WAR_PREPARE
+	view.seconds = t0 + 50
 	c = count(script_think(a, &view))
-	testing.expect(t, a.war.active && !a.war.preparing && len(a.war.soldiers) == 3)
+	testing.expect(t, a.war.active && !a.war.preparing && len(a.war.soldiers) == 4)
 	testing.expect_value(t, c.war, 1)
-	testing.expect_value(t, a.war.strength, 3)
-	testing.expect_value(t, a.prep_dropped, 1)
+	testing.expect_value(t, a.war.strength, 4)
 	testing.expect_value(t, a.armies, 1)
-	for w in a.war.soldiers { testing.expect(t, w.settler != 4) }
 	// Nothing of player 3 left: home.
 	clear(&view.foreign_houses)
 	clear(&view.others)
@@ -982,12 +982,45 @@ script_an_army_sleeps_then_eats_before_it_sets_out :: proc(t: ^testing.T) {
 	testing.expect(t, a.war.active && a.war.preparing && len(a.war.soldiers) == 4)
 	testing.expect_value(t, c.sleep, [7]int{0, 0, 0, 1, 1, 1, 1})
 	testing.expect_value(t, c.eat, [7]int{})
-	// They nap, wake with full sleep, and are over 85 %: out.
-	for &s in army(&view) { s.needs[.Sleep] = 100 }
-	c = count(script_test_ready(a, &view))
-	testing.expect(t, a.war.active && !a.war.preparing && len(a.war.soldiers) == 4)
-	testing.expect_value(t, c.eat, [7]int{})
-	testing.expect_value(t, a.armies, 2)
+	// They wake at 60 % food: 8 meals, the store holds 10. They eat.
+	for &s in army(&view) { s.errand = .Sleep }
+	view.seconds += 3
+	script_think(a, &view)
+	for &s in army(&view) { s.errand, s.needs[.Sleep], s.needs[.Food] = .None, 100, 60 }
+	view.seconds += 3
+	c = count(script_think(a, &view))
+	testing.expect_value(t, c.eat, [7]int{0, 0, 0, 1, 1, 1, 1})
+	// Others ate the store down to 5: the food would not feed them, no attack.
+	view.houses[0].stock.tenths[GOOD_FOOD] = 50
+	view.seconds += 6
+	c = count(script_think(a, &view))
+	testing.expect(t, !a.war.active)
+	testing.expect_value(t, c.war + c.walks, 0)
+	testing.expect_value(t, a.called_off, 1)
+	testing.expect_value(t, a.armies, 1)
+	// Nor is the next army formed while the food would not feed it.
+	view.seconds += SCRIPT_WAR_REST + 1
+	c = count(script_think(a, &view))
+	testing.expect(t, !a.war.active)
+	testing.expect_value(t, c.sleep, [7]int{})
+	testing.expect_value(t, a.food_short, 1)
+	// Food enough, but none within reach of 3, who must eat: no army either.
+	view.houses[0].stock.tenths[GOOD_FOOD] = 100
+	army(&view)[0].x = 10 + SCRIPT_EAT_REACH + 10
+	view.seconds += SCRIPT_WAR_DECIDE
+	script_think(a, &view)
+	testing.expect(t, !a.war.active)
+	testing.expect_value(t, a.food_short, 2)
+	// Formed, but not all ready in time: no attack.
+	army(&view)[0].x = 12
+	view.seconds += SCRIPT_WAR_DECIDE
+	script_think(a, &view)
+	testing.expect(t, a.war.active && a.war.preparing)
+	view.seconds += SCRIPT_WAR_PREPARE
+	c = count(script_think(a, &view))
+	testing.expect(t, !a.war.active)
+	testing.expect_value(t, c.war, 0)
+	testing.expect_value(t, a.disbanded, 1)
 }
 
 // The user's rule: a boy who grows up while the food feeds more people than
