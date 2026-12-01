@@ -18,6 +18,60 @@ GOOD_NAMES_PATH :: "data_v/gg_text/ongame_goods_eng.sal"
 GOOD_TYPES :: 28
 MAX_GOOD_PILES :: 8
 
+// The goods lists (the HUD's goods panel, the storage window) show the goods
+// in groups by what they are used for, each group in production-chain order
+// (the user's design, not taken from the original):
+// - Building: what construction sites take.
+// - Food and drink: what settlers eat, and its chain (grain, flour, water).
+// - Raw materials: what workshops turn into finished goods.
+// - Settler goods: the household and work items a settler owns (tools, boots,
+//   furniture, crockery, oil) and the temple's mushrooms that become oil.
+// - Military: the barracks' weapons and armour (tunic and leather armour are
+//   rank-I armour, BARRACKS_ROWS), gold for promotions, beer for its stock.
+// Cadaver (27) is no faction's good and in no list.
+Good_Group :: enum {
+	Building,
+	Food,
+	Materials,
+	Settler,
+	Military,
+}
+
+GOOD_GROUP_NAMES :: [Good_Group]string {
+	.Building  = "Building",
+	.Food      = "Food and drink",
+	.Materials = "Raw materials",
+	.Settler   = "Settler goods",
+	.Military  = "Military",
+}
+
+// The listed goods by Type, in list order. Types: 0 stone, 1 wood, 2 food,
+// 3 clay, 4 pelt, 5 gold ore, 6 grain, 7 flour, 8 water, 9 wool, 10 iron ore,
+// 11 gold, 12 wooden tool, 13 iron tool, 14 leather armour, 15 tunic,
+// 16 boots, 17 furniture, 18 crockery, 19 iron, 20 spear, 21 bow, 22 sword,
+// 23 iron armour, 24 mushrooms, 25 oil, 26 beer [I: from the carry walks,
+// GOOD_CARRY_WALKS, and the house stock rows].
+GOOD_LIST_ORDER :: [27]int {
+	1, 0, 3,                   // wood, stone, clay
+	2, 8, 6, 7,                // food, water, grain, flour
+	4, 9, 10, 19, 5,           // pelt, wool, iron ore, iron, gold ore
+	12, 13, 16, 17, 18, 24, 25, // tools, boots, furniture, crockery, mushrooms, oil
+	21, 15, 20, 14, 22, 23, 11, 26, // bow, tunic, spear, leather armour, sword, iron armour, gold, beer
+}
+
+// good_group is the list group of a good Type (Building for Cadaver or a Type
+// outside 0..27, which no list shows).
+good_group :: proc(good: int) -> Good_Group {
+	switch good {
+	case 0, 1, 3:                      return .Building
+	case 2, 6, 7, 8:                   return .Food
+	case 4, 5, 9, 10, 19:              return .Materials
+	case 12, 13, 16, 17, 18, 24, 25:   return .Settler
+	case 11, 14, 15, 20, 21, 22, 23, 26: return .Military
+	}
+	return .Building
+}
+
 Good_Pile :: struct {
 	element: string,
 	// The largest stock this pile is drawn for.

@@ -11,7 +11,9 @@ import rl "vendor:raylib"
 //   children (babies count as children), and their total.
 // - Goods: every good a faction has stored in its houses (stores, workshops and
 //   huts alike), one row per good (all of them, held or not, but Cadaver,
-//   which belongs to no faction), one column per faction.
+//   which belongs to no faction), one column per faction; the goods are in
+//   their groups (Building, Food and drink, ...: Good_Group, goods.odin), each
+//   under a heading row.
 // A click on a toggle, or its key (M, P, I), hides and shows its panel; all are
 // shown when a mission starts.
 
@@ -37,6 +39,8 @@ HUD_PANEL_TEXT_SIZE :: 16
 HUD_PANEL_PADDING :: 6
 HUD_PANEL_GAP :: 6
 HUD_SCROLLBAR_WIDTH :: 12
+// The goods panel's group headings.
+HUD_GROUP_COLOUR :: rl.Color{230, 190, 90, 255}
 // Goods rows one wheel notch scrolls.
 HUD_SCROLL_ROWS :: 3
 
@@ -255,7 +259,8 @@ draw_civilian_panel :: proc(viewer: ^Viewer, x0, y0: i32) -> (width, height: i32
 }
 
 // draw_goods_panel: one column per faction (its colour and number, "You" for
-// the local player), one row per good, held or not (zeros dimmed).
+// the local player), one row per good, held or not (zeros dimmed), the goods
+// grouped under heading rows.
 draw_goods_panel :: proc(viewer: ^Viewer, x0, y0, max_height: i32) -> (width, height: i32) {
 	viewer.hud_goods.rect = {}
 	session := &viewer.jobs.session
@@ -277,9 +282,13 @@ draw_goods_panel :: proc(viewer: ^Viewer, x0, y0, max_height: i32) -> (width, he
 	}
 	if columns == 0 { return }
 	cells: [GOOD_TYPES][MAX_JOB_PLAYERS]int
-	rows: [GOOD_TYPES]Hud_Table_Row
+	// The goods in their groups (GOOD_LIST_ORDER), each group under a heading
+	// row; a group none of whose goods is listed has no heading.
+	rows: [GOOD_TYPES + len(Good_Group)]Hud_Table_Row
 	n := 0
-	for good in 0 ..< GOOD_TYPES {
+	group_names := GOOD_GROUP_NAMES
+	heading_group := -1
+	for good in GOOD_LIST_ORDER {
 		if !hud_good_listed(good) { continue }
 		held := false
 		for c in 0 ..< columns {
@@ -290,8 +299,13 @@ draw_goods_panel :: proc(viewer: ^Viewer, x0, y0, max_height: i32) -> (width, he
 		// only when someone holds it.
 		declared := ve.has_goods && ve.goods.by_type[good] >= 0
 		if !declared && !held { continue }
-		name := ve.has_goods ? good_name(&ve.goods, good) : fmt.tprintf("Good %d", good)
-		rows[n] = Hud_Table_Row{label = fmt.ctprintf("%s", name), colour = rl.RAYWHITE, cells = cells[good][:columns]}
+		if group := good_group(good); int(group) != heading_group {
+			heading_group = int(group)
+			rows[n] = Hud_Table_Row{label = fmt.ctprintf("%s", group_names[group]), colour = HUD_GROUP_COLOUR}
+			n += 1
+		}
+		name :=ve.has_goods ? good_name(&ve.goods, good) : fmt.tprintf("Good %d", good)
+		rows[n] = Hud_Table_Row{label = fmt.ctprintf("  %s", name), colour = rl.RAYWHITE, cells = cells[good][:columns]}
 		n += 1
 	}
 	if n == 0 {
