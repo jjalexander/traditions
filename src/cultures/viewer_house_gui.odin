@@ -739,8 +739,8 @@ house_figure_covers :: proc(viewer: ^Viewer, settler: int, point: rl.Vector2, sc
 	for layer in ([2]u8{MAP_LAYER_HEAD, MAP_LAYER_CAP}) {
 		texture, drawn := creature_overlay_texture(view, assets, draw_index, draw.frame, layer)
 		if !drawn || !rl.CheckCollisionPointRec(pointer, mission_creature_rect(&view.textures[texture], point, zoom)) { continue }
-		overlay, head, overlay_ok := creature_overlay_index(draw, layer)
-		if overlay_ok && covers(view, assets, overlay_library_name(head, overlay), draw.frame, point, zoom, pointer) { return true }
+		overlay, head, bob, overlay_ok := creature_overlay_source(view, assets, draw, draw.frame, layer)
+		if overlay_ok && covers(view, assets, overlay_library_name(head, overlay), bob, point, zoom, pointer) { return true }
 	}
 	return false
 }

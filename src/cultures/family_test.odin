@@ -341,6 +341,20 @@ family_barracks_kit_out :: proc(t: ^testing.T) {
 	testing.expect_value(t, session.settlers[man].jobs.job, JOB_CIVILIAN)
 	testing.expect_value(t, stock_units(stock, GOOD_SPEAR), 1)
 	testing.expect_value(t, stock_units(stock, GOOD_LEATHER_ARMOUR), 1)
+	// An Inuit recruit becomes his tribe's warrior, the escimo spearman (43),
+	// not the Viking spearman; it has no Viking rank II, and Release, like the
+	// original's (79-87 only), gives none of the kit back.
+	session.tribes[0].tribe = TRIBE_INUIT
+	ok, _ = row(&world, man, barracks, .Spearman_1)
+	testing.expect(t, ok)
+	testing.expect_value(t, session.settlers[man].jobs.job, 43)
+	_, reason = row(&world, man, barracks, .Spearman_2)
+	testing.expect_value(t, reason, Command_Refusal.Not_Offered)
+	ok, _ = row(&world, man, barracks, .Release)
+	testing.expect(t, ok)
+	testing.expect_value(t, session.settlers[man].jobs.job, JOB_CIVILIAN)
+	testing.expect_value(t, stock_units(stock, GOOD_SPEAR), 0)
+	session.tribes[0].tribe = 0
 	// Leave puts him out.
 	ok, _ = row(&world, man, barracks, .Leave)
 	testing.expect(t, ok)

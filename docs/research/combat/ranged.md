@@ -334,6 +334,7 @@ House `State` bits (house type +0x48): 8 storage, 16 well, 32 school, 64 barrack
 
 - Stock check then consume: `0x419ae3(good) >= count` for both goods, else the command fails; `0x419990(good, count)` removes them (`0x415f57`..`0x415f9e`). Gold and beer are not returned on discharge (manual 14.6.8.5 note agrees).
 - New job written to creature +6 and +8, then `0x412909`, `0x45c09d` (type change to the job's creature type, inferred).
+- **No tribe swap at the barracks (2026-12-01) [V].** The new job is the table's +4 word as it stands: read at 0x415e88-0x415ea0 and written to +6 and +8 at 0x415fc3/0x415fc7. `0x412909` then sets the creature type from it through `0x402d1e(job)`. The tribe swap of every creation (`0x41102b`, jobs 79-87 to Inuit 43 or Native American 40/41/42; `docs/research/rendering/spec_heads.md` section 3) is not called here. In the original only the Vikings have a barracks, so no other tribe reaches this code. This engine gives the Inuit and Native Americans a barracks variant (`docs/JOB_SYSTEM.md`) and applies the creation swap to their recruits (`command_barracks`): in a Viking body they drew headless.
 - Barracks stock (houses.cif): `Stock 0 <good> 100` for spear, leather armour, bow, tunic, sword, iron armour, Gold, beer; NumberOfWorkers 5 carriers; condition 1000; State 64 (cannot be defended, no archers, no alarm).
 
 ## 7. Contradictions with docs/GAME_RULES.md and the manual

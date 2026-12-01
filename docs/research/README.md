@@ -92,6 +92,7 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 |---|---|
 | rendering/spec_fps.md | Frame-rate drop when zoomed out: measurements, root causes and fix spec |
 | rendering/spec_fps_verify.md | Independent check of spec_fps.md with a corrected root-cause ranking |
+| rendering/head_fallback.md | The Inuit head is a parka; the other tribes' heads lack the Viking work and carry frames; the engine's borrowed or substituted head |
 | rendering/spec_heads.md | How the original draws people in three layers (body, head, cap), job hats, tribe ranges |
 | rendering/spec_heads_verify.md | Adversarial check of spec_heads.md with a corrected spec |
 | rendering/spec_heart.md | The selection heart above a selected creature: art, frame formula, offset, remap, building pulse |

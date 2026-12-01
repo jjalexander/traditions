@@ -1176,7 +1176,9 @@ smoke_combat_house :: proc(viewer: ^Viewer) -> bool {
 // player does: a rank-I swordsman's kit and 2 gold put in its stock, a man sent
 // in with Assign workplace (Stay_in_barracks), then the window's rows Swordsman
 // I and Swordsman II and Leave barracks; the new soldier must then stand
-// outside with his rank's unit bound for combat.
+// outside with his rank's unit bound for combat. A second man is made a
+// Spearman I the same way. Both must be drawn as their new type, with its walk
+// style and its idle waits (smoke_settler_look).
 smoke_barracks :: proc(viewer: ^Viewer) -> bool {
 	jobs := &viewer.jobs
 	combat := &jobs.combat
@@ -1401,16 +1403,21 @@ smoke_tower :: proc(viewer: ^Viewer, capture: string) -> bool {
 	}
 	if entered_at < 0 { fmt.eprintfln("SMOKE GAME tower: archer %d did not get into house %d", archer, house); return false }
 	radius := combat.bodies[archer].garrison_radius
-	// A hostile adult a few cells from the door, inside the radius.
+	// A hostile soldier a few cells from the door, inside the radius. With
+	// spare_harmless (the user's rule) the tower's search finds soldiers only,
+	// so a civilian stands there unshot; without it, a hostile adult will do.
 	enemy := -1
 	rules := &combat.config.rules
 	for &body, i in combat.bodies {
 		if combat.state.fighters[i].dead || body.hidden || i == archer { continue }
 		if !combat_can_target(&combat.state, rules, &combat.bodies[archer], &body) { continue }
+		soldier := body.flags & MASTER_TYPE_SOLDIER != 0
+		if !soldier && (rules.spare_harmless || enemy >= 0) { continue }
 		enemy = i
-		break
+		if soldier { break }
 	}
-	if enemy < 0 { fmt.eprintln("SMOKE GAME tower: nobody hostile to player 0 on the map"); return false }
+	if enemy < 0 { fmt.eprintfln("SMOKE GAME tower: nobody player 0's tower would shoot on the map (spare_harmless %v)", rules.spare_harmless); return false }
+	fmt.printfln("SMOKE GAME tower enemy %d of player %d, job %d, soldier %v", enemy, session.settlers[enemy].player, session.settlers[enemy].jobs.job, combat.bodies[enemy].flags & MASTER_TYPE_SOLDIER != 0)
 	enemy_walker := economy.walker_of_settler[enemy]
 	placed := false
 	path_search := make_path_search(economy.grid.width, economy.grid.height, context.temp_allocator)

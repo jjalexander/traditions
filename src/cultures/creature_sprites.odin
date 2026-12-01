@@ -64,6 +64,16 @@ Creature_Sprites :: struct {
 	overlay_libraries: [2][32]int,
 	// Per animation, its carry palette plus one (0 not built yet).
 	animation_carry:   [dynamic]int,
+	// Per animation, the plain walk it borrows head frames from
+	// (creature_walk_donor) plus one: 0 not looked up yet, -1 none.
+	walk_donors:       [dynamic]int,
+	// The head and bob drawn where a head has no frame (head_source), by head,
+	// animation and bob.
+	head_sources:      map[Head_Source_Key][2]int,
+}
+
+Head_Source_Key :: struct {
+	head, animation, bob: int,
 }
 
 destroy_creature_sprites :: proc(sprites: ^Creature_Sprites) {
@@ -84,6 +94,8 @@ destroy_creature_sprites :: proc(sprites: ^Creature_Sprites) {
 	delete(sprites.body_libraries)
 	delete(sprites.shadow_libraries)
 	delete(sprites.animation_carry)
+	delete(sprites.walk_donors)
+	delete(sprites.head_sources)
 	sprites^ = {}
 }
 
@@ -247,18 +259,14 @@ creature_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, fr
 // none of these is counted or reported.
 creature_overlay_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_index, frame: int, layer: u8) -> (int, bool) {
 	draw := &view.mission_creature_draws[draw_index]
-	overlay, head, overlay_ok := creature_overlay_index(draw, layer)
+	overlay, head, bob, overlay_ok := creature_overlay_source(view, assets, draw, frame, layer)
 	if !overlay_ok { return -1, false }
-	known := &view.creature_sprites.overlay_libraries[head ? 0 : 1][overlay]
-	if known^ == 0 {
-		library_index, found, decode_error := map_find_animation_library(view, assets, overlay_library_name(head, overlay))
-		known^ = decode_error == .None && found ? library_index + 1 : -1
-	}
-	if known^ < 0 { return -1, false }
-	key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + known^ - 1, frame = frame}
+	library := creature_overlay_library(view, assets, head, overlay)
+	if library < 0 { return -1, false }
+	key := Map_Texture_Key{element = CREATURE_TEXTURE_BASE + library, frame = bob}
 	index, cached := view.texture_index[key]
 	if !cached {
-		sprite, sprite_ok := bmd_bob(&assets.animation_libraries[known^ - 1].library, frame)
+		sprite, sprite_ok := bmd_bob(&assets.animation_libraries[library].library, bob)
 		if sprite_ok {
 			index, _ = creature_frame_store(view, sprite, key)
 		} else {
@@ -268,21 +276,117 @@ creature_overlay_texture :: proc(view: ^Map_View, assets: ^Render_Assets, draw_i
 	return index, creature_drawable(view, assets, draw_index, index)
 }
 
+// creature_overlay_library is the render-asset library of a head or cap
+// number, -1 when it is not installed.
+creature_overlay_library :: proc(view: ^Map_View, assets: ^Render_Assets, head: bool, overlay: int) -> int {
+	if overlay < 0 || overlay >= len(view.creature_sprites.overlay_libraries[0]) { return -1 }
+	known := &view.creature_sprites.overlay_libraries[head ? 0 : 1][overlay]
+	if known^ == 0 {
+		library_index, found, decode_error := map_find_animation_library(view, assets, overlay_library_name(head, overlay))
+		known^ = decode_error == .None && found ? library_index + 1 : -1
+	}
+	return known^ - 1
+}
+
+// creature_overlay_source is the overlay number and bob a draw's head or cap
+// layer shows on a body bob: the cap as it is, the head through head_source,
+// so a head without a frame there borrows one (person_overlays.odin).
+creature_overlay_source :: proc(view: ^Map_View, assets: ^Render_Assets, draw: ^Mission_Creature_Draw, frame: int, layer: u8) -> (overlay: int, head: bool, bob: int, ok: bool) {
+	overlay, head, ok = creature_overlay_index(draw, layer)
+	if !ok { return }
+	bob = frame
+	if !head || head_substitutes(overlay) == nil { return }
+	sprites := &view.creature_sprites
+	key := Head_Source_Key{head = overlay, animation = draw.animation, bob = frame}
+	if known, found := sprites.head_sources[key]; found { return known[0], true, known[1], true }
+	Lookup :: struct { view: ^Map_View, assets: ^Render_Assets }
+	lookup := Lookup{view, assets}
+	sprite :: proc(data: rawptr, head, bob: int) -> (^Sprite, bool) {
+		l := (^Lookup)(data)
+		library := creature_overlay_library(l.view, l.assets, true, head)
+		if library < 0 { return nil, false }
+		return bmd_bob(&l.assets.animation_libraries[library].library, bob)
+	}
+	overlay, bob = head_source(overlay, frame, creature_donor_bob(view, assets, draw.animation, frame), sprite, &lookup)
+	sprites.head_sources[key] = {overlay, bob}
+	return
+}
+
+// creature_donor_bob is the frame of the plain walk matching a carry or tool
+// walk's bob (creature_walk_donor), -1 for none.
+@(private = "file")
+creature_donor_bob :: proc(view: ^Map_View, assets: ^Render_Assets, animation, bob: int) -> int {
+	donor := creature_walk_donor(view, assets, animation)
+	if donor < 0 { return -1 }
+	walk := &view.animations.animations[animation]
+	plain := &view.animations.animations[donor]
+	for b, k in walk.bobs {
+		if walk.bob_offset + b == bob { return plain.bob_offset + plain.bobs[k] }
+	}
+	return -1
+}
+
+// creature_walk_donor is the plain walk a walk style's animation borrows head
+// frames from: the walk of the base type (civilian, woman_01, boy_00, girl_00,
+// person_base_type_name) in the same direction, drawn from the same body
+// library with as many frames. -1 for an animation no walk style lists, or
+// with no such plain walk.
+creature_walk_donor :: proc(view: ^Map_View, assets: ^Render_Assets, animation: int) -> int {
+	if animation < 0 || animation >= len(view.animations.animations) { return -1 }
+	sprites := &view.creature_sprites
+	if len(sprites.walk_donors) < len(view.animations.animations) { resize(&sprites.walk_donors, len(view.animations.animations)) }
+	if known := sprites.walk_donors[animation]; known != 0 { return known - 1 }
+	donor := -1
+	walk := &view.animations.animations[animation]
+	direction := -1
+	search: for &style in view.walks.types {
+		for name, i in style.horizontal {
+			if entry_name_equal(name, walk.name) { direction = i; break search }
+		}
+	}
+	if direction >= 0 {
+		bases: for base_name in ([]string{"civilian", "woman_01", "boy_00", "girl_00"}) {
+			for &creature in view.creature_set.types {
+				if !entry_name_equal(creature.name, base_name) || !creature.has_walk_type { continue }
+				style, found := find_walk_type(&view.walks, creature.walk_type)
+				if !found { continue bases }
+				index, ok := find_animation_index(&view.animations, style.horizontal[direction])
+				if !ok || index == animation { continue bases }
+				plain := &view.animations.animations[index]
+				if len(plain.bobs) == len(walk.bobs) && animation_library_name_equal(plain.bob_library, walk.bob_library) {
+					donor = index
+					break bases
+				}
+				continue bases
+			}
+		}
+	}
+	sprites.walk_donors[animation] = donor + 1
+	return donor
+}
+
 // creature_cached_layer is the frame a draw's layer showed when it was last
 // drawn, without decoding anything: nil for a layer never drawn.
 creature_cached_layer :: proc(view: ^Map_View, draw: ^Mission_Creature_Draw, layer: u8) -> (^Map_Texture, bool) {
 	sprites := &view.creature_sprites
 	library := 0
+	bob := draw.frame
 	if layer == MAP_LAYER_BODY {
 		if draw.animation < 0 || draw.animation >= len(sprites.body_libraries) { return nil, false }
 		library = sprites.body_libraries[draw.animation]
 	} else {
 		overlay, head, ok := creature_overlay_index(draw, layer)
 		if !ok { return nil, false }
+		// A head drawn from another head or bob (head_source) was resolved when
+		// it was drawn; one never resolved was never drawn.
+		if head && head_substitutes(overlay) != nil {
+			known, found := sprites.head_sources[Head_Source_Key{head = overlay, animation = draw.animation, bob = draw.frame}]
+			if found { overlay, bob = known[0], known[1] }
+		}
 		library = sprites.overlay_libraries[head ? 0 : 1][overlay]
 	}
 	if library <= 0 { return nil, false }
-	index, cached := view.texture_index[Map_Texture_Key{element = CREATURE_TEXTURE_BASE + library - 1, frame = draw.frame}]
+	index, cached := view.texture_index[Map_Texture_Key{element = CREATURE_TEXTURE_BASE + library - 1, frame = bob}]
 	if !cached || index < 0 || index >= len(view.textures) { return nil, false }
 	return &view.textures[index], true
 }

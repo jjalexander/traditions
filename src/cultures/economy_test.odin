@@ -49,6 +49,8 @@ build_economy_fixture :: proc(mission_lines: []Cif_Line) -> (fixture: ^Economy_F
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"baby_female\""}, {kind = 2, text = "MasterJob 5"}, {kind = 2, text = "JobLevel 0"}, {kind = 2, text = "MasterType 2 8 32"},
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"spearman_1\""}, {kind = 2, text = "MasterJob 85"}, {kind = 2, text = "JobLevel 9"}, {kind = 2, text = "MasterType 2 4 128"}, {kind = 2, text = "WalkOn 256"},
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"spearman_2\""}, {kind = 2, text = "MasterJob 86"}, {kind = 2, text = "JobLevel 9"}, {kind = 2, text = "MasterType 2 4 128"}, {kind = 2, text = "WalkOn 256"},
+		// An Inuit recruit's job (tribe_creation_job).
+		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"escimo spearman\""}, {kind = 2, text = "MasterJob 43"}, {kind = 2, text = "JobLevel 9"}, {kind = 2, text = "MasterType 2 4 128"}, {kind = 2, text = "WalkOn 256"},
 		// The tower tests (family_test.odin): an Archer I.
 		{kind = 1, text = "CreatureType"}, {kind = 2, text = "Name \"archer_1\""}, {kind = 2, text = "MasterJob 79"}, {kind = 2, text = "JobLevel 9"}, {kind = 2, text = "MasterType 2 4 128"}, {kind = 2, text = "WalkOn 256"},
 	}

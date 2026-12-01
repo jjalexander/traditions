@@ -264,7 +264,10 @@ cleared and he stays inside (Stay_in_barracks, task 51) until food or sleep fall
 he is told to leave. `Command_Barracks` gives the window's rows (table 0x4ab0c8, combat/data.md §7,
 ranged_verify.md C24): 0..8 arm and promote (rank I: weapon and armour, any non-soldier; ranks II
 and III: 2 gold, from the rank below), 9 beer (the beer bit and 200 units, offered under 100),
-10 Release (returns the rank-I kit, makes him a civilian), 11 Leave. An order puts the fighter's
+10 Release (returns the rank-I kit, makes him a civilian), 11 Leave. An Inuit or Native American
+recruit becomes his tribe's warrior (43, or 40/41/42), not the Viking one, so his heads fit his body.
+Such a warrior has rank I only, and his Release returns no kit (docs/JOB_SYSTEM.md, the tribes'
+barracks). An order puts the fighter's
 idle cycle on `.Errand` (`combat_begin_errand`), so the combat wake does not cancel it. The house
 window draws a minimal barracks section (`viewer_barracks_gui.odin`): the recruits inside, the rows
 offered to the chosen one and the kit in stock, at [A] positions. Eat! and Sleep! for soldiers and
@@ -475,10 +478,17 @@ nothing names it and it is no longer drawn.
 
 After the combat cases, the barracks smoke places a barracks for player 0 (c1_10 has none) with a
 sword, an iron armour and 2 gold. A man is recruited, armed as Swordsman I, promoted to II and sent
-out; the smoke checks the job and the drawn unit (`soldier_b`). The tower smoke stations an archer
-of player 0 (made Archer I if he has none) in the nearest defended house and places a hostile
-soldier 6 or more cells away. It expects arrows in flight, hits and the target's life falling, and
-captures `test-tmp/game-tower-arrow.png` with an arrow drawn.
+out; the smoke checks the job and the drawn unit (`soldier_b`). A second man is made Spearman I
+and left standing 20 s (`test-tmp/game-spearman.png`). Both must be drawn with their new type's walk
+style and idle waits, and every rank 79..87 must have a drawable type. The tower smoke stations an
+archer of player 0 (made Archer I if he has none) in the nearest defended house and places a hostile
+soldier 6 or more cells away: a soldier, since with `spare_harmless` the tower's search passes
+civilians by (a hostile adult will do only without it). It expects
+arrows in flight, hits and the target's life falling, and captures `test-tmp/game-tower-arrow.png`
+with an arrow drawn. Last, the military HUD's counts (`viewer_military.odin`, `M` in the game) must
+match every player's living soldiers, each under one weapon and one rank (the panel's ten columns:
+archers, swordsmen and spearmen by rank I-III, and the total), and
+`test-tmp/game-military-hud.png` shows the panel over the mission.
 
 ## Differences from the original
 

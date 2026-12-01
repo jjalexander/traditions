@@ -180,9 +180,22 @@ so the menu keeps the Viking order and the brains' Viking-named plans apply to
 every tribe; the house built is the tribe's own. In 20-minute brain3 autoplays of
 c1_11, c1_03 and f_009 the Maya, Native American and Inuit players build from
 the tree (for example the Native Americans a joiner and a farm). For the Inuit
-and Native Americans the weapon workshops and barracks are reachable but feed
-soldier jobs (79-87) their `AllowedJobs` exclude; kept so the tree matches the
-Vikings', a known gap.
+and Native Americans the weapon workshops and barracks are reachable, and the
+barracks rows name the Viking soldier jobs (79-87) their `AllowedJobs` exclude.
+A recruit of theirs becomes the warrior the original creates for his tribe
+instead (`tribe_creation_job`: the Inuit spearman 43, the Native American
+archer, soldier or spearman 40/41/42), so his tribe's heads fit his body. The
+original's barracks writes the table's job as it stands [V, 0x415e88/0x415fc3,
+`docs/research/combat/ranged.md`], but only the Vikings have one there. Those
+warriors have one rank: rows II and III are not offered to them, and Release
+gives back no kit, as the original's discharge returns kit for 79-87 only.
+
+The tribes' head art covers only the jobs the original gives them. The Inuit
+head is a whole fur parka, and it and the Native American and Maya heads lack
+frames for most Viking work and carry animations. Where a person's head has no
+frame, the engine borrows his plain walk's frame (carry walks) or draws a
+substitute head, so no one draws headless
+(`docs/research/rendering/head_fallback.md`, `head_source`).
 
 On the installed data each of tribes 2, 3 and 4 opens 37 of its 39 houses once
 every certificate is held, the same as the Vikings (tailor and merchant have no
