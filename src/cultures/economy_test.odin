@@ -129,17 +129,18 @@ goods_are_indexed_by_type_with_their_piles :: proc(t: ^testing.T) {
 	testing.expect_value(t, set.by_type[5], -1)
 	testing.expect_value(t, good_name(&set, 27), "Cadaver")
 	// With the names table a good is shown by its NameText row; a good without
-	// one, or whose row is missing or empty, by its section name.
+	// one, or whose row is missing or empty, by its section name; either with
+	// its first letter upper case (the user's choice).
 	names: Language_Table
 	names.entries = make([dynamic]string, 85)
 	names.entries[0] = "stone"
 	names.entries[84] = ""
 	good_set_take_names(&set, names)
-	testing.expect_value(t, good_name(&set, 0), "stone")
-	testing.expect_value(t, good_name(&set, 20), "spear")
+	testing.expect_value(t, good_name(&set, 0), "Stone")
+	testing.expect_value(t, good_name(&set, 20), "Spear")
 	testing.expect_value(t, good_name(&set, 12), "Tools A")
 	set.goods[set.by_type[20]].name_text = 90
-	testing.expect_value(t, good_name(&set, 20), "spear")
+	testing.expect_value(t, good_name(&set, 20), "Spear")
 	// Scripts still find goods by section name.
 	type, found := find_good_type(&set, "SPEAR")
 	testing.expect(t, found)

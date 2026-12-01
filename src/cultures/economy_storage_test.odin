@@ -74,10 +74,15 @@ good_list_order_lists_every_good_once_in_its_group :: proc(t: ^testing.T) {
 	for count, good in seen {
 		testing.expect_value(t, count, good == GOOD_CADAVER ? 0 : 1)
 	}
-	// The swordsman's kit is a group of its own (the user's choice).
+	// Each rank-I kit is a group of its own (the user's choice).
 	testing.expect_value(t, good_group(GOOD_SWORD), Good_Group.Swordsman_Kit)
 	testing.expect_value(t, good_group(GOOD_IRON_ARMOUR), Good_Group.Swordsman_Kit)
-	testing.expect_value(t, good_group(GOOD_BOW), Good_Group.Military)
+	testing.expect_value(t, good_group(GOOD_BOW), Good_Group.Archer_Kit)
+	testing.expect_value(t, good_group(GOOD_TUNIC), Good_Group.Archer_Kit)
+	testing.expect_value(t, good_group(GOOD_SPEAR), Good_Group.Spearman_Kit)
+	testing.expect_value(t, good_group(GOOD_LEATHER_ARMOUR), Good_Group.Spearman_Kit)
+	testing.expect_value(t, good_group(GOOD_GOLD), Good_Group.Military)
+	testing.expect_value(t, good_group(GOOD_BEER), Good_Group.Military)
 }
 
 @(test)

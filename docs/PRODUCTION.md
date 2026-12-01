@@ -85,11 +85,13 @@ good (that ceiling stays for workshop rows).
   held, no total), the goods list, and for the selected good its count; the
   only buttons are the store policy's below. The list (and the HUD's goods
   panel) shows the goods in groups under headings, by use: building, food,
-  raw materials, settler goods, military, and the swordsman's kit (sword and
-  iron armour) as a group of its own (`Good_Group`, `goods.odin`; the user's
+  raw materials, settler goods, each rank-I kit as a group of its own (archer:
+  bow and tunic; spearman: spear and leather armour; swordsman: sword and iron
+  armour), and military (gold, beer) (`Good_Group`, `goods.odin`; the user's
   design, not taken from the original). Goods are shown by their
-  `ongame_goods` names ("wooden tool"), not their goods.cif section names
-  ("Tools A"), which scripts use.
+  `ongame_goods` names, not their goods.cif section names ("Tools A"), which
+  scripts use, with the first letter upper case ("Wooden tool"; the user's
+  choice, the table has "wooden tool").
 
 The original's store policy is kept as researched (§3, §4 there):
 

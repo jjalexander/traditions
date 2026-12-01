@@ -1,5 +1,9 @@
 package cultures
 
+import "core:strings"
+import "core:unicode"
+import "core:unicode/utf8"
+
 // Goods (`data_v/ve_graphics/goods/goods.cif`). Each `Good` section names one
 // good and gives it a `Type`, the number every other table uses for it: a house's
 // `Stock <in|out> <type> ...` rows, the stock arrays and the carried-goods art.
@@ -27,18 +31,20 @@ MAX_GOOD_PILES :: 8
 // - Raw materials: what workshops turn into finished goods.
 // - Settler goods: the household and work items a settler owns (tools, boots,
 //   furniture, crockery, oil) and the temple's mushrooms that become oil.
-// - Military: the archer's and the spearman's kits (bow and tunic, spear and
-//   leather armour, BARRACKS_ROWS), gold for promotions, beer for the barracks.
-// - Swordsman kit: sword and iron armour (the user's choice: a group of its
-//   own).
+// - Archer kit, Spearman kit, Swordsman kit: each rank-I kit a group of its
+//   own (BARRACKS_ROWS): bow and tunic, spear and leather armour, sword and
+//   iron armour (the user's choice).
+// - Military: gold for promotions, beer for the barracks.
 // Cadaver (27) is no faction's good and in no list.
 Good_Group :: enum {
 	Building,
 	Food,
 	Materials,
 	Settler,
-	Military,
+	Archer_Kit,
+	Spearman_Kit,
 	Swordsman_Kit,
+	Military,
 }
 
 GOOD_GROUP_NAMES :: [Good_Group]string {
@@ -46,8 +52,10 @@ GOOD_GROUP_NAMES :: [Good_Group]string {
 	.Food          = "Food",
 	.Materials     = "Raw materials",
 	.Settler       = "Settler goods",
-	.Military      = "Military",
+	.Archer_Kit    = "Archer kit",
+	.Spearman_Kit  = "Spearman kit",
 	.Swordsman_Kit = "Swordsman kit",
+	.Military      = "Military",
 }
 
 // The listed goods by Type, in list order. Types: 0 stone, 1 wood, 2 food,
@@ -61,8 +69,10 @@ GOOD_LIST_ORDER :: [27]int {
 	6, 7, 2, 8,                // grain, flour, food, water
 	4, 9, 10, 19, 5,           // pelt, wool, iron ore, iron, gold ore
 	12, 13, 16, 17, 18, 24, 25, // tools, boots, furniture, crockery, mushrooms, oil
-	21, 15, 20, 14, 11, 26,    // bow, tunic, spear, leather armour, gold, beer
+	21, 15,                    // bow, tunic
+	20, 14,                    // spear, leather armour
 	22, 23,                    // sword, iron armour
+	11, 26,                    // gold, beer
 }
 
 // good_group is the list group of a good Type (Building for Cadaver or a Type
@@ -73,8 +83,10 @@ good_group :: proc(good: int) -> Good_Group {
 	case 2, 6, 7, 8:                   return .Food
 	case 4, 5, 9, 10, 19:              return .Materials
 	case 12, 13, 16, 17, 18, 24, 25:   return .Settler
-	case 11, 14, 15, 20, 21, 26:       return .Military
+	case 15, 21:                       return .Archer_Kit
+	case 14, 20:                       return .Spearman_Kit
 	case 22, 23:                       return .Swordsman_Kit
+	case 11, 26:                       return .Military
 	}
 	return .Building
 }
@@ -169,16 +181,26 @@ find_good_type :: proc(set: ^Good_Set, name: string) -> (int, bool) {
 }
 
 // good_name is the name a good is shown by: its NameText row of the names
-// table, as the original shows it ("wooden tool" for the section "Tools A"
-// [D: job-data.md, goods table]); the goods.cif section name without a table
-// or row. Scripts still name goods by section (find_good_type).
+// table ("wooden tool" for the section "Tools A" [D: job-data.md, goods
+// table]); the goods.cif section name without a table or row. The first
+// letter is shown upper case ("Wooden tool"; the user's choice, the table
+// has them lower case); a changed name is in the temp allocator. Scripts
+// still name goods by section (find_good_type).
 good_name :: proc(set: ^Good_Set, type: int) -> string {
 	if type < 0 || type >= GOOD_TYPES || set.by_type[type] < 0 { return "?" }
 	good := &set.goods[set.by_type[type]]
 	if set.has_names && good.has_name_text {
-		if name, found := language_table_entry(&set.names, good.name_text); found && name != "" { return name }
+		if name, found := language_table_entry(&set.names, good.name_text); found && name != "" { return good_name_capitalized(name) }
 	}
-	return good.name
+	return good_name_capitalized(good.name)
+}
+
+// good_name_capitalized: the name with its first letter upper case.
+good_name_capitalized :: proc(name: string) -> string {
+	first, size := utf8.decode_rune_in_string(name)
+	upper := unicode.to_upper(first)
+	if size == 0 || upper == first { return name }
+	return strings.concatenate({utf8.runes_to_string({upper}, context.temp_allocator), name[size:]}, context.temp_allocator)
 }
 
 // good_pile is the pile element drawn for `amount` goods of a Type: the first
