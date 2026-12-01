@@ -633,7 +633,8 @@ windows and the computer players use the same checks.
 - **Repair** (§10; `Command_Repair`, the settler window's Workplace pick on a
   damaged own house). A builder walks to the house, loses his workplace, and
   plays BuildHouse, adding 20 HP a cycle with no goods until the house is
-  full.
+  full. Computer players send 2 idle crew builders to each damaged house
+  (AI.md, Repair).
 - **Human UI.**
   - C opens the build window [A]. It reuses the Change Trade list's frame,
     listbox and close button, because the original build window's art and

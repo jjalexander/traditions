@@ -1087,6 +1087,17 @@ whose work counts least (lowest worker rank, then the house with most workers) c
 instead. On Heirs of Vinland (`f_005`) the Mayans start without a builder, and staffing places all
 their men before the first site, so they never built [O: the user].
 
+**Repair.** The script repairs his damaged houses, as the original's AI does: a finished house below
+full condition wants 2 builders (`SCRIPT_REPAIRERS`) [V: research/ai/computer_player.md §3.3]. A
+house counts the builders repairing it, which the view shows as the map does (`repairing`,
+`repair_house`), and those sent to it that turn. An idle crew builder repairs the nearest damaged
+house that still wants one (`Command_Repair`), before he goes to a site. While a house wants
+repairers and no site stands, the crew's carriers change back to builder, only as many as the idle
+crew builders leave wanted. The crew carries at a store only when nothing is to be built or repaired.
+A builder at a repair is not free: no other rule takes him, and he stays in the reserved crew.
+Before this the script never repaired, and the user asked for it [O: the user]. `repaired` counts
+the orders (end script line, game API).
+
 ### Where sites go
 
 - **By the walk, not the straight line.** The site search floods the walking distance from the

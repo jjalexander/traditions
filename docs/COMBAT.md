@@ -532,8 +532,8 @@ archers, swordsmen and spearmen by rank I-III, and the total), and
 - While a house is closed by the forced exit, transfers at its door still
   happen: carriers deliver and fetch, and goods are handed over without
   anyone entering. Only going inside is refused.
-- Repair is the player's order only (`Command_Repair` with a builder); no
-  builder repairs on his own.
+- Repair is an order (`Command_Repair` with a builder), from the player or a
+  computer player's script (AI.md, Repair); no builder repairs on his own.
 - No skeleton: the original places `human_skeleton_NN`, a one-shot landscape
   animation; the engine's landscape drawer loops every element, so the creature
   is removed without one (`corpse_seconds` can keep him drawn).

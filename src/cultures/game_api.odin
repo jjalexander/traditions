@@ -298,9 +298,9 @@ game_api_player :: proc(viewer: ^Viewer, computers: []Computer_Player, view: ^Pl
 	strings.write_byte(&b, ']')
 	if p < len(computers) && computers[p].name == "script" && computers[p].memory != nil {
 		a := (^Script_Ai)(computers[p].memory)
-		fmt.sbprintf(&b, `,"script":{{"births":%d,"recruits":%d,"drafted":%d,"kitted":%d,"promoted":%d,"stationed":%d,"armies":%d,"wars":%d,"attacks":%d,"retreats":%d,"stormed":%d,"disbanded":%d,"called_off":%d,"food_short":%d,"none_kept":%d,"war_active":%v,"war_preparing":%v,"war_target":%d,"army":%d,"kit":{{"target":"%s","step":"%v","house":"%s","good":%d,"picks":%d,"stalls":%d}}}}`,
+		fmt.sbprintf(&b, `,"script":{{"births":%d,"recruits":%d,"drafted":%d,"kitted":%d,"promoted":%d,"stationed":%d,"armies":%d,"wars":%d,"attacks":%d,"retreats":%d,"stormed":%d,"disbanded":%d,"called_off":%d,"food_short":%d,"none_kept":%d,"repaired":%d,"war_active":%v,"war_preparing":%v,"war_target":%d,"army":%d,"kit":{{"target":"%s","step":"%v","house":"%s","good":%d,"picks":%d,"stalls":%d}}}}`,
 			a.births, a.recruits, a.drafted, a.kitted, a.promoted, a.stationed, a.armies, a.wars, a.attacks, a.retreats, a.stormed,
-			a.disbanded, a.called_off, a.food_short, a.none_kept,
+			a.disbanded, a.called_off, a.food_short, a.none_kept, a.repaired,
 			a.war.active, a.war.active && a.war.preparing, a.war.active ? a.war.target : -1, a.war.active ? len(a.war.soldiers) : 0,
 			a.kit.chosen ? fmt.tprint(a.kit.target) : "", a.kit.step, a.kit.house, a.kit.good, a.kit.picks, a.kit.stalls)
 	}

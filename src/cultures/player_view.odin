@@ -69,6 +69,10 @@ Player_Settler_View :: struct {
 	fighting:        bool,
 	// The good he carries, as the map draws it in his hands; -1 for none.
 	carry:           int,
+	// A builder at a repair, as the map shows him at work on the house
+	// repair_house.
+	repairing:       bool,
+	repair_house:    int,
 	// Adult, female; the child link (a mother's child, a child's mother) and a
 	// woman's birth order (0, 4 boy, 5 girl).
 	adult:           bool,
@@ -364,6 +368,9 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 		s.takes_trade = job_takes_trades(book, entry.jobs.job)
 		s.takes_workplace = settler_takes_workplaces(book, entry.jobs.job)
 		s.in_house, s.errand, s.carry = -1, .None, -1
+		// The repair holds while he has no workplace (economy_tasks' Repairer role).
+		s.repair_house = economy != nil && entry.workplace < 0 ? economy_repair_target(economy, i) : -1
+		s.repairing = s.repair_house >= 0
 		if economy != nil && economy.has_world && i < len(economy.walker_of_settler) {
 			if index := economy.walker_of_settler[i]; index >= 0 && index < len(economy.pool.walkers) {
 				walker := &economy.pool.walkers[index]

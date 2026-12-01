@@ -662,6 +662,52 @@ script_builder_crew_carries_at_the_store_between_sites :: proc(t: ^testing.T) {
 }
 
 @(test)
+script_builders_repair_a_damaged_house :: proc(t: ^testing.T) {
+	// A damaged house gets two idle crew builders (the original's two), and a
+	// builder at a repair counts as one; the third, with nothing to build or
+	// repair, carries at the store.
+	script, _, _ := script_parse("(defrule (true) => (court-workers))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	a.next_staff, a.next_homes, a.next_ground = 1e9, 1e9, 1e9
+	a.sn[.Builders] = 3
+	view: Player_View
+	defer destroy_player_view(&view)
+	append(&view.menu, Player_Menu_House{house = 1, name = "hut", kind = .Dwelling})
+	store := Player_House_View{workplace = 4, kind = .Storage, places = 3}
+	job_set_insert(&store.jobs, SCRIPT_CARRIER_ROW)
+	append(&view.houses, store, Player_House_View{workplace = 6, kind = .Dwelling, condition = 40, max_condition = 100, x = 10})
+	for i in 0 ..< 3 {
+		man := Player_Settler_View{settler = 7 + i, job = JOB_BUILDER_TRAINEE, workplace = -1, home = -1, partner = -1, in_house = -1, adult = true, takes_workplace = true}
+		job_set_insert(&man.trades, SCRIPT_CARRIER_ROW)
+		job_set_insert(&man.trades, SCRIPT_BUILDER_ROW)
+		append(&view.settlers, man)
+	}
+	count :: proc(orders: []Player_Command) -> (repairs, carriers: int) {
+		for order in orders {
+			if c, ok := order.(Command_Repair); ok && c.workplace == 6 { repairs += 1 }
+			if c, ok := order.(Command_Change_Trade); ok && c.job == SCRIPT_CARRIER_ROW { carriers += 1 }
+		}
+		return
+	}
+	repairs, carriers := count(script_think(a, &view))
+	testing.expect_value(t, repairs, 2)
+	testing.expect_value(t, carriers, 0)
+	testing.expect_value(t, a.repaired, 2)
+	// Two at the repair: the third carries.
+	for i in 0 ..< 2 { view.settlers[i].repairing, view.settlers[i].repair_house = true, 6 }
+	repairs, carriers = count(script_think(a, &view))
+	testing.expect_value(t, repairs, 0)
+	testing.expect_value(t, carriers, 1)
+	// One at the repair: one more goes.
+	view.settlers[1].repairing, view.settlers[1].repair_house = false, -1
+	repairs, carriers = count(script_think(a, &view))
+	testing.expect_value(t, repairs, 1)
+	testing.expect_value(t, carriers, 0)
+}
+
+@(test)
 script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (house-workers))")
 	ai := computer_player_from_script(0, 1, script)
