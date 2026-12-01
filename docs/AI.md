@@ -1254,7 +1254,8 @@ minutes [O: autoplay]:
   1106 / 1028 → 453; wooden tools made 2053 / 988 → 1332, men with a tool 194 / 154 → 170. Only 2
   shoes were held over all games at the end, so the shoemakers were working, not resting. With no
   stock built while a tribe is small, one shoemaker does not keep up once it passes about 150
-  people [I]. A threshold that grows with the people is the lead if that matters.
+  people [I]. Asked whether the threshold should grow with the people, the user kept 10 [O: the
+  user].
 
 **One workshop per military good.** Spears, bows, swords, iron armour, leather armour and tunics go
 only into a soldier's kit at the barracks [V 0x4ab0c8, research/combat/data.md], and beer only into
