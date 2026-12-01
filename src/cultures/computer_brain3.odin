@@ -376,8 +376,8 @@ brain3_ground_resource :: proc(view: ^Player_View, h: ^Player_House_View) -> (Pl
 }
 
 // brain3_update_ground is G1's look at the map (each build pass): a hunter's
-// or fisher's house that shows its resource within brain v2's ranges is seen
-// now; a new one starts as seen.
+// or fisher's house that shows its resource within brain v2's ranges of its
+// door is seen now; a new one starts as seen.
 brain3_update_ground :: proc(m: ^Brain3_Memory, view: ^Player_View) {
 	for &h in view.houses {
 		if !brain2_makes_food(&h) { continue }
@@ -389,8 +389,14 @@ brain3_update_ground :: proc(m: ^Brain3_Memory, view: ^Player_View) {
 			append(&m.ground, Brain3_Ground{workplace = h.workplace, seen = view.seconds})
 			continue
 		}
+		// From the door: the house's own cell and its neighbours lie inside
+		// its footprint, so a working area flooded from there holds 7 cells
+		// [O: autoplay f_010 seed 1, computer-built huntsman's tents went dead
+		// while their doors saw game].
+		x, y, ok := player_view_door(view, h.workplace)
+		if !ok { x, y = h.x, h.y }
 		range := resource == .Fish ? BRAIN2_FISH_RANGE : BRAIN2_GAME_RANGE
-		if player_view_resource_near(view, resource, h.x, h.y, range) { m.ground[index].seen = view.seconds }
+		if player_view_resource_near(view, resource, x, y, range) { m.ground[index].seen = view.seconds }
 	}
 }
 

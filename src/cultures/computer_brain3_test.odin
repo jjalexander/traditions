@@ -428,3 +428,55 @@ brain3_food_stock_guard_trigger :: proc(t: ^testing.T) {
 	append(&view.houses, tent)
 	testing.expect(t, !brain3_food_stock_low(&view))
 }
+
+// A built house's reference cell lies inside its footprint, and on the maps
+// its six neighbours do too, so a working area flooded from there holds 7
+// cells. G1 looks from the door and still sees the game (f_010 seed 1:
+// computer-built huntsman's tents went dead while their doors saw game [O:
+// autoplay]).
+@(test)
+brain3_ground_check_sees_game_from_the_door_of_a_covered_house :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	lines := trades_mission("hunter_tent", 56)
+	spawns := []Animal_Spawn{{job = 180, x = 25, y = 25, count = 1, source = 7}}
+	testing.expect(t, build_trades_fixture(&f, lines[:], Trades_Setup{size = 50, water = 6, food = 4, spawns = spawns}))
+	economy := &f.economy
+	// The fixture's door is the reference cell; a real one lies outside the
+	// footprint, here two steps out of the covered ring.
+	place := &f.session.workplaces[0]
+	nx, ny := hex_step(place.x, place.y, 1)
+	dx, dy := hex_step(nx, ny, 1)
+	economy.doors[0] = {dx, dy}
+	walk_grid_cover(&economy.grid, place.x, place.y, true)
+	for direction in 0 ..< 6 {
+		cx, cy := hex_step(place.x, place.y, direction)
+		walk_grid_cover(&economy.grid, cx, cy, true)
+	}
+	view: Player_View
+	defer destroy_player_view(&view)
+	player_view_build(&view, 0, &f.session, economy, &f.jobs.houses, nil, nil)
+	if !testing.expect_value(t, len(view.houses), 1) { return }
+	h := &view.houses[0]
+	// The fixture's mission offers no build window; the huntsman's row tells
+	// G1 the house lives on game.
+	row := Player_Menu_House{house = h.house, name = "hunter_tent", kind = .Workshop, places = 3}
+	job_set_insert(&row.jobs, 56)
+	append(&view.menu, row)
+	// From the reference cell nothing is in reach; from the door the rabbit is.
+	testing.expect(t, !player_view_resource_near(&view, .Game, h.x, h.y, BRAIN2_GAME_RANGE))
+	testing.expect(t, player_view_resource_near(&view, .Game, dx, dy, BRAIN2_GAME_RANGE))
+	brain := computer_player_brain3(0, 1)
+	defer destroy_computer_player(&brain)
+	m := (^Brain3_Memory)(brain.memory)
+	// The first look only records the house; a look one ground-memory later
+	// sees the game again, so the ground is alive.
+	view.seconds = 100
+	brain3_update_ground(m, &view)
+	if !testing.expect_value(t, len(m.ground), 1) { return }
+	later := 100 + f64(BRAIN3_GROUND_MEMORY) + 50
+	view.seconds = later
+	brain3_update_ground(m, &view)
+	testing.expect_value(t, m.ground[0].seen, later)
+	testing.expect(t, !brain3_ground_dead(m, &view, h.workplace))
+}
