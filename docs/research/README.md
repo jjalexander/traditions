@@ -37,6 +37,7 @@ This folder holds the research into the original Cultures (2000): how its mechan
 | movement/enemy_keep.md | Workers pass over targets near known enemy soldiers and houses (the user's design rule, not the original's) |
 | needs/spouse_follow.md | The spouse search follows the target, both ways, until it reaches them; at a house it waits at the door (user observation) |
 | needs/spouse_freeze.md | How long the man a Look for spouse targets stands still (unit untraced); a 4.15 s freeze makes marriages rare in autoplay |
+| needs/tribe_prayer_sites.md | The tribes' temples carry no MotivateReligion, so a tribe without a headquarters has no prayer site and its level 4-5 workers stop (the user's Mayan spearmaker); the engine ignores map graveyards |
 | needs/birth_order_husband.md | The birth order is also the husband's next order at once (user observation; the ring handler's part untraced) |
 | needs/food_drain_measured.md | Where settlers' food goes in the engine: walking 84 %, the needs tick 15 %, work 2 %; the rates and step time are the original's |
 
