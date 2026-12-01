@@ -1226,15 +1226,21 @@ wanted; no worker leaves another house for it. 240 minutes, f_005, all players:
 
 Goods made rise; the score, which counts people and stores too, moves either way.
 
-**A cap on military goods held.** A staffed workshop works on while it has inputs, so a weapon
-workshop piled up goods no recruit came for [O: the user saw 139 spears and 43 bows in the Vikings'
-stock and 66 bows in player 1's, and called it wasteful]. A workshop whose every product is a
-military good (`SCRIPT_MILITARY_GOODS`) gives its men back, the worker first, then the carrier, one
-a staffing pass, once `SCRIPT_KIT_GOODS_MAX` (10 [A]) of each of its goods is held and no finished
-piece is left in it or in a man's hands (`ai_kit_glut_release`). No rule sends a man back
-(`ai_staffing_held`, checked in `ai_send`, `ai_staff`, fill-places and the pending trade changes)
-until the stock is below `SCRIPT_KIT_GOODS_RESUME` (5 [A]); the gap keeps one armed recruit from
-bringing the man back for a single piece.
+**A cap on military goods and equipment held.** A staffed workshop works on while it has inputs,
+and a store takes any amount (docs/PRODUCTION.md, Storage: no limit), so a weapon workshop piled up
+goods no recruit came for [O: the user saw 139 spears and 43 bows in the Vikings' stock and 66 bows
+in player 1's, and called it wasteful]. Tools, shoes and military equipment are made only in
+limited numbers, so as not to waste finite goods like iron [O: the user; in his game player 2's
+Native Americans held 93 wooden tools for 19 men at minute 57, made by one joiner master]. A
+workshop whose every product is capped (`SCRIPT_CAPPED_GOODS`: the military goods, wooden tools,
+iron tools and shoes) gives its men back, the worker first, then the carrier, one a staffing pass,
+once `SCRIPT_KIT_GOODS_MAX` (10 [A]) of each of its goods is held and no finished piece is left in
+it or in a man's hands (`ai_kit_glut_release`). No rule sends a man back (`ai_staffing_held`,
+checked in `ai_send`, `ai_staff`, fill-places and the pending trade changes) until the stock is
+below `SCRIPT_KIT_GOODS_RESUME` (5 [A]); the gap keeps one armed recruit, or one man's worn-out
+tool, from bringing the man back for a single piece. The cap holds only once his tribe has a master
+of one of the house's trades: before that its man works on to his certificate (about 500 s of
+work, docs/JOB_SYSTEM.md), since the joiner master is the one who may become the spearmaker.
 
 **One workshop per military good.** Spears, bows, swords, iron armour, leather armour and tunics go
 only into a soldier's kit at the barracks [V 0x4ab0c8, research/combat/data.md], and beer only into

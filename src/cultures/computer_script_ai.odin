@@ -668,7 +668,7 @@ ai_send :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settler_View, work
 	job, now := ai_trade_for(s, jobs)
 	if job < 0 { return false }
 	// Nobody into a pelt workshop while the pelts are kept (ai_pelt_brake), nor
-	// into a workshop whose military goods are held (ai_kit_glut), whichever
+	// into a workshop whose military goods or equipment are held (ai_kit_glut), whichever
 	// rule sends him.
 	if h := ai_house(view, workplace); h != nil && ai_staffing_held(a, view, h) { return false }
 	if !now { append(&a.orders, Command_Change_Trade{settler = s.settler, job = job}) }
@@ -773,7 +773,7 @@ ai_resolve_pending :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if s.studying || s.job == CIVILIAN_JOB || !job_set_has(h.jobs, s.job) { continue }
 		// Not into a pelt workshop while the pelts are kept (ai_pelt_brake):
 		// he waits, and goes once the brake is off or the wait runs out. The
-		// same while its military goods are held (ai_kit_glut).
+		// same while its military goods or equipment are held (ai_kit_glut).
 		if ai_staffing_held(a, view, h) { continue }
 		ordered_remove(&a.pending, i)
 		if h.workers < h.places {
@@ -2856,6 +2856,20 @@ Place_Refusal :: enum {
 // bakery needs, so more than one could starve the tribe [O: the user]. Gold
 // is not among them.
 SCRIPT_MILITARY_GOODS :: Good_Mask{GOOD_SPEAR, GOOD_BOW, GOOD_SWORD, GOOD_IRON_ARMOUR, GOOD_LEATHER_ARMOUR, GOOD_TUNIC, GOOD_BEER}
+
+// The equipment a man fetches for himself and wears out (docs/NEEDS.md, R9
+// and R10): wooden tools, iron tools, shoes (goods.cif Type 12, 13, 16 [D]).
+GOOD_TOOLS_A :: 12
+GOOD_TOOLS_B :: 13
+GOOD_SHOES :: 16
+
+// SCRIPT_CAPPED_GOODS: goods made only up to SCRIPT_KIT_GOODS_MAX
+// (ai_kit_glut): the military goods and the equipment. Made on, they use up
+// wood, pelts and iron that are finite [O: the user: tools, shoes and military
+// equipment should be made in limited quantities so as not to waste finite
+// resources like iron; in his game the Native Americans of player 2 held 93
+// wooden tools for 19 men at minute 57, made by one joiner master].
+SCRIPT_CAPPED_GOODS :: Good_Mask{GOOD_SPEAR, GOOD_BOW, GOOD_SWORD, GOOD_IRON_ARMOUR, GOOD_LEATHER_ARMOUR, GOOD_TUNIC, GOOD_BEER, GOOD_TOOLS_A, GOOD_TOOLS_B, GOOD_SHOES}
 
 // ai_one_only: the row makes a military good and he already has a house or
 // site of it. A computer player keeps one workshop per military good [O: the
@@ -5188,7 +5202,7 @@ ai_kit_stocked :: proc(view: ^Player_View, option: Barracks_Option) -> bool {
 	return kits != max(int) && kits >= SCRIPT_KIT_BUFFER
 }
 
-// SCRIPT_KIT_GOODS_MAX: units of a military good (SCRIPT_MILITARY_GOODS) held
+// SCRIPT_KIT_GOODS_MAX: units of a capped good (SCRIPT_CAPPED_GOODS) held
 // at which a workshop making only such goods gives its men back
 // (ai_kit_glut_release); below SCRIPT_KIT_GOODS_RESUME it takes men again.
 // The gap keeps one armed recruit from bringing the man back for a single
@@ -5199,19 +5213,26 @@ ai_kit_stocked :: proc(view: ^Player_View, option: Barracks_Option) -> bool {
 SCRIPT_KIT_GOODS_MAX :: 10
 SCRIPT_KIT_GOODS_RESUME :: 5
 
-// ai_kit_glut: the house is a workshop whose every product is a military
-// good, each held `at` or more.
+// ai_kit_glut: the house is a workshop whose every product is a capped good
+// (military or equipment), each held `at` or more, and his tribe has a master
+// of one of its trades. Before that its man works on to his certificate: the
+// joiner master is the one who may become the spearmaker, and a trainee
+// earns his after about 500 s of work (docs/JOB_SYSTEM.md), about as long as
+// the cap's goods take.
 ai_kit_glut :: proc(view: ^Player_View, h: ^Player_House_View, at: int) -> bool {
-	if h.kind != .Workshop || card(h.stock.outgoing) == 0 || h.stock.outgoing & ~SCRIPT_MILITARY_GOODS != {} { return false }
+	if h.kind != .Workshop || card(h.stock.outgoing) == 0 || h.stock.outgoing & ~SCRIPT_CAPPED_GOODS != {} { return false }
 	for good in h.stock.outgoing {
 		if view.goods[good] < at { return false }
 	}
-	return true
+	for job in 0 ..= MAX_JOB_NUMBER {
+		if job_set_has(h.jobs, job) && job_set_has(view.mastered, job) { return true }
+	}
+	return false
 }
 
 // ai_staffing_held: no rule sends a man into the house: it would use up the
-// pelts kept for a hunter's tent (ai_pelt_brake), its military goods are held
-// (ai_kit_glut), or its good or sheep is gone (ai_land_dead):
+// pelts kept for a hunter's tent (ai_pelt_brake), its military goods or
+// equipment are held (ai_kit_glut), or its good or sheep is gone (ai_land_dead):
 // demolish-exhausted gave a dead woodcutter's tent's men back and keep-staffed
 // sent them in again, so it stood at 2-3 of 3 men [O: probe after verify19,
 // f_005 seed 3]. A food house whose game or fish is out of view keeps
