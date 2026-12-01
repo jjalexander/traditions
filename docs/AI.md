@@ -559,11 +559,22 @@ when the build window offered it [O: the user]. Three things held it back: every
 the store held its materials (the Mayans on f_005 have the mill from the start and waited 31 minutes
 for clay, wood and stone), the bread rules wanted it only once `bread-goal` was set, and the
 technology path skipped it while food was wanted. Now a rule early in the build pass builds the mill
-while he has none (`default.per`), and like the first woodcutter's hut its site is placed before it
-can be paid for (`ai_first_mill`): its builders wait for the materials. Where trees stand on its best
-spot it is reserved first and the site follows once they are cleared. On f_005 (seed 1, 90 minutes)
-each tribe reserved or placed its mill within a minute of the window offering it; before, the Mayans
-waited 35 minutes and the Inuit 8 [O: autoplay]. Untested in a real game.
+while he has none (`default.per`). Where trees stand on its best spot it is reserved first and the
+site follows once they are cleared.
+
+Its site was at first placed before it could be paid for, like the first woodcutter's hut, and so
+were the first bakery and well. In the user's game on f_005 that froze the Mayans' building
+[O: the user, the live game API at 168 minutes; research/ai/mayan_unpaid_mill.md]. Their mill stood
+at 24 of 30 steps, waiting for clay they had no clay worker's tent for. Both their builders stayed
+at it, since a builder keeps his site until it is done. The shoemaker's site beside it never got a
+builder, and with the two sites at the `max-sites` limit the clay worker's tent could not be placed.
+The user: "starting to build a building for which you don't have the resources for is stupid".
+Now only these sites are placed unpaid: the first woodcutter's hut, whose builders bring fallen
+logs, and a store when he has none (`ai_may_pay`), and a huntsman's site whose pelt a salvage pays
+(`ai_pelt_salvage_site`). Every other site waits until the store holds its materials, the mill
+included. A reserved spot (`ai_tend_plans`) is checked again when its trees are
+gone, since the materials held when it was reserved may have gone to other sites. Untested in a
+real game.
 
 **The next warrior** (`pursue-kit`, `ai_pursue_kit`) [O: the user: "the bot should decide what
 warrior it wants to recruit next and focus on producing the required goods"]. While food is not
@@ -965,8 +976,9 @@ minutes or more.
 **Now:**
 - `bread-goal` is set at the start (`default.per`), so the farm is built and kept staffed (3 men)
   at once, and the farm, mill, bakery and well rules come before the food tents in the build pass.
-- The first mill, bakery and well are placed as soon as the build window offers them, before they
-  can be paid for (`ai_first_mill`).
+- The first mill, bakery and well are placed as soon as the build window offers them and the store
+  holds their materials (`ai_may_pay`). Placing them unpaid was tried and dropped: see "The first
+  mill when it is unlocked".
 - `scale-bread` (`ai_scale_bread`) grows the chain from the trend of the tribe's total stocks of
   food, flour and grain (all its houses, pantries included) [O: the user: "use the trend in the total
   stock of a grain/flour/food to decide if a new building of a certain type needs to be built"].

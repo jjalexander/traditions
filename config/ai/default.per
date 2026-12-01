@@ -264,8 +264,10 @@
 =>
 	(build stonecollector_tent))
 
-; The first mill as soon as the window offers it, paid for or not: its builders
-; wait for the materials [O: the user saw the mill wait after it was unlocked].
+; The first mill as soon as the window offers it and the store holds its
+; materials [O: the user saw the mill wait after it was unlocked]. Not before:
+; placed unpaid it held both builders and a site place on f_005 while it waited
+; for clay the Mayans had no clay worker's tent for (ai_may_pay).
 (defrule
 	(timer-triggered build-timer)
 	(house-count miller_house == 0)
@@ -288,8 +290,7 @@
 ; bot should prioritize getting this production chain up and running as fast
 ; as possible"]. Before, it started at 40 settlers, when a food house's ground
 ; was dead, or when no food tent fitted where game or fish were seen, and most
-; tribes had their first bread after 50 minutes or more. The first bakery and
-; well, like the first mill, are placed before they can be paid for.
+; tribes had their first bread after 50 minutes or more.
 (defrule
 	(timer-triggered build-timer)
 	(goal bread-goal == 1)

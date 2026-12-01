@@ -1864,6 +1864,49 @@ script_affordable_ignores_materials_the_row_does_not_take :: proc(t: ^testing.T)
 	testing.expect(t, !ai_affordable(&view, &row))
 }
 
+// The first mill waits until the store holds its materials, as every house
+// but the first wood hut and a store when he has none (ai_may_pay) [O: the
+// user saw the Mayans' first mill, placed unpaid, hold both builders and a
+// site place, waiting for clay he had no clay worker's tent for].
+@(test)
+script_the_first_mill_waits_for_its_materials :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (build miller_house))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	view: Player_View
+	defer destroy_player_view(&view)
+	GOOD_CLAY_FOR_TEST :: 3
+	mill := Player_Menu_House{house = 1, name = "miller_house", kind = .Workshop}
+	mill.incoming, mill.outgoing = {GOOD_GRAIN}, {GOOD_FLOUR}
+	pelt_slot := -1
+	for slot in 0 ..< CONSTRUCTION_SLOTS {
+		switch CONSTRUCTION_SLOT_GOODS[slot] {
+		case GOOD_WOOD: mill.needed[slot] = 3
+		case GOOD_CLAY_FOR_TEST: mill.needed[slot] = 1
+		case GOOD_PELT: pelt_slot = slot
+		}
+	}
+	append(&view.menu, mill)
+	view.goods[GOOD_WOOD] = 89
+	testing.expect(t, !ai_may_pay(a, &view, &view.menu[0]))
+	a.next_staff, a.next_homes = 1e9, 1e9
+	view.seconds = 10
+	for order in script_think(a, &view) {
+		_, placed := order.(Command_Place_Site)
+		_, planned := order.(Command_Plan_Site)
+		testing.expect(t, !placed && !planned)
+	}
+	testing.expect(t, a.refused[.Unaffordable] > 0)
+	// With the clay in the store it may go up.
+	view.goods[GOOD_CLAY_FOR_TEST] = 1
+	testing.expect(t, ai_may_pay(a, &view, &view.menu[0]))
+	// A store when he has none still goes up unpaid: a pelt he does not hold.
+	store := Player_Menu_House{house = 2, name = "stock_tent", kind = .Storage}
+	store.needed[pelt_slot] = 1
+	testing.expect(t, ai_may_pay(a, &view, &store))
+}
+
 // A huntsman's house whose game is out of view for a while still counts as
 // live and as room for a hunter; once out of view for SCRIPT_ROOM_DEAD
 // ground-memories, neither, so a new tent may go up. A huntsman's site counts

@@ -2241,20 +2241,19 @@ ai_material_held :: proc(view: ^Player_View, good: int) -> int {
 	return max(n, 0)
 }
 
-// ai_first_mill: the row is the mill, the bakery or the well and he has none
-// of it, standing or a site. Its site is placed as soon as the build window
-// offers it, though he cannot pay for it yet: its builders wait for the
-// materials [O: the user saw the computer players not queue their first mill
-// when it was unlocked, and wants the bread chain up as fast as possible].
-ai_first_mill :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
-	if row.name == SCRIPT_MILL { return ai_count_name(view, SCRIPT_MILL) == 0 }
-	role := ai_bread_role(row)
-	if role != .Bakery && role != .Well { return false }
-	return ai_count_type(view, row.house) == 0
+// ai_may_pay: he can pay for the row's site (ai_affordable), or it is one of
+// the two placed before they can be: the first wood hut (its builders bring
+// fallen logs) and a store when he has none. Any other site waits until the
+// store holds its materials: a site's builders stay at it until it is done, so
+// one started on a material he cannot get holds them and a site place for good
+// [O: the user saw the Mayans' first mill, placed unpaid, wait on f_005 for
+// clay he had no clay worker's tent for, with both his builders at it and the
+// 2-site limit full, so the clay worker's tent was never placed; the user:
+// "starting to build a building for which you don't have the resources for is
+// stupid"; research/ai/mayan_unpaid_mill.md].
+ai_may_pay :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	return ai_affordable(view, row) || ai_first_wood_hut(a, view, row) || ai_storeless_store(view, row)
 }
-
-// SCRIPT_MILL: the mill's house name, every tribe's.
-SCRIPT_MILL :: "miller_house"
 
 // ai_storeless_store: the row is a store and he has none, standing or a site. Its
 // site is placed though he cannot pay for it yet, and the pelt reserve does
@@ -3461,11 +3460,15 @@ ai_plan_ready :: proc(a: ^Script_Ai, view: ^Player_View, house, x, y: int) -> bo
 SCRIPT_PLAN_PATIENCE :: 1200
 
 // ai_tend_plans, every second: a reserved spot whose trees are gone becomes
-// the site (within sites-per-turn); one that waited SCRIPT_PLAN_PATIENCE is
-// dropped (the trees not grown yet, no woodcutter reaches it, an enemy near).
+// the site (within sites-per-turn), once he can still pay for it (ai_may_pay:
+// the materials held when it was reserved may have gone to other sites); one
+// that waited SCRIPT_PLAN_PATIENCE is dropped (the trees not grown yet, no
+// woodcutter reaches it, an enemy near).
 ai_tend_plans :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for c in player_view_clearings(view) {
-		if ai_may_place(a, view) && ai_plan_ready(a, view, c.house, c.x, c.y) {
+		row := ai_menu_row(view, c.house)
+		paid := row == nil || ai_may_pay(a, view, row)
+		if paid && ai_may_place(a, view) && ai_plan_ready(a, view, c.house, c.x, c.y) {
 			append(&a.orders, Command_Place_Site{house = c.house, x = c.x, y = c.y})
 			a.sites_this_turn += 1
 			continue
@@ -3489,7 +3492,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	if ai_retrying(a, view, row.house) { a.refused[.Retrying] += 1; return false }
 	if ai_planned(a, view, row.house) { a.refused[.Planned] += 1; return false }
 	storeless := ai_storeless_store(view, row)
-	if !ai_affordable(view, row) && !ai_first_wood_hut(a, view, row) && !ai_first_mill(view, row) && !storeless && !ai_pelt_salvage_site(a, view, row, at) { a.refused[.Unaffordable] += 1; return false }
+	if !ai_may_pay(a, view, row) && !ai_pelt_salvage_site(a, view, row, at) { a.refused[.Unaffordable] += 1; return false }
 	if !storeless && ai_pelt_reserve_blocks(a, view, row) { a.refused[.Pelt_Reserve] += 1; return false }
 	// Every rule that builds (build-food, build-workshop, build) fills a food
 	// house's free places before a second of its row [O: Bone Valley seed 1,
