@@ -512,7 +512,13 @@ to one; higher level houses are staffed with the Change Trade order [O: the user
 build schools, they should use the change job order to staff higher level buildings, i.e. a master
 farmer is ordered to become a miller]. The `build-school` and `enroll-certificate` rules left
 `default.per` and the staffing pass enrols nobody (the actions stay in the script language; a
-school already on the map stands unused). `pioneer` staffs
+school already on the map stands unused). The staffing pass (`ai_staff_house`) sends a man who
+already works the house's trade first, a master before a trainee, then anyone whose Change Trade
+list has it, nearest first within each; the men of a house whose good is gone (`ai_land_dead`,
+`ai_dead_food`) count as free for a house of their trade, but not its last man while it still holds
+goods to carry out (`ai_dying_house_man`) [O: the user saw the Mayans build a new woodcutter's tent
+and hire rookies while the old tent's master, the tent about to be torn down, stood by; at 500:39
+four master woodcutters and two trainees stood without work beside the new tent]. `pioneer` staffs
 every workshop that stands without workers and whose trades no free man has, not only the unlock
 path's: an employed man with one of its trades on his Change Trade list (a master of the trade
 below) gets Change Trade and Assign, from a house he may leave (`ai_may_leave`: it keeps another

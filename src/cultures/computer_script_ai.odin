@@ -829,18 +829,27 @@ ai_staff :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
+// ai_staff_house sends one man to the house: a man who already works its trade
+// first, a master before a trainee, then anyone whose Change Trade list has
+// it; nearest first within each. A man of a house whose good is gone
+// (ai_dying_house_man) counts as free for a house of his trade [O: the user
+// saw the Mayans build a new woodcutter's tent and hire rookies, while the
+// master of the old tent, about to be torn down, and the masters it had let
+// go stood by].
 @(private = "file")
 ai_staff_house :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) {
 	tried := make([dynamic]int, context.temp_allocator)
 	for {
 		best: ^Player_Settler_View
-		best_d := max(int)
+		best_rank, best_d := max(int), max(int)
 		for &s in view.settlers {
-			if !ai_available(a, &s) { continue }
+			if !ai_available(a, &s) && !ai_dying_house_man(a, view, &s, h) { continue }
 			skip := false
 			for t in tried { if t == s.settler { skip = true } }
 			if skip { continue }
-			if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &s, d }
+			rank := ai_staff_rank(&s, h.jobs)
+			d := ai_distance(s.x, s.y, h.x, h.y)
+			if rank < best_rank || (rank == best_rank && d < best_d) { best, best_rank, best_d = &s, rank, d }
 		}
 		if best == nil { return }
 		append(&tried, best.settler)
@@ -848,6 +857,25 @@ ai_staff_house :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View)
 		// (the user's rule: the computer players staff by Change Trade).
 		if ai_send(a, view, best, h.workplace, h.jobs) { a.staffed += 1; return }
 	}
+}
+
+// ai_staff_rank: 0 a master of one of the house's trades, 1 a trainee of one,
+// 2 anyone else.
+ai_staff_rank :: proc(s: ^Player_Settler_View, jobs: Job_Set) -> int {
+	if s.job == CIVILIAN_JOB || !job_set_has(jobs, s.job) { return 2 }
+	return job_set_has(s.trades_mastered, s.job) ? 0 : 1
+}
+
+// ai_dying_house_man: a worker, in a trade of house h, of another house whose
+// good is gone (ai_land_dead, ai_dead_food), which takes nobody new and comes
+// down once replaced; not its last man while it still holds goods, which he
+// carries out first (demolish-exhausted, the user's rule).
+ai_dying_house_man :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settler_View, h: ^Player_House_View) -> bool {
+	if s.workplace < 0 || s.workplace == h.workplace || s.slot != .Worker || s.studying { return false }
+	if ai_named(a, s.settler) || ai_reserved(a, s.settler) || s.job == CIVILIAN_JOB || !job_set_has(h.jobs, s.job) { return false }
+	from := ai_house(view, s.workplace)
+	if from == nil || !(ai_land_dead(a, view, from.workplace) || ai_dead_food(a, view, from)) { return false }
+	return from.workers > 1 || !ai_holds_goods(view, from)
 }
 
 // ---------------------------------------------------------------- builders

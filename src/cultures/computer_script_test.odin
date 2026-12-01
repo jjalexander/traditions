@@ -236,6 +236,56 @@ script_staffing_sends_nobody_to_school :: proc(t: ^testing.T) {
 	}
 }
 
+// A new woodcutter's tent takes a master woodcutter before a rookie, though
+// the rookie stands beside it: a free master, or the master of a tent whose
+// trees are gone (the user's rule) [O: the user saw the Mayans hire rookies
+// for a new tent while the old tent's master stood by].
+@(test)
+script_staffing_takes_a_master_of_the_trade_first :: proc(t: ^testing.T) {
+	run :: proc(master_at_dead_tent: bool) -> (assigns, changes: map[int]int) {
+		WOOD_TRAINEE, WOOD_MASTER :: 50, 7
+		script, _, _ := script_parse("(defrule (true) => (set-goal 1 1))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		view: Player_View
+		defer destroy_player_view(&view)
+		new_tent := Player_House_View{workplace = 0, house = 1, name = "woodworker_tent", kind = .Workshop, places = 3, x = 10}
+		job_set_insert(&new_tent.jobs, WOOD_TRAINEE)
+		job_set_insert(&new_tent.jobs, WOOD_MASTER)
+		old_tent := new_tent
+		old_tent.workplace, old_tent.x, old_tent.workers = 1, 60, 1
+		append(&view.houses, new_tent, old_tent)
+		rookie := Player_Settler_View{settler = 1, job = CIVILIAN_JOB, workplace = -1, home = -1, partner = -1, in_house = -1, carry = -1, adult = true, takes_workplace = true, x = 11}
+		job_set_insert(&rookie.trades, WOOD_TRAINEE)
+		master := Player_Settler_View{settler = 2, job = WOOD_MASTER, workplace = -1, home = -1, partner = -1, in_house = -1, carry = -1, adult = true, takes_workplace = true, x = 60}
+		job_set_insert(&master.trades, WOOD_MASTER)
+		job_set_insert(&master.trades_mastered, WOOD_MASTER)
+		if master_at_dead_tent {
+			// The old tent's last man, its trees long gone and nothing in it.
+			master.workplace, master.slot = 1, .Worker
+			append(&a.land, Script_Ground{workplace = 1, seen = 0})
+		}
+		append(&view.settlers, rookie, master)
+		a.next_homes, a.next_ground = 1e9, 1e9
+		view.seconds = 1000
+		assigns = make(map[int]int, context.temp_allocator)
+		changes = make(map[int]int, context.temp_allocator)
+		for order in script_think(a, &view) {
+			#partial switch c in order {
+			case Command_Assign_Workplace: assigns[c.settler] = c.workplace
+			case Command_Change_Trade: changes[c.settler] = c.job
+			}
+		}
+		return
+	}
+	for at_dead_tent in ([]bool{false, true}) {
+		assigns, changes := run(at_dead_tent)
+		testing.expectf(t, assigns[2] == 0 && len(assigns) == 1, "master at a dead tent %v: assigns %v", at_dead_tent, assigns)
+		testing.expect_value(t, len(changes), 0)
+	}
+}
+
 @(test)
 script_rules_fire_in_order_with_goals_timers_and_disable_self :: proc(t: ^testing.T) {
 	text := `
