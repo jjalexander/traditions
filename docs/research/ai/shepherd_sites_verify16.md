@@ -61,11 +61,12 @@ standing, with no sheep in their area, wool made, trips that found the sheep gon
 
 - No sheepless hut, no stacking, more wool from fewer huts. No hut was torn down in a game
   (ever = standing for every player), so the teardown was only unit-tested.
-- **A regression:** f_010 player 1 built no shepherd's house in seeds 1 and 2. His kit sat in
-  `Retrying shepherd_house` from minute 57 and 62 to the end; in verify16 his huts there made 55
-  and 265 wool. Seed 3 found a site at 134,32 at about minute 105. His flock of 4 wanders (5-22
-  steps from the old hut), and at 8 steps it seldom stood near a free cell when the search ran.
-  Hence 15 steps and the teardown at the shepherd's whole search (above).
+- **A regression:** f_010 player 1 built no shepherd's house in seeds 1 and 2; in verify16 his
+  huts there made 55 and 265 wool. Seed 3 found a site at 134,32 at about minute 105. His flock
+  of 4 wanders (5-22 steps from the old hut). I first read this as the flock seldom standing
+  within 8 steps of a free cell when the search ran, and widened the range to 15 and moved the
+  teardown out to the shepherd's whole search (above). verify19 shows the range was not the cause
+  (below).
 - People (4591 to 4501) and men armed (664 to 632) fell, but verify17 also carries main's stop of
   weapon workshops at ten of each military good (2b04319), so those totals do not measure this
   change.
@@ -76,9 +77,8 @@ standing, with no sheep in their area, wool made, trips that found the sheep gon
 |---|---|---|---|---|
 | verify18 | 14 / 14 | 0 | 1667 | 608 of 2045 (30 %) |
 
-- f_010 player 1 now has a hut in all three seeds (135,30: 44 / 47 / 68 wool). In seed 1 it went
-  up at about minute 130. The search at minute 57 failed even at 15 steps; the kit then went on
-  to the swordsman and tried the shepherd's house again only later.
+- f_010 player 1 has a hut in all three seeds (135,30: 44 / 47 / 68 wool), going up at minutes
+  132, 110 and 120. It did not reproduce in verify19 (below).
 - Still no sheepless hut, no stacking (f_005 seed 2 player 1: one hut), and no hut torn down in a
   game.
 - **But trips lost rose from 13 to 30 %.** The nearest qualifying cell to the store won, now up to
@@ -106,13 +106,21 @@ standing, with no sheep in their area, wool made, trips that found the sheep gon
 - **Wool per hut does not measure placement here.** f_005 seed 1 player 1's hut stands at 80,252
   and goes up at minute 69 in verify17, 18 and 19, yet made 109, 109 and 74. Most of verify19's
   lower total is that noise and f_010 player 1's missing huts (44 and 68 wool in verify18).
-- **f_010 player 1 has no hut in seeds 1 and 3** [O]. The cause is the same in all three runs, and
-  it is not the site score (a score changes which site wins, never whether one is found):
-  - his only search, at minute 57, finds no cell within 15 steps of his wandering flock;
-  - his kit then moves on (swordsman in seed 1, spearman in seed 3) and seldom comes back to the
-    shepherd's house.
-  - In verify18 a later pass found 135,30 in both seeds (minutes 132 and 120); in verify19 none
-    came. Left open (docs/AI.md does not change for it).
+- **f_010 player 1 has no hut in seeds 1 and 3** [O], as in verify17 at 8 steps. Not the site
+  score: a score changes which site wins, never whether one is found.
+  - His searches fail again and again. The trace's `retrying` status is a live 120-second wait
+    after a failed search (`ai_retrying`), and it shows on 106 minute samples in seed 1 and 74 in
+    seed 3: on the order of 50 and 35 failed searches [O].
+  - Why: his base is boxed in. The retry preview at minute 60 (seed 1) counts 60 legal anchors
+    within 40 steps of his store door, against 1253 `Ground_Blocked` (an outline cell on
+    unbuildable ground or under an object's base, `construction_extended_free`) and 243 off the
+    map's edge. The nearest legal anchors stand 21 steps north (135,10) and 37-41 east (around
+    184,30). With trees counted as cleared, still only 2 within 20 steps, so trees are not the
+    main block [O]. His flock grazes round 135-145, 30-40, so no free cell lies within 15 steps
+    of it.
+  - 135,30 becomes legal later (in verify18 the hut went up there at minutes 132 and 120); what
+    frees it is not traced [U]. Whether it frees in time varies from run to run.
+  - Left open.
 - People 4535, men armed 615 (verify18: 4553, 645).
 
 ## Every other house that depends on its place

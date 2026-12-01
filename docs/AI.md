@@ -1634,9 +1634,12 @@ their men before the first site, so they never built [O: the user].
       and that hut made 265 wool. The huts that made none or a few stood 23 or more steps from
       the nearest sheep [O: verify16].
     - A shepherd's site (`ai_site_resource`, `Sheep`) needs a sheep, woolly or shorn, within 15
-      steps of its placement cell (`SCRIPT_SHEEP_RANGE` [A]). With 8 steps, f_010's player 1
-      found no site in two games of three: his flock seldom stood that near a free cell [O:
-      verify17, research/ai/shepherd_sites_verify16.md].
+      steps of its placement cell (`SCRIPT_SHEEP_RANGE` [A]): a site may stand within the
+      flock's swing, and with the score below it loses no more trips than at 8 steps (15 %
+      against 13 %) [O: verify17, verify19, research/ai/shepherd_sites_verify16.md].
+    - f_010's player 1 still finds no site in most games: his base is boxed in, and no free
+      cell lies within 15 steps of his flock until one frees later, for a reason not traced [O:
+      verify19, the retry preview]. Open.
     - Among those, the site goes by the flock: as a gatherer's, its score adds
       `SCRIPT_GATHER_WEIGHT` (2) times the walk to the nearest sheep. Without that, 15 steps let a
       cell by the store win, and f_010's player 0's huts made about half the wool [O: verify18].

@@ -85,9 +85,12 @@ SCRIPT_FISH_REACH :: 13
 // JobWalkRange 100 x 0.4). A flock wanders: the same 4 sheep stood 5-22 steps
 // from a hut's door in one game, and that hut made 265 wool, while the huts
 // that made none or a few stood 23 or more steps from the nearest sheep [O:
-// verify16, the shepherds lines minute by minute]. At 8 steps a flock seldom
-// stood near a free cell, and f_010's player 1 found no site in two games of
-// three [O: verify17]. Both values guessed from that [A].
+// verify16, the shepherds lines minute by minute]. 15 rather than 8 lets a
+// site stand within that swing; with the site scored by its walk to the
+// nearest sheep it lost 15 % of its trips against 13 % at 8 [O: verify17,
+// verify19]. Neither gives f_010's player 1 a site in most games: no free
+// cell lies near his flock [O: verify19, the retry preview]. Both values
+// guessed [A].
 SCRIPT_SHEEP_RANGE :: 15
 SCRIPT_SHEEP_REACH :: 20
 JOB_SHEPHERD_MASTER :: 20
