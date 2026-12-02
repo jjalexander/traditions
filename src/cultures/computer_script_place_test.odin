@@ -389,6 +389,76 @@ a_dead_house_is_salvaged_before_a_new_site :: proc(t: ^testing.T) {
 	}
 }
 
+// A dead house targeted for salvage that holds goods with no man of its own
+// gets a free man to carry them out (ai_salvage_man): it takes nobody new, and
+// store carriers fetch only within their store's range, so a far one stood full
+// for good [I: from the code]. Player 0's fruit farm at (20, 70) has no bush in
+// its search and nobody in it; a free collector stands by. The test plays the
+// economy's part, as above.
+// - Holding a good with nobody: the collector is sent in, and it stands.
+// - With him in it: nobody else is sent, and it stands while it holds the good.
+// - Empty: it comes down.
+@(test)
+an_unmanned_salvage_house_gets_a_man_to_empty_it :: proc(t: ^testing.T) {
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	mission := make([dynamic]Cif_Line, context.temp_allocator)
+	append(&mission, ..place_mission_lines)
+	append(&mission, Cif_Line{kind = 2, text = "SetHouse 0 \"berrycollector_house\" 20 70 1"}, Cif_Line{kind = 2, text = "SetCreature 0 9 20 72 1"})
+	if !testing.expect(t, place_fixture(&f, mission[:])) { return }
+	view: Player_View
+	defer destroy_player_view(&view)
+	player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+	for &r in view.menu { r.needed = {} }
+	farm := -1
+	for &h, i in view.houses { if h.name == "berrycollector_house" { farm = i } }
+	if !testing.expect(t, farm >= 0) { return }
+	workplace := view.houses[farm].workplace
+	testing.expect_value(t, view.houses[farm].workers, 0)
+	collector := -1
+	for &s in view.settlers { if s.x == 20 && s.y == 72 && s.workplace < 0 { collector = s.settler } }
+	if !testing.expect(t, collector >= 0) { return }
+	script, _, _ := script_parse("(defrule (true) => (demolish-exhausted))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	a.next_staff, a.next_homes = 1e9, 1e9
+	Turn :: struct { targeted, demolished: bool, sent: int, by: int }
+	think :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int, seconds: f64) -> (o: Turn) {
+		view.seconds = seconds
+		o.by = -1
+		for order in script_think(a, view) {
+			#partial switch c in order {
+			case Command_Salvage:
+				if c.workplace == workplace && c.on { o.targeted = true }
+			case Command_Demolish:
+				if c.workplace == workplace { o.demolished = true }
+			case Command_Assign_Workplace:
+				if c.workplace == workplace { o.sent += 1; o.by = c.settler }
+			}
+		}
+		return
+	}
+	dead := 10 + SCRIPT_GROUND_PERIOD + f64(a.sn[.Ground_Memory]) + 20
+	think(a, &view, workplace, 10)
+	o := think(a, &view, workplace, dead)
+	testing.expect(t, o.targeted && !o.demolished && o.sent == 0)
+	view.houses[farm].salvage = true
+	view.houses[farm].stock.tenths[GOOD_FOOD] = 10
+	o = think(a, &view, workplace, dead + 1)
+	testing.expect(t, !o.demolished)
+	testing.expect_value(t, o.sent, 1)
+	testing.expect_value(t, o.by, collector)
+	// He is in it now.
+	view.houses[farm].workers = 1
+	for &s in view.settlers { if s.settler == collector { s.workplace, s.slot = workplace, .Worker } }
+	o = think(a, &view, workplace, dead + 2)
+	testing.expect(t, !o.demolished && o.sent == 0)
+	view.houses[farm].stock.tenths[GOOD_FOOD] = 0
+	o = think(a, &view, workplace, dead + 3)
+	testing.expect(t, o.demolished)
+}
+
 // A player with no store builds one, paid for or not (store-count, build-store,
 // ai_storeless_store): one that fell to an attack was never rebuilt
 // [O: verify24, f_010 player 0; research/ai/hunters_without_store.md]. It goes

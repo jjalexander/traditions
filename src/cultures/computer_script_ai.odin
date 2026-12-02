@@ -4819,6 +4819,28 @@ ai_salvage_holds :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
 	return h.salvage && !ai_house_empty(view, h)
 }
 
+// ai_salvage_unmanned: the house is targeted for salvage, holds goods, and has
+// no man of its own to carry them out.
+ai_salvage_unmanned :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	return ai_salvage_holds(view, h) && h.workers == 0
+}
+
+// ai_salvage_man sends a free man (ai_staff_house) to a house targeted for
+// salvage that holds goods with no man of its own, nor one on his way: it takes
+// nobody new otherwise (ai_open_places), and his store carriers fetch only
+// within their store's range, so a far one that had lost its men stood full
+// for good, and a dead land gatherer's barred a new one of its row
+// (ai_gatherer_live) [I: from the code, not seen]. He carries its goods out as
+// its own men do (task_carry_out_salvage) and is free again once it is down.
+// True when it sent one.
+@(private = "file")
+ai_salvage_man :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
+	if !ai_salvage_unmanned(view, h) || ai_queued(a, h.workplace) > 0 { return false }
+	staffed := a.staffed
+	ai_staff_house(a, view, h)
+	return a.staffed > staffed
+}
+
 // ai_target_salvage targets the house for salvage (Command_Salvage) unless it
 // is already: its workers carry its goods out and his store carriers empty it
 // first, and once it comes down they pick its refund piles up first. A house
@@ -4903,7 +4925,8 @@ ai_game_gone :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool 
 // ai_salvage_food salvages a dead food house (a fished-out tent, a huntsman's
 // tent with no game), one step per call, in the user's salvage order: it is
 // targeted for salvage (ai_target_salvage) and keeps all its men, who carry
-// its goods out to a store while his store carriers empty it first; once it is
+// its goods out to a store while his store carriers empty it first (with no
+// man left it gets a free one, ai_salvage_man); once it is
 // empty (ai_house_empty) it is torn down, never with goods in it (a pelt in a
 // refund lay on the ground where builders did not count it [O: verification
 // autoplays, f_005]); only then is a site for a new house of its type searched
@@ -4915,7 +4938,7 @@ ai_game_gone :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool 
 @(private = "file")
 ai_salvage_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
 	if ai_target_salvage(a, h) { return true }
-	if !ai_house_empty(view, h) { return false }
+	if !ai_house_empty(view, h) { return ai_salvage_man(a, view, h) }
 	append(&a.orders, Command_Demolish{workplace = h.workplace})
 	append(&a.rebuild, Script_Rebuild{workplace = h.workplace, house = h.house, until = view.seconds})
 	for g, i in a.ground {
@@ -4986,7 +5009,8 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 // takes nobody new (ai_staffing_held) and is salvaged, one a turn, in the
 // user's order:
 // 1. it is targeted for salvage (ai_target_salvage) and keeps all its workers,
-//    who carry its goods out while his store carriers empty it first;
+//    who carry its goods out while his store carriers empty it first; one
+//    holding goods with no worker left gets a free man (ai_salvage_man);
 // 2. once it is empty (ai_house_empty) it is torn down;
 // 3. only then is a site for a new house of its type searched for and queued
 //    (ai_rebuild_salvaged).
@@ -5008,7 +5032,10 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if view.seconds - g.seen <= f64(a.sn[.Ground_Memory]) { continue }
 		if _, tracked := ai_land_house(view, h); !tracked { continue }
 		if ai_target_salvage(a, h) { return }
-		if !ai_house_empty(view, h) { continue }
+		if !ai_house_empty(view, h) {
+			if ai_salvage_man(a, view, h) { return }
+			continue
+		}
 		append(&a.orders, Command_Demolish{workplace = h.workplace})
 		append(&a.rebuild, Script_Rebuild{workplace = h.workplace, house = h.house, until = view.seconds})
 		unordered_remove(&a.land, i)
@@ -5547,8 +5574,11 @@ ai_kit_stocked :: proc(view: ^Player_View, option: Barracks_Option) -> bool {
 // f_005 seed 3]. A food house whose game or fish is out of view keeps
 // ai_open_places' rule: game walks back in, and with this gate on them too the
 // kits stalled more and men armed fell by a third [O: verify20 against base20].
+// A dead house targeted for salvage that holds goods with nobody of its own
+// to carry them out is not held: demolish-exhausted sends it one
+// (ai_salvage_man).
 ai_staffing_held :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	if ai_land_dead(a, view, h.workplace) { return true }
+	if ai_land_dead(a, view, h.workplace) { return !ai_salvage_unmanned(view, h) }
 	return ai_pelt_user_held(a, view, h)
 }
 
