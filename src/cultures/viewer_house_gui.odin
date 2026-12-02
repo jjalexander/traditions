@@ -576,8 +576,7 @@ draw_selected_work_area :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	// The walked area (economy_work_area.odin): what blocks the way cuts it;
 	// a woodcutter's takes in the settlement it touches (house_work_area).
 	session := &viewer.jobs.session
-	buildings := player_building_cells(economy, session, &view.house_set, session.workplaces[w].player)
-	area := house_work_area(economy, session, &view.house_set, w, door[0], door[1], r, buildings)
+	area := house_work_area(economy, session, &view.house_set, w, door[0], door[1], r)
 	x0, y0, x1, y1 := door[0] - r, door[1] - r, door[0] + r, door[1] + r
 	if area.joined != nil {
 		x0, y0 = min(x0, area.join_x), min(y0, area.join_y)

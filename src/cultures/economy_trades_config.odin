@@ -85,7 +85,8 @@ Trades_Config :: struct {
 	// woodcutter fells any tree in his reach [I]).
 	fruit_tree_steps: int,
 	// The cells within this many cell steps of the ground of one of a
-	// player's buildings (sites included), in parts where they meet, are work
+	// player's buildings (sites included, woodcutters' houses not), in parts
+	// where they meet, are work
 	// area of each of his woodcutters whose own walked area touches the part
 	// (house_work_area). 0 turns it off (the user's rule; the original has none).
 	settlement_steps: int,

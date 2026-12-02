@@ -600,11 +600,13 @@ cells_within :: proc(cells: [][2]int, x, y, steps: int) -> bool {
 
 // player_building_cells lists the ground of a player's buildings, standing or
 // being built (house_base_cells); a house whose ground is unknown gives its
-// own cell and door.
-player_building_cells :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player: int) -> [][2]int {
+// own cell and door. Without `woodcutters`, his woodcutters' houses are left
+// out (house_type_cuts_wood).
+player_building_cells :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player: int, woodcutters := true) -> [][2]int {
 	cells := make([dynamic][2]int, context.temp_allocator)
 	for &place, w in session.workplaces {
 		if place.player != player || place.destroyed { continue }
+		if !woodcutters && house_type_cuts_wood(economy, houses, place.house) { continue }
 		if base := house_base_cells(economy.landscape, houses, place.house, place.x, place.y); len(base) > 0 {
 			append(&cells, ..base)
 			continue
@@ -613,6 +615,16 @@ player_building_cells :: proc(economy: ^Economy, session: ^Job_Session, houses: 
 		if w < len(economy.doors) { append(&cells, economy.doors[w]) }
 	}
 	return cells[:]
+}
+
+// house_type_cuts_wood: a house of this type is a woodcutter's: like
+// house_gathers_from_land, it takes no raw material and puts out wood, read
+// from the type so a site counts too (a woodcutter's tent, the Native
+// Americans' woodcutter's lodge).
+house_type_cuts_wood :: proc(economy: ^Economy, houses: ^House_Set, house: int) -> bool {
+	if houses == nil || house < 0 || house >= len(houses.houses) { return false }
+	stock := house_stock_for(houses, house, &economy.config)
+	return !stock.storage && stock.incoming == {} && house_product(&stock) == GOOD_WOOD
 }
 
 // farm_field_doors lists the doors of a player's farms, standing or being
@@ -1239,9 +1251,8 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		trades := &economy.config.trades
 		spare := -1
 		homes: [][2]int
-		if good == GOOD_WOOD && (trades.fruit_tree_steps >= 0 || trades.settlement_steps > 0) { homes = player_building_cells(economy, session, houses, player) }
-		if good == GOOD_WOOD && trades.fruit_tree_steps >= 0 { spare = trades.fruit_tree_steps }
-		area := house_work_area(economy, session, houses, workplace, door[0], door[1], timing.search_steps, homes)
+		if good == GOOD_WOOD && trades.fruit_tree_steps >= 0 { spare, homes = trades.fruit_tree_steps, player_building_cells(economy, session, houses, player) }
+		area := house_work_area(economy, session, houses, workplace, door[0], door[1], timing.search_steps)
 		standing := -1
 		if good == GOOD_WOOD && trades.farm_field_radius > 0 {
 			if fields := farm_field_doors(economy, session, player); len(fields) > 0 {

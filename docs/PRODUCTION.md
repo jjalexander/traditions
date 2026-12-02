@@ -255,13 +255,14 @@ from turning finite wood, pelts and iron into goods nobody uses [O: the user].
   same circle as before.
 - **A woodcutter's area takes in the settlement it touches** (the user's rule, not the original's):
   the cells within `woodcutters.settlement_steps` (economy.yaml, 5; 0 turns it off) cell steps of
-  the ground of one of his player's buildings, sites included (`player_building_cells`), form
-  parts where they meet; each part his walked area touches (one of its open cells lies in the
-  area or next to an open cell of it) is his work area too (`house_work_area`,
-  `work_area_join_zone`). A part joins up by walking from cell to cell within it, so it stops at
-  water or a cliff, and a blocked cell beside a walked one (a tree) is in it. His own hut is one
-  of the buildings, so the part round it is always his, and through it every building whose
-  cells meet it. A building group whose cells do not meet his stays out. His standing-tree and
+  the ground of one of his player's buildings, sites included, form parts where they meet; each
+  part his walked area touches (one of its open cells lies in the area or next to an open cell of
+  it) is his work area too (`house_work_area`, `work_area_join_zone`). Woodcutters' houses make no
+  such cells (the user's rule; `player_building_cells` without `woodcutters`,
+  `house_type_cuts_wood`: a woodcutter's tent, the Native Americans' woodcutter's lodge, their
+  sites), so a woodcutter alone in the forest gets nothing more. A part joins up by walking from
+  cell to cell within it, so it stops at water or a cliff, and a blocked cell beside a walked one
+  (a tree) is in it. A building group whose cells do not meet his area stays out. His standing-tree and
   log searches use the area, and so does the selected house's overlay (its shaded cells and the
   trees it marks, which also leave out the fruit trees he spares). Clearing reserved spots, the
   store carriers' "huts whose logs they leave alone" and the computer player's reach counts keep

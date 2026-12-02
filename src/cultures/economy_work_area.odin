@@ -146,16 +146,15 @@ work_area_join_zone :: proc(economy: ^Economy, area: ^Work_Area, cells: [][2]int
 // house_work_area is the working area of a house's men round (cx, cy), its
 // door: the walked area of `range` steps, and for a woodcutter's house the
 // parts of his player's settlement it touches: the cells within
-// woodcutters.settlement_steps of his buildings' ground, sites included
-// (work_area_join_zone; the user's rule). `buildings` gives that ground when
-// the caller has it (player_building_cells); without `houses` there is none.
-house_work_area :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, workplace, cx, cy, range: int, buildings: [][2]int = nil) -> Work_Area {
+// woodcutters.settlement_steps of his buildings' ground, sites included,
+// woodcutters' houses not (player_building_cells, work_area_join_zone; the
+// user's rules). Without `houses` there is none.
+house_work_area :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, workplace, cx, cy, range: int) -> Work_Area {
 	area := work_area_build(economy, cx, cy, range)
 	steps := economy.config.trades.settlement_steps
 	if steps <= 0 || houses == nil || workplace < 0 || workplace >= len(session.workplaces) { return area }
 	if good, gathers := house_gathers_from_land(economy, workplace); !gathers || good != GOOD_WOOD { return area }
-	cells := buildings
-	if len(cells) == 0 { cells = player_building_cells(economy, session, houses, session.workplaces[workplace].player) }
+	cells := player_building_cells(economy, session, houses, session.workplaces[workplace].player, woodcutters = false)
 	work_area_join_zone(economy, &area, cells, steps)
 	return area
 }
@@ -183,7 +182,7 @@ house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, 
 	door := workplace < len(economy.doors) ? economy.doors[workplace] : [2]int{place.x, place.y}
 	buildings: [][2]int
 	if houses != nil { buildings = player_building_cells(economy, session, houses, place.player) }
-	area := house_work_area(economy, session, houses, workplace, door[0], door[1], range, buildings)
+	area := house_work_area(economy, session, houses, workplace, door[0], door[1], range)
 	field := &economy.resources
 	world := &economy.animals
 	switch {

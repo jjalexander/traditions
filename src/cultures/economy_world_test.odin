@@ -686,6 +686,19 @@ a_woodcutter_works_the_settlement_his_area_touches :: proc(t: ^testing.T) {
 	work_area_join_zone(economy, &apart, [][2]int{{60, 60}}, 5)
 	testing.expect(t, apart.joined == nil)
 	testing.expect(t, !work_area_has(&apart, 60, 60))
+	// Woodcutters' houses make no zone (the user's rule): the woodworker's
+	// tent at (20, 20) is left out, the joiner's tent and the headquarters
+	// are not.
+	houses := &fixture.base.jobs.houses
+	session := &fixture.base.session
+	testing.expect(t, house_type_cuts_wood(economy, houses, session.workplaces[0].house))
+	testing.expect(t, !house_type_cuts_wood(economy, houses, session.workplaces[1].house))
+	testing.expect(t, !house_type_cuts_wood(economy, houses, session.workplaces[2].house))
+	player := session.workplaces[0].player
+	all := player_building_cells(economy, session, houses, player)
+	others := player_building_cells(economy, session, houses, player, woodcutters = false)
+	testing.expect(t, len(others) > 0 && len(others) < len(all))
+	for c in others { testing.expect(t, cell_steps(c[0], c[1], 20, 20) > 3) }
 }
 
 @(test)
