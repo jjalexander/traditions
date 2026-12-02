@@ -266,11 +266,7 @@ Script_Ai :: struct {
 	// Rows whose reservation was given up, searching without the trees
 	// counted as gone until then (ai_tend_plans).
 	no_clear: [dynamic]Script_Retry,
-	// Dead houses whose replacement search failed (`house`: the dead house's
-	// workplace), not searched again until `until` (ai_replaced). Apart from
-	// `retry`, which would keep every other rule off the row.
-	replacing: [dynamic]Script_Retry,
-	// Spent gatherers torn down whose new house is still to be placed
+	// Dead houses salvaged whose new house is still to be placed
 	// (ai_rebuild_salvaged).
 	rebuild:  [dynamic]Script_Rebuild,
 	ground:   [dynamic]Script_Ground,
@@ -476,7 +472,6 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.resting)
 	delete(a.retry)
 	delete(a.no_clear)
-	delete(a.replacing)
 	delete(a.rebuild)
 	delete(a.ground)
 	delete(a.land)
@@ -2042,8 +2037,8 @@ SCRIPT_CREW_MEMORY :: 30.0
 // filled up again each time one came [O: the user saw 6 hunters of two tents
 // wait for a rabbit, chase it, and wait again].
 ai_open_places :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> int {
-	// A house whose good is gone takes nobody either: it stands only until a
-	// replacement is found (ai_replaced), and its free places kept every man of
+	// A house whose good is gone takes nobody either: it stands only until it
+	// is salvaged (demolish-exhausted), and its free places kept every man of
 	// its trade out of the army (ai_recruit_for) [O: verify21, f_010 seed 3
 	// player 0 sent no recruit with 16-35 free men and full kits].
 	if ai_land_dead(a, view, h.workplace) { return 0 }
@@ -3037,28 +3032,22 @@ ai_one_only :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 
 // ai_gatherer_live: the row gathers a good from the land (a woodcutter's,
 // stone collector's, clay worker's or miner's house; not a shepherd's, a farm
-// or a food house) and he has a site of it, or a house of it whose good is
-// still within its men's reach (not ai_land_dead). The user's rule: another
-// house of such a row goes up only to replace one whose good is gone
-// (ai_replaced) [O: the user saw the Vikings add a second woodcutter's tent
-// beside a full one with trees in reach and staff it with three trainees;
+// or a food house) and he has a site of it or a house of it. The user's rule:
+// another house of such a row goes up only to replace one whose good is gone
+// [O: the user saw the Vikings add a second woodcutter's tent beside a full
+// one with trees in reach and staff it with three trainees;
 // research/ai/second_woodcutter.md]. A reserved spot beyond his woodcutters'
 // reach needs no tent of its own: the nearest tent's men walk out to clear it
-// (clearing_target). A spent house of a good that never grows back counts
-// until it is salvaged: its new one goes up after (ai_rebuild_salvaged).
+// (clearing_target). A house whose good is gone counts too until it is
+// salvaged: its new one goes up only after (ai_rebuild_salvaged) [O: the
+// user: "only after the building is emptied and salvaged, should a new spot
+// be searched"].
 ai_gatherer_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	if row == nil || ai_shears(row.jobs) || ai_sows(row) || ai_food_resource(row) != nil { return false }
 	if _, gathers := player_view_land_good(view, row); !gathers { return false }
 	for &s in view.sites { if s.house == row.house { return true } }
-	regrows := true
-	if good, gathers := player_view_land_good(view, row); gathers { regrows = player_view_land_regrows(view, good) }
 	for &h in view.houses {
-		counts := ai_house_row(view, &h)
-		if counts == nil || counts.house != row.house { continue }
-		// A spent house of a good that never grows back is being emptied for
-		// its salvage; the new one is placed after it is gone
-		// (ai_rebuild_salvaged).
-		if !ai_land_dead(a, view, h.workplace) || !regrows { return true }
+		if counts := ai_house_row(view, &h); counts != nil && counts.house == row.house { return true }
 	}
 	return false
 }
@@ -3078,7 +3067,7 @@ ai_food_room :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House)
 	for &h in view.houses {
 		if h.house != row.house || h.workers + ai_queued(a, h.workplace) >= h.places { continue }
 		// Not a fruit farm whose bushes are gone: it takes nobody, and would bar
-		// its own replacement (ai_replaced).
+		// every other of its row until it is salvaged.
 		if ai_land_dead(a, view, h.workplace) { continue }
 		// A huntsman's house out of view for minutes still counts, but not
 		// one whose game has stayed out of view far longer: it takes nobody
@@ -3543,7 +3532,7 @@ ai_tend_plans :: proc(a: ^Script_Ai, view: ^Player_View) {
 
 // ai_place puts a site of the row in the near rings (and, with `far`, the
 // wider ones after), within the site limits; a failed search is not tried
-// again for site-retry seconds (with `retry`; ai_replaced keeps its own wait).
+// again for site-retry seconds (with `retry`; ai_rebuild_salvaged keeps its own wait).
 // Without `beyond`, no search past the rings round its doors (ai_search_beyond):
 // for a caller that tries several rows, each near first (ai_place_rows).
 ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true, beyond := true) -> bool {
@@ -4854,69 +4843,6 @@ ai_salvage_sync :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
-// ai_replaced: a dead house has a suitable replacement: another house of its
-// type whose ground is live, or a site of its type; else one is placed now, in
-// the wider rings too, where its sites go (by its good, sheep, game or fish).
-// Searched for as soon as it is dead, while it is still being emptied. A house
-// comes down only once this holds [O: the user: a building should only be torn
-// down if a suitable replacement has been found]. A failed search waits
-// site-retry seconds in its own list, not the row's retry wait: that wait kept
-// supply-pelts from putting a hunter's tent by a herd while a dead tent's
-// search round the stores failed every two minutes, as build-food's once did
-// [O: verify20/21 against base20, men armed 464 against 697;
-// research/ai/verification_autoplay.md].
-@(private = "file")
-ai_replaced :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	for &o in view.houses {
-		if o.house != h.house || o.workplace == h.workplace { continue }
-		if !ai_land_dead(a, view, o.workplace) && !ai_ground_dead(a, view, o.workplace) { return true }
-	}
-	for &s in view.sites { if s.house == h.house { return true } }
-	index := -1
-	for r, i in a.replacing { if r.house == h.workplace { index = i } }
-	if index >= 0 && a.replacing[index].until > view.seconds { return false }
-	if ai_place(a, view, ai_menu_row(view, h.house), true, retry = false) {
-		if index >= 0 { unordered_remove(&a.replacing, index) }
-		return true
-	}
-	until := view.seconds + f64(a.sn[.Site_Retry])
-	if index >= 0 { a.replacing[index].until = until } else { append(&a.replacing, Script_Retry{house = h.workplace, until = until}) }
-	return false
-}
-
-// ai_salvage_wanted: a dead house without a replacement may still come down
-// when its demolition refund (half each of its building materials, laid on
-// the ground by its door) holds a material a site of his still owes and his stock
-// cannot cover [O: the user allowed salvage. On f_010 the Inuit, who start
-// without wood, built their first woodcutter's tent from their fished-out
-// tents' refund; with those tents standing they had no wood all game, all three
-// seeds of verify22-24]. Its row's cost stands for the house's; a house the
-// window no longer offers is not salvaged.
-@(private = "file")
-ai_salvage_wanted :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
-	row := ai_menu_row(view, h.house)
-	if row == nil { return false }
-	for slot in 0 ..< CONSTRUCTION_SLOTS {
-		if row.needed[slot] <= 0 { continue }
-		owed := 0
-		for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
-		if owed > 0 && ai_material_held(view, CONSTRUCTION_SLOT_GOODS[slot]) < owed { return true }
-	}
-	return false
-}
-
-// ai_release_last_worker gives back a worker of the house, the last one too;
-// true when it gave one back.
-@(private = "file")
-ai_release_last_worker :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	for &s in view.settlers {
-		if s.workplace != h.workplace || s.slot != .Worker || ai_named(a, s.settler) { continue }
-		append(&a.orders, Command_Detach_Workplace{settler = s.settler})
-		return true
-	}
-	return false
-}
-
 // ai_release_extra_worker gives back one worker of a house but its last, one
 // per call; true when it gave one back.
 @(private = "file")
@@ -4931,28 +4857,24 @@ ai_release_extra_worker :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_Ho
 }
 
 // release-dead-ground: a fisher's tent whose water has held no fish for
-// ground-memory seconds is salvaged (ai_salvage_fished_out): targeted, emptied,
-// torn down, replacement or not, and a site for a new tent is searched for
-// after. Fish never come back (only rabbits respawn,
-// research/production/animal_trades.md) [O: the user saw every tribe keep
-// fishers at fished-out water, then two empty fished-out tents stand]. A hunter's
-// house whose game is gone keeps one worker, since animals walk back in, and
-// gives the others back, one per call; once no game at all has been within
-// its huntsmen's reach (SCRIPT_HUNT_REACH) for game-teardown seconds it is
-// torn down (ai_tear_down_food: with a replacement it is targeted for salvage,
-// emptied and torn down; without, its men go once it is empty) [O: the user
-// saw an Inuit huntsman's tent stand with no game in its range for a long
-// time]. One whose game is not gone but has been less than its men for
-// SCRIPT_CREW_MEMORY seconds gives back the men beyond it (ai_crew_over), one
-// per call. A house whose ground came back first loses its salvage target
-// (ai_salvage_sync).
+// ground-memory seconds is salvaged (ai_salvage_food). Fish never come back
+// (only rabbits respawn, research/production/animal_trades.md) [O: the user
+// saw every tribe keep fishers at fished-out water, then two empty fished-out
+// tents stand]. A hunter's house whose game is gone keeps one worker, since
+// animals walk back in, and gives the others back, one per call; once no game
+// at all has been within its huntsmen's reach (SCRIPT_HUNT_REACH) for
+// game-teardown seconds it is salvaged too [O: the user saw an Inuit
+// huntsman's tent stand with no game in its range for a long time]. One whose
+// game is not gone but has been less than its men for SCRIPT_CREW_MEMORY
+// seconds gives back the men beyond it (ai_crew_over), one per call. A house
+// whose ground came back first loses its salvage target (ai_salvage_sync).
 @(private = "file")
 ai_release_dead_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 	ai_salvage_sync(a, view)
 	for &h in view.houses {
 		if !ai_makes_food(&h) { continue }
 		if ai_game_gone(a, view, h.workplace) {
-			if ai_tear_down_food(a, view, &h) { return }
+			if ai_salvage_food(a, view, &h) { return }
 			continue
 		}
 		if !ai_ground_dead(a, view, h.workplace) {
@@ -4960,7 +4882,7 @@ ai_release_dead_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 			continue
 		}
 		if resource, has := ai_food_resource(ai_menu_row(view, h.house)).?; has && resource == .Fish && a.sn[.Fish_Teardown] != 0 {
-			if ai_salvage_fished_out(a, view, &h) { return }
+			if ai_salvage_food(a, view, &h) { return }
 			continue
 		}
 		if ai_release_extra_worker(a, view, &h) { return }
@@ -4978,48 +4900,24 @@ ai_game_gone :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool 
 	return false
 }
 
-// ai_salvage_fished_out salvages a fished-out tent, in the user's salvage
-// order for a gatherer whose good never grows back (demolish-exhausted): it is
+// ai_salvage_food salvages a dead food house (a fished-out tent, a huntsman's
+// tent with no game), one step per call, in the user's salvage order: it is
 // targeted for salvage (ai_target_salvage) and keeps all its men, who carry
 // its goods out to a store while his store carriers empty it first; once it is
-// empty (ai_house_empty) it is torn down, replacement or not; only then is a
-// site for a new tent searched for (ai_rebuild_salvaged). Fish never come
-// back, so waiting for a replacement left it empty for good [O: the user saw
-// two unmanned fisher's tents of the Vikings on Bone Valley, fished out with
-// no replacement found: "those 2 useless tents should have been salvaged"].
-// True when it gave an order.
+// empty (ai_house_empty) it is torn down, never with goods in it (a pelt in a
+// refund lay on the ground where builders did not count it [O: verification
+// autoplays, f_005]); only then is a site for a new house of its type searched
+// for (ai_rebuild_salvaged) [O: the user: "only after the building is emptied
+// and salvaged, should a new spot be searched"; before, a dead house came down
+// only once a replacement was found, and two fished-out tents of the Vikings
+// on Bone Valley stood empty for good: "those 2 useless tents should have been
+// salvaged"]. True when it gave an order.
 @(private = "file")
-ai_salvage_fished_out :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
+ai_salvage_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
 	if ai_target_salvage(a, h) { return true }
 	if !ai_house_empty(view, h) { return false }
 	append(&a.orders, Command_Demolish{workplace = h.workplace})
 	append(&a.rebuild, Script_Rebuild{workplace = h.workplace, house = h.house, until = view.seconds})
-	for g, i in a.ground {
-		if g.workplace == h.workplace { unordered_remove(&a.ground, i); break }
-	}
-	return true
-}
-
-// ai_tear_down_food takes a dead food house down, one step per call. With a
-// replacement (ai_replaced) or when its refund is wanted (ai_salvage_wanted)
-// it is targeted for salvage (ai_target_salvage), keeps its men, who carry its
-// goods out while his store carriers empty it first, and comes down once it
-// is empty (ai_house_empty), never with goods in it: a pelt in its refund lay
-// on the ground where builders did not count it [O: verification autoplays,
-// f_005], and the user's rule is that a house targeted for salvage waits until
-// its storage is emptied. Without either its men but the last go back, one a
-// call, and once emptied its last man goes too; it stands. True when it gave
-// an order.
-@(private = "file")
-ai_tear_down_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	if !(ai_replaced(a, view, h) || ai_salvage_wanted(view, h)) {
-		if ai_release_extra_worker(a, view, h) { return true }
-		if ai_holds_goods(view, h) { return false }
-		return ai_release_last_worker(a, view, h)
-	}
-	if ai_target_salvage(a, h) { return true }
-	if !ai_house_empty(view, h) { return false }
-	append(&a.orders, Command_Demolish{workplace = h.workplace})
 	for g, i in a.ground {
 		if g.workplace == h.workplace { unordered_remove(&a.ground, i); break }
 	}
@@ -5081,31 +4979,24 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
-// demolish-exhausted: a land gatherer's house whose good, or a shepherd's whose
-// sheep, has been gone from its men's reach for ground-memory seconds (180 s)
-// takes nobody new (ai_staffing_held) and gives its men back, one a turn,
-// but its last, who carries its goods out to a store (task_carry_out_idle);
-// once it holds no whole good it is torn down, one a turn, and its last man is
-// free for other work [O: the user saw a stonemason's tent left with no stone
-// in reach, and wants the last worker to empty it before it comes down]. Only
-// with a replacement (ai_replaced), looked for from the moment it is dead, or
-// when its refund is wanted (ai_salvage_wanted); then it is targeted for
-// salvage (ai_target_salvage), keeps its men, who carry its goods out while
-// his store carriers empty it first, and comes down once empty. Without either
-// (a woodcutter's or fruit farm whose trees or bushes may grow again, a
-// shepherd's) it stands, and once emptied its last man goes too.
-//
-// A gatherer whose good does not grow back (stone, clay, ore, gold:
-// player_view_land_regrows) is salvaged instead, in the user's order: it is
-// targeted for salvage and keeps all its workers, who carry its goods out
-// while his store carriers empty it first; once it is empty (ai_house_empty)
-// it is torn down; only then is a site for a new house of its type
-// searched for and queued (ai_rebuild_salvaged) [O: the user: "buildings whose
-// gatherable resources don't regenerate should be salvaged once it has no more
-// gatherable resources in its range"; "spent gatherers keep their workers
-// until its storage is emptied. then it gets salvaged. Only after this, a
-// suitable location for a new gatherer of that type is determined and a new
-// building should be queued"].
+// demolish-exhausted: a land gatherer's house (woodcutter's, fruit farm, stone
+// collector's, clay worker's, miner's) whose good, or a shepherd's whose
+// sheep, has been gone from its men's reach for ground-memory seconds (180 s;
+// a good that grows back counts while anything in reach will grow into it)
+// takes nobody new (ai_staffing_held) and is salvaged, one a turn, in the
+// user's order:
+// 1. it is targeted for salvage (ai_target_salvage) and keeps all its workers,
+//    who carry its goods out while his store carriers empty it first;
+// 2. once it is empty (ai_house_empty) it is torn down;
+// 3. only then is a site for a new house of its type searched for and queued
+//    (ai_rebuild_salvaged).
+// [O: the user saw a stonemason's tent left with no stone in reach; "spent
+// gatherers keep their workers until its storage is emptied. then it gets
+// salvaged. Only after this, a suitable location for a new gatherer of that
+// type is determined and a new building should be queued"; "only after the
+// building is emptied and salvaged, should a new spot be searched", which
+// replaced the earlier rule that a dead house comes down only once a
+// replacement has been found.]
 @(private = "file")
 ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for g, i in a.land {
@@ -5115,49 +5006,31 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 			return
 		}
 		if view.seconds - g.seen <= f64(a.sn[.Ground_Memory]) { continue }
-		good, tracked := ai_land_house(view, h)
-		if !tracked { continue }
-		// Salvaged: targeted (ai_target_salvage), emptied, torn down, and only
-		// then a new site searched for.
-		if good >= 0 && !player_view_land_regrows(view, good) {
-			if ai_target_salvage(a, h) { return }
-			if !ai_house_empty(view, h) { continue }
-			append(&a.orders, Command_Demolish{workplace = h.workplace})
-			append(&a.rebuild, Script_Rebuild{workplace = h.workplace, house = h.house, until = view.seconds})
-			unordered_remove(&a.land, i)
-			return
-		}
-		// With a replacement, or its refund wanted: targeted for salvage like
-		// the above, and torn down once empty.
-		if ai_replaced(a, view, h) || ai_salvage_wanted(view, h) {
-			if ai_target_salvage(a, h) { return }
-			if !ai_house_empty(view, h) { continue }
-			append(&a.orders, Command_Demolish{workplace = h.workplace})
-			unordered_remove(&a.land, i)
-			return
-		}
-		// Without: it stands, its men but the last go back, and the last once
-		// it holds no whole good.
-		if ai_release_extra_worker(a, view, h) { return }
-		if ai_holds_goods(view, h) { continue }
-		if ai_release_last_worker(a, view, h) { return }
+		if _, tracked := ai_land_house(view, h); !tracked { continue }
+		if ai_target_salvage(a, h) { return }
+		if !ai_house_empty(view, h) { continue }
+		append(&a.orders, Command_Demolish{workplace = h.workplace})
+		append(&a.rebuild, Script_Rebuild{workplace = h.workplace, house = h.house, until = view.seconds})
+		unordered_remove(&a.land, i)
+		return
 	}
 }
 
 // ai_rebuild_salvaged, with demolish-exhausted and release-dead-ground: once a
-// salvaged gatherer or fished-out tent is gone, a site for a new house of its
-// type is searched for where its sites go (by its good or fish, in the wider
-// rings too) and placed; a failed search waits site-retry seconds and tries
-// again. Dropped once another house of the type with its good or fish in reach
-// or a site of it stands (ai_gatherer_live, ai_food_type_live), or the window
-// no longer offers the type.
+// salvaged house is gone, a site for a new house of its type is searched for
+// where its sites go (by its good, sheep, game or fish, in the wider rings
+// too) and placed; a failed search waits site-retry seconds and tries again,
+// and so does one refused while another house of a gatherer's row stands, dead
+// or not (ai_gatherer_live). Dropped once a site of the type, or a house of it
+// with its good, sheep, game or fish in reach, stands (ai_type_live), or the
+// window no longer offers the type.
 @(private = "file")
 ai_rebuild_salvaged :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for i := len(a.rebuild) - 1; i >= 0; i -= 1 {
 		r := &a.rebuild[i]
 		if ai_house(view, r.workplace) != nil || view.seconds < r.until { continue }
 		row := ai_menu_row(view, r.house)
-		if row == nil || ai_gatherer_live(a, view, row) || ai_food_type_live(a, view, row) {
+		if row == nil || ai_type_live(a, view, row) {
 			ordered_remove(&a.rebuild, i)
 			continue
 		}
@@ -5171,13 +5044,17 @@ ai_rebuild_salvaged :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
-// ai_food_type_live: a food row's (game or fish) site, or a house of its type
-// whose ground is live, stands.
+// ai_type_live: a site of the row, or a house of its type (or counted as it,
+// ai_house_row) whose good, sheep, game or fish is in reach (neither
+// ai_land_dead nor ai_ground_dead), stands.
 @(private = "file")
-ai_food_type_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
-	if ai_food_resource(row) == nil { return false }
+ai_type_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	for &s in view.sites { if s.house == row.house { return true } }
-	for &h in view.houses { if h.house == row.house && !ai_ground_dead(a, view, h.workplace) { return true } }
+	for &h in view.houses {
+		counts := ai_house_row(view, &h)
+		if h.house != row.house && (counts == nil || counts.house != row.house) { continue }
+		if !ai_land_dead(a, view, h.workplace) && !ai_ground_dead(a, view, h.workplace) { return true }
+	}
 	return false
 }
 
@@ -5893,8 +5770,8 @@ ai_kit_note :: proc(a: ^Script_Ai, name: string, step: Kit_Step, good: int) {
 @(private = "file")
 ai_pursue_house :: proc(a: ^Script_Ai, view: ^Player_View, name: string, good, depth: int, visited: ^Good_Mask, material: bool) -> bool {
 	// Standing: the house of the row with the most workers. Not one whose good
-	// is gone: it takes nobody and makes nothing, and stands only until a
-	// replacement is found (ai_replaced); the kit waited at such a woodcutter's
+	// is gone: it takes nobody and makes nothing, and stands only until it is
+	// salvaged (demolish-exhausted); the kit waited at such a woodcutter's
 	// tent as unstaffed [O: verify20, 534 minute samples].
 	standing: ^Player_House_View
 	for &h in view.houses {

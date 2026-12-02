@@ -285,49 +285,37 @@ a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 	}
 }
 
-// A dead house comes down only once a replacement has been found [O: the user:
-// a building should only be torn down if a suitable replacement has been
-// found]. Player 0's fruit farm at (20, 70), a collector in it, has no bush
-// within its search; or his shepherd's house there, a trainee in it, no sheep.
-// - Bushes or sheep elsewhere: a site of its kind goes up by them, and it comes
-//   down.
-// - None anywhere: it stands, and its last man goes to other work.
-// - None anywhere, but a farm's site waits for 4 wood he does not hold, and the
-//   fruit farm's refund gives wood back: it comes down for its refund (the
-//   user allowed salvage; ai_salvage_wanted).
+// A dead house is salvaged, and only then is a new site searched for [O: the
+// user: "only after the building is emptied and salvaged, should a new spot be
+// searched", which replaced "a building should only be torn down if a suitable
+// replacement has been found"]. Player 0's fruit farm at (20, 70), a collector
+// in it, has no bush within its search; or his shepherd's house there, a
+// trainee in it, no sheep. The test plays the economy's part: a salvage target
+// shows in the view, a demolished house leaves it.
+// - It is targeted for salvage, takes nobody new, keeps its man, and, holding
+//   nothing, comes down; no site goes up before.
+// - Then bushes or sheep elsewhere: a site of its kind goes up by them; none
+//   anywhere: none.
 @(test)
-a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
+a_dead_house_is_salvaged_before_a_new_site :: proc(t: ^testing.T) {
 	Outcome :: struct {
-		demolished, released, placed: bool,
-		site:                         [2]int,
-		// Its free places at the end (ai_open_places): none, so no man of its
-		// trade is held out of the army for it (ai_recruit_for).
-		open:                         int,
+		targeted, demolished, released, placed, placed_early: bool,
+		site:                                                 [2]int,
+		// Its free places once targeted (ai_open_places): none, so no man of
+		// its trade is held out of the army for it (ai_recruit_for).
+		open:                                                 int,
 	}
-	run :: proc(t: ^testing.T, house_line, creature_line, house: string, placements: []Trades_Placement = nil, spawns: []Animal_Spawn = nil, salvage := false) -> (o: Outcome) {
+	run :: proc(t: ^testing.T, house_line, creature_line, house: string, placements: []Trades_Placement = nil, spawns: []Animal_Spawn = nil) -> (o: Outcome) {
 		f: Trades_Fixture
 		defer destroy_trades_fixture(&f)
 		mission := make([dynamic]Cif_Line, context.temp_allocator)
 		append(&mission, ..place_mission_lines)
 		append(&mission, Cif_Line{kind = 2, text = house_line}, Cif_Line{kind = 2, text = creature_line}, Cif_Line{kind = 2, text = "SetCreatureWork 20 72 20 70"})
 		if !testing.expect(t, place_fixture(&f, mission[:], placements, spawns)) { return }
-		if salvage {
-			farm, found := find_house(&f.jobs.houses, "farmer_tent")
-			if !testing.expect(t, found) { return }
-			testing.expect(t, construction_place_site(&f.economy, &f.session, &f.jobs.houses, 0, farm, 60, 64) >= 0)
-		}
 		view: Player_View
 		defer destroy_player_view(&view)
 		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
 		for &r in view.menu { r.needed = {} }
-		if salvage {
-			// The fixture's houses cost nothing: the dead house's row costs 3
-			// wood (slot 0) and the farm's site still owes 4.
-			for &r in view.menu { if r.name == house { r.needed[0] = 3 } }
-			if !testing.expect_value(t, len(view.sites), 1) { return }
-			view.sites[0].needed[0] = 4
-			testing.expect_value(t, view.goods[GOOD_WOOD], 0)
-		}
 		workplace := -1
 		for &h in view.houses { if h.name == house { workplace = h.workplace } }
 		if !testing.expect(t, workplace >= 0) { return }
@@ -336,55 +324,68 @@ a_dead_house_comes_down_only_with_a_replacement :: proc(t: ^testing.T) {
 		defer destroy_computer_player(&ai)
 		a := (^Script_Ai)(ai.memory)
 		a.next_staff, a.next_homes = 1e9, 1e9
-		for seconds in ([]f64{10, 10 + SCRIPT_GROUND_PERIOD + f64(a.sn[.Ground_Memory]) + 20}) {
+		dead := 10 + SCRIPT_GROUND_PERIOD + f64(a.sn[.Ground_Memory]) + 20
+		for seconds in ([]f64{10, dead, dead + 1, dead + 2}) {
 			view.seconds = seconds
 			for order in script_think(a, &view) {
 				#partial switch c in order {
+				case Command_Salvage:
+					if c.workplace != workplace || !c.on { continue }
+					o.targeted = true
+					for &h in view.houses {
+						if h.workplace != workplace { continue }
+						h.salvage = true
+						o.open = ai_open_places(a, &view, &h)
+					}
 				case Command_Demolish:
-					if c.workplace == workplace { o.demolished = true }
+					if c.workplace != workplace { continue }
+					o.demolished = true
+					for h, i in view.houses { if h.workplace == workplace { ordered_remove(&view.houses, i); break } }
 				case Command_Detach_Workplace:
 					o.released = true
 				case Command_Place_Site:
 					o.placed, o.site = true, {c.x, c.y}
+					if !o.demolished { o.placed_early = true }
 				}
 			}
 		}
-		for &h in view.houses { if h.workplace == workplace { o.open = ai_open_places(a, &view, &h) } }
 		return
 	}
 	FARM :: "SetHouse 0 \"berrycollector_house\" 20 70 1"
 	COLLECTOR :: "SetCreature 0 9 20 72 1"
 	SHEPHERD :: "SetHouse 0 \"shepherd_house\" 20 70 1"
 	TRAINEE :: "SetCreature 0 63 20 72 1"
+	salvaged :: proc(t: ^testing.T, o: Outcome) {
+		testing.expect(t, o.targeted && o.demolished && !o.released && !o.placed_early)
+		testing.expect_value(t, o.open, 0)
+	}
 	{
 		// 12 ripe bushes 42 or more steps east of its door.
 		bushes := make([dynamic]Trades_Placement, context.temp_allocator)
 		for i in 0 ..< 12 { append(&bushes, Trades_Placement{x = 62 + 2 * (i % 6), y = 50 + 2 * (i / 6), name = "berry 01a 03"}) }
 		o := run(t, FARM, COLLECTOR, "berrycollector_house", placements = bushes[:])
-		testing.expect(t, o.placed && o.demolished)
-		testing.expectf(t, cell_steps(o.site.x, o.site.y, 67, 51) <= 24, "replacement fruit farm at (%d, %d)", o.site.x, o.site.y)
+		salvaged(t, o)
+		testing.expect(t, o.placed)
+		testing.expectf(t, cell_steps(o.site.x, o.site.y, 67, 51) <= 24, "new fruit farm at (%d, %d)", o.site.x, o.site.y)
 	}
 	{
 		o := run(t, FARM, COLLECTOR, "berrycollector_house")
-		testing.expect(t, !o.placed && !o.demolished && o.released)
-		testing.expect_value(t, o.open, 0)
+		salvaged(t, o)
+		testing.expect(t, !o.placed)
 	}
 	{
 		spawns := []Animal_Spawn{{job = ANIMAL_SHEEP, x = 72, y = 62, count = 2, source = 7}}
 		o := run(t, SHEPHERD, TRAINEE, "shepherd_house", spawns = spawns)
-		testing.expect(t, o.placed && o.demolished)
+		salvaged(t, o)
+		testing.expect(t, o.placed)
 		// The near rings are searched first, as for every site: by the flock,
 		// within SCRIPT_SHEEP_RANGE, at the near rings' edge.
-		testing.expectf(t, cell_steps(o.site.x, o.site.y, 72, 62) <= SCRIPT_SHEEP_RANGE, "replacement shepherd's house at (%d, %d)", o.site.x, o.site.y)
+		testing.expectf(t, cell_steps(o.site.x, o.site.y, 72, 62) <= SCRIPT_SHEEP_RANGE, "new shepherd's house at (%d, %d)", o.site.x, o.site.y)
 	}
 	{
 		o := run(t, SHEPHERD, TRAINEE, "shepherd_house")
-		testing.expect(t, !o.placed && !o.demolished && o.released)
-		testing.expect_value(t, o.open, 0)
-	}
-	{
-		o := run(t, FARM, COLLECTOR, "berrycollector_house", salvage = true)
-		testing.expect(t, !o.placed && o.demolished)
+		salvaged(t, o)
+		testing.expect(t, !o.placed)
 	}
 }
 

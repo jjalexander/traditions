@@ -820,7 +820,8 @@ test_growing_trees :: proc(economy: ^Economy) {
 }
 
 // The user's rule: no second woodcutter's tent while one still has trees in
-// reach; a replacement once its trees are gone; none beside a site of the row.
+// reach; a new one once a spent tent is salvaged, not before; none beside a
+// site of the row.
 @(test)
 script_no_second_gatherer_while_one_has_its_good :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (set-goal 1 1))")
@@ -845,8 +846,12 @@ script_no_second_gatherer_while_one_has_its_good :: proc(t: ^testing.T) {
 	testing.expect(t, ai_gatherer_live(a, &view, row))
 	testing.expect(t, !ai_place(a, &view, row))
 	testing.expect_value(t, a.refused[.Gatherer_Live], 1)
-	// Its trees gone for longer than the ground memory: a replacement may go up.
+	// Its trees gone for longer than the ground memory: still no second until
+	// it is salvaged; once it is gone a new one may go up (the user's rule: a
+	// new spot only after the salvage).
 	append(&a.land, Script_Ground{workplace = 0, seen = view.seconds - f64(a.sn[.Ground_Memory]) - 1})
+	testing.expect(t, ai_gatherer_live(a, &view, row))
+	ordered_remove(&view.houses, 0)
 	testing.expect(t, !ai_gatherer_live(a, &view, row))
 	// A site of the row is being built: no other.
 	append(&view.sites, Player_Site_View{house = 1})
@@ -915,9 +920,10 @@ script_a_tribal_woodcutter_house_counts_as_the_tent :: proc(t: ^testing.T) {
 	testing.expect(t, !ai_first_wood_hut(a, &view, row))
 	good, tracked := ai_land_house(&view, &view.houses[0])
 	testing.expect(t, tracked && good == GOOD_WOOD)
-	// Its trees gone for longer than the ground memory: a tent may go up.
+	// Its trees gone for longer than the ground memory: it still counts, until
+	// it is salvaged (the user's rule: a new spot only after the salvage).
 	append(&a.land, Script_Ground{workplace = 0, seen = view.seconds - f64(a.sn[.Ground_Memory]) - 1})
-	testing.expect(t, !ai_gatherer_live(a, &view, row))
+	testing.expect(t, ai_gatherer_live(a, &view, row))
 	// A building that also employs a trade the row has not counts as nothing.
 	job_set_insert(&view.houses[0].jobs, 40)
 	testing.expect(t, ai_house_row(&view, &view.houses[0]) == nil)

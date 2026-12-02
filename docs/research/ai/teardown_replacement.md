@@ -4,6 +4,11 @@ Our engine, not the original: every figure is **[O]** (observed in autoplay) unl
 rules are in docs/AI.md ("Exhausted houses are torn down", "Only with a replacement"). The
 method and run list are in `verification_autoplay.md`.
 
+Superseded (Dec 2026): a dead house no longer waits for a replacement. It is targeted for salvage,
+emptied, torn down, and only then is a new site searched for (docs/AI.md, "Exhausted houses are
+torn down", "Salvage, then a new site"). The runs below measured the old replacement-first rule;
+the new order is unmeasured.
+
 ## Dead gatherers' huts were slow, not stuck
 
 `shepherd_sites_verify16.md` listed gatherers' huts that stood dead with one man at minute 300
