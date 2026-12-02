@@ -68,6 +68,10 @@ place_landscape_lines := []Cif_Line{
 	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"good_grain_01\""}, {kind = 2, text = "GroupName \"goods\""}, {kind = 2, text = "Mode 33"}, {kind = 2, text = "AddNextLandscape 2 \"remove\" 0"},
 	// A ripe berry bush and a food pile both lie as food (Mode 35).
 	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"berry 01a 03\""}, {kind = 2, text = "GroupName \"bushes\""}, {kind = 2, text = "Mode 35"},
+	// A picked bush ripens again (spec_production.md), so a fruit farm's good
+	// grows back (player_view_land_regrows): its dead house waits for a
+	// replacement rather than being salvaged.
+	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"berry 01a 01\""}, {kind = 2, text = "GroupName \"bushes\""}, {kind = 2, text = "Mode 0"}, {kind = 2, text = "AddNextLandscape 1 \"berry 01a 03\" 1"},
 	{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"good_food_01\""}, {kind = 2, text = "GroupName \"goods\""}, {kind = 2, text = "Mode 35"}, {kind = 2, text = "AddNextLandscape 2 \"remove\" 0"},
 }
 

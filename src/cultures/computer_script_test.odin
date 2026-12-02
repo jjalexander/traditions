@@ -807,6 +807,18 @@ script_a_resting_workshops_carrier_goes_where_he_is_wanted :: proc(t: ^testing.T
 	testing.expect_value(t, sent_to(script_think(a, &view)), 3)
 }
 
+// test_growing_trees gives the economy a sapling (element 0) that grows into
+// a tree (1) giving wood, and a rock (2) giving stone that grows into nothing.
+@(private = "file")
+test_growing_trees :: proc(economy: ^Economy) {
+	@(static) lies_as := [3]i8{-1, -1, -1}
+	@(static) yields := [3]i8{-1, i8(GOOD_WOOD), 0}
+	@(static) picks := [3]i8{-1, -1, -1}
+	@(static) next_grow := [3]i32{1, -1, -1}
+	economy.resources.lies_as, economy.resources.yields = lies_as[:], yields[:]
+	economy.resources.picks, economy.resources.next_grow = picks[:], next_grow[:]
+}
+
 // The user's rule: no second woodcutter's tent while one still has trees in
 // reach; a replacement once its trees are gone; none beside a site of the row.
 @(test)
@@ -817,6 +829,7 @@ script_no_second_gatherer_while_one_has_its_good :: proc(t: ^testing.T) {
 	a := (^Script_Ai)(ai.memory)
 	economy: Economy
 	economy.gatherable[GOOD_WOOD] = true
+	test_growing_trees(&economy)
 	view: Player_View
 	defer destroy_player_view(&view)
 	view.place_world = Player_Place_World{economy = &economy}
@@ -838,6 +851,18 @@ script_no_second_gatherer_while_one_has_its_good :: proc(t: ^testing.T) {
 	// A site of the row is being built: no other.
 	append(&view.sites, Player_Site_View{house = 1})
 	testing.expect(t, ai_gatherer_live(a, &view, row))
+	// A spent stone collector's tent bars a new one until it is salvaged:
+	// stone never grows back.
+	clear(&view.sites)
+	economy.gatherable[0] = true
+	append(&view.menu, Player_Menu_House{house = 2, name = "stonecollector_tent", kind = .Workshop, places = 3, outgoing = {0}})
+	stone_row := &view.menu[len(view.menu) - 1]
+	stone := Player_House_View{workplace = 5, house = 2, name = "stonecollector_tent", kind = .Workshop, places = 3}
+	append(&view.houses, stone)
+	append(&a.land, Script_Ground{workplace = 5, seen = view.seconds - f64(a.sn[.Ground_Memory]) - 1})
+	testing.expect(t, ai_gatherer_live(a, &view, stone_row))
+	ordered_remove(&view.houses, len(view.houses) - 1)
+	testing.expect(t, !ai_gatherer_live(a, &view, stone_row))
 }
 
 // A good grows back when an element that does not give it grows into one
@@ -847,13 +872,7 @@ script_no_second_gatherer_while_one_has_its_good :: proc(t: ^testing.T) {
 @(test)
 land_regrows_reads_the_growth_chain :: proc(t: ^testing.T) {
 	economy: Economy
-	// 0 sapling (grows into 1), 1 tree (wood), 2 rock (stone).
-	lies_as := []i8{-1, -1, -1}
-	yields := []i8{-1, i8(GOOD_WOOD), 0}
-	picks := []i8{-1, -1, -1}
-	next_grow := []i32{1, -1, -1}
-	economy.resources.lies_as, economy.resources.yields = lies_as, yields
-	economy.resources.picks, economy.resources.next_grow = picks, next_grow
+	test_growing_trees(&economy)
 	view: Player_View
 	defer destroy_player_view(&view)
 	view.place_world = Player_Place_World{economy = &economy}
@@ -876,6 +895,7 @@ script_a_tribal_woodcutter_house_counts_as_the_tent :: proc(t: ^testing.T) {
 	a := (^Script_Ai)(ai.memory)
 	economy: Economy
 	economy.gatherable[GOOD_WOOD] = true
+	test_growing_trees(&economy)
 	view: Player_View
 	defer destroy_player_view(&view)
 	view.place_world = Player_Place_World{economy = &economy}

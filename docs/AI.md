@@ -1435,13 +1435,24 @@ here and `release-dead-ground` (fished-out water, huntsman's tents with no game,
   (base20, about minute 48, all three seeds). With the dead tents standing the site stayed at
   0 of 32 all game, in all three seeds [O: verify22-24, research/ai/teardown_replacement.md].
 - **Salvage: down when its good never grows back.** A dead gatherer whose good does not grow back
-  (stone, clay, ore, gold) comes down once emptied, replacement or not [O: the user: "buildings
-  whose gatherable resources don't regenerate should be salvaged once it has no more gatherable
-  resources in its range"]. A good grows back when some landscape element that does not give it
-  grows into one that does, as a sapling into a tree or a picked bush into a ripe one
-  (`player_view_land_regrows`, read from the loaded resource elements [I]). So woodcutters' and
-  fruit farms' houses, and shepherds', still stand without a replacement. A replacement is still
-  looked for first. Unit test `land_regrows_reads_the_growth_chain` (compiled, not run); not
+  (stone, clay, ore, gold) is salvaged, replacement or not, in the user's order [O: the user:
+  "buildings whose gatherable resources don't regenerate should be salvaged once it has no more
+  gatherable resources in its range"; "spent gatherers keep their workers until its storage is
+  emptied. then it gets salvaged. Only after this, a suitable location for a new gatherer of that
+  type is determined and a new building should be queued"]:
+  1. It keeps all its workers; each one with nothing to gather carries a good out to a store
+     (`task_carry_out_idle`). It takes nobody new.
+  2. Once it holds no whole good it is torn down (its refund laid by its door).
+  3. Once it is gone, a site for a new house of its type is searched for where that row's sites go
+     (by its good, in the wider rings too) and placed (`ai_rebuild_salvaged`). A failed search
+     tries again after Site-Retry seconds; at the site limit, the next turn. Nothing else places
+     one before: while the spent house stands it counts as a live gatherer
+     (`ai_gatherer_live`).
+  A good grows back when some landscape element that does not give it grows into one that does,
+  as a sapling into a tree or a picked bush into a ripe one (`player_view_land_regrows`, read
+  from the loaded resource elements [I]). Woodcutters', fruit farms' and shepherds' houses keep
+  the replacement-first rule above. Unit tests `land_regrows_reads_the_growth_chain` and the
+  stone case in `script_no_second_gatherer_while_one_has_its_good` (compiled, not run); not
   checked in autoplay or a game.
   With salvage (verify25) they went 47-136 minutes without wood, and the totals came back to
   base20's: 708 warriors armed against 697, people 4583 against 4577; 66 of 134 dead houses

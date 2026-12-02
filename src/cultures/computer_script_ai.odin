@@ -144,6 +144,13 @@ Script_Retry :: struct {
 	until: f64,
 }
 
+// Script_Rebuild: a salvaged gatherer (its workplace and house type) whose
+// new house is searched for once it is gone, not before `until`.
+Script_Rebuild :: struct {
+	workplace, house: int,
+	until:            f64,
+}
+
 Script_Ground :: struct {
 	workplace: int,
 	seen:      f64,
@@ -261,6 +268,9 @@ Script_Ai :: struct {
 	// workplace), not searched again until `until` (ai_replaced). Apart from
 	// `retry`, which would keep every other rule off the row.
 	replacing: [dynamic]Script_Retry,
+	// Spent gatherers torn down whose new house is still to be placed
+	// (ai_rebuild_salvaged).
+	rebuild:  [dynamic]Script_Rebuild,
 	ground:   [dynamic]Script_Ground,
 	// When each land gatherer's house last had its good in its men's reach
 	// (ai_update_land, ai_demolish_exhausted).
@@ -465,6 +475,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.retry)
 	delete(a.no_clear)
 	delete(a.replacing)
+	delete(a.rebuild)
 	delete(a.ground)
 	delete(a.land)
 	delete(a.green_spots)
@@ -3022,13 +3033,21 @@ ai_one_only :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 // beside a full one with trees in reach and staff it with three trainees;
 // research/ai/second_woodcutter.md]. A reserved spot beyond his woodcutters'
 // reach needs no tent of its own: the nearest tent's men walk out to clear it
-// (clearing_target).
+// (clearing_target). A spent house of a good that never grows back counts
+// until it is salvaged: its new one goes up after (ai_rebuild_salvaged).
 ai_gatherer_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	if row == nil || ai_shears(row.jobs) || ai_sows(row) || ai_food_resource(row) != nil { return false }
 	if _, gathers := player_view_land_good(view, row); !gathers { return false }
 	for &s in view.sites { if s.house == row.house { return true } }
+	regrows := true
+	if good, gathers := player_view_land_good(view, row); gathers { regrows = player_view_land_regrows(view, good) }
 	for &h in view.houses {
-		if counts := ai_house_row(view, &h); counts != nil && counts.house == row.house && !ai_land_dead(a, view, h.workplace) { return true }
+		counts := ai_house_row(view, &h)
+		if counts == nil || counts.house != row.house { continue }
+		// A spent house of a good that never grows back is being emptied for
+		// its salvage; the new one is placed after it is gone
+		// (ai_rebuild_salvaged).
+		if !ai_land_dead(a, view, h.workplace) || !regrows { return true }
 	}
 	return false
 }
@@ -4061,7 +4080,9 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 	case .Pioneer: ai_pioneer(a, view)
 	case .Enroll_Certificate: ai_enroll_certificate(a, view)
 	case .Release_Dead_Ground: ai_release_dead_ground(a, view)
-	case .Demolish_Exhausted: ai_demolish_exhausted(a, view)
+	case .Demolish_Exhausted:
+		ai_demolish_exhausted(a, view)
+		ai_rebuild_salvaged(a, view)
 	case .Quarry: ai_quarry(a, view)
 	case .Arm_Recruits: ai_arm_recruits(a, view)
 	case .Pursue_Kit: ai_pursue_kit(a, view)
@@ -4908,12 +4929,20 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 // free for other work [O: the user saw a stonemason's tent left with no stone
 // in reach, and wants the last worker to empty it before it comes down]. Only
 // with a replacement (ai_replaced), looked for from the moment it is dead, or
-// when its refund is wanted (ai_salvage_wanted), or when its good does not grow
-// back (stone, clay, ore, gold: player_view_land_regrows) [O: the user:
-// "buildings whose gatherable resources don't regenerate should be salvaged
-// once it has no more gatherable resources in its range"]; without any of
-// them (a woodcutter's or fruit farm whose trees or bushes may grow again, a
-// shepherd's) it stands, and once emptied its last man goes too.
+// when its refund is wanted (ai_salvage_wanted); without either (a woodcutter's
+// or fruit farm whose trees or bushes may grow again, a shepherd's) it stands,
+// and once emptied its last man goes too.
+//
+// A gatherer whose good does not grow back (stone, clay, ore, gold:
+// player_view_land_regrows) is salvaged instead, in the user's order: it keeps
+// all its workers, who carry its goods out (task_carry_out_idle); once it holds
+// none it is torn down; only then is a site for a new house of its type
+// searched for and queued (ai_rebuild_salvaged) [O: the user: "buildings whose
+// gatherable resources don't regenerate should be salvaged once it has no more
+// gatherable resources in its range"; "spent gatherers keep their workers
+// until its storage is emptied. then it gets salvaged. Only after this, a
+// suitable location for a new gatherer of that type is determined and a new
+// building should be queued"].
 @(private = "file")
 ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for g, i in a.land {
@@ -4925,7 +4954,14 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if view.seconds - g.seen <= f64(a.sn[.Ground_Memory]) { continue }
 		good, tracked := ai_land_house(view, h)
 		if !tracked { continue }
-		replaced := ai_replaced(a, view, h) || ai_salvage_wanted(view, h) || (good >= 0 && !player_view_land_regrows(view, good))
+		if good >= 0 && !player_view_land_regrows(view, good) {
+			if ai_holds_goods(view, h) { continue }
+			append(&a.orders, Command_Demolish{workplace = h.workplace})
+			append(&a.rebuild, Script_Rebuild{workplace = h.workplace, house = h.house, until = view.seconds})
+			unordered_remove(&a.land, i)
+			return
+		}
+		replaced := ai_replaced(a, view, h) || ai_salvage_wanted(view, h)
 		if ai_release_extra_worker(a, view, h) { return }
 		// A whole good still in the house waits to be carried out first.
 		if ai_holds_goods(view, h) { continue }
@@ -4936,6 +4972,32 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 		append(&a.orders, Command_Demolish{workplace = h.workplace})
 		unordered_remove(&a.land, i)
 		return
+	}
+}
+
+// ai_rebuild_salvaged, with demolish-exhausted: once a salvaged gatherer is
+// gone, a site for a new house of its type is searched for where its sites go
+// (by its good, in the wider rings too) and placed; a failed search waits
+// site-retry seconds and tries again. Dropped once another house of the type
+// with its good in reach or a site of it stands (ai_gatherer_live), or the
+// window no longer offers the type.
+@(private = "file")
+ai_rebuild_salvaged :: proc(a: ^Script_Ai, view: ^Player_View) {
+	for i := len(a.rebuild) - 1; i >= 0; i -= 1 {
+		r := &a.rebuild[i]
+		if ai_house(view, r.workplace) != nil || view.seconds < r.until { continue }
+		row := ai_menu_row(view, r.house)
+		if row == nil || ai_gatherer_live(a, view, row) {
+			ordered_remove(&a.rebuild, i)
+			continue
+		}
+		// At the site limit: tried again next turn.
+		if !ai_may_place(a, view) { continue }
+		if ai_place(a, view, row, true, retry = false) {
+			ordered_remove(&a.rebuild, i)
+			continue
+		}
+		r.until = view.seconds + f64(a.sn[.Site_Retry])
 	}
 }
 
