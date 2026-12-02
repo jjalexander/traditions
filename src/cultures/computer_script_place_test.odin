@@ -416,7 +416,7 @@ an_unmanned_salvage_house_gets_a_man_to_empty_it :: proc(t: ^testing.T) {
 	workplace := view.houses[farm].workplace
 	testing.expect_value(t, view.houses[farm].workers, 0)
 	collector := -1
-	for &s in view.settlers { if s.x == 20 && s.y == 72 && s.workplace < 0 { collector = s.settler } }
+	for &s in view.settlers { if s.job == 9 && s.workplace < 0 { collector = s.settler } }
 	if !testing.expect(t, collector >= 0) { return }
 	script, _, _ := script_parse("(defrule (true) => (demolish-exhausted))")
 	ai := computer_player_from_script(0, 1, script)

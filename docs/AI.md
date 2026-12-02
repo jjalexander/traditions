@@ -1440,7 +1440,8 @@ storage is emptied. carriers should prioritize emptying buildings that are targe
 operations and the resulting construction materials. only after the building is emptied and
 salvaged, should a new spot be searched."; asked whether a house that waited for a replacement
 should also search only after the salvage: "Yes, search after"]:
-1. It is targeted for salvage (`ai_target_salvage`, `Command_Salvage`) and takes nobody new. It
+1. It is targeted for salvage (`ai_target_salvage`, `Command_Salvage`) and takes nobody new (but
+   the one man of step 2 when it has none left). It
    keeps its men: none leaves it for another house while it holds goods (`ai_salvage_holds` in
    `ai_may_leave`, `ai_spare`, `ai_dying_house_man` and the movers that take a dead food house's
    man). They stop working and carry its goods out, whatever row they lie in, and his store
@@ -1453,12 +1454,15 @@ should also search only after the salvage: "Yes, search after"]:
    goods or not. A pelt in a refund lay on the ground where builders did not count it [O:
    verification autoplays, f_005], so a tent never came down with pelts in it either.
    One holding goods with no man of its own left gets a free man (`ai_salvage_man`, through
-   `ai_staff_house`; `ai_staffing_held` lets him in), who carries them out like its own men:
+   `ai_staff_house`; `ai_staffing_held` lets him in), who carries them out like its own men, to
+   the nearest store with room however far (`nearest_storage_with_room` has no range):
    otherwise it took nobody new, and out of every store carrier's range it stood full for good,
    and a dead land gatherer's house of that kind barred a new one of its row (`ai_gatherer_live`)
    [I, from the code; not seen]. Still left: with no free man who has or may learn its trade, or
-   no store with room (research/ai/hunters_without_store.md), it stands until there is one. Unit
-   test `an_unmanned_salvage_house_gets_a_man_to_empty_it` (compiled, not run).
+   no store with room (research/ai/hunters_without_store.md), it stands until there is one, and a
+   man in it waits inside meanwhile. Unit test `an_unmanned_salvage_house_gets_a_man_to_empty_it`
+   (compiled, not run) covers demolish-exhausted; release-dead-ground's fisher's and huntsman's
+   tents take the same step (`ai_salvage_food`), read, not tested.
 3. Once it is gone, a site for a new house of its type is searched for where that row's sites go
    (by its good, sheep, game or fish, in the wider rings too) and placed (`ai_rebuild_salvaged`).
    A failed search tries again after Site-Retry seconds; at the site limit, the next turn. It is

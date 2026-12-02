@@ -4831,14 +4831,13 @@ ai_salvage_unmanned :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
 // within their store's range, so a far one that had lost its men stood full
 // for good, and a dead land gatherer's barred a new one of its row
 // (ai_gatherer_live) [I: from the code, not seen]. He carries its goods out as
-// its own men do (task_carry_out_salvage) and is free again once it is down.
-// True when it sent one.
+// its own men do (task_carry_out_salvage), to the nearest store with room
+// however far, and is free again once it is down. Sending him is no teardown
+// step: the rule that called goes on to the next dead house.
 @(private = "file")
-ai_salvage_man :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
-	if !ai_salvage_unmanned(view, h) || ai_queued(a, h.workplace) > 0 { return false }
-	staffed := a.staffed
+ai_salvage_man :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) {
+	if !ai_salvage_unmanned(view, h) || ai_queued(a, h.workplace) > 0 { return }
 	ai_staff_house(a, view, h)
-	return a.staffed > staffed
 }
 
 // ai_target_salvage targets the house for salvage (Command_Salvage) unless it
@@ -4938,7 +4937,10 @@ ai_game_gone :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool 
 @(private = "file")
 ai_salvage_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View) -> bool {
 	if ai_target_salvage(a, h) { return true }
-	if !ai_house_empty(view, h) { return ai_salvage_man(a, view, h) }
+	if !ai_house_empty(view, h) {
+		ai_salvage_man(a, view, h)
+		return false
+	}
 	append(&a.orders, Command_Demolish{workplace = h.workplace})
 	append(&a.rebuild, Script_Rebuild{workplace = h.workplace, house = h.house, until = view.seconds})
 	for g, i in a.ground {
@@ -5033,7 +5035,7 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if _, tracked := ai_land_house(view, h); !tracked { continue }
 		if ai_target_salvage(a, h) { return }
 		if !ai_house_empty(view, h) {
-			if ai_salvage_man(a, view, h) { return }
+			ai_salvage_man(a, view, h)
 			continue
 		}
 		append(&a.orders, Command_Demolish{workplace = h.workplace})
