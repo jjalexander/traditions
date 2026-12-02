@@ -94,9 +94,11 @@ behaviour.md's asterisk is this gate.
     (0x411eec..0x411f0e).
   - It is decremented when one is removed (0x411289..0x4112b3 inside 0x411203). Removal with
     or without a corpse both count.
-- Record +0 == 1 marks the region kind the fisherman and the fish placement test. That kind 1
-  is "water body" is [I]: `SetCreature` requires it for creatures whose `WalkOn` has bit 2 (the
-  fish, `WalkOn 16 2`; 0x428e92..0x428ebb).
+- Record +0 == 1 marks the region kind the fisherman and the fish placement test. `SetCreature`
+  requires it for creatures whose `WalkOn` has bit 2 (the fish, `WalkOn 16 2`;
+  0x428e92..0x428ebb). Kind 1 is a connected water body (cells whose six triangles all carry
+  pattern flag 2), kind 0 land (a triangle with flag 4); the builder 0x42210b and its floods are
+  read in fishing_reach.md [V].
 
 ## 2. The animals
 

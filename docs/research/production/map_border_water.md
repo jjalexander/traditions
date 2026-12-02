@@ -44,6 +44,7 @@ A cell on buildable ground is land. Walking is unchanged: every cell off buildab
 still blocked. Building and well holes still refuse every cell off buildable ground
 (`WALK_UNBUILDABLE`). Only fish, fishermen and the regions read water.
 
-What the original floods into regions besides land and water, and whether it uses the six
-triangles of a cell rather than its point's two, is not read [U]; the region test stays in
-`docs/TO_MEASURE.md`.
+The original's rule is now read (fishing_reach.md) [V]: it uses the six triangles round a cell,
+not its point's two. A cell is land when any of them has flag 4, water when all six have flag 2,
+and in no region otherwise (the border among them). The engine has not taken that rule yet, so
+the region test stays in `docs/TO_MEASURE.md`.
