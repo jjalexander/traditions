@@ -490,7 +490,10 @@ What their runs showed, and the script keeps [O: autoplay, Bone Valley (f_010), 
   house's own cell lies inside its footprint.
 - **Food tents stay in the near rings.** Tents in rings 21-40 cells grew the tribe but lost men
   killed at the far tents: player 0 at 360 minutes 17 alive / 77 dead (seed 1) and 13 / 65 (seed 2),
-  28-30 of the dead killed at or near those tents.
+  28-30 of the dead killed at or near those tents. Since the user's no-limit rule ("Where sites
+  go"), a food tent that finds no site in the near rings takes one farther out after all
+  (`ai_search_beyond`); the near rings still come first. That reverses this measurement for
+  those tents and is not measured.
 - **Change Trade and its Assign go out in the same turn.** Change Trade frees the man at once, and
   the staffing pass sent him back to the house he had just left: 47-119 moves a player (brain v4's
   first food-first rule).
@@ -1154,14 +1157,19 @@ the orders (end script line, game API).
 
 - **No limit on how far** (the user's rule). The rings round his doors (3-20 cells, 21-40 for a
   gatherer or `build-far`) come first, round every door in turn. When none has a site, the search
-  goes on in the rings past them out to the whole map, round the first door again
-  (`ai_search_beyond`, `ai_map_reach`), so the base grows into free land instead of stopping when
-  its rings are full [O: the user: "the bots do not expand into free land"; asked whether to found
-  stores at the edge or turn the outposts on, "remove the limit"]. Those sites keep
-  `SCRIPT_HOSTILE_KEEP` off hostile houses and soldiers and off his farms' fields, and a gatherer's
-  still needs its good. The game's own placement rule still holds for him as for the human: one of
-  his people must stand within 40 cells of the site (`Too_Far`, `construction_check_place`), so
-  the base spreads outward as his people go there, not in one jump across the map.
+  goes on in the rings past them, round the first door only (`ai_search_beyond`), so the base grows
+  into free land instead of stopping when its rings are full [O: the user: "the bots do not expand
+  into free land"; asked whether to found stores at the edge or turn the outposts on, "remove the
+  limit"]. Those sites keep `SCRIPT_HOSTILE_KEEP` off hostile houses and soldiers and off his farms'
+  fields, and a gatherer's still needs its good. The game's own placement rule still holds for him
+  as for the human: one of his people must stand within 40 cells of the site (`Too_Far`,
+  `construction_check_place`), so the base spreads outward as his people go there, not in one jump
+  across the map. The rings stop there too: past his farthest person's ring plus the vicinity, at
+  the map's size at most (`ai_people_reach`). No new store is founded for it, so a house beyond
+  every store carrier's reach has its own men carry its goods to a store.
+  - A rule that tries several rows (a dwelling, the largest first; a school; a barracks) tries
+    every row's near rings before any row's far ones (`ai_place_rows`), so a smaller dwelling by
+    the base beats a larger one far off.
   - A ring is now walked along its own cells only, in the order the square's scan took them, so
     the far rings cost O(reach^2) rather than O(reach^3); the walk test runs before the house
     and hostile tests. Results within 40 cells are unchanged.

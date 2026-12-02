@@ -606,7 +606,7 @@ Building_Ground :: struct {
 	// Without his woodcutters' houses (house_type_gathers wood): the ground
 	// the 5-step settlement zone is measured from (woodcutters.settlement_steps).
 	settled:  [][2]int,
-	// His fruit farms (house_type_gathers food).
+	// His fruit farms (house_type_picks_fruit).
 	orchards: [][2]int,
 }
 
@@ -628,7 +628,7 @@ player_building_ground :: proc(economy: ^Economy, session: ^Job_Session, houses:
 		}
 		ground := all[first:]
 		if !house_type_gathers(economy, houses, place.house, GOOD_WOOD) { append(&settled, ..ground) }
-		if house_type_gathers(economy, houses, place.house, GOOD_FOOD) { append(&orchards, ..ground) }
+		if house_type_picks_fruit(economy, session, houses, place.house) { append(&orchards, ..ground) }
 	}
 	return Building_Ground{all = all[:], settled = settled[:], orchards = orchards[:]}
 }
@@ -650,10 +650,23 @@ fruit_tree_spared :: proc(economy: ^Economy, ground: ^Building_Ground, x, y: int
 	return !cells_within(ground.all, x, y, trades.fruit_tree_steps)
 }
 
+// house_type_picks_fruit: a house of this type is a fruit farm: it gathers
+// food from the land (house_type_gathers) and no hunter or fisher works in it,
+// whose tents put out food too.
+house_type_picks_fruit :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, house: int) -> bool {
+	if !house_type_gathers(economy, houses, house, GOOD_FOOD) { return false }
+	if house < 0 || house >= len(session.book.houses) { return false }
+	for job in session.book.houses[house].inhabitants {
+		if job_is_hunter(job) || job_is_fisher(job) { return false }
+	}
+	return true
+}
+
 // house_type_gathers: a house of this type gathers the good from the land:
 // like house_gathers_from_land, it takes no raw material and puts out the
 // good, read from the type so a site counts too (wood: a woodcutter's tent,
-// the Native Americans' woodcutter's lodge; food: a fruit farm).
+// the Native Americans' woodcutter's lodge; food: a fruit farm, a hunter's or
+// a fisher's tent).
 house_type_gathers :: proc(economy: ^Economy, houses: ^House_Set, house, good: int) -> bool {
 	if houses == nil || house < 0 || house >= len(houses.houses) { return false }
 	stock := house_stock_for(houses, house, &economy.config)

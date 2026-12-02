@@ -207,7 +207,8 @@ from turning finite wood, pelts and iron into goods nobody uses [O: the user].
   cell and door), with `woodcutters.fruit_tree_steps` (economy.yaml, 10; -1 turns the rules off)
   and `woodcutters.settlement_steps` (5):
   - within 5 of a building other than a woodcutter's house (fruit farms included) he fells it;
-  - otherwise, within 10 of a fruit farm (a house that gathers food: `house_type_gathers`) it
+  - otherwise, within 10 of a fruit farm (a house that gathers food with no hunter or fisher in
+    it: `house_type_picks_fruit`) it
     stands: the farm's orchard is the ring more than 5 and at most 10 steps out. A woodcutter's
     tent beside the orchard does not open it;
   - otherwise he fells it only within 10 of any building of his, his own hut included, so the

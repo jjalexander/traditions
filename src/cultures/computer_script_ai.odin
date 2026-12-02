@@ -3541,7 +3541,9 @@ ai_tend_plans :: proc(a: ^Script_Ai, view: ^Player_View) {
 // ai_place puts a site of the row in the near rings (and, with `far`, the
 // wider ones after), within the site limits; a failed search is not tried
 // again for site-retry seconds (with `retry`; ai_replaced keeps its own wait).
-ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true) -> bool {
+// Without `beyond`, no search past the rings round its doors (ai_search_beyond):
+// for a caller that tries several rows, each near first (ai_place_rows).
+ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true, beyond := true) -> bool {
 	if row == nil { a.refused[.No_Row] += 1; return false }
 	if ai_one_only(view, row) { a.refused[.One_Only] += 1; return false }
 	if ai_gatherer_live(a, view, row) { a.refused[.Gatherer_Live] += 1; return false }
@@ -3598,10 +3600,12 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// before the site is placed (ai_tend_plans) [O: the user].
 	clear := ai_room_row(view, row) && !ai_clearing_off(a, view, row.house)
 	// Last, once no centre's rings had a site, the rings past them out to the
-	// whole map (ai_search_beyond).
+	// whole map round the first centre (ai_search_beyond).
 	for pass in 0 ..< 3 {
 		if pass == 0 && !off_first { continue }
-		for c in centres {
+		if pass == 2 && !beyond { continue }
+		for c, ci in centres {
+			if pass == 2 && ci > 0 { break }
 			x, y: int
 			found: bool
 			switch pass {
@@ -3626,6 +3630,17 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	}
 	if retry { append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])}) }
 	a.refused[.No_Site] += 1
+	return false
+}
+
+// ai_place_rows places the first of `rows` that takes a site: each row's
+// rings round its doors first, and only when none of them has a site there,
+// the search past them (ai_search_beyond) row by row, so a smaller dwelling
+// near the base beats a larger one far off. The near round sets no retry
+// wait; the far round does, as ai_place.
+ai_place_rows :: proc(a: ^Script_Ai, view: ^Player_View, rows: []^Player_Menu_House, far := false, at: Maybe([2]int) = nil) -> bool {
+	for row in rows { if ai_place(a, view, row, far, at, retry = false, beyond = false) { return true } }
+	for row in rows { if ai_place(a, view, row, far, at) { return true } }
 	return false
 }
 
@@ -3751,9 +3766,9 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 // ai_search_beyond is ai_place's last search round one door (cx, cy), when
 // no ring round any of his doors had a site: the rings past those
 // ai_search_from looked at (past SCRIPT_FAR_REACH for a gatherer or a
-// build-far row, else past SCRIPT_SITE_REACH) out to the whole map
-// (ai_map_reach), so his settlement grows into free land however far off it
-// lies. The nearest such site wins, by the walk to its door as in every ring
+// build-far row, else past SCRIPT_SITE_REACH) out to the farthest any site
+// can lie (ai_people_reach), so his settlement grows into free land however
+// far off it lies. The nearest such site wins, by the walk to its door as in every ring
 // search, keeping SCRIPT_HOSTILE_KEEP off hostile houses and soldiers, off
 // his farms' fields, and, for a gatherer, by its good [O: the user: "the
 // bots do not expand into free land"; asked whether to found stores at the
@@ -3763,8 +3778,9 @@ ai_search_beyond :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Ho
 	land := -1
 	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
 	sows := ai_sows(row)
-	reach := ai_map_reach(view)
+	reach := ai_people_reach(view, cx, cy)
 	from := far || land >= 0 ? SCRIPT_FAR_REACH + 1 : SCRIPT_SITE_REACH + 1
+	if reach <= SCRIPT_SITE_REACH { return }
 	steps, width := ai_walk_from(a, view, cx, cy, clear)
 	keep := max(ai_site_keep(view, row), SCRIPT_HOSTILE_KEEP)
 	farms := make([dynamic][2]int, context.temp_allocator)
@@ -3799,6 +3815,26 @@ ai_map_reach :: proc(view: ^Player_View) -> int {
 	w := &view.place_world
 	if w.economy == nil { return SCRIPT_FAR_REACH }
 	return max(w.economy.grid.width, w.economy.grid.height, SCRIPT_FAR_REACH)
+}
+
+// ai_people_reach: the rings round (cx, cy) past which no site of his can
+// lie. A site needs one of his people within the vicinity
+// (construction.vicinity_cells, construction_own_creature_near), and a cell
+// within n cell steps lies within n + 1 rings, so past his farthest person's
+// ring plus that nothing passes; the whole map at most.
+ai_people_reach :: proc(view: ^Player_View, cx, cy: int) -> int {
+	w := &view.place_world
+	if w.economy == nil || w.session == nil { return ai_map_reach(view) }
+	economy, session := w.economy, w.session
+	farthest := -1
+	for &walker in economy.pool.walkers {
+		if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) { continue }
+		entry := &session.settlers[walker.settler]
+		if entry.dead || entry.player != view.player { continue }
+		farthest = max(farthest, abs(walker.x - cx), abs(walker.y - cy))
+	}
+	if farthest < 0 { return 0 }
+	return min(farthest + economy.config.construction.vicinity_cells + 1, ai_map_reach(view))
 }
 
 // ai_material_unmade: the good is a building material other than wood (stone,
@@ -4119,18 +4155,16 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 			if x, y, ok := ai_dwelling_anchor(view); ok { at = [2]int{x, y} }
 			// The largest dwelling he can pay for first (the user's rule);
 			// ai_place passes over what he cannot afford.
-			for row in ai_dwelling_rows(view) {
-				if ai_place(a, view, row, false, at) { break }
-			}
+			ai_place_rows(a, view, ai_dwelling_rows(view), false, at)
 		}
 	case .Build_School:
-		for &row in view.menu {
-			if row.kind == .School && ai_place(a, view, &row) { break }
-		}
+		rows := make([dynamic]^Player_Menu_House, context.temp_allocator)
+		for &row in view.menu { if row.kind == .School { append(&rows, &row) } }
+		ai_place_rows(a, view, rows[:])
 	case .Build_Barracks:
-		for &row in view.menu {
-			if row.kind == .Barracks && ai_place(a, view, &row, true) { break }
-		}
+		rows := make([dynamic]^Player_Menu_House, context.temp_allocator)
+		for &row in view.menu { if row.kind == .Barracks { append(&rows, &row) } }
+		ai_place_rows(a, view, rows[:], true)
 	case .Build_Store: ai_build_store(a, view)
 	case .Build_Workshop: ai_build_workshop(a, view)
 	case .Build_Path: ai_place(a, view, ai_next_path_row(a, view, act.arg))
