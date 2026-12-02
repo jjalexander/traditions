@@ -1435,7 +1435,8 @@ their hunter's tent and a fisher's tent (3 demolitions, 1 birth against 9 before
 **Only with a replacement.** The user: a building should only be torn down if a suitable
 replacement has been found [O: the user]. This holds for both teardown paths, `demolish-exhausted`
 here and `release-dead-ground` (huntsman's tents with no game, below). A fished-out tent is the
-exception: fish never come back, so it comes down without one (Fished-out water, below).
+exception: fish never come back, so it is salvaged like a gatherer whose good never grows back
+(below, and Fished-out water).
 - A dead house's replacement (`ai_replaced`) is another house of its kind whose ground is live,
   or a site of its kind. Failing both, one is placed now, in the wider rings too, where that
   row's sites go: by its good, sheep, game or fish.
@@ -1473,8 +1474,9 @@ exception: fish never come back, so it comes down without one (Fished-out water,
      (`ai_gatherer_live`).
   A good grows back when some landscape element that does not give it grows into one that does,
   as a sapling into a tree or a picked bush into a ripe one (`player_view_land_regrows`, read
-  from the loaded resource elements [I]). Woodcutters', fruit farms' and shepherds' houses keep
-  the replacement-first rule above. Unit tests `land_regrows_reads_the_growth_chain` and the
+  from the loaded resource elements [I]). A fished-out fisher's tent is salvaged the same way, by
+  `release-dead-ground` (Fished-out water, below). Woodcutters', fruit farms' and shepherds' houses
+  keep the replacement-first rule above. Unit tests `land_regrows_reads_the_growth_chain` and the
   stone case in `script_no_second_gatherer_while_one_has_its_good` (compiled, not run); not
   checked in autoplay or a game.
   With salvage (verify25) they went 47-136 minutes without wood, and the totals came back to
@@ -1751,24 +1753,33 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   [O: the user]. The ground check now looks for fish within the fisher's own reach, 13 steps from
   the door (`SCRIPT_FISH_REACH`, JobWalkRange 100/3 × 0.4 [A]), not 6 from the tent. Fish never come
   back ([animal trades](research/production/animal_trades.md)), so when it fails
-  `release-dead-ground` sends the fishers away, one a call, but the last, who carries the tent's
-  food to a store, and tears the tent down once it holds no whole good and none of its men carries
-  one, or after three ground-memories with goods left. It does not wait for a replacement: a
-  replacement is still searched for while it is emptied (`ai_replaced`), but the tent comes down
-  whether or not one is found, and `build-food` puts up new tents later where fish are seen. The
-  user saw two unmanned fisher's tents of the Vikings on Bone Valley, about 150 cells from their
-  headquarters, at 0 of 3 men each, while four idle fishers stood 15 to 40 cells from them; no
-  fisher's site went up in the next 20 game minutes [O: the user, game API, minutes 801-919]. Idle
-  men of the trade not sent to an open tent point to dead ground (`ai_open_places` 0; the other
-  staffing gates do not hold a fisher's tent), so they were fished out with no replacement found
-  [I]. Far sites, like near ones, need fish within `SCRIPT_FISH_RANGE`, so they had fish when
-  placed [V: `ai_search_beyond` passes the row's resource to `ai_find_site`].
+  `release-dead-ground` salvages the tent (`ai_salvage_fished_out`), in the user's salvage order
+  for a gatherer whose good never grows back (Exhausted houses are torn down, Salvage):
+  1. It keeps its fishers; each one with no fish to catch carries its food out to a store
+     (`task_carry_out_idle`). It takes nobody new (`ai_open_places` 0).
+  2. Once it holds no whole good and none of its men carries one, or after three ground-memories
+     with goods left, it is torn down, replacement or not.
+  3. Once it is gone, a site for a new fisher's tent is searched for where fish are, in the wider
+     rings too, and placed (`ai_rebuild_salvaged`); a failed search tries again after Site-Retry
+     seconds. It is dropped once a site of the type, or a tent of it with fish in reach, stands
+     (`ai_food_type_live`).
+
+  Before, a fished-out tent came down only with a replacement (`ai_replaced`), so with no water
+  with fish left in reach it stood empty for good. The user saw two unmanned fisher's tents of the
+  Vikings on Bone Valley, about 150 cells from their headquarters, at 0 of 3 men each, while four
+  idle fishers stood 15 to 40 cells from them; no fisher's site went up in the next 20 game minutes
+  [O: the user, game API, minutes 801-919]; "those 2 useless tents should have been salvaged" [O:
+  the user]. Idle men of the trade not sent to an open tent point to dead ground
+  (`ai_open_places` 0; the other staffing gates do not hold a fisher's tent), so they were fished
+  out with no replacement found [I]. Far sites, like near ones, need fish within
+  `SCRIPT_FISH_RANGE`, so they had fish when placed [V: `ai_search_beyond` passes the row's
+  resource to `ai_find_site`]. Typechecked only; not run in autoplay or a game.
 - **Huntsman's tents with no game (`game-teardown`, seconds, default 600 [A]).** The user saw an
   Inuit huntsman's tent stand for a long time with no huntable animal in its range [O: the user].
   A huntsman's tent whose game is out of view keeps one man, since animals walk back in, but once
   no huntable animal or cadaver has been within its huntsmen's reach (40 steps from the door,
-  `SCRIPT_HUNT_REACH`) for game-teardown seconds, `release-dead-ground` takes it down the way it
-  takes down a fished-out tent: the other men go first, the last carries its goods out, and it
+  `SCRIPT_HUNT_REACH`) for game-teardown seconds, `release-dead-ground` takes it down
+  (`ai_tear_down_food`): the other men go first, the last carries its goods out, and it
   comes down once it holds none (or after twice game-teardown with goods left), and only with a
   replacement (Exhausted houses are torn down, Only with a replacement). `build-food` also puts
   new tents where game is. 0 switches it off. On f_005 (seed 1, 90 minutes) every tribe tore
