@@ -1209,6 +1209,98 @@ task_carry_out_idle :: proc(economy: ^Economy, session: ^Job_Session, index, pla
 	return false
 }
 
+// task_salvage_role: a worker's role that carries the goods of a house
+// targeted for salvage out (task_carry_out_salvage).
+task_salvage_role :: proc(role: Walker_Role) -> bool {
+	#partial switch role {
+	case .Hunter, .Fisher, .Shepherd, .Gatherer, .Producer, .Workshop_Carrier: return true
+	}
+	return false
+}
+
+// task_carry_out_salvage: a worker of a house targeted for salvage carries one
+// of its goods, whatever its row, to the nearest store with room; false when
+// nothing is left to take or no store takes it.
+task_carry_out_salvage :: proc(economy: ^Economy, session: ^Job_Session, index, player: int) -> bool {
+	workplace := economy.pool.walkers[index].task.workplace
+	if workplace < 0 || workplace >= len(economy.stocks) { return false }
+	stock := &economy.stocks[workplace]
+	door := economy.doors[workplace]
+	for good in 0 ..< GOOD_TYPES {
+		if stock_available(stock, good) < 1 { continue }
+		if target := nearest_storage_with_room(economy, session, player, good, door[0], door[1]); target >= 0 {
+			task_begin_delivery(economy, index, good, target)
+			return true
+		}
+	}
+	return false
+}
+
+// salvage_supply: the nearest house of the player's targeted for salvage
+// (economy_salvage) whose door lies in the store's reach, and a good in it the
+// store takes, whatever its row, not promised to another carrier; -1 for none.
+salvage_supply :: proc(economy: ^Economy, session: ^Job_Session, player, store: int, stock: ^House_Stock, x, y: int, area: ^Work_Area) -> (source, good: int) {
+	source, good = -1, -1
+	best := max(int)
+	for on, w in economy.salvage {
+		if !on || w == store || w >= len(session.workplaces) || w >= len(economy.stocks) || w >= len(economy.doors) { continue }
+		place := &session.workplaces[w]
+		if place.player != player || place.destroyed || place.building { continue }
+		d := economy.doors[w]
+		if !work_area_has(area, d[0], d[1]) { continue }
+		distance := cell_distance(x, y, d[0], d[1])
+		if distance >= best { continue }
+		other := &economy.stocks[w]
+		for g in 0 ..< GOOD_TYPES {
+			if stock_available(other, g) <= 0 || stock_room(stock, g) <= 0 { continue }
+			source, good, best = w, g, distance
+			break
+		}
+	}
+	return
+}
+
+// nearest_salvage_pile: the nearest unclaimed refund pile in the store's reach
+// that lies by a spot where a house of the player's targeted for salvage came
+// down (within construction.refund_reach + 1 of it), of a good the store
+// takes; -1 for none. A spot with no pile left by it is dropped.
+nearest_salvage_pile :: proc(economy: ^Economy, task: ^Walker_Task, stock: ^House_Stock, x, y: int, area: ^Work_Area, player: int) -> int {
+	spots := make([dynamic]int, context.temp_allocator)
+	for s, i in economy.salvage_spots { if s.player == player { append(&spots, i) } }
+	if len(spots) == 0 { return -1 }
+	reach := economy.config.construction.refund_reach + 1
+	left := make([]bool, len(spots), context.temp_allocator)
+	field := &economy.resources
+	best, best_distance := -1, max(int)
+	search: for i in economy.resource_list {
+		element := field.element[i]
+		if element < 0 { continue }
+		good := int(field.lies_as[element])
+		if good < 0 || good >= GOOD_TYPES { continue }
+		pile := false
+		for k in 0 ..< economy.pile_counts[good] { if int(economy.pile_elements[good][k]) == int(element) { pile = true; break } }
+		if !pile { continue }
+		px, py := int(field.x[i]), int(field.y[i])
+		near := false
+		for s, k in spots {
+			spot := economy.salvage_spots[s]
+			if cell_steps(px, py, spot.x, spot.y) <= reach { left[k], near = true, true }
+		}
+		if !near || field.claimed[i] >= 0 || field.timer[i] > 0 || stock_room(stock, good) <= 0 { continue }
+		if !work_area_has(area, px, py) { continue }
+		distance := cell_distance(x, y, px, py)
+		if distance >= best_distance { continue }
+		for u in task.unreachable { if u == i { continue search } }
+		if economy_near_enemy(economy, player, px, py) { continue }
+		best, best_distance = i, distance
+	}
+	// A spot with nothing left by it goes (from the back, so the indices hold).
+	for k := len(spots) - 1; k >= 0; k -= 1 {
+		if !left[k] { ordered_remove(&economy.salvage_spots, spots[k]) }
+	}
+	return best
+}
+
 // task_decide picks a walker's next errand while he is in his house.
 @(private = "file")
 task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, index, player: int, timing: Walker_Timing) {
@@ -1228,6 +1320,14 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		task.action = 0
 		task_wait(task, TASK_RETRY_SECONDS)
 		walker_go_inside(walker, workplace)
+		return
+	}
+	// A house his player targets for salvage (Command_Salvage): its workers
+	// carry its goods out, whatever row they lie in, to the nearest store with
+	// room, and do no other work (the user's rule).
+	if economy_salvage(economy, workplace) && task_salvage_role(task.role) {
+		if task_carry_out_salvage(economy, session, index, player) { return }
+		task_wait_inside(walker, TASK_RETRY_SECONDS)
 		return
 	}
 	switch task.role {
@@ -1413,6 +1513,19 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		}
 		task_wait_inside(walker, TASK_RETRY_SECONDS)
 	case .Storage_Carrier:
+		store_area := work_area_build(economy, door[0], door[1], timing.search_steps)
+		// Salvage before anything else (the user's rule): the goods of a house
+		// of his targeted for salvage (Command_Salvage), whatever row they lie
+		// in, the nearest house first; then the refund piles of one that came
+		// down, whatever their goods. Both within his reach, as every fetch.
+		if source, good := salvage_supply(economy, session, player, workplace, stock, door[0], door[1], &store_area); source >= 0 {
+			task_begin_fetch(economy, index, good, source, workplace)
+			return
+		}
+		if pile := nearest_salvage_pile(economy, task, stock, door[0], door[1], &store_area, player); pile >= 0 {
+			task_begin_pickup(economy, index, pile)
+			return
+		}
 		// A store without wood: a fallen log first, before the houses' goods,
 		// or a tribe that starts with none never gets its first hut built
 		// (the user's rule).
@@ -1439,7 +1552,6 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		best, best_good, best_distance := -1, -1, max(int)
 		best_room := max(int)
 		near_full := economy.config.trades.near_full_room
-		store_area := work_area_build(economy, door[0], door[1], timing.search_steps)
 		for &place, i in session.workplaces {
 			if place.player != player || i == workplace { continue }
 			other := &economy.stocks[i]

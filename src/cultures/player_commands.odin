@@ -57,6 +57,16 @@ Command_Demolish :: struct {
 	workplace: int,
 }
 
+// Target a finished house of his for salvage (on), or take the target off: a
+// computer player's order before it tears the house down, which the
+// original's human cannot give. While targeted its workers carry its goods
+// out instead of working and his store carriers empty it first; once it comes
+// down, they pick its refund piles up first (economy_salvage, the user's rule).
+Command_Salvage :: struct {
+	workplace: int,
+	on:        bool,
+}
+
 // Send a builder to repair a damaged finished house (command 30 on it).
 Command_Repair :: struct {
 	settler, workplace: int,
@@ -199,6 +209,7 @@ Player_Command :: union {
 	Command_Plan_Site,
 	Command_Cancel_Plan,
 	Command_Demolish,
+	Command_Salvage,
 	Command_Repair,
 }
 
@@ -475,6 +486,8 @@ player_command_apply :: proc(world: ^Player_World, player: int, command: Player_
 			world.combat_state.houses[c.workplace].condition = 0
 		}
 		if world.houses_changed != nil { world.houses_changed(world.houses_user) }
+	case Command_Salvage:
+		economy_set_salvage(world.economy, c.workplace, c.on)
 	case Command_Repair:
 		construction_order_repair(world.economy, session, c.settler, c.workplace)
 	}
@@ -743,6 +756,9 @@ player_command_check :: proc(world: ^Player_World, player: int, command: Player_
 		// The house window's Burn button: any own house or site.
 		if refusal := own_house(session, player, c.workplace, true); refusal != .None { return refusal }
 		if world.economy == nil || c.workplace >= len(world.economy.builds) { return .No_Economy }
+	case Command_Salvage:
+		if refusal := own_house(session, player, c.workplace); refusal != .None { return refusal }
+		if world.economy == nil { return .No_Economy }
 	case Command_Repair:
 		if refusal := own_settler(session, player, c.settler); refusal != .None { return refusal }
 		if !job_is_builder(session.settlers[c.settler].jobs.job) { return .Not_A_Builder }

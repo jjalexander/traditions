@@ -293,6 +293,13 @@ Economy :: struct {
 	// or, the user's forced exit, its condition is below forced_exit_below.
 	// Combat sets it every step (viewer_combat.odin); empty: every house open.
 	house_closed: [dynamic]bool,
+	// Per workplace: its player targets the house for salvage (Command_Salvage,
+	// a computer player's order): its workers carry its goods out instead of
+	// working, and his store carriers empty it before anything else (the
+	// user's rule); grown on use. Where a targeted house came down, its refund
+	// piles, which his store carriers pick up first (salvage_spots).
+	salvage:       [dynamic]bool,
+	salvage_spots: [dynamic]Salvage_Spot,
 	// The storage config (config/economy.yaml) the stores' totals come from.
 	config: Economy_Config,
 	// Seconds counted towards the next 360-tick house gate (economy_wells.odin):
@@ -376,6 +383,27 @@ economy_near_enemy :: proc(economy: ^Economy, player, x, y: int) -> bool {
 		if cell_steps(x, y, spot.x, spot.y) <= spot.keep { return true }
 	}
 	return false
+}
+
+// Salvage_Spot is where a house targeted for salvage came down: its refund
+// piles lie within construction.refund_reach of it.
+Salvage_Spot :: struct {
+	x, y, player: int,
+}
+
+// economy_salvage: the house is targeted for salvage.
+economy_salvage :: proc(economy: ^Economy, workplace: int) -> bool {
+	return workplace >= 0 && workplace < len(economy.salvage) && economy.salvage[workplace]
+}
+
+// economy_set_salvage targets the house for salvage or takes the target off.
+economy_set_salvage :: proc(economy: ^Economy, workplace: int, on: bool) {
+	if workplace < 0 { return }
+	if workplace >= len(economy.salvage) {
+		if !on { return }
+		resize(&economy.salvage, workplace + 1)
+	}
+	economy.salvage[workplace] = on
 }
 
 // economy_house_closed: the house takes nobody in.
@@ -465,7 +493,15 @@ economy_destroy_house :: proc(economy: ^Economy, session: ^Job_Session, houses: 
 	}
 	// The refund (0x417c89, construction.md §8): a site gives back what was
 	// brought, a finished house half its goods and all its stock, as piles; a
-	// site's order goes.
+	// site's order goes. A house targeted for salvage leaves its spot, so its
+	// player's store carriers pick its piles up first.
+	if economy_salvage(economy, workplace) {
+		if economy.has_world {
+			x, y := economy_house_anchor(economy, workplace)
+			append(&economy.salvage_spots, Salvage_Spot{x = x, y = y, player = economy_workplace_player(economy, workplace)})
+		}
+		economy_set_salvage(economy, workplace, false)
+	}
 	if houses != nil { construction_refund(economy, houses, workplace) }
 	construction_drop_order(economy, workplace)
 	if workplace < len(economy.builds) { economy.builds[workplace].building = false }
@@ -575,6 +611,8 @@ destroy_economy :: proc(economy: ^Economy) {
 	if economy == nil { return }
 	delete(economy.stocks)
 	delete(economy.house_closed)
+	delete(economy.salvage)
+	delete(economy.salvage_spots)
 	delete(economy.merchants)
 	delete(economy.idle_gates)
 	delete(economy.events)

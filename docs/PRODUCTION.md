@@ -252,6 +252,19 @@ from turning finite wood, pelts and iron into goods nobody uses [O: the user].
     room first, then the nearest. A full row stops its house's work. -1 turns the rule off.
   - The carrier of a house without inputs (a woodcutter's hut) only takes its output to a store; he
     never picks up goods on the ground.
+- **Salvage first** (the user's rule: "carriers should prioritize emptying buildings that are
+  targeted by salvage operations and the resulting construction materials"). A computer player
+  targets a house for salvage before it tears it down (`Command_Salvage`, `economy_salvage`;
+  docs/AI.md, Exhausted houses are torn down). While it is targeted:
+  - its workers, whatever their trade, carry its goods out, whatever row they lie in, to the
+    nearest store with room, and do no other work (`task_carry_out_salvage`);
+  - a store carrier of that player, before every rule above, fetches a good from the nearest such
+    house whose door lies in his range, whatever its row (`salvage_supply`);
+  - the house comes down only once it is empty (the computer player's check).
+  Where it came down its spot is kept (`economy.salvage_spots`), and next a store carrier picks up
+  the nearest refund pile within `construction.refund_reach` + 1 of such a spot, in his range,
+  whatever its good (`nearest_salvage_pile`), before the empty-store wood and the sites' short
+  goods. A spot with no pile left by it is dropped. Typechecked and test-compiled only; not run.
 - **Unwalkable cells limit the working area** (the user's rule; the original's radius is a plain
   distance [I]): a house's working area is the cells its men reach from the door within the search
   radius walking round what blocks the way (water, cliffs, the map's border, houses, trees),

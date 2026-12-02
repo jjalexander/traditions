@@ -121,6 +121,8 @@ Player_House_View :: struct {
 	stations:      bool,
 	// The house's stock as its window shows it (all zero without an economy).
 	stock:     House_Stock,
+	// Targeted for salvage (Command_Salvage, economy_salvage).
+	salvage:   bool,
 	// Food units in a dwelling's pantry, and its crockery, furniture and fire.
 	comfort:   House_Comfort,
 	// A dwelling's families, how many it holds, and its residents (the house
@@ -439,6 +441,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 		}
 		h := Player_House_View{workplace = w, house = place.house, name = place.name, x = place.x, y = place.y, workers = place.workers, carriers = place.carriers}
 		if economy != nil && w < len(economy.builds) { h.condition, h.max_condition = economy.builds[w].hp, economy.builds[w].max_hp }
+		if economy != nil { h.salvage = economy_salvage(economy, w) }
 		if place.house >= 0 && place.house < len(book.houses) {
 			house_jobs := &book.houses[place.house]
 			for job in house_jobs.inhabitants { job_set_insert(&h.jobs, job) }

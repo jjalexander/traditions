@@ -1446,7 +1446,8 @@ exception: fish never come back, so it is salvaged like a gatherer whose good ne
   (`a.replacing`). It does not start the row's retry wait, which would keep every rule of the
   row from building: in verify20 the miner's row waited out 636 of its samples against 239
   before, and supply-pelts acted 68 times against 98 [O: research/ai/teardown_replacement.md].
-- With a replacement, the house comes down as before, once its goods are out.
+- With a replacement, the house is targeted for salvage and comes down once it is empty
+  (Emptied first, below).
 - Without one it stands. Once its goods are out its last man goes to other work too, so no man
   waits in a house with nothing to do. It comes down once a later search finds a replacement,
   or once its refund is wanted (salvage, below).
@@ -1464,9 +1465,9 @@ exception: fish never come back, so it is salvaged like a gatherer whose good ne
   gatherable resources in its range"; "spent gatherers keep their workers until its storage is
   emptied. then it gets salvaged. Only after this, a suitable location for a new gatherer of that
   type is determined and a new building should be queued"]:
-  1. It keeps all its workers; each one with nothing to gather carries a good out to a store
-     (`task_carry_out_idle`). It takes nobody new.
-  2. Once it holds no whole good it is torn down (its refund laid by its door).
+  1. It is targeted for salvage and keeps all its workers, who carry its goods out while his
+     store carriers empty it first (Emptied first, below). It takes nobody new.
+  2. Once it is empty it is torn down (its refund laid by its door).
   3. Once it is gone, a site for a new house of its type is searched for where that row's sites go
      (by its good, in the wider rings too) and placed (`ai_rebuild_salvaged`). A failed search
      tries again after Site-Retry seconds; at the site limit, the next turn. Nothing else places
@@ -1483,6 +1484,28 @@ exception: fish never come back, so it is salvaged like a gatherer whose good ne
   base20's: 708 warriors armed against 697, people 4583 against 4577; 66 of 134 dead houses
   came down for their refund, and 40 empty shells stood at minute 300. The house's row cost
   stands for its own; a house the window no longer offers is not salvaged.
+- **Emptied first** [O: the user: "buildings targeted for salvage should not be salvaged until
+  their storage is emptied. carriers should prioritize emptying buildings that are targeted by
+  salvage operations and the resulting construction materials. only after the building is
+  emptied and salvaged, should a new spot be searched."]. Every house these rules take down (a
+  replaced one, one whose refund is wanted, one whose good never grows back, a fished-out tent,
+  a huntsman's tent with no game and a replacement) goes the same way:
+  1. It is targeted for salvage (`ai_target_salvage`, `Command_Salvage`). It keeps its men; they
+     stop working and carry its goods out, whatever row they lie in, and his store carriers fetch
+     from it before anything else, then pick up the refund piles of a salvaged house before
+     anything else (docs/PRODUCTION.md, Salvage first).
+  2. It comes down only once it is empty: no whole good in any row and none of its men carrying
+     one (`ai_house_empty`). No time limit tears it down with goods in it any more: a fished-out
+     tent went after three ground-memories and a huntsman's tent after twice game-teardown, goods
+     or not. A tent with pelts in it waits too, as before.
+  3. A new site is searched for only after that, where the house was salvaged for itself (a
+     gatherer whose good never grows back, a fished-out tent: `ai_rebuild_salvaged`). A house
+     torn down because a replacement was found keeps the replacement-first order above: the
+     replacement comes first, and the targeting only after it.
+  A house whose good, game or fish comes back in reach before it is down loses its target
+  (`ai_salvage_sync`) and works again. The pelt salvage (supply-pelts, below) still takes only
+  houses holding no pelt and no whole product, at once. Typechecked and test-compiled only; not
+  run.
 - **A dead land house takes nobody new** (`ai_staffing_held`, the gate every rule's sending
   passes, and `ai_land_dead`). `keep-staffed woodworker_tent 3`, which runs while a clearing spot
   waits, sent men back into a dead woodcutter's tent as fast as `demolish-exhausted` gave them
@@ -1755,10 +1778,11 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   back ([animal trades](research/production/animal_trades.md)), so when it fails
   `release-dead-ground` salvages the tent (`ai_salvage_fished_out`), in the user's salvage order
   for a gatherer whose good never grows back (Exhausted houses are torn down, Salvage):
-  1. It keeps its fishers; each one with no fish to catch carries its food out to a store
-     (`task_carry_out_idle`). It takes nobody new (`ai_open_places` 0).
-  2. Once it holds no whole good and none of its men carries one, or after three ground-memories
-     with goods left, it is torn down, replacement or not.
+  1. It is targeted for salvage and keeps its fishers, who carry its goods out while his store
+     carriers empty it first (Exhausted houses are torn down, Emptied first). It takes nobody new
+     (`ai_open_places` 0).
+  2. Once it is empty (no whole good in it and none of its men carrying one) it is torn down,
+     replacement or not.
   3. Once it is gone, a site for a new fisher's tent is searched for where fish are, in the wider
      rings too, and placed (`ai_rebuild_salvaged`); a failed search tries again after Site-Retry
      seconds. It is dropped once a site of the type, or a tent of it with fish in reach, stands
@@ -1779,9 +1803,10 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   A huntsman's tent whose game is out of view keeps one man, since animals walk back in, but once
   no huntable animal or cadaver has been within its huntsmen's reach (40 steps from the door,
   `SCRIPT_HUNT_REACH`) for game-teardown seconds, `release-dead-ground` takes it down
-  (`ai_tear_down_food`): the other men go first, the last carries its goods out, and it
-  comes down once it holds none (or after twice game-teardown with goods left), and only with a
-  replacement (Exhausted houses are torn down, Only with a replacement). `build-food` also puts
+  (`ai_tear_down_food`), only with a replacement (Exhausted houses are torn down, Only with a
+  replacement): it is targeted for salvage, its men carry its goods out while the store carriers
+  empty it first, and it comes down once it is empty (Emptied first). Without one, the other men
+  go first and the last once it holds no goods. `build-food` also puts
   new tents where game is. 0 switches it off. On f_005 (seed 1, 90 minutes) every tribe tore
   down at least one huntsman's tent, and the Vikings and the Inuit built a new one elsewhere. With
   the rule off, the four tents that went 600 s without game made 0, 0, 1 and 0 food after that
@@ -1860,7 +1885,8 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
     lies in houses' input rows (`ai_material_held`): no builder fetches a workshop's pelts, and two
     tent sites placed on such pelts stood at 24/32 to the end, counting as hunting [O].
   - **No tent comes down with pelts in it** (`ai_tear_down_food`): the demolish refund drops them on
-    the ground, 8 to 16 at a time [O]. The store carriers empty it first.
+    the ground, 8 to 16 at a time [O]. The store carriers empty it first. Now no torn-down house
+    holds any good (Exhausted houses are torn down, Emptied first).
   - **A house is torn down for a tent's pelt (`ai_pelt_salvage`, within `supply-pelts`).** On Heirs
     of Vinland the Vikings' tent site stood at 24/32 for good with no pelt held anywhere, in the
     user's game and in autoplay (seed 1, from minute 159). The shoemaker's carrier had taken the last
