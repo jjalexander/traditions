@@ -558,6 +558,28 @@ ai_menu_row :: proc(view: ^Player_View, house: int) -> ^Player_Menu_House {
 	return nil
 }
 
+// ai_house_row: the build window row a standing house counts as: its own
+// type's; for a tribal building that keeps its own logic and that no row
+// offers, the row of a gatherer from the land (not a farm or a food house)
+// whose trades take in every trade the house employs. The Native Americans'
+// workhouse employs woodcutters, as their woodcutter's hut does
+// (research/survey/tribe_tech_trees.md), and counts as their woodcutter's
+// tent [O: the user saw it and a woodcutter's tent beside it, both named
+// "Woodcutter's tent", on Bone Valley; the AI had placed the tent in minute 1
+// and it stood empty, its master working in the workhouse;
+// research/ai/second_woodcutter.md]. nil for none.
+ai_house_row :: proc(view: ^Player_View, h: ^Player_House_View) -> ^Player_Menu_House {
+	if row := ai_menu_row(view, h.house); row != nil { return row }
+	if job_set_count(h.jobs) == 0 { return nil }
+	for &row in view.menu {
+		if _, gathers := player_view_land_good(view, &row); !gathers || ai_sows(&row) || ai_food_resource(&row) != nil { continue }
+		inside := true
+		for word, i in h.jobs.bits { if word & ~row.jobs.bits[i] != 0 { inside = false } }
+		if inside { return &row }
+	}
+	return nil
+}
+
 ai_menu_named :: proc(view: ^Player_View, name: string) -> ^Player_Menu_House {
 	for &row in view.menu { if row.name == name { return &row } }
 	return nil
@@ -700,7 +722,13 @@ ai_queued :: proc(a: ^Script_Ai, workplace: int) -> int {
 
 ai_count_name :: proc(view: ^Player_View, name: string) -> int {
 	n := 0
-	for &h in view.houses { if h.name == name { n += 1 } }
+	for &h in view.houses {
+		if h.name == name { n += 1; continue }
+		// A tribal building that counts as the row (ai_house_row).
+		if ai_menu_row(view, h.house) == nil {
+			if row := ai_house_row(view, &h); row != nil && row.name == name { n += 1 }
+		}
+	}
 	for &s in view.sites { if s.name == name { n += 1 } }
 	return n
 }
@@ -2298,7 +2326,7 @@ ai_first_wood_hut :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_H
 	if good, gathers := player_view_land_good(view, row); !gathers || good != GOOD_WOOD { return false }
 	for &h in view.houses {
 		if a != nil && ai_land_dead(a, view, h.workplace) { continue }
-		if other := ai_menu_row(view, h.house); other != nil {
+		if other := ai_house_row(view, &h); other != nil {
 			if good, gathers := player_view_land_good(view, other); gathers && good == GOOD_WOOD { return false }
 		}
 	}
@@ -2998,7 +3026,7 @@ ai_gatherer_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Ho
 	if _, gathers := player_view_land_good(view, row); !gathers { return false }
 	for &s in view.sites { if s.house == row.house { return true } }
 	for &h in view.houses {
-		if h.house == row.house && !ai_land_dead(a, view, h.workplace) { return true }
+		if counts := ai_house_row(view, &h); counts != nil && counts.house == row.house && !ai_land_dead(a, view, h.workplace) { return true }
 	}
 	return false
 }
@@ -4831,7 +4859,7 @@ SCRIPT_GATHER_SEARCH :: 40
 // known by its own jobs, whether or not the window still offers it.
 ai_land_house :: proc(view: ^Player_View, h: ^Player_House_View) -> (good: int, ok: bool) {
 	if ai_shears(h.jobs) { return -1, true }
-	row := ai_menu_row(view, h.house)
+	row := ai_house_row(view, h)
 	land, gathers := player_view_land_good(view, row)
 	if !gathers || ai_sows(row) || ai_food_resource(row) != nil { return -1, false }
 	return land, true

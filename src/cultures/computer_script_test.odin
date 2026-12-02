@@ -840,6 +840,48 @@ script_no_second_gatherer_while_one_has_its_good :: proc(t: ^testing.T) {
 	testing.expect(t, ai_gatherer_live(a, &view, row))
 }
 
+// A tribal building with its own logic that employs only a gatherer's trades
+// (the Native Americans' workhouse, woodcutters) counts as that gatherer's
+// house: house-count names it, no second goes up beside it while its trees
+// last, and its trees are watched like the tent's [O: the user saw P4's
+// workhouse and an empty woodcutter's tent beside it on Bone Valley]. One
+// employing another trade too counts as nothing.
+@(test)
+script_a_tribal_woodcutter_house_counts_as_the_tent :: proc(t: ^testing.T) {
+	script, _, _ := script_parse("(defrule (true) => (set-goal 1 1))")
+	ai := computer_player_from_script(0, 1, script)
+	defer destroy_computer_player(&ai)
+	a := (^Script_Ai)(ai.memory)
+	economy: Economy
+	economy.gatherable[GOOD_WOOD] = true
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.place_world = Player_Place_World{economy = &economy}
+	view.seconds = 10000
+	tent_row := Player_Menu_House{house = 1, name = "woodworker_tent", kind = .Workshop, places = 3, outgoing = {GOOD_WOOD}}
+	job_set_insert(&tent_row.jobs, 7)
+	job_set_insert(&tent_row.jobs, 50)
+	append(&view.menu, tent_row)
+	row := &view.menu[0]
+	workhouse := Player_House_View{workplace = 0, house = 9, name = "indians_worker", kind = .Workshop, places = 1, workers = 1}
+	job_set_insert(&workhouse.jobs, 7)
+	job_set_insert(&workhouse.jobs, 50)
+	append(&view.houses, workhouse)
+	testing.expect(t, ai_house_row(&view, &view.houses[0]) == row)
+	testing.expect_value(t, ai_count_name(&view, "woodworker_tent"), 1)
+	testing.expect(t, ai_gatherer_live(a, &view, row))
+	testing.expect(t, !ai_first_wood_hut(a, &view, row))
+	good, tracked := ai_land_house(&view, &view.houses[0])
+	testing.expect(t, tracked && good == GOOD_WOOD)
+	// Its trees gone for longer than the ground memory: a tent may go up.
+	append(&a.land, Script_Ground{workplace = 0, seen = view.seconds - f64(a.sn[.Ground_Memory]) - 1})
+	testing.expect(t, !ai_gatherer_live(a, &view, row))
+	// A building that also employs a trade the row has not counts as nothing.
+	job_set_insert(&view.houses[0].jobs, 40)
+	testing.expect(t, ai_house_row(&view, &view.houses[0]) == nil)
+	testing.expect_value(t, ai_count_name(&view, "woodworker_tent"), 0)
+}
+
 @(test)
 script_homes_go_to_couples_near_the_work :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (house-workers))")

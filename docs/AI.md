@@ -643,7 +643,11 @@ land (woodcutter, stone collector, clay worker, miners; not shepherds, farms or 
 a site of it is being built or a house of it still has its good within its men's reach
 (`ai_gatherer_live`, refusal `Gatherer_Live`); build-workshop skips such a row [O: the user saw
 the Vikings add a second woodcutter's tent beside a full one with trees in reach and staff it with
-three trainees; docs/research/ai/second_woodcutter.md]. A reserved building spot no woodcutter
+three trainees; docs/research/ai/second_woodcutter.md]. A tribal building that keeps its own logic
+and employs only a gatherer's trades counts as that gatherer's house (`ai_house_row`): in
+house-count, `ai_gatherer_live`, the first wood hut and the land memory. The Native Americans'
+workhouse employs woodcutters; the AI had put an empty woodcutter's tent beside it, both named
+"Woodcutter's tent" [O: the user, Bone Valley P4]. A reserved building spot no woodcutter
 reaches needs no tent either: the nearest tent's men walk out to it (Spots reserved while their
 trees are cleared, below). Shoes are no
 kit [O: the user: "shoes are not required for warriors"]: the shoemaker's workshop is worked only
