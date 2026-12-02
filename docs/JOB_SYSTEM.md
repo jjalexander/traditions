@@ -148,7 +148,11 @@ In play this engine does the same (`src/cultures/tribe_houses.odin`):
   logic; their barracks is the variant drawn as an ice fortress and named "Ice
   barracks" (`TRIBE_VARIANT_NAMES`; the game's texts have no name for it) [O: the
   user]. The Maya temple and little home C, the Inuit temple, and the Native
-  American workhouse, war tent, tower and temple keep their own logic;
+  Americans' second woodcutter's building (`indians_worker`), war tent, tower and
+  temple keep their own logic. The data names `indians_worker` "Woodcutter's
+  tent", as the woodcutter's tent variant is named, so it is shown as the
+  "Woodcutter's lodge" (`TRIBE_VARIANT_NAMES`) [O: the user saw two pictures
+  named "Woodcutter's tent"];
 - rules keyed on a house name (the school, the rabbit tent, the economy
   config's per-type store totals) compare a variant's Viking source
   (`house_logic_name`).

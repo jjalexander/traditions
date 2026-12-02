@@ -454,6 +454,8 @@ build_job_book :: proc(creatures: ^Creature_Set, houses: ^House_Set, levels_data
 		book.type_by_job[job_type.job] = i
 	}
 	if error := read_house_jobs(houses, &book.houses, &book.redeclared_house_fields, allocator); error != .None { return Job_Book{}, error }
+	// A houses.cif house the engine names itself (TRIBE_VARIANT_NAMES).
+	for &row, i in book.houses { row.engine_name = tribe_variant_name(houses.houses[i].name) }
 	// A tribe house variant takes the job fields of the house whose logic it runs.
 	for source in houses.variant_sources {
 		if source < 0 || source >= len(book.houses) { return Job_Book{}, .Invalid_Field }

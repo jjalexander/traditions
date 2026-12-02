@@ -75,6 +75,10 @@ the house employs. house-count (`ai_count_name`), `ai_gatherer_live`, `ai_first_
 trees are gone) use it. fill-places refills its place, since it staffs by the house's own trades
 [V]. Unit test `script_a_tribal_woodcutter_house_counts_as_the_tent` (compiled, not run).
 
+Names: the user asked only for the names to be fixed. `indians_worker` is shown as the
+"Woodcutter's lodge" (`TRIBE_VARIANT_NAMES`, applied to houses.cif houses in `build_job_book`);
+the variant keeps "Woodcutter's tent". Both pictures stay.
+
 Left as it is: P4 keeps one woodcutter's place (`indians_worker` has 1); `keep-staffed
 woodworker_tent 2` names a house they no longer get [I]. A replacement built once its trees are
 gone is a variant tent, drawn as `indians_woodworker`.

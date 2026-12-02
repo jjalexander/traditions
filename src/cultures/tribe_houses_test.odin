@@ -71,6 +71,8 @@ placed_tribal_buildings_switch_when_their_trades_fit :: proc(t: ^testing.T) {
 	testing.expect_value(t, house_logic_name(&set, find_house_index(&set, "eskimoes_barracks")), "tower_house")
 	testing.expect_value(t, tribe_variant_name("tribe3:barracks_house"), "Ice barracks")
 	testing.expect_value(t, tribe_variant_name("tribe2:barracks_house"), "")
+	// The Native Americans' second woodcutter's building is told from the tent.
+	testing.expect_value(t, tribe_variant_name("indians_worker"), "Woodcutter's lodge")
 	// The Mayans' barracks keeps the warrior's house's name.
 	testing.expect_value(t, tribe_variant_donor_name("tribe2:barracks_house"), "maya_barrack")
 	testing.expect_value(t, tribe_variant_donor_name("tribe3:barracks_house"), "")

@@ -215,10 +215,15 @@ Tribe_House_Switch :: struct {
 // tower: they have nothing else to serve as one.
 TRIBE_ROLE_SWITCHES :: [?][2]string{{"maya_barrack", "barracks_house"}}
 
-// TRIBE_VARIANT_NAMES name variants the game's texts have no name for, in
-// place of the Viking house's: the Inuit barracks, drawn as an ice fortress,
-// is the "Ice barracks" so it is not taken for their tower [O: the user].
-TRIBE_VARIANT_NAMES :: [?][2]string{{"tribe3:barracks_house", "Ice barracks"}}
+// TRIBE_VARIANT_NAMES name houses in place of the game's text: variants it
+// has no name for (the Inuit barracks, drawn as an ice fortress, is the "Ice
+// barracks" so it is not taken for their tower [O: the user]), and a tribal
+// building whose name another house of the tribe shows: the data names both
+// Native American woodcutter's buildings "Woodcutter's tent"
+// (docs/tech_trees/README.md), and the woodcutter's tent variant is drawn as
+// `indians_woodworker`, so `indians_worker` is the "Woodcutter's lodge" [O:
+// the user saw two pictures named "Woodcutter's tent" on Bone Valley].
+TRIBE_VARIANT_NAMES :: [?][2]string{{"tribe3:barracks_house", "Ice barracks"}, {"indians_worker", "Woodcutter's lodge"}}
 
 // TRIBE_VARIANT_DONOR_NAMES: variants shown by the name of the tribal building
 // they are drawn as, not the Viking house's: the Mayans' barracks keeps the
