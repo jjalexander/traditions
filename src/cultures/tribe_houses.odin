@@ -204,7 +204,8 @@ Tribe_House_Switch :: struct {
 // own, or when both are dwellings without trades (the first such variant in
 // role order). A mission that starts a tribe with advanced buildings is then
 // like one that starts the Vikings with them. Buildings with no such variant
-// (the Maya temple, the Native American workhouse and war tent) keep their own
+// (the Maya temple, the Native Americans' second woodcutter's tent
+// `indians_worker` and their war tent) keep their own
 // logic.
 //
 // TRIBE_ROLE_SWITCHES name tribal buildings that stand for a Viking house by

@@ -841,10 +841,10 @@ script_no_second_gatherer_while_one_has_its_good :: proc(t: ^testing.T) {
 }
 
 // A tribal building with its own logic that employs only a gatherer's trades
-// (the Native Americans' workhouse, woodcutters) counts as that gatherer's
+// (the Native Americans' second woodcutter's tent, indians_worker) counts as that gatherer's
 // house: house-count names it, no second goes up beside it while its trees
 // last, and its trees are watched like the tent's [O: the user saw P4's
-// workhouse and an empty woodcutter's tent beside it on Bone Valley]. One
+// indians_worker and an empty variant tent beside it on Bone Valley]. One
 // employing another trade too counts as nothing.
 @(test)
 script_a_tribal_woodcutter_house_counts_as_the_tent :: proc(t: ^testing.T) {
@@ -863,10 +863,10 @@ script_a_tribal_woodcutter_house_counts_as_the_tent :: proc(t: ^testing.T) {
 	job_set_insert(&tent_row.jobs, 50)
 	append(&view.menu, tent_row)
 	row := &view.menu[0]
-	workhouse := Player_House_View{workplace = 0, house = 9, name = "indians_worker", kind = .Workshop, places = 1, workers = 1}
-	job_set_insert(&workhouse.jobs, 7)
-	job_set_insert(&workhouse.jobs, 50)
-	append(&view.houses, workhouse)
+	tribal := Player_House_View{workplace = 0, house = 9, name = "indians_worker", kind = .Workshop, places = 1, workers = 1}
+	job_set_insert(&tribal.jobs, 7)
+	job_set_insert(&tribal.jobs, 50)
+	append(&view.houses, tribal)
 	testing.expect(t, ai_house_row(&view, &view.houses[0]) == row)
 	testing.expect_value(t, ai_count_name(&view, "woodworker_tent"), 1)
 	testing.expect(t, ai_gatherer_live(a, &view, row))

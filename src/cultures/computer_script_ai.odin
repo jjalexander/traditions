@@ -561,12 +561,14 @@ ai_menu_row :: proc(view: ^Player_View, house: int) -> ^Player_Menu_House {
 // ai_house_row: the build window row a standing house counts as: its own
 // type's; for a tribal building that keeps its own logic and that no row
 // offers, the row of a gatherer from the land (not a farm or a food house)
-// whose trades take in every trade the house employs. The Native Americans'
-// workhouse employs woodcutters, as their woodcutter's hut does
-// (research/survey/tribe_tech_trees.md), and counts as their woodcutter's
-// tent [O: the user saw it and a woodcutter's tent beside it, both named
-// "Woodcutter's tent", on Bone Valley; the AI had placed the tent in minute 1
-// and it stood empty, its master working in the workhouse;
+// whose trades take in every trade the house employs. The Native Americans
+// have two woodcutter's tents in the data, `indians_woodworker` (which the
+// woodcutter's tent variant is drawn as) and `indians_worker`, both named
+// "Woodcutter's tent" and employing woodcutters (docs/tech_trees/README.md).
+// A placed `indians_worker` keeps its own logic and picture (the user: leave
+// it out of the tree) and counts as their woodcutter's tent [O: the user saw
+// it and a variant tent beside it on Bone Valley; the AI had placed the
+// variant in minute 1 and it stood empty, its master working in the other;
 // research/ai/second_woodcutter.md]. nil for none.
 ai_house_row :: proc(view: ^Player_View, h: ^Player_House_View) -> ^Player_Menu_House {
 	if row := ai_menu_row(view, h.house); row != nil { return row }
