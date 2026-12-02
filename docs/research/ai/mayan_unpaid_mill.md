@@ -74,4 +74,20 @@ held a site place: the clay worker's tent itself was refused.
   Vikings' store is out while they stand [V: `ai_outpost_target`, `ai_outpost_anchor`]. Whether any
   cluster on Bone Valley passes that rule was not checked [U].
 
-Open: the fix (a far clay tent, clay-free Mayan houses, or both) is the user's decision.
+## The clay rocks in the Mayans' base
+
+The user: "i saw some clay rocks inside the mayan base" [O]. Those are the two placements above (41
+and 50 cells from the store, by the towers on the base's west side) [I: the probe found no other
+clay within 80 cells]. The probe's "cannot be walked to" tested the rock's own cell, which the rock
+blocks. A gatherer works a rock from a cell beside it, and the work area counts a blocked cell next
+to a reached one (`work_area_build`) [V]. So the rocks can be worked. The search failed only on the
+count: `ai_find_site` returns at once when fewer than `SCRIPT_LAND_ENOUGH` (3) placements lie
+within its reach [V].
+
+Fix: a last fallback in `ai_search_from` for stone or clay that no house of his but a store and no
+site of his puts out (`ai_material_unmade`). It takes a site with one placement of the good in its
+men's work area, in the rings out to `SCRIPT_FAR_REACH` (40), the good within `SCRIPT_LAND_RANGE_FAR`
+capped by the row's reach. The 4 clay pay for the mill (1 clay); the bakery costs 2 stone, and they
+start with 10. Not checked: a second probe run was refused (the user had allowed one trace), so
+whether the tent goes up, and whether the clay reaches the mill before another clay row spends it,
+is untested [U].

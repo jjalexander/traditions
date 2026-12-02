@@ -2780,8 +2780,8 @@ ai_green_scarce :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool 
 	return a.green_scarce
 }
 
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE, clear_trees := false) -> (x, y: int, found: bool) {
-	// A gatherer's site needs `land_enough` of its good within `land_range`,
+ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE, clear_trees := false, land_need := SCRIPT_LAND_ENOUGH) -> (x, y: int, found: bool) {
+	// A gatherer's site needs `land_need` of its good within `land_range`,
 	// never farther than its men search from the door (the row's reach). A
 	// fruit farm needs SCRIPT_FRUIT_ENOUGH ripe bushes within that reach, not
 	// counting those within reach of another of his fruit farms: a picked bush
@@ -2795,7 +2795,7 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 	farm_reach := SCRIPT_FIELD_RANGE
 	if r := ai_menu_row(view, house); sows && r.reach > 0 { farm_reach = r.reach }
 	land_range := land_range
-	land_enough := SCRIPT_LAND_ENOUGH
+	land_enough := land_need
 	taken := make([dynamic][2]int, context.temp_allocator)
 	taken_range := 0
 	if row := ai_menu_row(view, house); land >= 0 && row != nil && row.reach > 0 {
@@ -3676,7 +3676,31 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 	// rather than none [O: autoplay f_005 seed 1, their clay-worker's tent
 	// failed every search for 180 minutes, so they never built a mill].
 	if !found && land >= 0 && !ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR) }
+	// A building material nothing of his makes, of which fewer than
+	// SCRIPT_LAND_ENOUGH placements lie together: a site by the few there are,
+	// in the wider rings too, rather than none [O: the user saw clay rocks
+	// inside the Mayans' base on Bone Valley; their only clay within 80 cells
+	// is 2 rocks 41-50 cells from their store, so the clay worker's tent never
+	// found a site and they never had a mill; autoplay f_010 seed 1 and a
+	// probe, research/ai/mayan_unpaid_mill.md].
+	if !found && land >= 0 && !ai_sows(row) && ai_material_unmade(view, land) {
+		x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, land_need = 1)
+	}
 	return x, y, found
+}
+
+// ai_material_unmade: the good is a building material other than wood (stone,
+// clay), and no house of his but a store, and no site of his, puts it out.
+ai_material_unmade :: proc(view: ^Player_View, good: int) -> bool {
+	if good == GOOD_WOOD { return false }
+	material := false
+	for g in CONSTRUCTION_SLOT_GOODS { if g == good { material = true } }
+	if !material { return false }
+	for &h in view.houses { if !h.stock.storage && good in h.stock.outgoing { return false } }
+	for &s in view.sites {
+		if row := ai_menu_row(view, s.house); row != nil && good in row.outgoing { return false }
+	}
+	return true
 }
 
 // ai_sows: the row employs a farmer, who sows where no grain stands.

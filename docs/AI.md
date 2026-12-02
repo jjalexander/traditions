@@ -578,8 +578,10 @@ gone, since the materials held when it was reserved may have gone to other sites
 In the next game the Mayans had no mill and no site, and still no clay worker's tent [O: the user].
 Its site search fails all game: on Bone Valley no clay lies within reach of their base. Their
 nearest walkable clay is 104 steps away, beside the Vikings' store; the two nearer clay pits can't
-be walked to [O: autoplay f_010 seed 1 and a probe; research/ai/mayan_unpaid_mill.md]. Not fixed
-yet.
+be walked to [O: autoplay f_010 seed 1 and a probe; research/ai/mayan_unpaid_mill.md]. The user saw
+clay rocks inside the Mayans' base: those are the two nearer pits, 41 and 50 cells from the store
+and 2 clay each. A gatherer's site wanted 3 placements together, so the search never took them. The
+land search's last fallback now takes them (below).
 
 **The next warrior** (`pursue-kit`, `ai_pursue_kit`) [O: the user: "the bot should decide what
 warrior it wants to recruit next and focus on producing the required goods"]. While food is not
@@ -1861,7 +1863,14 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
 
 The land search also has a far fallback: a gatherer that is not a farm, with no site near its good,
 tries 30 steps out (`SCRIPT_LAND_RANGE_FAR`). The Mayans' nearest clay lay 21 steps from any free
-site.
+site. Its last fallback is for stone or clay that nothing of his makes, no house of his but a store
+and no site (`ai_material_unmade`): a site with a single placement of it in its men's reach, in
+the rings out to `SCRIPT_FAR_REACH`, rather than none. On Bone Valley the Mayans' only clay within
+80 cells is two rocks of 2 clay each inside their base, 41 and 50 cells from their store; with 3
+placements wanted, their clay worker's tent never found a site, and they never had a mill, which
+costs 1 clay [O: the user; autoplay f_010 seed 1 and a probe; research/ai/mayan_unpaid_mill.md].
+The four clay pay for the mill; the bakery costs stone, of which they start with 10. Not yet
+checked in autoplay or a game.
 
 **A gatherer by its good** [O: the user: the Mayans' clay-worker's tent was "nowhere near the perfect
 location"]. Their 38 clay pits lie in one cluster 15-28 steps east of their store; the search, which
