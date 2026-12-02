@@ -115,6 +115,9 @@ Viewer :: struct {
 	minimap:       Minimap,
 	// Decided once the players left are all allies (victory.odin).
 	victory:       Victory,
+	// No game time passes: set by the win (victory.odin); Space or Pause
+	// toggles it, so the game runs on after a win.
+	paused:        bool,
 	game_notice: string,
 	game_notice_until: f64,
 	screenshot_message_until: f64,
@@ -250,6 +253,11 @@ draw_game_notices :: proc(viewer: ^Viewer) {
 	if viewer.victory.over {
 		text := fmt.ctprintf("%s", victory_text(viewer))
 		rl.DrawText(text, (width - rl.MeasureText(text, HUD_TEXT_SIZE)) / 2, y, HUD_TEXT_SIZE, rl.GOLD)
+		y += HUD_TEXT_SIZE + 6
+	}
+	if viewer.paused {
+		text := cstring("Paused - Space to continue")
+		rl.DrawText(text, (width - rl.MeasureText(text, HUD_TEXT_SIZE)) / 2, y, HUD_TEXT_SIZE, rl.RAYWHITE)
 		y += HUD_TEXT_SIZE + 6
 	}
 	combat := &viewer.jobs.combat
@@ -857,10 +865,12 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 			job_notice(&viewer.jobs, "Pixel art: %s", pixel_art_filter_name(pixel_art_filter))
 		}
 		// + and - change the game speed (SIM_SPEEDS); Backspace returns to 1x.
+		// Space or Pause pauses and resumes the game, after a win too.
 		if viewer.mode == .Game {
 			if rl.IsKeyPressed(.EQUAL) || rl.IsKeyPressed(.KP_ADD) { sim_clock_change_speed(&viewer.sim, 1) }
 			if rl.IsKeyPressed(.MINUS) || rl.IsKeyPressed(.KP_SUBTRACT) { sim_clock_change_speed(&viewer.sim, -1) }
 			if rl.IsKeyPressed(.BACKSPACE) { viewer.sim.speed_step = 0 }
+			if rl.IsKeyPressed(.SPACE) || rl.IsKeyPressed(.PAUSE) { viewer.paused = !viewer.paused }
 		}
 		// Panning and zooming stop at the map edge instead of revealing empty background.
 		map_width, map_height := map_world_size(&viewer.map_view)
@@ -1390,14 +1400,19 @@ viewer_sim_frame :: proc(viewer: ^Viewer, frame_seconds: f64) {
 		viewer.sim_running = true
 		return
 	}
-	// A decided game stops (victory.odin).
-	if viewer.victory.over { return }
+	// Paused (by the win, victory.odin, or Space): no time passes.
+	if viewer.paused { return }
 	// The count is taken once: a range bound is evaluated on every iteration.
 	steps := sim_clock_advance(&viewer.sim, frame_seconds)
 	for _ in 0 ..< steps {
 		viewer_sim_step(viewer)
 		// The lobby's computer players think between steps, as in the harness.
 		viewer_computers_step(viewer)
+		// The win pauses the game at the step that decided it.
+		if viewer.paused {
+			sim_clock_reset(&viewer.sim)
+			break
+		}
 	}
 }
 

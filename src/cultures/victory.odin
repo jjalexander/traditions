@@ -7,10 +7,12 @@ import "core:strings"
 // and its loss screen are not built). Once a player has been eliminated
 // (needs_check_elimination: nobody of his left) and every player still in the
 // game is a friend of every other, both ways (attitude friend_at_least,
-// config/combat.yaml), those players have won: the game says so and stops
+// config/combat.yaml), those players have won: the game says so and pauses
 // (viewer_check_victory), and the game API's /state reports it [O: the user
 // saw the Mayans and the Inuit, allies, left alone on f_005 at 381:13 while
-// the game ran on].
+// the game ran on]. Space resumes it and it runs on; the win stays decided
+// and does not pause it again [O: the user: "only pause on win, allow me to
+// unpause after"].
 
 Victory :: struct {
 	over:    bool,
@@ -42,8 +44,8 @@ game_winners :: proc(in_play, eliminated: [MAX_JOB_PLAYERS]bool, attitude: ^[COM
 }
 
 // viewer_check_victory decides the game once, after a step: the winners are
-// announced and the game stops (viewer_sim_frame runs no more steps;
-// draw_game_notices keeps the line on screen).
+// announced and the game pauses (Viewer.paused: viewer_sim_frame runs no
+// steps until Space; draw_game_notices keeps the line on screen).
 viewer_check_victory :: proc(viewer: ^Viewer) {
 	v := &viewer.victory
 	jobs := &viewer.jobs
@@ -52,6 +54,7 @@ viewer_check_victory :: proc(viewer: ^Viewer) {
 	winners, won := game_winners(needs.in_play, needs.eliminated, &jobs.combat.state.attitude, jobs.combat.config.rules.friend_at_least)
 	if !won { return }
 	v.over, v.winners, v.seconds = true, winners, jobs.economy.economy.seconds
+	viewer.paused = true
 	job_notice(jobs, "%s", victory_text(viewer))
 }
 

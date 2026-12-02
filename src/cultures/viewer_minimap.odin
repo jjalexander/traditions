@@ -5,7 +5,8 @@ import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 
 // The minimap (the user's request): the whole map in the bottom-left corner,
-// its terrain with every house and person on it in their faction's colour,
+// its terrain with every house and person on it in their faction's colour
+// (each person where he walks now, not inside a house),
 // and a white outline round the part the view shows. A left click or drag on
 // it centres the view there. F10 or its toggle in the HUD bar ("Map [F10]",
 // viewer_hud.odin) hides and shows it.
@@ -23,7 +24,8 @@ MINIMAP_LONG_SIDE :: 220
 // [A] The terrain picture's longer side, in texels: drawn once a map, larger
 // than shown so the scaled picture stays smooth.
 MINIMAP_TEXTURE_LONG_SIDE :: 512
-// [A] Markers, in window pixels: a house is a square, a person a dot.
+// [A] Markers, in window pixels: a house is a square, a person a dot (with a
+// dark rim one pixel round it).
 MINIMAP_HOUSE_SIZE :: 4
 MINIMAP_PERSON_SIZE :: 2
 MINIMAP_FRAME :: 2
@@ -140,12 +142,23 @@ draw_minimap :: proc(viewer: ^Viewer, x, y: i32) {
 			rl.DrawRectangleLinesEx(square, 1, rl.Color{0, 0, 0, 255})
 		}
 	}
+	// The people where they are now: a running game's walkers (the session
+	// keeps the cells they started on), not those inside a house; before the
+	// game runs, the session's cells.
 	person := f32(MINIMAP_PERSON_SIZE)
-	for &entry in session.settlers {
-		if entry.dead { continue }
-		world := map_cell_world(view, entry.x, entry.y)
-		at := minimap_point(m.rect, map_width, map_height, f32(world.x), f32(world.y))
-		rl.DrawRectangleRec(rl.Rectangle{at.x - person / 2, at.y - person / 2, person, person}, minimap_colour(viewer, entry.player))
+	economy := &viewer.jobs.economy
+	if economy.active {
+		for &walker in economy.economy.pool.walkers {
+			if walker.dead || walker.hidden || walker.settler < 0 || walker.settler >= len(session.settlers) { continue }
+			entry := &session.settlers[walker.settler]
+			if entry.dead { continue }
+			minimap_draw_person(viewer, m.rect, map_width, map_height, walker.x, walker.y, entry.player, person)
+		}
+	} else {
+		for &entry in session.settlers {
+			if entry.dead { continue }
+			minimap_draw_person(viewer, m.rect, map_width, map_height, entry.x, entry.y, entry.player, person)
+		}
 	}
 	// The view: the part of the mission layer the window shows, in world
 	// coordinates (the inverse of map_screen_point).
@@ -159,6 +172,16 @@ draw_minimap :: proc(viewer: ^Viewer, x, y: i32) {
 		rl.DrawRectangleLinesEx(rl.Rectangle{corner.x, corner.y, far.x - corner.x, far.y - corner.y}, 1, rl.WHITE)
 	}
 	rl.EndScissorMode()
+}
+
+// minimap_draw_person draws a person's dot at his cell in his faction's
+// colour, rimmed dark so it shows on any ground.
+minimap_draw_person :: proc(viewer: ^Viewer, rect: rl.Rectangle, map_width, map_height: f32, x, y, player: int, size: f32) {
+	world := map_cell_world(&viewer.map_view, x, y)
+	at := minimap_point(rect, map_width, map_height, f32(world.x), f32(world.y))
+	dot := rl.Rectangle{at.x - size / 2, at.y - size / 2, size, size}
+	rl.DrawRectangleRec(rl.Rectangle{dot.x - 1, dot.y - 1, dot.width + 2, dot.height + 2}, rl.Color{0, 0, 0, 160})
+	rl.DrawRectangleRec(dot, minimap_colour(viewer, player))
 }
 
 // minimap_pointer reports whether the pointer is over the minimap shown (so

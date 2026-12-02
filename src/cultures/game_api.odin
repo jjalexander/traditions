@@ -199,7 +199,7 @@ game_api_state :: proc(viewer: ^Viewer, computers: []Computer_Player, view: ^Pla
 	jobs := &viewer.jobs
 	b := strings.builder_make(context.temp_allocator)
 	seconds := jobs.economy.active ? jobs.economy.economy.seconds : 0
-	fmt.sbprintf(&b, `{{"seconds":%.1f,"clock":"%d:%02d","running":%v`, seconds, int(seconds) / 60, int(seconds) % 60, viewer.sim_running)
+	fmt.sbprintf(&b, `{{"seconds":%.1f,"clock":"%d:%02d","running":%v,"paused":%v`, seconds, int(seconds) / 60, int(seconds) % 60, viewer.sim_running, viewer.paused)
 	if jobs.combat.active {
 		state, rules := &jobs.combat.state, &jobs.combat.config.rules
 		fmt.sbprintf(&b, `,"truce":{{"active":%v,"rule":"%s","peace_minutes":%d,"peace_soldiers":%d,"most_soldiers":%d,"leader":%d,"over":%v,"ended_at":%.1f}}`,

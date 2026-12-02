@@ -44,7 +44,8 @@ front of a building wins), **right-click a cell to send the selected creature
 there** (another player's settler, or anything behind the chart, takes no
 order; a right-click on a creature never sends anyone walking: it selects your
 own, has a selected soldier attack an enemy, and otherwise does nothing), WASD or right-drag to pan, the wheel to zoom, Home to recentre, `+`/`-`
-to change the game speed (x0.25 to x16, Backspace back to x1), `G` to
+to change the game speed (x0.25 to x16, Backspace back to x1), Space or Pause to pause and
+resume (a win pauses the game; Space runs it on), `G` to
 show each house's footprint, clear ring and door, and in grey the ground that is
 not buildable (water, cliffs), `F9` to switch the map's pixel art
 between sharp (even square pixels, the default) and smooth (stair steps drawn as

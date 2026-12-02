@@ -95,6 +95,7 @@ job_notice :: proc(jobs: ^Job_View, format: string, args: ..any) {
 begin_viewer_jobs :: proc(viewer: ^Viewer) {
 	end_viewer_jobs(viewer)
 	viewer.victory = {}
+	viewer.paused = false
 	jobs := &viewer.jobs
 	view := &viewer.map_view
 	if !viewer.map_loaded || !view.has_mission || !view.has_creature_set || !view.has_house_set { return }

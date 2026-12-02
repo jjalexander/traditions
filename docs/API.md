@@ -29,14 +29,15 @@ method 405.
 
 ### `/state`
 
-- `seconds`, `clock` (m:ss): game time since the mission started; `running`: the clock is running.
+- `seconds`, `clock` (m:ss): game time since the mission started; `running`: the clock is running;
+  `paused`: no game time passes (the win pauses the game window; Space or Pause toggles it).
 - `truce` (null without combat): `active` (combat_peace), `rule` (`minutes` or `soldiers`),
   `peace_minutes`, `peace_soldiers`, `most_soldiers` (the most living soldiers any player has, for the
   soldier rule), `leader` (who has them, -1 none), `over`, `ended_at` (seconds).
 - `over`, `winners`, `won_at`: the game is decided (victory.odin, the user's rule): a player was
   eliminated and every player left is a friend of every other, both ways (attitude 70 or more);
-  `winners` are those players, `won_at` the game seconds. The game window stops then; autoplay
-  runs on.
+  `winners` are those players, `won_at` the game seconds. The game window pauses then and runs on
+  after Space; the win stays decided. Autoplay runs on.
 - `players`: every player with a living settler or a standing house:
   - `player`, `tribe`, `computer` (the computer player playing him: `script`; empty for none or
     the human), `eliminated`;
