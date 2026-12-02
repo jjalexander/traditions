@@ -739,6 +739,27 @@ player_view_land_growing :: proc(view: ^Player_View, good, x, y, range: int) -> 
 	return false
 }
 
+// player_view_land_regrows: the good grows back where it was taken: some
+// landscape element that does not give it grows (its growth successors) into
+// one that does, as a sapling into a tree or a picked bush into a ripe one.
+// Stone, clay and ore have no such element [I: read from the loaded
+// resource elements; none checked against the original].
+player_view_land_regrows :: proc(view: ^Player_View, good: int) -> bool {
+	economy := view.place_world.economy
+	if economy == nil || good < 0 { return false }
+	field := &economy.resources
+	for e in 0 ..< len(field.next_grow) {
+		if resource_gives(field, e, good) { continue }
+		element := field.next_grow[e]
+		for _ in 0 ..< MAX_RESOURCE_CHAIN {
+			if element < 0 || int(element) >= len(field.next_grow) { break }
+			if resource_gives(field, int(element), good) { return true }
+			element = field.next_grow[element]
+		}
+	}
+	return false
+}
+
 // player_view_game_spots appends the cells of the huntable animals on the
 // whole map: the game the human sees grazing there. Reads the map only.
 player_view_game_spots :: proc(view: ^Player_View, out: ^[dynamic][2]int) {

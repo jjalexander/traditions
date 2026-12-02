@@ -4908,8 +4908,12 @@ ai_update_land :: proc(a: ^Script_Ai, view: ^Player_View) {
 // free for other work [O: the user saw a stonemason's tent left with no stone
 // in reach, and wants the last worker to empty it before it comes down]. Only
 // with a replacement (ai_replaced), looked for from the moment it is dead, or
-// when its refund is wanted (ai_salvage_wanted); without either it stands, and
-// once emptied its last man goes too.
+// when its refund is wanted (ai_salvage_wanted), or when its good does not grow
+// back (stone, clay, ore, gold: player_view_land_regrows) [O: the user:
+// "buildings whose gatherable resources don't regenerate should be salvaged
+// once it has no more gatherable resources in its range"]; without any of
+// them (a woodcutter's or fruit farm whose trees or bushes may grow again, a
+// shepherd's) it stands, and once emptied its last man goes too.
 @(private = "file")
 ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for g, i in a.land {
@@ -4919,8 +4923,9 @@ ai_demolish_exhausted :: proc(a: ^Script_Ai, view: ^Player_View) {
 			return
 		}
 		if view.seconds - g.seen <= f64(a.sn[.Ground_Memory]) { continue }
-		if _, tracked := ai_land_house(view, h); !tracked { continue }
-		replaced := ai_replaced(a, view, h) || ai_salvage_wanted(view, h)
+		good, tracked := ai_land_house(view, h)
+		if !tracked { continue }
+		replaced := ai_replaced(a, view, h) || ai_salvage_wanted(view, h) || (good >= 0 && !player_view_land_regrows(view, good))
 		if ai_release_extra_worker(a, view, h) { return }
 		// A whole good still in the house waits to be carried out first.
 		if ai_holds_goods(view, h) { continue }

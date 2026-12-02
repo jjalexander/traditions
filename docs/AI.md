@@ -1434,6 +1434,15 @@ here and `release-dead-ground` (fished-out water, huntsman's tents with no game,
   waited at 0 of 32 until their fished-out tents were torn down, and the refund built it
   (base20, about minute 48, all three seeds). With the dead tents standing the site stayed at
   0 of 32 all game, in all three seeds [O: verify22-24, research/ai/teardown_replacement.md].
+- **Salvage: down when its good never grows back.** A dead gatherer whose good does not grow back
+  (stone, clay, ore, gold) comes down once emptied, replacement or not [O: the user: "buildings
+  whose gatherable resources don't regenerate should be salvaged once it has no more gatherable
+  resources in its range"]. A good grows back when some landscape element that does not give it
+  grows into one that does, as a sapling into a tree or a picked bush into a ripe one
+  (`player_view_land_regrows`, read from the loaded resource elements [I]). So woodcutters' and
+  fruit farms' houses, and shepherds', still stand without a replacement. A replacement is still
+  looked for first. Unit test `land_regrows_reads_the_growth_chain` (compiled, not run); not
+  checked in autoplay or a game.
   With salvage (verify25) they went 47-136 minutes without wood, and the totals came back to
   base20's: 708 warriors armed against 697, people 4583 against 4577; 66 of 134 dead houses
   came down for their refund, and 40 empty shells stood at minute 300. The house's row cost

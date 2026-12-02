@@ -840,6 +840,28 @@ script_no_second_gatherer_while_one_has_its_good :: proc(t: ^testing.T) {
 	testing.expect(t, ai_gatherer_live(a, &view, row))
 }
 
+// A good grows back when an element that does not give it grows into one
+// that does (a sapling into a tree); stone, whose rock grows into nothing,
+// does not, so a spent stone collector's tent is salvaged without a
+// replacement (demolish-exhausted) [O: the user's rule].
+@(test)
+land_regrows_reads_the_growth_chain :: proc(t: ^testing.T) {
+	economy: Economy
+	// 0 sapling (grows into 1), 1 tree (wood), 2 rock (stone).
+	lies_as := []i8{-1, -1, -1}
+	yields := []i8{-1, i8(GOOD_WOOD), 0}
+	picks := []i8{-1, -1, -1}
+	next_grow := []i32{1, -1, -1}
+	economy.resources.lies_as, economy.resources.yields = lies_as, yields
+	economy.resources.picks, economy.resources.next_grow = picks, next_grow
+	view: Player_View
+	defer destroy_player_view(&view)
+	view.place_world = Player_Place_World{economy = &economy}
+	testing.expect(t, player_view_land_regrows(&view, GOOD_WOOD))
+	testing.expect(t, !player_view_land_regrows(&view, 0))
+	testing.expect(t, !player_view_land_regrows(&view, -1))
+}
+
 // A tribal building with its own logic that employs only a gatherer's trades
 // (the Native Americans' second woodcutter's tent, indians_worker) counts as that gatherer's
 // house: house-count names it, no second goes up beside it while its trees
