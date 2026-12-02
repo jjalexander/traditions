@@ -1452,6 +1452,10 @@ should also search only after the salvage: "Yes, search after"]:
    tent once went after three ground-memories and a huntsman's tent after twice game-teardown,
    goods or not. A pelt in a refund lay on the ground where builders did not count it [O:
    verification autoplays, f_005], so a tent never came down with pelts in it either.
+   Known gap [I, from the code; not seen]: a targeted house that holds goods while nobody can
+   empty it (no man of its own left, as it takes nobody new, and out of every store carrier's
+   range; or no store with room, research/ai/hunters_without_store.md) stands for good, and a dead
+   land gatherer's house of that kind also bars a new one of its row (`ai_gatherer_live`).
 3. Once it is gone, a site for a new house of its type is searched for where that row's sites go
    (by its good, sheep, game or fish, in the wider rings too) and placed (`ai_rebuild_salvaged`).
    A failed search tries again after Site-Retry seconds; at the site limit, the next turn. It is

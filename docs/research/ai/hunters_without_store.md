@@ -32,7 +32,9 @@ scattered single minutes (44, 57, 97, ...), each the 180 s wait before a hunter 
    (`task_wait_inside`), every TASK_RETRY_SECONDS, for as long as the store is missing.
 4. **The AI keeps the last man while the tent holds a whole good** [V: `ai_tear_down_food`,
    computer_script_ai.odin]. With no replacement, `ai_holds_goods` returns before
-   `ai_release_last_worker`. The goods can never be carried out, so he stays.
+   `ai_release_last_worker`. The goods can never be carried out, so he stays. (Since Dec 2026 the
+   tent is targeted for salvage instead, `ai_salvage_food`: it keeps all its men and comes down
+   only once empty, so with no store it still stands.)
 5. **The pelts were not lost.** With no store, only builders could have taken them: a pelt is a
    building material, and builders fetch from any house that holds one (`nearest_supply`). The
    last falls, at minutes 264-272, came while a residence tent and a big home were being built
