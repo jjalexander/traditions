@@ -1757,9 +1757,12 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   replacement is still searched for while it is emptied (`ai_replaced`), but the tent comes down
   whether or not one is found, and `build-food` puts up new tents later where fish are seen. The
   user saw two unmanned fisher's tents of the Vikings on Bone Valley, about 150 cells from their
-  headquarters, at 0 of 3 men each while five idle fishers stood beside them [O: the user, game
-  API, minute 801]. Idle masters of the trade beside an open tent point to dead ground
-  (`ai_open_places` 0), so they were fished out with no replacement found [I].
+  headquarters, at 0 of 3 men each, while four idle fishers stood 15 to 40 cells from them; no
+  fisher's site went up in the next 20 game minutes [O: the user, game API, minutes 801-919]. Idle
+  men of the trade not sent to an open tent point to dead ground (`ai_open_places` 0; the other
+  staffing gates do not hold a fisher's tent), so they were fished out with no replacement found
+  [I]. Far sites, like near ones, need fish within `SCRIPT_FISH_RANGE`, so they had fish when
+  placed [V: `ai_search_beyond` passes the row's resource to `ai_find_site`].
 - **Huntsman's tents with no game (`game-teardown`, seconds, default 600 [A]).** The user saw an
   Inuit huntsman's tent stand for a long time with no huntable animal in its range [O: the user].
   A huntsman's tent whose game is out of view keeps one man, since animals walk back in, but once
