@@ -289,10 +289,11 @@ a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 
 // A dwelling stands by the store and off other tribes' houses [O: the user:
 // residences close to the enemy bases, far from the food stores]. Store door
-// (40, 62), farm door (40, 28), 34 steps apart.
-// - Round the farm's door (an important worker's workplace, `at`): a spot
-//   within SCRIPT_HOME_STORE_REACH steps' walk of the store's door, not one by
-//   the farm.
+// (40, 62).
+// - Round an important worker's workplace door (`at`) at (8, 62) on the dry
+//   half, 32 cells west of the store's door: a spot within
+//   SCRIPT_HOME_STORE_REACH steps' walk of the store's door, not one beside
+//   the workplace (before: within a few cells of it).
 // - Round the store, with a neutral tribe's house 15 cells south of it: a spot
 //   SCRIPT_HOSTILE_KEEP or more off that house, though nobody is hostile.
 @(test)
@@ -318,7 +319,7 @@ a_dwelling_stands_by_the_store_and_off_other_tribes :: proc(t: ^testing.T) {
 		f: Trades_Fixture
 		defer destroy_trades_fixture(&f)
 		testing.expect(t, place_fixture(&f))
-		x, y, ok := dwelling_try(&f, [2]int{40, 28}, nil)
+		x, y, ok := dwelling_try(&f, [2]int{8, 62}, nil)
 		if testing.expect(t, ok) {
 			// The door is two rows below the anchor; a walk is never shorter
 			// than the cell steps.
