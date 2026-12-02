@@ -113,7 +113,7 @@ smoke_military_hud :: proc(viewer: ^Viewer, capture: string) -> bool {
 	// The layer's goods panel and minimap lie in layer pixels: the window's
 	// are kept.
 	hidden, goods, minimap_rect := viewer.hud_hidden, viewer.hud_goods, viewer.minimap.rect
-	viewer.hud_hidden = {}
+	viewer.hud_hidden = HUD_HIDDEN_AT_START
 	capture_mission_layer(viewer, capture, overlay = draw_game_hud_on_layer)
 	viewer.hud_hidden, viewer.hud_goods, viewer.minimap.rect = hidden, goods, minimap_rect
 	fmt.printfln("SMOKE GAME military rows %d counts ok %v capture %s", rows, ok, capture)

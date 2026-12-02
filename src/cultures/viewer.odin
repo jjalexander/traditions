@@ -109,9 +109,11 @@ Viewer :: struct {
 	pan_active:    bool,
 	// G toggles the houses' ground overlay: footprint, clear ring and door.
 	show_ground:   bool,
-	// The HUD panels hidden by their toggles (viewer_hud.odin); all shown by default.
+	// The HUD panels hidden by their toggles (viewer_hud.odin); all but
+	// HUD_HIDDEN_AT_START shown by default.
 	hud_hidden:    bit_set[Hud_Panel],
 	hud_goods:     Hud_Goods_Scroll,
+	people:        People_List,
 	minimap:       Minimap,
 	// Decided once the players left are all allies (victory.odin).
 	victory:       Victory,
@@ -1754,7 +1756,7 @@ run_viewer :: proc(installation: ^Installation, smoke: Viewer_Smoke_Mode = .None
 	// (one screen back) and the window is closed with its own close control.
 	rl.SetExitKey(.KEY_NULL)
 
-	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus, selected_creature = -1, selected_house = -1}
+	viewer := Viewer{mode = start_mode, maps = make([dynamic]string), gui_hover_enabled = smoke == .None || gui_focus.has_pointer, gui_focus = gui_focus, selected_creature = -1, selected_house = -1, hud_hidden = HUD_HIDDEN_AT_START}
 	defer delete(viewer.maps)
 	defer viewer_destroy_moves(&viewer)
 	defer if viewer.sprites_loaded { destroy_sprite_view(&viewer.sprites) }

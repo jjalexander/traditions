@@ -53,7 +53,13 @@ diagonals), the HUD's toggles at the top left (click them, or press `M`, `P`
 and `I`) to hide or show its three panels: Military (each faction's living
 archers, swordsmen and spearmen, each by rank I, II and III, and the total; your
 row in yellow), Civilians (each faction's living men, women and children) and
-Goods (every good each faction has stored in its houses),
+Goods (every good each faction has stored in its houses), `F7` (or its toggle)
+for the People list at the top right: one faction's people with their trade,
+workplace, what they are doing, food, sleep and life, filtered by faction, type
+(men, women, children, soldiers), trade (click a row's trade; the trade chip
+clears it) and defect (single, unemployed, homeless, hungry, childless, bonus
+points), as the original's list of characters; a click on a row selects that
+person, closes the list and centres the view on them,
 and Escape to go back a
 screen. A selected creature shows the original's heart above its head; a
 selected building has no marker, its sprite pulses in brightness instead. The
