@@ -46,6 +46,22 @@ Moving a tent along the same region's shore changes nothing. Moving it to water 
      (0xfa) regions the build stops with an error (0x42234f).
 4. **Nothing restocks it**: fish are never created during play (animal_trades.md 2.4).
 
+## Can he fish and catch nothing?
+
+Yes, but only for the last fish of a water body [I, from the reads in animal_trades.md 4.1-4.2]:
+
+- He sets out only while his water's region counts a fish (+0xc > 0), and the counter falls only
+  when a `fish 01` is removed; a larger fish steps down a level and still counts.
+- Nothing reserves the catch. The fish is chosen at frame 462 of Angle, not when he sets out, so
+  several fishermen can walk out for one last `fish 01`. The first to reach frame 462 takes it,
+  and the others play the whole Angle animation for nothing.
+- An empty catch sends him home with nothing (animal_trades.md 4.2, step 6); the "nothing
+  carried" branch at 0x457444 can never be taken [V].
+- A fisherman alone on his water always catches: nothing else removes fish [I; the creature
+  deletion flag 0x20 has an unread writer, animal_trades.md 2.4].
+- With no water holding fish in reach, his search fails and he does not go out; the house raises
+  the "nothing to gather" notice (animal_trades.md 1.2).
+
 ## Where the memory may come from
 
 - **A lake of several regions** [I]. Water cells join only through cells whose six triangles all
