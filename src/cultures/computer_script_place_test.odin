@@ -41,13 +41,15 @@ place_house_lines := []Cif_Line{
 	{kind = 2, text = "Inhabitant 63"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 9 20 1 0 0"},
 	{kind = 1, text = "House"}, {kind = 2, text = "Name \"woodworker_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 2 4"},
 	{kind = 2, text = "Inhabitant 7"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 1 20 1 0 0"},
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"residence_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 1"},
+	{kind = 2, text = "Stock 0 2 5 0 0 0"},
 }
 
 @(private = "file")
 place_tribe_lines := []Cif_Line{
 	{kind = 1, text = "TribeDescription"}, {kind = 2, text = "TribeId 0"},
-	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\""},
-	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\""},
+	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\" \"residence_tent\""},
+	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\" \"residence_tent\""},
 	{kind = 2, text = "AllowedJobs 0 99"},
 }
 
@@ -281,6 +283,55 @@ a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 		if testing.expect(t, ok) {
 			testing.expectf(t, max(abs(x - 40), abs(y - 62)) > SCRIPT_SITE_REACH, "shepherd's site at (%d, %d) within the near rings", x, y)
 			testing.expectf(t, cell_steps(x, y, 78, 78) <= SCRIPT_SHEEP_RANGE + 2, "shepherd's site at (%d, %d), %d steps from the flock", x, y, cell_steps(x, y, 78, 78))
+		}
+	}
+}
+
+// A dwelling stands by the store and off other tribes' houses [O: the user:
+// residences close to the enemy bases, far from the food stores]. Store door
+// (40, 62), farm door (40, 28), 34 steps apart.
+// - Round the farm's door (an important worker's workplace, `at`): a spot
+//   within SCRIPT_HOME_STORE_REACH steps' walk of the store's door, not one by
+//   the farm.
+// - Round the store, with a neutral tribe's house 15 cells south of it: a spot
+//   SCRIPT_HOSTILE_KEEP or more off that house, though nobody is hostile.
+@(test)
+a_dwelling_stands_by_the_store_and_off_other_tribes :: proc(t: ^testing.T) {
+	dwelling_try :: proc(f: ^Trades_Fixture, at: Maybe([2]int), other: Maybe([2]int)) -> (x, y: int, ok: bool) {
+		view: Player_View
+		defer destroy_player_view(&view)
+		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
+		if p, has := other.?; has { append(&view.foreign_houses, Player_Foreign_House{workplace = -1, player = 1, x = p[0], y = p[1]}) }
+		row: ^Player_Menu_House
+		for &r in view.menu { if r.name == "residence_tent" { row = &r } }
+		if row == nil { return }
+		row.needed = {}
+		script, _, _ := script_parse("(defrule (false) => (feed))")
+		ai := computer_player_from_script(0, 1, script)
+		defer destroy_computer_player(&ai)
+		a := (^Script_Ai)(ai.memory)
+		if !ai_place(a, &view, row, at = at) || len(a.orders) != 1 { return }
+		order := a.orders[0].(Command_Place_Site) or_return
+		return order.x, order.y, true
+	}
+	{
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		testing.expect(t, place_fixture(&f))
+		x, y, ok := dwelling_try(&f, [2]int{40, 28}, nil)
+		if testing.expect(t, ok) {
+			// The door is two rows below the anchor; a walk is never shorter
+			// than the cell steps.
+			testing.expectf(t, cell_steps(x, y + 2, 40, 62) <= SCRIPT_HOME_STORE_REACH, "dwelling at (%d, %d), %d cells from the store's door", x, y, cell_steps(x, y + 2, 40, 62))
+		}
+	}
+	{
+		f: Trades_Fixture
+		defer destroy_trades_fixture(&f)
+		testing.expect(t, place_fixture(&f))
+		x, y, ok := dwelling_try(&f, nil, [2]int{40, 75})
+		if testing.expect(t, ok) {
+			testing.expectf(t, cell_steps(x, y, 40, 75) > SCRIPT_HOSTILE_KEEP, "dwelling at (%d, %d), %d cells from the other tribe's house", x, y, cell_steps(x, y, 40, 75))
 		}
 	}
 }

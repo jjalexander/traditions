@@ -66,6 +66,13 @@ SCRIPT_HOSTILE_KEEP :: 25
 // for a house whose men stay in, SCRIPT_HOSTILE_KEEP + SCRIPT_GATHER_ROAM for
 // one whose men go out to gather (they walk that far from the door). Policy.
 SCRIPT_SITE_KEEP :: 15
+// A dwelling keeps SCRIPT_HOSTILE_KEEP off every other tribe's houses, friend
+// or foe, not only hostile ones: nobody is hostile during the peace treaty,
+// when most homes go up. A dwelling searched for round an important worker's
+// workplace (ai_dwelling_anchor) lies within SCRIPT_HOME_STORE_REACH steps'
+// walk of a store's door, or is searched for round the stores [O: the user:
+// residences close to the enemy bases, far from the food stores]. Policy.
+SCRIPT_HOME_STORE_REACH :: 20
 // The green land round his farms' doors is kept for their grain, where the
 // farmer sows first. While he has a farm, a house first takes a near site
 // with no cell of its outline on green land, round every centre in turn
@@ -2821,7 +2828,12 @@ ai_green_scarce :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool 
 	return a.green_scarce
 }
 
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE, clear_trees := false, land_need := SCRIPT_LAND_ENOUGH) -> (x, y: int, found: bool) {
+ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE, clear_trees := false, land_need := SCRIPT_LAND_ENOUGH, store_steps: []i32 = nil, store_reach := 0) -> (x, y: int, found: bool) {
+	// With `store_steps` (the walk from a store's door, on the same grid as
+	// `steps`), no site whose door lies more than `store_reach` steps from it.
+	// A dwelling keeps SCRIPT_HOSTILE_KEEP off every other tribe's houses.
+	dwelling := false
+	if r := ai_menu_row(view, house); r != nil { dwelling = r.kind == .Dwelling }
 	// A gatherer's site needs `land_need` of its good within `land_range`,
 	// never farther than its men search from the door (the row's reach). A
 	// fruit farm needs SCRIPT_FRUIT_ENOUGH ripe bushes within that reach, not
@@ -2906,8 +2918,13 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				if walking {
 					walk = ai_site_steps(view, steps, width, house, ax, ay)
 					if walk < 0 || walk > SCRIPT_DETOUR_FACTOR * r + SCRIPT_DETOUR_SLACK { continue }
+					if store_steps != nil {
+						home := ai_site_steps(view, store_steps, width, house, ax, ay)
+						if home < 0 || home > store_reach { continue }
+					}
 				}
 				if keep > 0 && ai_near_hostile(view, ax, ay, keep) { continue }
+				if dwelling && ai_near_foreign(view, ax, ay, SCRIPT_HOSTILE_KEEP) { continue }
 				if len(farms) > 0 && ai_on_field(view, house, farms, ax, ay, field_range) { continue }
 				if player_view_check_place(view, house, ax, ay, clear_trees) != .None { continue }
 				// Every cell of the house's outline, not only its anchor: a
@@ -3558,12 +3575,19 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// Round the door `at` names; else round each of his stores' doors in turn
 	// (the first store first), the first that has a site winning; the anchor
 	// when the store has no door, or where his people stand when he has no
-	// store (ai_centre).
+	// store (ai_centre). A dwelling round an important worker's workplace
+	// (`at`, ai_dwelling_anchor) takes a spot within SCRIPT_HOME_STORE_REACH
+	// steps of the store whose door is nearest that workplace, else one round
+	// the stores' doors, so no home stands far from the food [O: the user].
 	centres := make([dynamic][2]int, context.temp_allocator)
+	anchored := false
 	if p, has := at.?; has {
 		append(&centres, p)
-	} else {
-		ai_chain_anchors(view, row, &centres)
+		anchored = true
+	}
+	home_bound := anchored && row.kind == .Dwelling
+	if !anchored || home_bound {
+		if !anchored { ai_chain_anchors(view, row, &centres) }
 		for &h in view.houses {
 			if h.kind != .Storage { continue }
 			// An outpost store serves the gatherers only: homes and
@@ -3591,18 +3615,32 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// there; where they do, it reserves the spot and his woodcutters clear it
 	// before the site is placed (ai_tend_plans) [O: the user].
 	clear := ai_room_row(view, row) && !ai_clearing_off(a, view, row.house)
+	// The walk from the store nearest the workplace bounds a dwelling's search
+	// round it (none without a store).
+	home_steps: []i32
+	if home_bound && len(centres) > 1 {
+		p, best := centres[0], 1
+		for i in 2 ..< len(centres) {
+			if ai_distance(centres[i][0], centres[i][1], p[0], p[1]) < ai_distance(centres[best][0], centres[best][1], p[0], p[1]) { best = i }
+		}
+		home_steps, _ = ai_walk_from(a, view, centres[best][0], centres[best][1], clear)
+	}
 	// Last, once no centre's rings had a site, the rings past them out to the
-	// whole map round the first centre (ai_search_beyond).
+	// whole map round the first centre (ai_search_beyond); for a dwelling
+	// round a workplace, round the first store's door instead.
+	beyond_from := home_bound && len(centres) > 1 ? 1 : 0
 	for pass in 0 ..< 3 {
 		if pass == 0 && !off_first { continue }
 		if pass == 2 && !beyond { continue }
 		for c, ci in centres {
-			if pass == 2 && ci > 0 { break }
+			if pass == 2 && ci != beyond_from { continue }
+			bound: []i32
+			if ci == 0 { bound = home_steps }
 			x, y: int
 			found: bool
 			switch pass {
-			case 0: x, y, found = ai_search_off_green(a, view, row, c[0], c[1], clear)
-			case 1: x, y, found = ai_search_from(a, view, row, c[0], c[1], far, clear)
+			case 0: x, y, found = ai_search_off_green(a, view, row, c[0], c[1], clear, bound, SCRIPT_HOME_STORE_REACH)
+			case 1: x, y, found = ai_search_from(a, view, row, c[0], c[1], far, clear, bound, SCRIPT_HOME_STORE_REACH)
 			case:   x, y, found = ai_search_beyond(a, view, row, c[0], c[1], far, clear)
 			}
 			if !found { continue }
@@ -3674,18 +3712,20 @@ ai_anchors :: proc(row: ^Player_Menu_House) -> bool {
 
 // ai_search_off_green is ai_place's first search round one door (cx, cy):
 // the near rings, with no cell of the house's outline, nor one next to it, on
-// green land.
-ai_search_off_green :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, clear := false) -> (x, y: int, found: bool) {
+// green land. `store_steps` and `store_reach` as in ai_find_site.
+ai_search_off_green :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, clear := false, store_steps: []i32 = nil, store_reach := 0) -> (x, y: int, found: bool) {
 	needs := ai_site_resource(row)
 	land := -1
 	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
 	steps, width := ai_walk_from(a, view, cx, cy, clear)
-	return ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, ai_site_keep(view, row), land, steps, width, off_green = true, clear_trees = clear)
+	return ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, ai_site_keep(view, row), land, steps, width, off_green = true, clear_trees = clear, store_steps = store_steps, store_reach = store_reach)
 }
 
 // ai_search_from is ai_place's search round one door (cx, cy). With `clear`,
-// as if the trees and logs were gone (ai_room_row).
-ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, far: bool, clear := false) -> (x, y: int, found: bool) {
+// as if the trees and logs were gone (ai_room_row). `store_steps` and
+// `store_reach` as in ai_find_site.
+ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, far: bool, clear := false, store_steps: []i32 = nil, store_reach := 0) -> (x, y: int, found: bool) {
+	bs, br := store_steps, store_reach
 	needs := ai_site_resource(row)
 	// A house that gathers from the land goes where its good lies (trees for
 	// the woodcutter, ore for the miner, gold for the gold miner), in the
@@ -3713,35 +3753,35 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 	// fertile cells of its shore].
 	if ai_green_scarce(a, view, cx, cy) {
 		if !ai_sows(row) {
-			x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear)
-			if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear) }
+			x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear, store_steps = bs, store_reach = br)
+			if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear, store_steps = bs, store_reach = br) }
 		} else {
 			need := min(SCRIPT_FARM_GREEN, len(a.green_spots))
 			if need > 0 {
-				x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need)
-				if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, nil, far_keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need) }
+				x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need, store_steps = bs, store_reach = br)
+				if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, nil, far_keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need, store_steps = bs, store_reach = br) }
 			}
 			// No farm without green land in reach: none of the plain searches below.
 			return x, y, found
 		}
 	}
-	if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], clear_trees = clear) }
+	if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], clear_trees = clear, store_steps = bs, store_reach = br) }
 	// Beyond the core round the farm doors the green land is a preference: a
 	// near site there beats a far one (a base ringed by green land would
 	// otherwise stop growing). The core stays free [O: the user saw a mill
 	// built in front of a farm].
-	if !found && len(farms) > 0 { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], SCRIPT_FIELD_CORE, clear_trees = clear) }
-	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], clear_trees = clear) }
+	if !found && len(farms) > 0 { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], SCRIPT_FIELD_CORE, clear_trees = clear, store_steps = bs, store_reach = br) }
+	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], clear_trees = clear, store_steps = bs, store_reach = br) }
 	// No grain in reach: a farm takes a plain near site, as the farmer sows.
 	// Any other gatherer (berries, wood, stone, ore) is not built without its
 	// resource; the row waits site-retry seconds.
-	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width) }
+	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, store_steps = bs, store_reach = br) }
 	// Its good lies only farther off (clay in the hills round the Mayans on
 	// Heirs of Vinland, 21 steps from every free site): a near site with the
 	// good within SCRIPT_LAND_RANGE_FAR, still inside the gatherer's own reach,
 	// rather than none [O: autoplay f_005 seed 1, their clay-worker's tent
 	// failed every search for 180 minutes, so they never built a mill].
-	if !found && land >= 0 && !ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR) }
+	if !found && land >= 0 && !ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, store_steps = bs, store_reach = br) }
 	// A building material nothing of his makes, of which fewer than
 	// SCRIPT_LAND_ENOUGH placements lie together: a site by the few there are,
 	// in the wider rings too, rather than none [O: the user saw clay rocks
@@ -3750,7 +3790,7 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 	// found a site and they never had a mill; autoplay f_010 seed 1 and a
 	// probe, research/ai/mayan_unpaid_mill.md].
 	if !found && land >= 0 && !ai_sows(row) && ai_material_unmade(view, land) {
-		x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, land_need = 1)
+		x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, land_need = 1, store_steps = bs, store_reach = br)
 	}
 	return x, y, found
 }

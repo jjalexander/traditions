@@ -1175,6 +1175,21 @@ the orders (end script line, game API).
     and hostile tests. Results within 40 cells are unchanged.
   - Unit test `a_shepherd_s_site_goes_beside_the_flock`: a flock in the map's far corner, beyond
     the near rings' reach, now gets a shepherd's site beside it (before: none).
+- **Dwellings by the stores, off other tribes** [O: the user: "The bot is expanding too
+  aggressively. It sort of looks forced. He builds residences close to the enemy bases. Far away
+  from food storehouses."]. Two causes in the code:
+  - The keep-off counted hostile houses and soldiers only, and nobody is hostile during the
+    30-minute peace treaty (`combat_hostile`), nor is a neutral tribe after it. Most homes go up
+    in that time, so nothing kept them off another tribe's base. A dwelling now keeps
+    `SCRIPT_HOSTILE_KEEP` (25 cells) off every other tribe's houses, friend or foe
+    (`ai_near_foreign` in `ai_find_site`). Other rows keep the hostile-only rule.
+  - `build-dwelling` searched round an important worker's workplace only (below), and the
+    highest-ranked are food workers, whose tents stand farthest out, by their game and fish. The
+    search past the rings ran round that tent too. Now the search round the workplace takes only a
+    spot within `SCRIPT_HOME_STORE_REACH` (20) steps' walk of the store whose door is nearest it
+    (`store_steps` in `ai_find_site`). Failing that, it searches round the stores' doors, and the
+    search past the rings runs from the first store's door, nearest walk first, with no limit.
+  - Unit test `a_dwelling_stands_by_the_store_and_off_other_tribes`.
 - **By the walk, not the straight line.** The site search floods the walking distance from the
   store's door, or from the door of the workplace a dwelling is meant for
   (`player_view_walk_flood`, over the cells the walkers' search may enter). The site whose door is
@@ -1640,8 +1655,9 @@ as close to their workplace as possible, so less of their day goes on errands [O
 - **`house-workers`**: a married worker of rank 2 or more moves with his family when a dwelling
   with room lies 12 or more cells nearer his work (`SCRIPT_REHOME_GAIN`). He doesn't move while his
   wife has a birth order, because the pantry stays behind.
-- **`build-dwelling`**: the new dwelling goes by the workplace of such a worker who needs a home.
-  It is the largest dwelling he can pay for (the user's rule): the window's dwellings by families,
+- **`build-dwelling`**: the new dwelling goes by the workplace of such a worker who needs a home,
+  but only within 20 steps' walk of a store; else by the stores ("Where sites go", Dwellings by the
+  stores). It is the largest dwelling he can pay for (the user's rule): the window's dwellings by families,
   most first (`ai_dwelling_rows`), the first one `ai_place` can afford and place. On f_005 (seed 1,
   240 minutes) player 1 ended with 4 big houses, 2 houses and 2 tents instead of 4 houses and 9
   tents; f_009 was unchanged [O: autoplay].
