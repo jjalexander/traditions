@@ -921,6 +921,7 @@ ai_dying_house_man :: proc(a: ^Script_Ai, view: ^Player_View, s: ^Player_Settler
 	if ai_named(a, s.settler) || ai_reserved(a, s.settler) || s.job == CIVILIAN_JOB || !job_set_has(h.jobs, s.job) { return false }
 	from := ai_house(view, s.workplace)
 	if from == nil || !(ai_land_dead(a, view, from.workplace) || ai_dead_food(a, view, from)) { return false }
+	if ai_salvage_holds(view, from) { return false }
 	return from.workers > 1 || !ai_holds_goods(view, from)
 }
 
@@ -2401,6 +2402,7 @@ ai_unlock_job :: proc(view: ^Player_View, name: string) -> int {
 // player 3: the lone shoemaker went between the fisher's tent and the
 // shoemaker's house 120 times in 100 minutes; research/ai/verification_autoplay.md].
 ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View, leaver: int) -> bool {
+	if ai_salvage_holds(view, from) { return false }
 	if ai_spare(a, view, from, leaver) { return true }
 	if ai_makes_food(from) { return false }
 	for &s in view.settlers {
@@ -2409,7 +2411,7 @@ ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View
 		if ai_free(&s) { return true }
 		if s.workplace < 0 || s.workplace == from.workplace || s.slot != .Worker { continue }
 		other := ai_house(view, s.workplace)
-		if other == nil { continue }
+		if other == nil || ai_salvage_holds(view, other) { continue }
 		// The man of a dead food house may replace him (ai_dead_food), unless
 		// another rule keeps that house (keep-staffed would not take him).
 		if ai_dead_food(a, view, other) {
@@ -2447,6 +2449,7 @@ ai_may_leave :: proc(a: ^Script_Ai, view: ^Player_View, from: ^Player_House_View
 // showed one more and pioneer took him out whenever it showed one less [O:
 // probe, f_010 seed 2 player 1, a clay-worker 18 times in 25 minutes].
 ai_spare :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, leaver: int) -> bool {
+	if ai_salvage_holds(view, h) { return false }
 	if ai_dead_food(a, view, h) { return true }
 	n := h.workers + ai_queued(a, h.workplace)
 	if h.kind == .Workshop && ai_makes_food(h) {
@@ -2524,7 +2527,7 @@ ai_keep_staffed :: proc(a: ^Script_Ai, view: ^Player_View, name: string, want, r
 				if pass >= 1 {
 					if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
 					from := ai_house(view, s.workplace)
-					if from == nil || ((ai_makes_food(from) || from.kind != .Workshop) && !ai_dead_food(a, view, from)) { continue }
+					if from == nil || ai_salvage_holds(view, from) || ((ai_makes_food(from) || from.kind != .Workshop) && !ai_dead_food(a, view, from)) { continue }
 					spare := ai_kept_spare(a, from)
 					if r, from_ladder := ai_kept_rank(a, from); r >= 0 && (from_ladder != ladder || r >= rank) && !spare { continue }
 					if pass == 1 && !ai_may_leave(a, view, from, s.settler) { continue }
@@ -4808,13 +4811,23 @@ ai_holds_goods :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
 	return false
 }
 
-// ai_house_empty: no whole good lies in the house, in any row, and none of its
-// men carries one (taken out, not yet in a store).
+// ai_house_empty: no whole good a store takes (STORAGE_GOOD_TYPES) lies in the
+// house, in any row, and none of its men carries one (taken out, not yet in a
+// store).
 @(private = "file")
 ai_house_empty :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
-	for good in 0 ..< GOOD_TYPES { if stock_units(&h.stock, good) >= 1 { return false } }
+	for good in 0 ..< STORAGE_GOOD_TYPES { if stock_units(&h.stock, good) >= 1 { return false } }
 	for &s in view.settlers { if s.workplace == h.workplace && s.carry >= 0 { return false } }
 	return true
+}
+
+// ai_salvage_holds: the house is targeted for salvage and not empty yet: none
+// of its men leaves it for another house (ai_may_leave, ai_spare,
+// ai_dying_house_man and the movers that take a dead food house's man), so
+// they carry its goods out [O: the user: "spent gatherers keep their workers
+// until its storage is emptied"].
+ai_salvage_holds :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	return h.salvage && !ai_house_empty(view, h)
 }
 
 // ai_target_salvage targets the house for salvage (Command_Salvage) unless it
@@ -5981,7 +5994,7 @@ ai_kit_worker :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set, to: int)
 		if ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		if job, _ := ai_trade_for(&s, jobs); job < 0 { continue }
 		from := ai_house(view, s.workplace)
-		if from == nil { continue }
+		if from == nil || ai_salvage_holds(view, from) { continue }
 		// The man of a dead food house may go (ai_dead_food).
 		if ai_dead_food(a, view, from) { return &s }
 		if from.kind != .Workshop || ai_makes_food(from) || from.stock.outgoing & kit != {} { continue }

@@ -1490,10 +1490,13 @@ exception: fish never come back, so it is salvaged like a gatherer whose good ne
   emptied and salvaged, should a new spot be searched."]. Every house these rules take down (a
   replaced one, one whose refund is wanted, one whose good never grows back, a fished-out tent,
   a huntsman's tent with no game and a replacement) goes the same way:
-  1. It is targeted for salvage (`ai_target_salvage`, `Command_Salvage`). It keeps its men; they
-     stop working and carry its goods out, whatever row they lie in, and his store carriers fetch
-     from it before anything else, then pick up the refund piles of a salvaged house before
-     anything else (docs/PRODUCTION.md, Salvage first).
+  1. It is targeted for salvage (`ai_target_salvage`, `Command_Salvage`). It keeps its men: none
+     leaves it for another house while it holds goods (`ai_salvage_holds` in `ai_may_leave`,
+     `ai_spare`, `ai_dying_house_man` and the movers that take a dead food house's man). They stop
+     working and carry its goods out, whatever row they lie in, and his store carriers fetch from
+     it before anything else, then pick up the refund piles of a salvaged house before anything
+     else (docs/PRODUCTION.md, Salvage first). Store carriers do so only within their store's
+     range, as every fetch; a targeted house farther out is emptied by its own men.
   2. It comes down only once it is empty: no whole good in any row and none of its men carrying
      one (`ai_house_empty`). No time limit tears it down with goods in it any more: a fished-out
      tent went after three ground-memories and a huntsman's tent after twice game-teardown, goods
