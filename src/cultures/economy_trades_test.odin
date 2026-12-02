@@ -1140,6 +1140,8 @@ animals:
   bogus: 1
 fishing:
   candidates: 99
+woodcutters:
+  fruit_tree_steps: -1
 `
 	reader := Config_Reader{file = "economy.yaml"}
 	defer destroy_config_reader(&reader)
@@ -1148,6 +1150,8 @@ fishing:
 	testing.expect_value(t, config.trades.hunt_freeze_ticks, 120)
 	testing.expect_value(t, config.trades.well_water_needed, 9)
 	testing.expect_value(t, config.trades.animal_wander_steps, 4)
+	testing.expect_value(t, config.trades.fruit_tree_steps, -1)
+	testing.expect_value(t, trades_default_config().fruit_tree_steps, 10)
 	// far below near: both near; candidates out of range: kept; bogus key warned.
 	testing.expect_value(t, config.trades.rabbit_respawn_far, 6)
 	testing.expect_value(t, config.trades.fish_candidates, 2)

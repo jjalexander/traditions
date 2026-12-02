@@ -553,10 +553,12 @@ task_remember_unreachable :: proc(task: ^Walker_Task, placement: int) {
 // player knows of (economy_near_enemy). With `within`, only placements within
 // `within_range` steps of one of those cells. `pick` keeps to the good lying
 // ready (a felled log, a pile) or to what must be worked first (a standing
-// tree, a whole stone).
+// tree, a whole stone). With `spare_fruit` >= 0, no fruit tree to be worked
+// (resource_fruit_tree) farther than that many steps from every one of the
+// `homes` cells (player_building_cells: a woodcutter's player's buildings).
 Resource_Pick :: enum { Any, Lying, Standing }
 
-nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, centre_y, range: int, player := -1, within: [][2]int = nil, within_range := 0, pick := Resource_Pick.Any) -> int {
+nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, centre_y, range: int, player := -1, within: [][2]int = nil, within_range := 0, pick := Resource_Pick.Any, spare_fruit := -1, homes: [][2]int = nil) -> int {
 	field := &economy.resources
 	area := work_area_build(economy, centre_x, centre_y, range)
 	best, best_distance := -1, max(int)
@@ -585,9 +587,33 @@ nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, 
 		skip := false
 		for u in task.unreachable { if u == i { skip = true } }
 		if skip || economy_near_enemy(economy, player, x, y) { continue }
+		if spare_fruit >= 0 && !lies && resource_fruit_tree(field, int(element)) && !cells_within(homes, x, y, spare_fruit) { continue }
 		best, best_distance = i, distance
 	}
 	return best
+}
+
+// cells_within: one of the cells lies within `steps` cell steps of (x, y).
+cells_within :: proc(cells: [][2]int, x, y, steps: int) -> bool {
+	for c in cells { if cell_steps(c[0], c[1], x, y) <= steps { return true } }
+	return false
+}
+
+// player_building_cells lists the ground of a player's buildings, standing or
+// being built (house_base_cells); a house whose ground is unknown gives its
+// own cell and door.
+player_building_cells :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player: int) -> [][2]int {
+	cells := make([dynamic][2]int, context.temp_allocator)
+	for &place, w in session.workplaces {
+		if place.player != player || place.destroyed { continue }
+		if base := house_base_cells(economy.landscape, houses, place.house, place.x, place.y); len(base) > 0 {
+			append(&cells, ..base)
+			continue
+		}
+		append(&cells, [2]int{place.x, place.y})
+		if w < len(economy.doors) { append(&cells, economy.doors[w]) }
+	}
+	return cells[:]
 }
 
 // farm_field_doors lists the doors of a player's farms, standing or being
@@ -1207,14 +1233,21 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		}
 		// What still stands to be worked: a woodcutter fells the trees on his
 		// player's farm fields in his reach first, so forest does not take a
-		// field (the user's rule [A]).
+		// field (the user's rule [A]). He leaves the fruit trees farther than
+		// woodcutters.fruit_tree_steps from his player's buildings to the fruit
+		// collectors (the user's rule).
+		spare := -1
+		homes: [][2]int
+		if good == GOOD_WOOD && economy.config.trades.fruit_tree_steps >= 0 {
+			spare, homes = economy.config.trades.fruit_tree_steps, player_building_cells(economy, session, houses, player)
+		}
 		standing := -1
 		if good == GOOD_WOOD && economy.config.trades.farm_field_radius > 0 {
 			if fields := farm_field_doors(economy, session, player); len(fields) > 0 {
-				standing = nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player, fields, economy.config.trades.farm_field_radius, .Standing)
+				standing = nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player, fields, economy.config.trades.farm_field_radius, .Standing, spare, homes)
 			}
 		}
-		if standing < 0 { standing = nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player, pick = .Standing) }
+		if standing < 0 { standing = nearest_resource(economy, task, good, door[0], door[1], timing.search_steps, player, pick = .Standing, spare_fruit = spare, homes = homes) }
 		// What already lies on the ground (a felled log, a pile) goes first unless
 		// it lies more than ground_bonus_steps farther (the user's rule [A]).
 		placement := standing

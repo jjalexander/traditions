@@ -78,6 +78,12 @@ Trades_Config :: struct {
 	// its door. A woodcutter fells a tree there, within his reach, before any
 	// other (the user's rule; the original has none [A]).
 	farm_field_radius: int,
+	// A woodcutter fells a fruit tree (at any stage, resource_fruit_tree) only
+	// within this many cell steps of the ground of one of his player's
+	// buildings, sites included; the fruit trees farther out stand for the
+	// fruit collectors. -1 turns it off (the user's rule; the original's
+	// woodcutter fells any tree in his reach [I]).
+	fruit_tree_steps: int,
 	// Goods lying on the ground go first, slightly (the user's rule [A]): a
 	// gatherer takes his good lying ready over one still to be worked (a log
 	// before a standing tree), and a store carrier a ground good over a
@@ -137,6 +143,7 @@ trades_default_config :: proc() -> Trades_Config {
 		shear_freeze_ticks = 240,
 		sow_search_divisor = 1,
 		farm_field_radius = 6,
+		fruit_tree_steps = 10,
 		ground_bonus_steps = 3,
 		near_full_room = 1,
 		enough_stock = 10,
@@ -215,6 +222,10 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 		config_keys(reader, node, {"sow_search_divisor", "field_radius"})
 		config_int(reader, node, "sow_search_divisor", &config.sow_search_divisor, 1, 255)
 		config_int(reader, node, "field_radius", &config.farm_field_radius, 0, 64)
+	}
+	if node, found := yaml_get(doc, "woodcutters"); found && node.kind == .Map {
+		config_keys(reader, node, {"fruit_tree_steps"})
+		config_int(reader, node, "fruit_tree_steps", &config.fruit_tree_steps, -1, 255)
 	}
 	if node, found := yaml_get(doc, "ground_goods"); found && node.kind == .Map {
 		config_keys(reader, node, {"bonus_steps"})

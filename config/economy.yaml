@@ -93,6 +93,13 @@ farming:
   # the field. 0 turns it off. Guessed (docs/TO_MEASURE.md).
   field_radius: 6
 
+woodcutters:
+  # A woodcutter fells a fruit tree (full, picked or young) only within this many steps of the
+  # ground of one of his player's buildings or sites; farther out they stand for the fruit
+  # collectors (the user's rule). Clearing a reserved building spot still takes them. -1 turns
+  # it off.
+  fruit_tree_steps: 10
+
 ground_goods:
   # Goods lying on the ground go first, slightly: a gatherer takes his good
   # lying ready (a felled log) over one still to be worked (a standing tree),

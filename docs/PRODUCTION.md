@@ -200,8 +200,16 @@ from turning finite wood, pelts and iron into goods nobody uses [O: the user].
   (0x455e68), the work test offers 2000 (berries) and 2002 (apples) to job 52/9, and PickupApples
   carries 1 Food and applies event 2 (0x45af10) [V; research/production/wells_growth_planting.md
   §5, §6.3]. A full fruit tree counts as ready like a ripe bush, so he takes the nearer of the two.
-  A woodcutter still fells fruit trees for wood. The computer player's count of food in a site's
-  reach includes them (`player_view_land_spots`).
+  The computer player's count of food in a site's reach includes them (`player_view_land_spots`).
+- **Woodcutters spare far fruit trees** (the user's rule; the original's woodcutter fells any tree
+  in his reach [I]). A woodcutter fells a fruit tree only within `woodcutters.fruit_tree_steps`
+  (economy.yaml, 10; -1 turns it off) cell steps of the ground of one of his player's buildings,
+  sites included (`player_building_cells`; a house with no known ground counts its cell and door).
+  Every stage counts: the full tree, the picked `fruit tree empty`, `bloom` and the young trees,
+  whose growth chain leads to a full one (`resource_fruit_tree`). His own hut is one of those
+  buildings, so the fruit trees close to it still fall; his search reaches about 40 steps
+  (`JOB_WALK_RANGE_STEPS` [A]), so most of the fruit trees he could reach stand. Clearing a reserved building spot (`clearing_target`) still takes
+  any tree on it or in the way. Logs already lying are picked up as before.
 - **Fallen logs** (the user's rule, not the original's): wood lying on the map (the `trunk`
   elements, felled trees, wood piles: Mode 11) is picked up without a hut. A store carrier brings
   one in from within his range when his store holds no wood (before the houses' goods), or when he

@@ -588,6 +588,73 @@ gatherers_keep_clear_of_known_enemies :: proc(t: ^testing.T) {
 	testing.expect(t, !walk_grid_blocked(&economy.grid, 16, 24))
 }
 
+// Every stage of a fruit tree counts as one (resource_fruit_tree): the full
+// tree is picked for food, the picked and the young ones grow into it. A pine
+// does not.
+@(test)
+every_fruit_tree_stage_counts_as_a_fruit_tree :: proc(t: ^testing.T) {
+	lines := [?]Cif_Line{
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"fruit tree small\""}, {kind = 2, text = "Mode 10"},
+		{kind = 2, text = "AddNextLandscape 1 \"fruit tree medium\" 3"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"fruit tree medium\""}, {kind = 2, text = "Mode 10"},
+		{kind = 2, text = "AddNextLandscape 1 \"fruit tree empty\" 2"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"fruit tree empty\""}, {kind = 2, text = "Mode 10"},
+		{kind = 2, text = "AddNextLandscape 1 \"fruit tree bloom\" 3"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"fruit tree bloom\""}, {kind = 2, text = "Mode 10"},
+		{kind = 2, text = "AddNextLandscape 1 \"fruit tree\" 3"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"fruit tree\""}, {kind = 2, text = "Mode 10"},
+		{kind = 2, text = "AddNextLandscape 2 \"fruit tree empty\" 0"},
+		{kind = 1, text = "LandscapeElement"}, {kind = 2, text = "Name \"pine\""}, {kind = 2, text = "Mode 10"},
+	}
+	data := make_cif_text_fixture(lines[:])
+	defer delete(data)
+	set, error := parse_landscape(data[:])
+	defer destroy_landscape_set(&set)
+	testing.expect_value(t, error, Landscape_Error.None)
+	good_lines := economy_good_lines()
+	good_data := make_cif_text_fixture(good_lines[:])
+	defer delete(good_data)
+	goods, _ := parse_goods(good_data[:])
+	defer destroy_good_set(&goods)
+	field: Resource_Field
+	defer destroy_resource_field(&field)
+	build_resource_tables(&field, &set, &goods)
+	for name in ([?]string{"fruit tree small", "fruit tree medium", "fruit tree empty", "fruit tree bloom", "fruit tree"}) {
+		e, found := find_landscape(&set, name)
+		testing.expectf(t, found && resource_fruit_tree(&field, e), "%s is a fruit tree", name)
+	}
+	pine, _ := find_landscape(&set, "pine")
+	testing.expect(t, !resource_fruit_tree(&field, pine))
+	testing.expect(t, !resource_fruit_tree(&field, -1))
+}
+
+// A woodcutter fells a fruit tree only within woodcutters.fruit_tree_steps of
+// his player's buildings (the user's rule). The pines stand in for fruit trees
+// here: with a building's cell beside the far one, the search passes over the
+// pine next to the door for it. With the rule off, or for plain pines, it
+// takes the nearer one; with no building near either, neither.
+@(test)
+a_woodcutter_spares_fruit_trees_far_from_his_buildings :: proc(t: ^testing.T) {
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := economy_world_mission_lines()
+	trees := [][2]int{{26, 22}, {52, 20}}
+	testing.expect(t, build_economy_world(&fixture, lines[:], trees))
+	economy := &fixture.base.economy
+	field := &economy.resources
+	task: Walker_Task
+	for &u in task.unreachable { u = -1 }
+	wood :: 1
+	homes := [][2]int{{60, 20}}
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, 40, pick = .Standing, spare_fruit = 10, homes = homes), 0)
+	pine := int(field.element[0])
+	field.picks[pine] = GOOD_FOOD
+	testing.expect(t, resource_fruit_tree(field, pine))
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, 40, pick = .Standing, spare_fruit = 10, homes = homes), 1)
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, 40, pick = .Standing), 0)
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, 40, pick = .Standing, spare_fruit = 10), -1)
+}
+
 @(test)
 gatherers_carry_their_goods_to_storage_when_their_store_is_full :: proc(t: ^testing.T) {
 	fixture: Economy_World_Fixture

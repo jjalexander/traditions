@@ -245,6 +245,26 @@ resource_gives :: proc(field: ^Resource_Field, e, good: int) -> bool {
 	return e < len(field.picks) && int(field.picks[e]) == good
 }
 
+// How many growth steps (event 1) a young or picked fruit tree may be from a
+// full one: `fruit tree small` → `medium` → `empty` → `bloom` → full is 4
+// [D landscapedefs; research/production/wells_growth_planting.md, growth
+// chains by group]; a little slack for other trees' chains.
+FRUIT_TREE_GROWTH_STEPS :: 6
+
+// resource_fruit_tree: element e is a fruit tree at some stage, full or not:
+// it is picked for food where it stands (resource_picks), or its growth chain
+// leads to one that is (a picked `fruit tree empty`, `bloom`, a young tree).
+resource_fruit_tree :: proc(field: ^Resource_Field, e: int) -> bool {
+	next := e
+	for _ in 0 ..= FRUIT_TREE_GROWTH_STEPS {
+		if next < 0 || next >= len(field.picks) { return false }
+		if field.picks[next] >= 0 { return true }
+		if next >= len(field.next_grow) { return false }
+		next = int(field.next_grow[next])
+	}
+	return false
+}
+
 // resource_pick picks a placement (resource_picks): one good, and the element
 // follows its event 2 entry (a full fruit tree turns empty).
 resource_pick :: proc(field: ^Resource_Field, placement: int) -> (good: int, ok: bool) {
