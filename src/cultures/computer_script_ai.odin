@@ -4913,8 +4913,9 @@ ai_release_dead_ground :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 		if resource, has := ai_food_resource(ai_menu_row(view, h.house)).?; has && resource == .Fish && a.sn[.Fish_Teardown] != 0 {
 			// Down after three ground-memories even with goods left [O: Bone
-			// Valley seed 1, an empty tent's last food was never fetched].
-			if ai_tear_down_food(a, view, &h, 3 * f64(a.sn[.Ground_Memory])) { return }
+			// Valley seed 1, an empty tent's last food was never fetched], and
+			// without waiting for a replacement.
+			if ai_tear_down_food(a, view, &h, 3 * f64(a.sn[.Ground_Memory]), needs_replacement = false) { return }
 			continue
 		}
 		if ai_release_extra_worker(a, view, &h) { return }
@@ -4936,12 +4937,17 @@ ai_game_gone :: proc(a: ^Script_Ai, view: ^Player_View, workplace: int) -> bool 
 // but the last go back, one a call; it comes down once it holds no whole good
 // and none of its men carries one, or with goods left once its ground has
 // shown nothing for `patience` seconds; only with a replacement
-// (ai_replaced) or when its refund is wanted (ai_salvage_wanted). Without
-// either it stands, and once emptied its last man goes too. True when it gave
-// an order.
+// (ai_replaced) or when its refund is wanted (ai_salvage_wanted), unless
+// `needs_replacement` is false. Without either it stands, and once emptied its
+// last man goes too. True when it gave an order.
+//
+// A fished-out tent does not wait for a replacement: fish never come back, so
+// it would stand empty for good [O: the user saw two unmanned fisher's tents,
+// fished out, with no water with fish left in reach for a new one]. Its
+// replacement is still searched for while it is emptied.
 @(private = "file")
-ai_tear_down_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, patience: f64) -> bool {
-	replaced := ai_replaced(a, view, h) || ai_salvage_wanted(view, h)
+ai_tear_down_food :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View, patience: f64, needs_replacement := true) -> bool {
+	replaced := ai_replaced(a, view, h) || ai_salvage_wanted(view, h) || !needs_replacement
 	if ai_release_extra_worker(a, view, h) { return true }
 	if !replaced {
 		if ai_holds_goods(view, h) { return false }

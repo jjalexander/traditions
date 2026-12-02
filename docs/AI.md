@@ -1434,7 +1434,8 @@ their hunter's tent and a fisher's tent (3 demolitions, 1 birth against 9 before
 
 **Only with a replacement.** The user: a building should only be torn down if a suitable
 replacement has been found [O: the user]. This holds for both teardown paths, `demolish-exhausted`
-here and `release-dead-ground` (fished-out water, huntsman's tents with no game, below).
+here and `release-dead-ground` (huntsman's tents with no game, below). A fished-out tent is the
+exception: fish never come back, so it comes down without one (Fished-out water, below).
 - A dead house's replacement (`ai_replaced`) is another house of its kind whose ground is live,
   or a site of its kind. Failing both, one is placed now, in the wider rings too, where that
   row's sites go: by its good, sheep, game or fish.
@@ -1448,8 +1449,7 @@ here and `release-dead-ground` (fished-out water, huntsman's tents with no game,
 - Without one it stands. Once its goods are out its last man goes to other work too, so no man
   waits in a house with nothing to do. It comes down once a later search finds a replacement,
   or once its refund is wanted (salvage, below).
-  This also keeps a shepherd's house standing on a map with no sheep left, and a fished-out tent
-  where no water with fish is left.
+  This also keeps a shepherd's house standing on a map with no sheep left.
 - **Salvage: down for its refund** (`ai_salvage_wanted`). A dead house without a replacement
   still comes down, once emptied, when its demolition refund (half each of its building
   materials) holds a material a site of his still owes and his stock cannot cover [O: the user
@@ -1753,8 +1753,13 @@ for a measurement (`--ai script+fish-teardown=0+clay-ladder=0`, see the autoplay
   back ([animal trades](research/production/animal_trades.md)), so when it fails
   `release-dead-ground` sends the fishers away, one a call, but the last, who carries the tent's
   food to a store, and tears the tent down once it holds no whole good and none of its men carries
-  one, or after three ground-memories with goods left. Only with a replacement (Exhausted houses
-  are torn down, Only with a replacement).
+  one, or after three ground-memories with goods left. It does not wait for a replacement: a
+  replacement is still searched for while it is emptied (`ai_replaced`), but the tent comes down
+  whether or not one is found, and `build-food` puts up new tents later where fish are seen. The
+  user saw two unmanned fisher's tents of the Vikings on Bone Valley, about 150 cells from their
+  headquarters, at 0 of 3 men each while five idle fishers stood beside them [O: the user, game
+  API, minute 801]. Idle masters of the trade beside an open tent point to dead ground
+  (`ai_open_places` 0), so they were fished out with no replacement found [I].
 - **Huntsman's tents with no game (`game-teardown`, seconds, default 600 [A]).** The user saw an
   Inuit huntsman's tent stand for a long time with no huntable animal in its range [O: the user].
   A huntsman's tent whose game is out of view keeps one man, since animals walk back in, but once
