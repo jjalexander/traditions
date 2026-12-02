@@ -553,12 +553,12 @@ task_remember_unreachable :: proc(task: ^Walker_Task, placement: int) {
 // player knows of (economy_near_enemy). With `within`, only placements within
 // `within_range` steps of one of those cells. `pick` keeps to the good lying
 // ready (a felled log, a pile) or to what must be worked first (a standing
-// tree, a whole stone). With `spare_fruit` >= 0, no fruit tree to be worked
-// (resource_fruit_tree) farther than that many steps from every one of the
-// `homes` cells (player_building_cells: a woodcutter's player's buildings).
+// tree, a whole stone). With `spare`, a woodcutter's player's buildings, no
+// fruit tree to be worked (resource_fruit_tree) that he spares
+// (fruit_tree_spared).
 Resource_Pick :: enum { Any, Lying, Standing }
 
-nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, centre_y: int, area: ^Work_Area, player := -1, within: [][2]int = nil, within_range := 0, pick := Resource_Pick.Any, spare_fruit := -1, homes: [][2]int = nil) -> int {
+nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, centre_y: int, area: ^Work_Area, player := -1, within: [][2]int = nil, within_range := 0, pick := Resource_Pick.Any, spare: ^Building_Ground = nil) -> int {
 	field := &economy.resources
 	best, best_distance := -1, max(int)
 	for i in economy.resource_list {
@@ -586,7 +586,7 @@ nearest_resource :: proc(economy: ^Economy, task: ^Walker_Task, good, centre_x, 
 		skip := false
 		for u in task.unreachable { if u == i { skip = true } }
 		if skip || economy_near_enemy(economy, player, x, y) { continue }
-		if spare_fruit >= 0 && !lies && resource_fruit_tree(field, int(element)) && !cells_within(homes, x, y, spare_fruit) { continue }
+		if spare != nil && !lies && resource_fruit_tree(field, int(element)) && fruit_tree_spared(economy, spare, x, y) { continue }
 		best, best_distance = i, distance
 	}
 	return best
@@ -598,33 +598,66 @@ cells_within :: proc(cells: [][2]int, x, y, steps: int) -> bool {
 	return false
 }
 
-// player_building_cells lists the ground of a player's buildings, standing or
-// being built (house_base_cells); a house whose ground is unknown gives its
-// own cell and door. Without `woodcutters`, his woodcutters' houses are left
-// out (house_type_cuts_wood).
-player_building_cells :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player: int, woodcutters := true) -> [][2]int {
-	cells := make([dynamic][2]int, context.temp_allocator)
-	for &place, w in session.workplaces {
-		if place.player != player || place.destroyed { continue }
-		if !woodcutters && house_type_cuts_wood(economy, houses, place.house) { continue }
-		if base := house_base_cells(economy.landscape, houses, place.house, place.x, place.y); len(base) > 0 {
-			append(&cells, ..base)
-			continue
-		}
-		append(&cells, [2]int{place.x, place.y})
-		if w < len(economy.doors) { append(&cells, economy.doors[w]) }
-	}
-	return cells[:]
+// Building_Ground: the ground of a player's buildings, standing or being
+// built (player_building_ground).
+Building_Ground :: struct {
+	// Every building of his.
+	all:      [][2]int,
+	// Without his woodcutters' houses (house_type_gathers wood): the ground
+	// the 5-step settlement zone is measured from (woodcutters.settlement_steps).
+	settled:  [][2]int,
+	// His fruit farms (house_type_gathers food).
+	orchards: [][2]int,
 }
 
-// house_type_cuts_wood: a house of this type is a woodcutter's: like
-// house_gathers_from_land, it takes no raw material and puts out wood, read
-// from the type so a site counts too (a woodcutter's tent, the Native
-// Americans' woodcutter's lodge).
-house_type_cuts_wood :: proc(economy: ^Economy, houses: ^House_Set, house: int) -> bool {
+// player_building_ground reads a player's buildings' ground in one pass
+// (house_base_cells); a house whose ground is unknown gives its own cell and
+// door.
+player_building_ground :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player: int) -> Building_Ground {
+	all := make([dynamic][2]int, context.temp_allocator)
+	settled := make([dynamic][2]int, context.temp_allocator)
+	orchards := make([dynamic][2]int, context.temp_allocator)
+	for &place, w in session.workplaces {
+		if place.player != player || place.destroyed { continue }
+		first := len(all)
+		if base := house_base_cells(economy.landscape, houses, place.house, place.x, place.y); len(base) > 0 {
+			append(&all, ..base)
+		} else {
+			append(&all, [2]int{place.x, place.y})
+			if w < len(economy.doors) { append(&all, economy.doors[w]) }
+		}
+		ground := all[first:]
+		if !house_type_gathers(economy, houses, place.house, GOOD_WOOD) { append(&settled, ..ground) }
+		if house_type_gathers(economy, houses, place.house, GOOD_FOOD) { append(&orchards, ..ground) }
+	}
+	return Building_Ground{all = all[:], settled = settled[:], orchards = orchards[:]}
+}
+
+// fruit_tree_spared: a woodcutter leaves the fruit tree at (x, y) standing
+// (the user's rules; woodcutters.fruit_tree_steps, 10, and settlement_steps,
+// 5; fruit_tree_steps -1 turns both off):
+//   - within settlement_steps of a building of his other than a woodcutter's
+//     house (Building_Ground.settled, fruit farms included) it is felled;
+//   - otherwise within fruit_tree_steps of one of his fruit farms it stands
+//     (the farm's orchard);
+//   - otherwise it is felled only within fruit_tree_steps of any building of
+//     his.
+fruit_tree_spared :: proc(economy: ^Economy, ground: ^Building_Ground, x, y: int) -> bool {
+	trades := &economy.config.trades
+	if trades.fruit_tree_steps < 0 { return false }
+	if cells_within(ground.settled, x, y, trades.settlement_steps) { return false }
+	if cells_within(ground.orchards, x, y, trades.fruit_tree_steps) { return true }
+	return !cells_within(ground.all, x, y, trades.fruit_tree_steps)
+}
+
+// house_type_gathers: a house of this type gathers the good from the land:
+// like house_gathers_from_land, it takes no raw material and puts out the
+// good, read from the type so a site counts too (wood: a woodcutter's tent,
+// the Native Americans' woodcutter's lodge; food: a fruit farm).
+house_type_gathers :: proc(economy: ^Economy, houses: ^House_Set, house, good: int) -> bool {
 	if houses == nil || house < 0 || house >= len(houses.houses) { return false }
 	stock := house_stock_for(houses, house, &economy.config)
-	return !stock.storage && stock.incoming == {} && house_product(&stock) == GOOD_WOOD
+	return !stock.storage && stock.incoming == {} && house_product(&stock) == good
 }
 
 // farm_field_doors lists the doors of a player's farms, standing or being
@@ -1244,22 +1277,23 @@ task_decide :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set
 		}
 		// What still stands to be worked: a woodcutter fells the trees on his
 		// player's farm fields in his reach first, so forest does not take a
-		// field (the user's rule [A]). He leaves the fruit trees farther than
-		// woodcutters.fruit_tree_steps from his player's buildings to the fruit
-		// collectors (the user's rule). His work area takes in the parts of his
-		// player's settlement it touches (house_work_area, the user's rule).
+		// field (the user's rule [A]). He leaves standing the fruit trees far
+		// from his player's buildings and those in a fruit farm's orchard
+		// (fruit_tree_spared). His work area takes in the parts of his player's
+		// settlement it touches (house_work_area). Both are the user's rules.
 		trades := &economy.config.trades
-		spare := -1
-		homes: [][2]int
-		if good == GOOD_WOOD && trades.fruit_tree_steps >= 0 { spare, homes = trades.fruit_tree_steps, player_building_cells(economy, session, houses, player) }
-		area := house_work_area(economy, session, houses, workplace, door[0], door[1], timing.search_steps)
+		ground: Building_Ground
+		spare: ^Building_Ground
+		if good == GOOD_WOOD && (trades.fruit_tree_steps >= 0 || trades.settlement_steps > 0) { ground = player_building_ground(economy, session, houses, player) }
+		if good == GOOD_WOOD && trades.fruit_tree_steps >= 0 { spare = &ground }
+		area := house_work_area(economy, session, houses, workplace, door[0], door[1], timing.search_steps, &ground)
 		standing := -1
 		if good == GOOD_WOOD && trades.farm_field_radius > 0 {
 			if fields := farm_field_doors(economy, session, player); len(fields) > 0 {
-				standing = nearest_resource(economy, task, good, door[0], door[1], &area, player, fields, trades.farm_field_radius, .Standing, spare, homes)
+				standing = nearest_resource(economy, task, good, door[0], door[1], &area, player, fields, trades.farm_field_radius, .Standing, spare)
 			}
 		}
-		if standing < 0 { standing = nearest_resource(economy, task, good, door[0], door[1], &area, player, pick = .Standing, spare_fruit = spare, homes = homes) }
+		if standing < 0 { standing = nearest_resource(economy, task, good, door[0], door[1], &area, player, pick = .Standing, spare = spare) }
 		// What already lies on the ground (a felled log, a pile) goes first unless
 		// it lies more than ground_bonus_steps farther (the user's rule [A]).
 		placement := standing

@@ -81,8 +81,10 @@ Trades_Config :: struct {
 	// A woodcutter fells a fruit tree (at any stage, resource_fruit_tree) only
 	// within this many cell steps of the ground of one of his player's
 	// buildings, sites included; the fruit trees farther out stand for the
-	// fruit collectors. -1 turns it off (the user's rule; the original's
-	// woodcutter fells any tree in his reach [I]).
+	// fruit collectors, and so do those within it of a fruit farm that are not
+	// within settlement_steps of another building (fruit_tree_spared). -1
+	// turns it off (the user's rules; the original's woodcutter fells any tree
+	// in his reach [I]).
 	fruit_tree_steps: int,
 	// The cells within this many cell steps of the ground of one of a
 	// player's buildings (sites included, woodcutters' houses not), in parts

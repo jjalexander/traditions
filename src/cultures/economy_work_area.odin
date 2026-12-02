@@ -79,7 +79,7 @@ work_area_reached :: proc(area: ^Work_Area, x, y: int) -> bool {
 
 // work_area_join_zone joins to the area the parts of a zone that touch it.
 // The zone is the cells within `steps` cell steps of one of `cells` (a
-// player's buildings' ground, player_building_cells), by plain distance;
+// player's buildings' ground, Building_Ground.settled), by plain distance;
 // its parts are what joins up walking from cell to cell within it, so a part
 // stops at ground nobody can walk (water, a cliff), and a blocked cell next
 // to a walked one is in it, as in the flood. A part touches the area where
@@ -147,15 +147,21 @@ work_area_join_zone :: proc(economy: ^Economy, area: ^Work_Area, cells: [][2]int
 // door: the walked area of `range` steps, and for a woodcutter's house the
 // parts of his player's settlement it touches: the cells within
 // woodcutters.settlement_steps of his buildings' ground, sites included,
-// woodcutters' houses not (player_building_cells, work_area_join_zone; the
-// user's rules). Without `houses` there is none.
-house_work_area :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, workplace, cx, cy, range: int) -> Work_Area {
+// woodcutters' houses not (Building_Ground.settled, work_area_join_zone; the
+// user's rules). `ground` gives that ground when the caller has read it
+// (player_building_ground); without `houses` there is none.
+house_work_area :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, workplace, cx, cy, range: int, ground: ^Building_Ground = nil) -> Work_Area {
 	area := work_area_build(economy, cx, cy, range)
 	steps := economy.config.trades.settlement_steps
 	if steps <= 0 || houses == nil || workplace < 0 || workplace >= len(session.workplaces) { return area }
 	if good, gathers := house_gathers_from_land(economy, workplace); !gathers || good != GOOD_WOOD { return area }
-	cells := player_building_cells(economy, session, houses, session.workplaces[workplace].player, woodcutters = false)
-	work_area_join_zone(economy, &area, cells, steps)
+	settled: [][2]int
+	if ground != nil && len(ground.all) > 0 {
+		settled = ground.settled
+	} else {
+		settled = player_building_ground(economy, session, houses, session.workplaces[workplace].player).settled
+	}
+	work_area_join_zone(economy, &area, settled, steps)
 	return area
 }
 
@@ -170,7 +176,7 @@ house_work_area :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House
 //     that give his good, standing, lying or picked where they stand, not
 //     those growing back (nearest_resource); with `houses`, a woodcutter's
 //     area takes in the settlement it touches, and the fruit trees he spares
-//     (woodcutters.fruit_tree_steps) are left out.
+//     (fruit_tree_spared) are left out.
 // What others claimed and what lies near an enemy stay in: they are in range.
 house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, range: int, houses: ^House_Set = nil, allocator := context.temp_allocator) -> [][2]int {
 	targets := make([dynamic][2]int, allocator)
@@ -180,9 +186,9 @@ house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, 
 	job := -1
 	for j in session.book.houses[place.house].inhabitants { job = j; break }
 	door := workplace < len(economy.doors) ? economy.doors[workplace] : [2]int{place.x, place.y}
-	buildings: [][2]int
-	if houses != nil { buildings = player_building_cells(economy, session, houses, place.player) }
-	area := house_work_area(economy, session, houses, workplace, door[0], door[1], range)
+	ground: Building_Ground
+	if houses != nil { ground = player_building_ground(economy, session, houses, place.player) }
+	area := house_work_area(economy, session, houses, workplace, door[0], door[1], range, &ground)
 	field := &economy.resources
 	world := &economy.animals
 	switch {
@@ -218,8 +224,7 @@ house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, 
 	case:
 		good, gathers := house_gathers_from_land(economy, workplace)
 		if !gathers { break }
-		spare := economy.config.trades.fruit_tree_steps
-		if good != GOOD_WOOD || houses == nil { spare = -1 }
+		spare := good == GOOD_WOOD && houses != nil
 		for i in economy.resource_list {
 			element := field.element[i]
 			if element < 0 || field.timer[i] > 0 { continue }
@@ -229,7 +234,7 @@ house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, 
 			if !gives { continue }
 			x, y := int(field.x[i]), int(field.y[i])
 			if !work_area_has(&area, x, y) { continue }
-			if spare >= 0 && !lies && resource_fruit_tree(field, int(element)) && !cells_within(buildings, x, y, spare) { continue }
+			if spare && !lies && resource_fruit_tree(field, int(element)) && fruit_tree_spared(economy, &ground, x, y) { continue }
 			append(&targets, [2]int{x, y})
 		}
 	}

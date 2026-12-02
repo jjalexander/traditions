@@ -96,8 +96,9 @@ farming:
 woodcutters:
   # A woodcutter fells a fruit tree (full, picked or young) only within this many steps of the
   # ground of one of his player's buildings or sites; farther out they stand for the fruit
-  # collectors (the user's rule). Clearing a reserved building spot still takes them. -1 turns
-  # it off.
+  # collectors. Within this many of a fruit farm a tree stands too (its orchard) unless it is
+  # within settlement_steps of a building that is no woodcutter's house (the user's rules).
+  # Clearing a reserved building spot still takes them. -1 turns both off.
   fruit_tree_steps: 10
   # The cells within this many steps of the ground of one of the player's buildings or sites
   # (not his woodcutters' houses), in parts where they meet, count as work area of each of his

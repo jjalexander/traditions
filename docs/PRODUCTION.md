@@ -202,14 +202,22 @@ from turning finite wood, pelts and iron into goods nobody uses [O: the user].
   §5, §6.3]. A full fruit tree counts as ready like a ripe bush, so he takes the nearer of the two.
   The computer player's count of food in a site's reach includes them (`player_view_land_spots`).
 - **Woodcutters spare far fruit trees** (the user's rule; the original's woodcutter fells any tree
-  in his reach [I]). A woodcutter fells a fruit tree only within `woodcutters.fruit_tree_steps`
-  (economy.yaml, 10; -1 turns it off) cell steps of the ground of one of his player's buildings,
-  sites included (`player_building_cells`; a house with no known ground counts its cell and door).
+  in his reach [I]; `fruit_tree_spared`). Measured in cell steps from the ground of his player's
+  buildings, sites included (`player_building_ground`; a house with no known ground counts its
+  cell and door), with `woodcutters.fruit_tree_steps` (economy.yaml, 10; -1 turns the rules off)
+  and `woodcutters.settlement_steps` (5):
+  - within 5 of a building other than a woodcutter's house (fruit farms included) he fells it;
+  - otherwise, within 10 of a fruit farm (a house that gathers food: `house_type_gathers`) it
+    stands: the farm's orchard is the ring more than 5 and at most 10 steps out. A woodcutter's
+    tent beside the orchard does not open it;
+  - otherwise he fells it only within 10 of any building of his, his own hut included, so the
+    fruit trees close to it still fall. His search reaches about 40 steps
+    (`JOB_WALK_RANGE_STEPS` [A]), so most of the fruit trees he could reach stand.
+
   Every stage counts: the full tree, the picked `fruit tree empty`, `bloom` and the young trees,
-  whose growth chain leads to a full one (`resource_fruit_tree`). His own hut is one of those
-  buildings, so the fruit trees close to it still fall; his search reaches about 40 steps
-  (`JOB_WALK_RANGE_STEPS` [A]), so most of the fruit trees he could reach stand. Clearing a reserved building spot (`clearing_target`) still takes
-  any tree on it or in the way. Logs already lying are picked up as before.
+  whose growth chain leads to a full one (`resource_fruit_tree`). Clearing a reserved building
+  spot (`clearing_target`) still takes any tree on it or in the way. Logs already lying are
+  picked up as before.
 - **Fallen logs** (the user's rule, not the original's): wood lying on the map (the `trunk`
   elements, felled trees, wood piles: Mode 11) is picked up without a hut. A store carrier brings
   one in from within his range when his store holds no wood (before the houses' goods), or when he
@@ -258,9 +266,9 @@ from turning finite wood, pelts and iron into goods nobody uses [O: the user].
   the ground of one of his player's buildings, sites included, form parts where they meet; each
   part his walked area touches (one of its open cells lies in the area or next to an open cell of
   it) is his work area too (`house_work_area`, `work_area_join_zone`). Woodcutters' houses make no
-  such cells (the user's rule; `player_building_cells` without `woodcutters`,
-  `house_type_cuts_wood`: a woodcutter's tent, the Native Americans' woodcutter's lodge, their
-  sites), so a woodcutter alone in the forest gets nothing more. A part joins up by walking from
+  such cells (the user's rule; `Building_Ground.settled`, `house_type_gathers` wood: a
+  woodcutter's tent, the Native Americans' woodcutter's lodge, their sites), so a woodcutter alone
+  in the forest gets nothing more. A part joins up by walking from
   cell to cell within it, so it stops at water or a cliff, and a blocked cell beside a walked one
   (a tree) is in it. A building group whose cells do not meet his area stays out. His standing-tree and
   log searches use the area, and so does the selected house's overlay (its shaded cells and the

@@ -645,15 +645,32 @@ a_woodcutter_spares_fruit_trees_far_from_his_buildings :: proc(t: ^testing.T) {
 	task: Walker_Task
 	for &u in task.unreachable { u = -1 }
 	wood :: 1
-	homes := [][2]int{{60, 20}}
+	ground := Building_Ground{all = [][2]int{{60, 20}}}
 	area := work_area_build(economy, 20, 22, 40)
-	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing, spare_fruit = 10, homes = homes), 0)
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing, spare = &ground), 0)
 	pine := int(field.element[0])
 	field.picks[pine] = GOOD_FOOD
 	testing.expect(t, resource_fruit_tree(field, pine))
-	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing, spare_fruit = 10, homes = homes), 1)
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing, spare = &ground), 1)
 	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing), 0)
-	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing, spare_fruit = 10), -1)
+	nothing: Building_Ground
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing, spare = &nothing), -1)
+
+	// A fruit farm's orchard (the user's rule): a fruit tree more than 5 and
+	// at most 10 steps from a fruit farm stands unless it is within 5 of
+	// another building that is no woodcutter's house. Along row 60 the steps
+	// are the columns between.
+	farm := Building_Ground{all = [][2]int{{30, 60}}, settled = [][2]int{{30, 60}}, orchards = [][2]int{{30, 60}}}
+	testing.expect(t, !fruit_tree_spared(economy, &farm, 34, 60))
+	testing.expect(t, fruit_tree_spared(economy, &farm, 37, 60))
+	testing.expect(t, fruit_tree_spared(economy, &farm, 40, 60))
+	testing.expect(t, fruit_tree_spared(economy, &farm, 41, 60))
+	store := Building_Ground{all = [][2]int{{30, 60}, {44, 60}}, settled = [][2]int{{30, 60}, {44, 60}}, orchards = [][2]int{{30, 60}}}
+	testing.expect(t, !fruit_tree_spared(economy, &store, 40, 60))
+	testing.expect(t, fruit_tree_spared(economy, &store, 37, 60))
+	woodcutter := Building_Ground{all = [][2]int{{30, 60}, {41, 60}}, settled = [][2]int{{30, 60}}, orchards = [][2]int{{30, 60}}}
+	testing.expect(t, fruit_tree_spared(economy, &woodcutter, 38, 60))
+	testing.expect(t, !fruit_tree_spared(economy, &woodcutter, 44, 60))
 }
 
 // A woodcutter's work area takes in the parts of his player's settlement it
@@ -691,14 +708,13 @@ a_woodcutter_works_the_settlement_his_area_touches :: proc(t: ^testing.T) {
 	// are not.
 	houses := &fixture.base.jobs.houses
 	session := &fixture.base.session
-	testing.expect(t, house_type_cuts_wood(economy, houses, session.workplaces[0].house))
-	testing.expect(t, !house_type_cuts_wood(economy, houses, session.workplaces[1].house))
-	testing.expect(t, !house_type_cuts_wood(economy, houses, session.workplaces[2].house))
-	player := session.workplaces[0].player
-	all := player_building_cells(economy, session, houses, player)
-	others := player_building_cells(economy, session, houses, player, woodcutters = false)
-	testing.expect(t, len(others) > 0 && len(others) < len(all))
-	for c in others { testing.expect(t, cell_steps(c[0], c[1], 20, 20) > 3) }
+	testing.expect(t, house_type_gathers(economy, houses, session.workplaces[0].house, GOOD_WOOD))
+	testing.expect(t, !house_type_gathers(economy, houses, session.workplaces[1].house, GOOD_WOOD))
+	testing.expect(t, !house_type_gathers(economy, houses, session.workplaces[2].house, GOOD_WOOD))
+	ground := player_building_ground(economy, session, houses, session.workplaces[0].player)
+	testing.expect(t, len(ground.settled) > 0 && len(ground.settled) < len(ground.all))
+	for c in ground.settled { testing.expect(t, cell_steps(c[0], c[1], 20, 20) > 3) }
+	testing.expect_value(t, len(ground.orchards), 0)
 }
 
 @(test)
