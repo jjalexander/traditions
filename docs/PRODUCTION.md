@@ -253,6 +253,19 @@ from turning finite wood, pelts and iron into goods nobody uses [O: the user].
   whose logs they leave alone), and builders' log pickup. The computer player's counts of what lies
   in a site's or house's reach use it too (`player_view_work_area`). On open ground it is the
   same circle as before.
+- **A woodcutter's area takes in the settlement it touches** (the user's rule, not the original's):
+  the cells within `woodcutters.settlement_steps` (economy.yaml, 5; 0 turns it off) cell steps of
+  the ground of one of his player's buildings, sites included (`player_building_cells`), form
+  parts where they meet; each part his walked area touches (one of its open cells lies in the
+  area or next to an open cell of it) is his work area too (`house_work_area`,
+  `work_area_join_zone`). A part joins up by walking from cell to cell within it, so it stops at
+  water or a cliff, and a blocked cell beside a walked one (a tree) is in it. His own hut is one
+  of the buildings, so the part round it is always his, and through it every building whose
+  cells meet it. A building group whose cells do not meet his stays out. His standing-tree and
+  log searches use the area, and so does the selected house's overlay (its shaded cells and the
+  trees it marks, which also leave out the fruit trees he spares). Clearing reserved spots, the
+  store carriers' "huts whose logs they leave alone" and the computer player's reach counts keep
+  the plain walked area.
 - **Woodcutters clear reserved spots before anything** (the user's rule, not the original's): a
   computer player reserves the spot for a house where only trees and logs stand in its way
   (`Command_Plan_Site`, economy_clearing.odin; see docs/AI.md), and any player's site placed on

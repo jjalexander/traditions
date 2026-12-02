@@ -99,6 +99,10 @@ woodcutters:
   # collectors (the user's rule). Clearing a reserved building spot still takes them. -1 turns
   # it off.
   fruit_tree_steps: 10
+  # The cells within this many steps of the ground of one of the player's buildings or sites,
+  # in parts where they meet, count as work area of each of his woodcutters whose own area
+  # touches the part; a part stops at ground nobody can walk (the user's rule). 0 turns it off.
+  settlement_steps: 5
 
 ground_goods:
   # Goods lying on the ground go first, slightly: a gatherer takes his good

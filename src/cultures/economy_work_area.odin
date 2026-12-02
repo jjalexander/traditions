@@ -9,6 +9,8 @@ package cultures
 // shore fished, an animal speared from beside it) but is not walked through.
 // The original's search radius is a plain distance (animal_trades.md 3) [I:
 // whether it also walks is not read]; this is the user's rule.
+// A woodcutter's area also takes in the parts of his player's settlement it
+// touches (house_work_area, work_area_join_zone; the user's rule).
 Work_Area :: struct {
 	cx, cy, range: int,
 	side:          int,
@@ -18,6 +20,11 @@ Work_Area :: struct {
 	// Past WORK_AREA_MAX_RANGE (a whole-map search) nothing is flooded and the
 	// plain distance stands.
 	open:          bool,
+	// Cells joined beyond the flood (work_area_join_zone), true per cell of the
+	// join_w x join_h box from (join_x, join_y); nil for none.
+	joined:         []bool,
+	join_x, join_y: int,
+	join_w, join_h: int,
 }
 
 WORK_AREA_MAX_RANGE :: 255
@@ -55,11 +62,102 @@ work_area_index :: proc(area: ^Work_Area, x, y: int) -> int {
 	return ly * area.side + lx
 }
 
-// work_area_has: the cell lies in the area.
+// work_area_has: the cell lies in the area, flooded or joined.
 work_area_has :: proc(area: ^Work_Area, x, y: int) -> bool {
+	if work_area_reached(area, x, y) { return true }
+	if area.joined == nil { return false }
+	lx, ly := x - area.join_x, y - area.join_y
+	return lx >= 0 && ly >= 0 && lx < area.join_w && ly < area.join_h && area.joined[ly * area.join_w + lx]
+}
+
+// work_area_reached: the flood from the centre reached the cell.
+work_area_reached :: proc(area: ^Work_Area, x, y: int) -> bool {
 	if area.open { return cell_steps(area.cx, area.cy, x, y) <= area.range }
 	i := work_area_index(area, x, y)
 	return i >= 0 && area.dist[i] >= 0
+}
+
+// work_area_join_zone joins to the area the parts of a zone that touch it.
+// The zone is the cells within `steps` cell steps of one of `cells` (a
+// player's buildings' ground, player_building_cells), by plain distance;
+// its parts are what joins up walking from cell to cell within it, so a part
+// stops at ground nobody can walk (water, a cliff), and a blocked cell next
+// to a walked one is in it, as in the flood. A part touches the area where
+// one of its open cells lies in the area or next to an open cell of it.
+work_area_join_zone :: proc(economy: ^Economy, area: ^Work_Area, cells: [][2]int, steps: int, allocator := context.temp_allocator) {
+	grid := &economy.grid
+	if len(cells) == 0 || steps <= 0 || grid.width <= 0 || grid.height <= 0 { return }
+	open :: proc(grid: ^Walk_Grid, x, y: int) -> bool { return !walk_grid_blocked(grid, x, y) }
+	// The zone's box: the cells' bounds and `steps` round them, on the map.
+	pad := steps + 1
+	x0, y0, x1, y1 := max(int), max(int), min(int), min(int)
+	for c in cells { x0, y0, x1, y1 = min(x0, c[0]), min(y0, c[1]), max(x1, c[0]), max(y1, c[1]) }
+	x0, y0 = max(x0 - pad, 0), max(y0 - pad, 0)
+	x1, y1 = min(x1 + pad, grid.width - 1), min(y1 + pad, grid.height - 1)
+	if x0 > x1 || y0 > y1 { return }
+	w, h := x1 - x0 + 1, y1 - y0 + 1
+	zone := make([]bool, w * h, allocator)
+	for c in cells {
+		for y in max(c[1] - steps, y0) ..= min(c[1] + steps, y1) {
+			for x in max(c[0] - pad, x0) ..= min(c[0] + pad, x1) {
+				if cell_steps(c[0], c[1], x, y) <= steps { zone[(y - y0) * w + x - x0] = true }
+			}
+		}
+	}
+	// Seeds: the zone's open cells in the area or next to an open cell of it;
+	// they lie within one step of the flood's box.
+	sx0, sy0, sx1, sy1 := x0, y0, x1, y1
+	if !area.open {
+		sx0, sy0 = max(sx0, area.cx - area.range - 1), max(sy0, area.cy - area.range - 1)
+		sx1, sy1 = min(sx1, area.cx + area.range + 1), min(sy1, area.cy + area.range + 1)
+	}
+	joined := make([]bool, w * h, allocator)
+	queue := make([dynamic][2]int, 0, 256, allocator)
+	for y in sy0 ..= sy1 {
+		for x in sx0 ..= sx1 {
+			i := (y - y0) * w + x - x0
+			if !zone[i] || joined[i] || !open(grid, x, y) { continue }
+			touches := work_area_reached(area, x, y)
+			for direction in 0 ..< 6 {
+				if touches { break }
+				nx, ny := hex_step(x, y, direction)
+				touches = walk_grid_inside(grid, nx, ny) && open(grid, nx, ny) && work_area_reached(area, nx, ny)
+			}
+			if !touches { continue }
+			joined[i] = true
+			append(&queue, [2]int{x, y})
+		}
+	}
+	if len(queue) == 0 { return }
+	for head := 0; head < len(queue); head += 1 {
+		c := queue[head]
+		for direction in 0 ..< 6 {
+			nx, ny := hex_step(c[0], c[1], direction)
+			if nx < x0 || ny < y0 || nx > x1 || ny > y1 { continue }
+			i := (ny - y0) * w + nx - x0
+			if !zone[i] || joined[i] { continue }
+			joined[i] = true
+			if open(grid, nx, ny) { append(&queue, [2]int{nx, ny}) }
+		}
+	}
+	area.joined, area.join_x, area.join_y, area.join_w, area.join_h = joined, x0, y0, w, h
+}
+
+// house_work_area is the working area of a house's men round (cx, cy), its
+// door: the walked area of `range` steps, and for a woodcutter's house the
+// parts of his player's settlement it touches: the cells within
+// woodcutters.settlement_steps of his buildings' ground, sites included
+// (work_area_join_zone; the user's rule). `buildings` gives that ground when
+// the caller has it (player_building_cells); without `houses` there is none.
+house_work_area :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, workplace, cx, cy, range: int, buildings: [][2]int = nil) -> Work_Area {
+	area := work_area_build(economy, cx, cy, range)
+	steps := economy.config.trades.settlement_steps
+	if steps <= 0 || houses == nil || workplace < 0 || workplace >= len(session.workplaces) { return area }
+	if good, gathers := house_gathers_from_land(economy, workplace); !gathers || good != GOOD_WOOD { return area }
+	cells := buildings
+	if len(cells) == 0 { cells = player_building_cells(economy, session, houses, session.workplaces[workplace].player) }
+	work_area_join_zone(economy, &area, cells, steps)
+	return area
 }
 
 // house_work_targets lists the cells of what a house's men work at within
@@ -71,9 +169,11 @@ work_area_has :: proc(area: ^Work_Area, x, y: int) -> bool {
 //   - a fisher: the fish water off the shore cells (fish_find);
 //   - a gatherer (stonemason, woodcutter, collector, farmer): the placements
 //     that give his good, standing, lying or picked where they stand, not
-//     those growing back (nearest_resource).
+//     those growing back (nearest_resource); with `houses`, a woodcutter's
+//     area takes in the settlement it touches, and the fruit trees he spares
+//     (woodcutters.fruit_tree_steps) are left out.
 // What others claimed and what lies near an enemy stay in: they are in range.
-house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, range: int, allocator := context.temp_allocator) -> [][2]int {
+house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, range: int, houses: ^House_Set = nil, allocator := context.temp_allocator) -> [][2]int {
 	targets := make([dynamic][2]int, allocator)
 	if range <= 0 || workplace < 0 || workplace >= len(session.workplaces) || workplace >= len(economy.stocks) { return targets[:] }
 	place := &session.workplaces[workplace]
@@ -81,7 +181,9 @@ house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, 
 	job := -1
 	for j in session.book.houses[place.house].inhabitants { job = j; break }
 	door := workplace < len(economy.doors) ? economy.doors[workplace] : [2]int{place.x, place.y}
-	area := work_area_build(economy, door[0], door[1], range)
+	buildings: [][2]int
+	if houses != nil { buildings = player_building_cells(economy, session, houses, place.player) }
+	area := house_work_area(economy, session, houses, workplace, door[0], door[1], range, buildings)
 	field := &economy.resources
 	world := &economy.animals
 	switch {
@@ -117,13 +219,19 @@ house_work_targets :: proc(economy: ^Economy, session: ^Job_Session, workplace, 
 	case:
 		good, gathers := house_gathers_from_land(economy, workplace)
 		if !gathers { break }
+		spare := economy.config.trades.fruit_tree_steps
+		if good != GOOD_WOOD || houses == nil { spare = -1 }
 		for i in economy.resource_list {
 			element := field.element[i]
 			if element < 0 || field.timer[i] > 0 { continue }
-			gives := int(field.lies_as[element]) == good || int(field.yields[element]) == good
+			lies := int(field.lies_as[element]) == good
+			gives := lies || int(field.yields[element]) == good
 			if int(element) < len(field.picks) && int(field.picks[element]) == good { gives = true }
 			if !gives { continue }
-			if x, y := int(field.x[i]), int(field.y[i]); work_area_has(&area, x, y) { append(&targets, [2]int{x, y}) }
+			x, y := int(field.x[i]), int(field.y[i])
+			if !work_area_has(&area, x, y) { continue }
+			if spare >= 0 && !lies && resource_fruit_tree(field, int(element)) && !cells_within(buildings, x, y, spare) { continue }
+			append(&targets, [2]int{x, y})
 		}
 	}
 	return targets[:]

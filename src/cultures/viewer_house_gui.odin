@@ -573,10 +573,18 @@ draw_selected_work_area :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	door := [2]int{viewer.jobs.session.workplaces[w].x, viewer.jobs.session.workplaces[w].y}
 	if w < len(economy.doors) { door = economy.doors[w] }
 	view := &viewer.map_view
-	// The walked area (economy_work_area.odin): what blocks the way cuts it.
-	area := work_area_build(economy, door[0], door[1], r)
-	for y in door[1] - r ..= door[1] + r {
-		for x in door[0] - r ..= door[0] + r {
+	// The walked area (economy_work_area.odin): what blocks the way cuts it;
+	// a woodcutter's takes in the settlement it touches (house_work_area).
+	session := &viewer.jobs.session
+	buildings := player_building_cells(economy, session, &view.house_set, session.workplaces[w].player)
+	area := house_work_area(economy, session, &view.house_set, w, door[0], door[1], r, buildings)
+	x0, y0, x1, y1 := door[0] - r, door[1] - r, door[0] + r, door[1] + r
+	if area.joined != nil {
+		x0, y0 = min(x0, area.join_x), min(y0, area.join_y)
+		x1, y1 = max(x1, area.join_x + area.join_w - 1), max(y1, area.join_y + area.join_h - 1)
+	}
+	for y in y0 ..= y1 {
+		for x in x0 ..= x1 {
 			if !work_area_has(&area, x, y) { continue }
 			// Its edge: a cell with a neighbour outside the area.
 			edge := false
@@ -598,7 +606,7 @@ draw_selected_work_area :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 	}
 	// What its men work at in the area, by their trade (the resources in
 	// range) [O: the user wants them highlighted when a building is selected].
-	for c in house_work_targets(economy, &viewer.jobs.session, w, r) {
+	for c in house_work_targets(economy, session, w, r, &view.house_set) {
 		draw_build_grid_tile(view, camera, c[0], c[1], WORK_TARGET_FILL, WORK_TARGET_EDGE)
 	}
 }

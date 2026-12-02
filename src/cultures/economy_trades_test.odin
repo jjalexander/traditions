@@ -1152,6 +1152,7 @@ woodcutters:
 	testing.expect_value(t, config.trades.animal_wander_steps, 4)
 	testing.expect_value(t, config.trades.fruit_tree_steps, -1)
 	testing.expect_value(t, trades_default_config().fruit_tree_steps, 10)
+	testing.expect_value(t, config.trades.settlement_steps, 5)
 	// far below near: both near; candidates out of range: kept; bogus key warned.
 	testing.expect_value(t, config.trades.rabbit_respawn_far, 6)
 	testing.expect_value(t, config.trades.fish_candidates, 2)

@@ -646,13 +646,46 @@ a_woodcutter_spares_fruit_trees_far_from_his_buildings :: proc(t: ^testing.T) {
 	for &u in task.unreachable { u = -1 }
 	wood :: 1
 	homes := [][2]int{{60, 20}}
-	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, 40, pick = .Standing, spare_fruit = 10, homes = homes), 0)
+	area := work_area_build(economy, 20, 22, 40)
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing, spare_fruit = 10, homes = homes), 0)
 	pine := int(field.element[0])
 	field.picks[pine] = GOOD_FOOD
 	testing.expect(t, resource_fruit_tree(field, pine))
-	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, 40, pick = .Standing, spare_fruit = 10, homes = homes), 1)
-	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, 40, pick = .Standing), 0)
-	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, 40, pick = .Standing, spare_fruit = 10), -1)
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing, spare_fruit = 10, homes = homes), 1)
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing), 0)
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing, spare_fruit = 10), -1)
+}
+
+// A woodcutter's work area takes in the parts of his player's settlement it
+// touches (woodcutters.settlement_steps, the user's rule): the cells within 5
+// steps of a building's ground at (28, 22) meet his area of 5 steps round
+// (20, 22), and those of one at (38, 22) meet them, so both join and the pine
+// at (42, 22), 22 steps out, is his. The cells round one at (60, 60) do not
+// meet, so they stay out; with no part touching, nothing joins.
+@(test)
+a_woodcutter_works_the_settlement_his_area_touches :: proc(t: ^testing.T) {
+	fixture: Economy_World_Fixture
+	defer destroy_economy_world_fixture(&fixture)
+	lines := economy_world_mission_lines()
+	trees := [][2]int{{42, 22}}
+	testing.expect(t, build_economy_world(&fixture, lines[:], trees))
+	economy := &fixture.base.economy
+	task: Walker_Task
+	for &u in task.unreachable { u = -1 }
+	wood :: 1
+	area := work_area_build(economy, 20, 22, 5)
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing), -1)
+	testing.expect(t, !work_area_has(&area, 33, 22))
+	work_area_join_zone(economy, &area, [][2]int{{28, 22}, {38, 22}, {60, 60}}, 5)
+	testing.expect(t, work_area_has(&area, 33, 22))
+	testing.expect(t, work_area_has(&area, 43, 22))
+	testing.expect(t, !work_area_has(&area, 44, 22))
+	testing.expect(t, !work_area_has(&area, 60, 60))
+	testing.expect_value(t, nearest_resource(economy, &task, wood, 20, 22, &area, pick = .Standing), 0)
+	apart := work_area_build(economy, 20, 22, 5)
+	work_area_join_zone(economy, &apart, [][2]int{{60, 60}}, 5)
+	testing.expect(t, apart.joined == nil)
+	testing.expect(t, !work_area_has(&apart, 60, 60))
 }
 
 @(test)
