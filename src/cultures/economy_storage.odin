@@ -175,7 +175,7 @@ load_economy_config :: proc(text: string, reader: ^Config_Reader) -> Economy_Con
 	}
 	doc := &root
 	defer destroy_yaml(doc)
-	config_keys(reader, doc, {"houses", "wells", "growth", "animals", "hunting", "fishing", "shepherd", "farming", "woodcutters", "ground_goods", "store_carriers", "workshops", "construction"})
+	config_keys(reader, doc, {"houses", "wells", "growth", "animals", "hunting", "fishing", "shepherd", "farming", "woodcutters", "walking", "ground_goods", "store_carriers", "workshops", "construction"})
 	load_trades_config(reader, doc, &config.trades)
 	load_construction_config(reader, doc, &config.construction)
 	return config

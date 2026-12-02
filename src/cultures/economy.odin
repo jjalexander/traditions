@@ -883,7 +883,7 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	}
 	// Babies born this step join the session and the walkers now.
 	economy_make_births(economy, session)
-	update_walkers(&economy.pool, &economy.grid, f32(SIM_STEP))
+	update_walkers(&economy.pool, &economy.grid, f32(SIM_STEP), f32(economy.config.trades.walk_speed_factor))
 	if economy.needs.active {
 		// Every completed cell step costs food and sleep (0x4122e6), then the
 		// periodic needs, gear and house ticks run (needs_world.odin).

@@ -263,12 +263,15 @@ storage_demand_from_searches_and_the_clock :: proc(t: ^testing.T) {
 
 @(test)
 storage_config_has_no_storage_keys :: proc(t: ^testing.T) {
-	// The shipped file is the built-in values.
+	// The shipped file is the built-in values, but for the walking speed it
+	// may raise for testing (walking.speed_factor; 1 built in).
 	{
 		reader := Config_Reader{file = ECONOMY_CONFIG_PATH}
 		defer destroy_config_reader(&reader)
 		config := load_economy_config(ECONOMY_TEST_SHIPPED, &reader)
 		testing.expect_value(t, len(reader.warnings), 0)
+		testing.expect_value(t, economy_default_config().trades.walk_speed_factor, 1)
+		config.trades.walk_speed_factor = 1
 		testing.expect_value(t, config, economy_default_config())
 	}
 	// An old file's storage block is an unknown key: one warning, nothing else.

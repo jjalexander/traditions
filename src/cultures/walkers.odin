@@ -215,8 +215,9 @@ walker_begin_step :: proc(walker: ^Walker, grid: ^Walk_Grid) -> bool {
 }
 
 // update_walkers runs the path queue within its budget and moves every walker
-// by `seconds`.
-update_walkers :: proc(pool: ^Walker_Pool, grid: ^Walk_Grid, seconds: f32) {
+// by `seconds`, times `speed_factor` (walking.speed_factor, a testing aid:
+// his steps and walk frames run that much faster).
+update_walkers :: proc(pool: ^Walker_Pool, grid: ^Walk_Grid, seconds: f32, speed_factor: f32 = 1) {
 	budget := PATH_BUDGET_PER_STEP
 	pool.expanded_last_step = 0
 	for budget > 0 {
@@ -246,7 +247,7 @@ update_walkers :: proc(pool: ^Walker_Pool, grid: ^Walk_Grid, seconds: f32) {
 	}
 	for &walker in pool.walkers {
 		if walker.ordered || walker.dead { continue }
-		walker_advance(&walker, grid, seconds)
+		walker_advance(&walker, grid, seconds * max(speed_factor, 0))
 	}
 }
 

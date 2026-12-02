@@ -92,6 +92,9 @@ Trades_Config :: struct {
 	// area of each of his woodcutters whose own walked area touches the part
 	// (house_work_area). 0 turns it off (the user's rule; the original has none).
 	settlement_steps: int,
+	// Settlers (workers, carriers, builders, soldiers) walk this many times as
+	// fast: a testing aid, 1 is the original's speed. Animals keep theirs.
+	walk_speed_factor: f64,
 	// Goods lying on the ground go first, slightly (the user's rule [A]): a
 	// gatherer takes his good lying ready over one still to be worked (a log
 	// before a standing tree), and a store carrier a ground good over a
@@ -153,6 +156,7 @@ trades_default_config :: proc() -> Trades_Config {
 		farm_field_radius = 6,
 		fruit_tree_steps = 10,
 		settlement_steps = 5,
+		walk_speed_factor = 1,
 		ground_bonus_steps = 3,
 		near_full_room = 1,
 		enough_stock = 10,
@@ -236,6 +240,10 @@ load_trades_config :: proc(reader: ^Config_Reader, doc: ^Yaml_Node, config: ^Tra
 		config_keys(reader, node, {"fruit_tree_steps", "settlement_steps"})
 		config_int(reader, node, "fruit_tree_steps", &config.fruit_tree_steps, -1, 255)
 		config_int(reader, node, "settlement_steps", &config.settlement_steps, 0, 64)
+	}
+	if node, found := yaml_get(doc, "walking"); found && node.kind == .Map {
+		config_keys(reader, node, {"speed_factor"})
+		config_float(reader, node, "speed_factor", &config.walk_speed_factor, 0.25, 16)
 	}
 	if node, found := yaml_get(doc, "ground_goods"); found && node.kind == .Map {
 		config_keys(reader, node, {"bonus_steps"})
