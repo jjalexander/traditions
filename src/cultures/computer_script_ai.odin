@@ -2246,7 +2246,7 @@ ai_material_held :: proc(view: ^Player_View, good: int) -> int {
 // fallen logs) and a store when he has none. Any other site waits until the
 // store holds its materials: a site's builders stay at it until it is done, so
 // one started on a material he cannot get holds them and a site place for good
-// [O: the user saw the Mayans' first mill, placed unpaid, wait on f_005 for
+// [O: the user saw the Mayans' first mill, placed unpaid, wait on f_010 for
 // clay he had no clay worker's tent for, with both his builders at it and the
 // 2-site limit full, so the clay worker's tent was never placed; the user:
 // "starting to build a building for which you don't have the resources for is

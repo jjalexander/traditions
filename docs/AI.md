@@ -563,18 +563,23 @@ while he has none (`default.per`). Where trees stand on its best spot it is rese
 site follows once they are cleared.
 
 Its site was at first placed before it could be paid for, like the first woodcutter's hut, and so
-were the first bakery and well. In the user's game on f_005 that froze the Mayans' building
+were the first bakery and well. In the user's game on Bone Valley (f_010) that froze the Mayans' building
 [O: the user, the live game API at 168 minutes; research/ai/mayan_unpaid_mill.md]. Their mill stood
 at 24 of 30 steps, waiting for clay they had no clay worker's tent for. Both their builders stayed
 at it, since a builder keeps his site until it is done. The shoemaker's site beside it never got a
-builder, and with the two sites at the `max-sites` limit the clay worker's tent could not be placed.
+builder, and the two sites filled the `max-sites` limit.
 The user: "starting to build a building for which you don't have the resources for is stupid".
 Now only these sites are placed unpaid: the first woodcutter's hut, whose builders bring fallen
 logs, and a store when he has none (`ai_may_pay`), and a huntsman's site whose pelt a salvage pays
 (`ai_pelt_salvage_site`). Every other site waits until the store holds its materials, the mill
 included. A reserved spot (`ai_tend_plans`) is checked again when its trees are
-gone, since the materials held when it was reserved may have gone to other sites. Untested in a
-real game.
+gone, since the materials held when it was reserved may have gone to other sites.
+
+In the next game the Mayans had no mill and no site, and still no clay worker's tent [O: the user].
+Its site search fails all game: on Bone Valley no clay lies within reach of their base. Their
+nearest walkable clay is 104 steps away, beside the Vikings' store; the two nearer clay pits can't
+be walked to [O: autoplay f_010 seed 1 and a probe; research/ai/mayan_unpaid_mill.md]. Not fixed
+yet.
 
 **The next warrior** (`pursue-kit`, `ai_pursue_kit`) [O: the user: "the bot should decide what
 warrior it wants to recruit next and focus on producing the required goods"]. While food is not
