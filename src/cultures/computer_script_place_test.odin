@@ -254,10 +254,12 @@ a_mill_is_not_placed_on_its_farm_s_green_land :: proc(t: ^testing.T) {
 
 // A shepherd's site through the whole search (ai_place round the store, whose
 // door is at (40, 62)): by a flock 14 steps east of the store it goes beside the
-// flock, not at the nearest free cell with a sheep within SCRIPT_SHEEP_RANGE;
-// with the flock beyond that range of every cell of the near rings there is
-// none [O: verify18, f_010 player 0's huts went up by the store, 12-21 steps from
-// their flock, and made about half the wool].
+// flock, not at the nearest free cell with a sheep within SCRIPT_SHEEP_RANGE
+// [O: verify18, f_010 player 0's huts went up by the store, 12-21 steps from
+// their flock, and made about half the wool]. With the flock in the map's far
+// corner, beyond that range of every cell of the near rings, the search goes
+// on past them (ai_search_beyond, the user's rule: no limit) and the site
+// still goes up beside it.
 @(test)
 a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 	{
@@ -275,8 +277,11 @@ a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 		defer destroy_trades_fixture(&f)
 		spawns := []Animal_Spawn{{job = ANIMAL_SHEEP, x = 78, y = 78, count = 2, source = 7}}
 		testing.expect(t, place_fixture(&f, spawns = spawns))
-		_, _, ok := place_try(&f, "shepherd_house")
-		testing.expect(t, !ok)
+		x, y, ok := place_try(&f, "shepherd_house")
+		if testing.expect(t, ok) {
+			testing.expectf(t, max(abs(x - 40), abs(y - 62)) > SCRIPT_SITE_REACH, "shepherd's site at (%d, %d) within the near rings", x, y)
+			testing.expectf(t, cell_steps(x, y, 78, 78) <= SCRIPT_SHEEP_RANGE + 2, "shepherd's site at (%d, %d), %d steps from the flock", x, y, cell_steps(x, y, 78, 78))
+		}
 	}
 }
 

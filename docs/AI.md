@@ -1152,6 +1152,21 @@ the orders (end script line, game API).
 
 ### Where sites go
 
+- **No limit on how far** (the user's rule). The rings round his doors (3-20 cells, 21-40 for a
+  gatherer or `build-far`) come first, round every door in turn. When none has a site, the search
+  goes on in the rings past them out to the whole map, round the first door again
+  (`ai_search_beyond`, `ai_map_reach`), so the base grows into free land instead of stopping when
+  its rings are full [O: the user: "the bots do not expand into free land"; asked whether to found
+  stores at the edge or turn the outposts on, "remove the limit"]. Those sites keep
+  `SCRIPT_HOSTILE_KEEP` off hostile houses and soldiers and off his farms' fields, and a gatherer's
+  still needs its good. The game's own placement rule still holds for him as for the human: one of
+  his people must stand within 40 cells of the site (`Too_Far`, `construction_check_place`), so
+  the base spreads outward as his people go there, not in one jump across the map.
+  - A ring is now walked along its own cells only, in the order the square's scan took them, so
+    the far rings cost O(reach^2) rather than O(reach^3); the walk test runs before the house
+    and hostile tests. Results within 40 cells are unchanged.
+  - Unit test `a_shepherd_s_site_goes_beside_the_flock`: a flock in the map's far corner, beyond
+    the near rings' reach, now gets a shepherd's site beside it (before: none).
 - **By the walk, not the straight line.** The site search floods the walking distance from the
   store's door, or from the door of the workplace a dwelling is meant for
   (`player_view_walk_flood`, over the cells the walkers' search may enter). The site whose door is

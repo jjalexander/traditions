@@ -55,7 +55,9 @@ SCRIPT_COURT_RANK :: 2
 // The site search: rings round the store from SCRIPT_SITE_NEAR to
 // SCRIPT_SITE_REACH cells (build-far: to SCRIPT_FAR_REACH, keeping
 // SCRIPT_HOSTILE_KEEP off hostile houses and soldiers), fish within
-// SCRIPT_FISH_RANGE steps, game within SCRIPT_GAME_RANGE. Policy.
+// SCRIPT_FISH_RANGE steps, game within SCRIPT_GAME_RANGE. Policy. When no
+// ring has a site, the rings go on out to the whole map (ai_search_beyond,
+// the user's rule: no limit).
 SCRIPT_SITE_NEAR :: 3
 SCRIPT_SITE_REACH :: 20
 SCRIPT_FAR_REACH :: 40
@@ -2887,15 +2889,26 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 		bound := r - SCRIPT_DOOR_OFFSET
 		if sows { bound = 2 * SCRIPT_FARM_ROOM * bound }
 		if walking && best_walk < max(int) && bound > best_walk { break }
+		// The ring's own cells only, row by row as the square's would be (its
+		// top and bottom rows whole, its sides two cells a row): a ring is
+		// O(r) cells, so the rings out to the whole map (ai_search_beyond)
+		// stay O(reach^2), not O(reach^3).
 		for dy in -r ..= r {
-			for dx in -r ..= r {
-				if max(abs(dx), abs(dy)) != r { continue }
+			edge := abs(dy) == r
+			for dx := -r; dx <= r; dx += edge || dx == r ? 1 : 2 * r {
 				ax, ay := cx + dx, cy + dy
 				if ax < 0 || ay < 0 { continue }
 				// One cell in four is a terrain point's own cell.
 				if _, _, sx, sy := ground_cell_point(ax, ay); sx != 0 || sy != 0 { continue }
 				d := dx * dx + dy * dy
 				if !walking && !sows && d >= best_d { continue }
+				// Nobody can walk to its door, or only the long way round:
+				// cheap, so before the house and hostile checks.
+				walk := 0
+				if walking {
+					walk = ai_site_steps(view, steps, width, house, ax, ay)
+					if walk < 0 || walk > SCRIPT_DETOUR_FACTOR * r + SCRIPT_DETOUR_SLACK { continue }
+				}
 				if keep > 0 && ai_near_hostile(view, ax, ay, keep) { continue }
 				if len(farms) > 0 && ai_on_field(view, house, farms, ax, ay, field_range) { continue }
 				if player_view_check_place(view, house, ax, ay, clear_trees) != .None { continue }
@@ -2919,11 +2932,6 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 						if cell_steps(door_x, door_y, g[0], g[1]) <= SCRIPT_FIELD_RANGE { n += 1; if n >= near_count { break } }
 					}
 					if n < near_count { continue }
-				}
-				walk := 0
-				if walking {
-					walk = ai_site_steps(view, steps, width, house, ax, ay)
-					if walk < 0 || walk > SCRIPT_DETOUR_FACTOR * r + SCRIPT_DETOUR_SLACK { continue }
 				}
 				if sows {
 					trip := walking ? walk : r
@@ -3589,15 +3597,17 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	// there; where they do, it reserves the spot and his woodcutters clear it
 	// before the site is placed (ai_tend_plans) [O: the user].
 	clear := ai_room_row(view, row) && !ai_clearing_off(a, view, row.house)
-	for pass in 0 ..< 2 {
+	// Last, once no centre's rings had a site, the rings past them out to the
+	// whole map (ai_search_beyond).
+	for pass in 0 ..< 3 {
 		if pass == 0 && !off_first { continue }
 		for c in centres {
 			x, y: int
 			found: bool
-			if pass == 0 {
-				x, y, found = ai_search_off_green(a, view, row, c[0], c[1], clear)
-			} else {
-				x, y, found = ai_search_from(a, view, row, c[0], c[1], far, clear)
+			switch pass {
+			case 0: x, y, found = ai_search_off_green(a, view, row, c[0], c[1], clear)
+			case 1: x, y, found = ai_search_from(a, view, row, c[0], c[1], far, clear)
+			case:   x, y, found = ai_search_beyond(a, view, row, c[0], c[1], far, clear)
 			}
 			if !found { continue }
 			// With outposts, a gatherer keeps its distance from every tribe's
@@ -3736,6 +3746,59 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 		x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, land_need = 1)
 	}
 	return x, y, found
+}
+
+// ai_search_beyond is ai_place's last search round one door (cx, cy), when
+// no ring round any of his doors had a site: the rings past those
+// ai_search_from looked at (past SCRIPT_FAR_REACH for a gatherer or a
+// build-far row, else past SCRIPT_SITE_REACH) out to the whole map
+// (ai_map_reach), so his settlement grows into free land however far off it
+// lies. The nearest such site wins, by the walk to its door as in every ring
+// search, keeping SCRIPT_HOSTILE_KEEP off hostile houses and soldiers, off
+// his farms' fields, and, for a gatherer, by its good [O: the user: "the
+// bots do not expand into free land"; asked whether to found stores at the
+// edge or turn outposts on, the user said "remove the limit"].
+ai_search_beyond :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, far: bool, clear := false) -> (x, y: int, found: bool) {
+	needs := ai_site_resource(row)
+	land := -1
+	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
+	sows := ai_sows(row)
+	reach := ai_map_reach(view)
+	from := far || land >= 0 ? SCRIPT_FAR_REACH + 1 : SCRIPT_SITE_REACH + 1
+	steps, width := ai_walk_from(a, view, cx, cy, clear)
+	keep := max(ai_site_keep(view, row), SCRIPT_HOSTILE_KEEP)
+	farms := make([dynamic][2]int, context.temp_allocator)
+	if !sows { ai_farm_spots(view, &farms) }
+	// Where green land is scarce, as in ai_search_from: a farm still needs
+	// some beside it; any other house keeps off it first, then takes plain
+	// ground.
+	if ai_green_scarce(a, view, cx, cy) {
+		if sows {
+			need := min(SCRIPT_FARM_GREEN, len(a.green_spots))
+			if need == 0 { return }
+			return ai_find_site(view, row.house, cx, cy, SCRIPT_FAR_REACH + 1, reach, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need)
+		}
+		if from <= reach { x, y, found = ai_find_site(view, row.house, cx, cy, from, reach, needs, keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear) }
+	}
+	if !found && from <= reach { x, y, found = ai_find_site(view, row.house, cx, cy, from, reach, needs, keep, land, steps, width, farms[:], clear_trees = clear) }
+	// The fallbacks ai_search_from tries in its near rings only: a farm on
+	// plain ground, as the farmer sows; a gatherer with its good within
+	// SCRIPT_LAND_RANGE_FAR.
+	if !found && land >= 0 && sows { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, reach, nil, keep, -1, steps, width) }
+	if !found && land >= 0 && !sows { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, reach, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear) }
+	// A building material nothing of his makes, by the few placements there
+	// are (ai_search_from's last rule, which stops at SCRIPT_FAR_REACH).
+	if !found && land >= 0 && !sows && ai_material_unmade(view, land) {
+		x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_FAR_REACH + 1, reach, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, land_need = 1)
+	}
+	return x, y, found
+}
+
+// ai_map_reach: the rings round any cell that take in the whole map.
+ai_map_reach :: proc(view: ^Player_View) -> int {
+	w := &view.place_world
+	if w.economy == nil { return SCRIPT_FAR_REACH }
+	return max(w.economy.grid.width, w.economy.grid.height, SCRIPT_FAR_REACH)
 }
 
 // ai_material_unmade: the good is a building material other than wood (stone,
