@@ -1203,9 +1203,15 @@ the orders (end script line, game API).
     costly site (every ring searched, `home` in `ai_find_site`), and the least costly of those
     wins. The search past the rings still runs from the first store's door, nearest walk first,
     with no limit.
-  - What it gives: a one-family tent for a worker 32 steps out goes by his workplace (2 × 0 + 32
-    against 2 × 32 + 0); a house of two or more families goes by the store. Food tents do not last
-    (fish and game do not come back), which the score does not count.
+  - **A workplace that runs dry** (`ai_runs_dry`: a fisher's or huntsman's tent, or a gatherer of
+    stone, clay, ore or gold, whose good does not grow back) stands for only part of the
+    dwelling's life, and the family then works elsewhere [O: the user: count that food tents run
+    dry]. One of his two trips (`SCRIPT_HOME_DRY_WORK_TRIPS` [A]: about half the dwelling's life)
+    counts from the workplace, the other from the stores.
+  - What it gives, for a worker 32 steps out: a one-family tent goes by his workplace when it
+    lasts (a workshop: 2 × 0 + 32 against 2 × 32 + 0), and by the store when it runs dry (1 × 32 +
+    2 × 0 against 1 × 0 + 2 × 32; any share below 3/4 does the same). A house of two or more
+    families goes by the store either way.
   - Unit test `a_dwelling_goes_where_its_families_walk_least`.
 - **By the walk, not the straight line.** The site search floods the walking distance from the
   store's door, or from the door of the workplace a dwelling is meant for

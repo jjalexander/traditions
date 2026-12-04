@@ -297,11 +297,14 @@ a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 //   twice and his wife once to the store, so 2 x 0 + 32 beats 2 x 32 + 0.
 // - A three-family house: by the store. The two other husbands' work is not
 //   known and counts from the store: 2 x 32 + 7 x 0 beats 2 x 0 + 7 x 32.
+// - A one-family tent for a workplace that runs dry (a fisher's tent): by the
+//   store. One of his two trips counts from the store: 1 x 32 + 2 x 0 beats
+//   1 x 0 + 2 x 32.
 // - Round the store, with a neutral tribe's house 15 cells south of it: a spot
 //   SCRIPT_HOSTILE_KEEP or more off that house, though nobody is hostile.
 @(test)
 a_dwelling_goes_where_its_families_walk_least :: proc(t: ^testing.T) {
-	dwelling_try :: proc(f: ^Trades_Fixture, name: string, at: Maybe([2]int), other: Maybe([2]int)) -> (x, y: int, ok: bool) {
+	dwelling_try :: proc(f: ^Trades_Fixture, name: string, at: Maybe([2]int), other: Maybe([2]int), dries := false) -> (x, y: int, ok: bool) {
 		view: Player_View
 		defer destroy_player_view(&view)
 		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
@@ -314,7 +317,7 @@ a_dwelling_goes_where_its_families_walk_least :: proc(t: ^testing.T) {
 		ai := computer_player_from_script(0, 1, script)
 		defer destroy_computer_player(&ai)
 		a := (^Script_Ai)(ai.memory)
-		if !ai_place(a, &view, row, at = at) || len(a.orders) != 1 { return }
+		if !ai_place(a, &view, row, at = at, at_dries = dries) || len(a.orders) != 1 { return }
 		order := a.orders[0].(Command_Place_Site) or_return
 		return order.x, order.y, true
 	}
@@ -330,6 +333,10 @@ a_dwelling_goes_where_its_families_walk_least :: proc(t: ^testing.T) {
 		x, y, ok = dwelling_try(&f, "house_3", [2]int{8, 62}, nil)
 		if testing.expect(t, ok) {
 			testing.expectf(t, cell_steps(x, y + 2, 40, 62) < cell_steps(x, y + 2, 8, 62), "house at (%d, %d) nearer the workplace than the store", x, y)
+		}
+		x, y, ok = dwelling_try(&f, "residence_tent", [2]int{8, 62}, nil, dries = true)
+		if testing.expect(t, ok) {
+			testing.expectf(t, cell_steps(x, y + 2, 40, 62) < cell_steps(x, y + 2, 8, 62), "tent for a dry workplace at (%d, %d) nearer the workplace than the store", x, y)
 		}
 	}
 	{

@@ -78,6 +78,14 @@ SCRIPT_SITE_KEEP :: 15
 // store and back (a carried food is 2 pantry units: his meal and hers).
 SCRIPT_HOME_WORK_TRIPS :: 2
 SCRIPT_HOME_STORE_TRIPS :: 1
+// A workplace whose good does not come back (ai_runs_dry: a fisher's or
+// huntsman's tent, a miner's) stands for only part of a dwelling's life; his
+// family then works elsewhere, counted from the stores [O: the user: count
+// that food tents run dry]. Of his SCRIPT_HOME_WORK_TRIPS,
+// SCRIPT_HOME_DRY_WORK_TRIPS count from such a workplace, as it lasts about
+// half the dwelling's life [A]. Any share below 3/4 puts a one-family home by
+// the store.
+SCRIPT_HOME_DRY_WORK_TRIPS :: 1
 // The green land round his farms' doors is kept for their grain, where the
 // farmer sows first. While he has a farm, a house first takes a near site
 // with no cell of its outline on green land, round every centre in turn
@@ -1257,8 +1265,9 @@ ai_court_workers :: proc(a: ^Script_Ai, view: ^Player_View) {
 // 2 or more) with a wife and no home, then one whose home lies
 // SCRIPT_REHOME_GAIN cells or more from his work; false when there is none.
 // Not a single man's: a new home goes to a homeless couple or woman
-// (ai_home_candidate), so he would not live in it.
-ai_dwelling_anchor :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
+// (ai_home_candidate), so he would not live in it. `dries`: that workplace
+// runs dry (ai_runs_dry).
+ai_dwelling_anchor :: proc(view: ^Player_View) -> (x, y: int, dries, ok: bool) {
 	best_key := 0
 	for &s in view.settlers {
 		rank := ai_worker_rank(view, &s)
@@ -1276,10 +1285,24 @@ ai_dwelling_anchor :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 			// His workplace's door: the walk from there decides the site.
 			dx, dy, has_door := player_view_door(view, w.workplace)
 			if !has_door { dx, dy = w.x, w.y }
-			x, y, ok, best_key = dx, dy, true, key
+			x, y, dries, ok, best_key = dx, dy, ai_runs_dry(view, w), true, key
 		}
 	}
 	return
+}
+
+// ai_runs_dry: the house gathers a good that does not come back where it is
+// taken, so it stands for a while only: fish (never), game (our game breeds
+// back across the map, but a huntsman's tent still goes dead and is
+// salvaged), and a land good that does not regrow (stone, clay, ore, gold).
+// Not a farm, a shepherd's or a fruit farm.
+ai_runs_dry :: proc(view: ^Player_View, h: ^Player_House_View) -> bool {
+	jobs := Player_Menu_House{jobs = h.jobs}
+	if ai_food_resource(&jobs) != nil { return true }
+	row := ai_house_row(view, h)
+	if row == nil || ai_sows(row) || ai_shears(row.jobs) { return false }
+	if good, gathers := player_view_land_good(view, row); gathers { return !player_view_land_regrows(view, good) }
+	return false
 }
 
 @(private = "file")
@@ -3593,7 +3616,8 @@ ai_tend_plans :: proc(a: ^Script_Ai, view: ^Player_View) {
 // again for site-retry seconds (with `retry`; ai_rebuild_salvaged keeps its own wait).
 // Without `beyond`, no search past the rings round its doors (ai_search_beyond):
 // for a caller that tries several rows, each near first (ai_place_rows).
-ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true, beyond := true) -> bool {
+// `at_dries`: a dwelling's workplace `at` runs dry (ai_runs_dry).
+ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far := false, at: Maybe([2]int) = nil, retry := true, beyond := true, at_dries := false) -> bool {
 	if row == nil { a.refused[.No_Row] += 1; return false }
 	if ai_one_only(view, row) { a.refused[.One_Only] += 1; return false }
 	if ai_gatherer_live(a, view, row) { a.refused[.Gatherer_Live] += 1; return false }
@@ -3675,13 +3699,18 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 			home.width = width
 		}
 		home.store_trips = families * SCRIPT_HOME_STORE_TRIPS + (families - 1) * SCRIPT_HOME_WORK_TRIPS
+		// His trips to the workplace, fewer when it runs dry; the rest, and
+		// all of them with no workplace named, count from the stores.
+		work := 0
 		if anchored {
+			work = at_dries ? SCRIPT_HOME_DRY_WORK_TRIPS : SCRIPT_HOME_WORK_TRIPS
 			if steps, width := ai_walk_from(a, view, centres[0][0], centres[0][1], clear); steps != nil {
-				home.work, home.width, home.work_trips = steps, width, SCRIPT_HOME_WORK_TRIPS
+				home.work, home.width, home.work_trips = steps, width, work
+			} else {
+				work = 0
 			}
-		} else {
-			home.store_trips += SCRIPT_HOME_WORK_TRIPS
 		}
+		home.store_trips += SCRIPT_HOME_WORK_TRIPS - work
 		scored = home.work != nil || len(home.stores) > 0
 	}
 	// Last, once no centre's rings had a site, the rings past them out to the
@@ -3742,9 +3771,9 @@ ai_place_at :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, 
 // the search past them (ai_search_beyond) row by row, so a smaller dwelling
 // near the base beats a larger one far off. The near round sets no retry
 // wait; the far round does, as ai_place.
-ai_place_rows :: proc(a: ^Script_Ai, view: ^Player_View, rows: []^Player_Menu_House, far := false, at: Maybe([2]int) = nil) -> bool {
-	for row in rows { if ai_place(a, view, row, far, at, retry = false, beyond = false) { return true } }
-	for row in rows { if ai_place(a, view, row, far, at) { return true } }
+ai_place_rows :: proc(a: ^Script_Ai, view: ^Player_View, rows: []^Player_Menu_House, far := false, at: Maybe([2]int) = nil, at_dries := false) -> bool {
+	for row in rows { if ai_place(a, view, row, far, at, retry = false, beyond = false, at_dries = at_dries) { return true } }
+	for row in rows { if ai_place(a, view, row, far, at, at_dries = at_dries) { return true } }
 	return false
 }
 
@@ -4255,12 +4284,15 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 			if row := ai_menu_row(view, s.house); row != nil && row.kind == .Dwelling { dwelling_site = true }
 		}
 		if !dwelling_site {
-			// By an important worker's workplace when one needs a home near it.
+			// Meant for an important worker's workplace when one needs a
+			// home near it (his walk there counts in its site, less when it
+			// runs dry).
 			at: Maybe([2]int)
-			if x, y, ok := ai_dwelling_anchor(view); ok { at = [2]int{x, y} }
+			x, y, dries, ok := ai_dwelling_anchor(view)
+			if ok { at = [2]int{x, y} }
 			// The largest dwelling he can pay for first (the user's rule);
 			// ai_place passes over what he cannot afford.
-			ai_place_rows(a, view, ai_dwelling_rows(view), false, at)
+			ai_place_rows(a, view, ai_dwelling_rows(view), false, at, dries)
 		}
 	case .Build_School:
 		rows := make([dynamic]^Player_Menu_House, context.temp_allocator)

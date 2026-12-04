@@ -53,13 +53,25 @@ observed or measured [I].
   - The workplace counts only for a married man (`ai_dwelling_anchor`). A single man with no home
     was an anchor too, but a new home goes to a homeless couple's husband or a homeless woman
     (`ai_home_candidate`), so he would not live in it.
-- What it gives: a one-family tent for a worker far out still goes by his workplace (for 32 steps
-  out: 2 × 0 + 32 against 2 × 32 + 0, and any spot between costs 32 plus its distance from him);
-  a house of two or more families goes by the store (two families: 2 × 32 against 4 × 32).
+- **A workplace that runs dry.** Fish never come back (production/fishing_reach.md); our game
+  breeds back across the map (docs/PRODUCTION.md, the user's rule), yet a huntsman's tent still
+  goes dead and is salvaged; stone, clay, ore and gold do not grow back
+  (`player_view_land_regrows`). Such a house stands for only part of the dwelling's life, and the
+  family then works elsewhere [O: the user, asked whether to count that food tents run dry:
+  "Yes, count that"]. One of the husband's two trips counts from the workplace and the other
+  from the stores (`SCRIPT_HOME_DRY_WORK_TRIPS` [A]: the house lasts about half the dwelling's
+  life; no tent lifetime has been measured). The workplace is marked by `ai_runs_dry` in
+  `ai_dwelling_anchor`.
+- What it gives, for a worker 32 steps out:
+  - a one-family tent for a lasting workplace (a workshop) goes by it: 2 × 0 + 32 against
+    2 × 32 + 0, and any spot between costs 32 plus its distance from him;
+  - a one-family tent for one that runs dry goes by the store: 1 × 32 + 2 × 0 against
+    1 × 0 + 2 × 32. With a share f of his trips counted from the workplace, the store wins
+    whenever f < 3/4;
+  - a house of two or more families goes by the store either way (two families, lasting
+    workplace: 2 × 32 against 4 × 32).
 - Left out of the walking: the wife takes food from the nearest house holding any, which may be
-  the food tent itself (`nearest_supply_within`), so the tent side is if anything cheaper; and
-  food tents do not last (fish and game do not come back, production/fishing_reach.md), while the
-  dwelling stays, so its later families work elsewhere.
+  the food tent itself (`nearest_supply_within`), so the tent side is if anything cheaper.
 - The search past the rings still has no limit ("Where sites go" in docs/AI.md) and runs from the
   first store's door, nearest walk first.
 
