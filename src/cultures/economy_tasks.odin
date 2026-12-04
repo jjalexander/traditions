@@ -93,6 +93,11 @@ Walker_Role :: enum u8 {
 	Guard,
 }
 
+// WALKER_ROLES_WITHOUT_HOUSE work with no house of their own to go home to:
+// the merchant's trips, the repairer's and the paver's errands. Their work
+// counts as work in the needs check (task_need_check).
+WALKER_ROLES_WITHOUT_HOUSE :: bit_set[Walker_Role]{.Merchant, .Repairer, .Paver}
+
 Task_Phase :: enum u8 {
 	Idle,
 	// Walking to his workplace's door.
@@ -763,10 +768,7 @@ site_short_goods :: proc(economy: ^Economy, session: ^Job_Session, player: int) 
 	for &place, i in session.workplaces {
 		if place.player != player || place.destroyed || i >= len(economy.stocks) { continue }
 		stock := &economy.stocks[i]
-		for slot in 0 ..< CONSTRUCTION_SLOTS {
-			good := CONSTRUCTION_SLOT_GOODS[slot]
-			if stock.storage || good in stock.outgoing { held[slot] += stock_available(stock, good) }
-		}
+		for slot in 0 ..< CONSTRUCTION_SLOTS { held[slot] += stock_fetchable(stock, CONSTRUCTION_SLOT_GOODS[slot]) }
 	}
 	short: Good_Mask
 	for slot in 0 ..< CONSTRUCTION_SLOTS {
@@ -857,7 +859,7 @@ update_walker_task :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Ho
 		for &u in task.unreachable { u = -1 }
 		// A builder works outside his site, and a repairer or paver has no
 		// house to go home to: they start at their boundary where they stand.
-		if role == .None || role == .Merchant || role == .Builder || role == .Repairer || role == .Paver { task.phase = .Idle; return }
+		if role == .None || role == .Builder || role in WALKER_ROLES_WITHOUT_HOUSE { task.phase = .Idle; return }
 		task_send_home(economy, session, index)
 		return
 	}

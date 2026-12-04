@@ -92,7 +92,7 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	// a builder paving a road order (task 7): without it the no-work wait came
 	// at every boundary of his task and he never fetched his stone [O: no bot
 	// road was ever paved].
-	has_work := entry.workplace >= 0 || walker.task.role == .Merchant || walker.task.role == .Paver
+	has_work := entry.workplace >= 0 || walker.task.role in WALKER_ROLES_WITHOUT_HOUSE
 	d := needs_decide(&needs.config, &entry.needs, p, has_work, task_gear_offer(economy, session, settler, p))
 	if d.hungry { needs_note_hungry(needs, settler, &entry.needs) }
 	if d.wants_marry { needs_note(needs, .Wants_Marry, settler, entry.needs.acquaintances[0].settler) }

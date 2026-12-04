@@ -138,6 +138,13 @@ stock_available :: proc(stock: ^House_Stock, good: int) -> int {
 	return max(stock_units(stock, good) - stock.promised_out[good], 0)
 }
 
+// stock_fetchable is what a builder may take of a good from the house: its
+// available goods when it is a store or offers the good, else none.
+stock_fetchable :: proc(stock: ^House_Stock, good: int) -> int {
+	if !stock.storage && good not_in stock.outgoing { return 0 }
+	return stock_available(stock, good)
+}
+
 // store_output_room: how many more goods a house's output row takes before it
 // is full, once the goods promised to carriers are gone (a store carrier's
 // near-full test, near_full_room).
