@@ -601,7 +601,17 @@ construction_open_cell :: proc(grid: ^Walk_Grid, x, y, reach: int) -> (int, int,
 }
 
 // construction_place_site carries out a checked Command_Place_Site.
+// The owner's road orders on the site's BaseArea cells are deleted (0x41e41d
+// → 0x41fdcd, construction.md §4).
 construction_place_site :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player, house, x, y: int) -> int {
+	if element, found := construction_footprint(economy, houses, house); found {
+		for run in landscape_area(economy.landscape, economy.landscape.elements[element].base_area) {
+			for offset_x in run.x ..< run.x + run.count {
+				cx, cy := footprint_cell(x, y, offset_x, run.row)
+				_ = economy_cancel_road(economy, player, cx, cy)
+			}
+		}
+	}
 	return economy_add_house(economy, session, houses, player, house, x, y, true)
 }
 

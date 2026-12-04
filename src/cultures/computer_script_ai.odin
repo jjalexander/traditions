@@ -1063,7 +1063,9 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &h in view.houses {
 		if ai_damaged(view, &h) { repairs += max(SCRIPT_REPAIRERS - ai_repairers(a, view, h.workplace), 0) }
 	}
-	if len(view.sites) == 0 && repairs == 0 {
+	// Road orders are building work too: idle builders take them by themselves
+	// (the engine's nearest-order choice), so the crew stays builders.
+	if len(view.sites) == 0 && repairs == 0 && view.road_orders == 0 {
 		// Nothing to build or repair: an idle crew builder carries at a store
 		// with room.
 		for c in a.crew {
@@ -1084,7 +1086,7 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// building (changing trade releases their place); for repairs alone, only
 	// as many as the idle crew builders leave wanted.
 	wanted := max(int)
-	if len(view.sites) == 0 {
+	if len(view.sites) == 0 && view.road_orders == 0 {
 		wanted = repairs
 		for c in a.crew {
 			if s := ai_settler(view, c); s != nil && ai_is_builder(s) && s.workplace < 0 && !s.repairing && !ai_named(a, c) { wanted -= 1 }
@@ -1130,7 +1132,8 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 	}
 	for &s in view.settlers {
-		if !ai_is_builder(&s) || s.workplace >= 0 || s.repairing || !ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+		// A builder paving a road finishes it.
+		if !ai_is_builder(&s) || s.workplace >= 0 || s.repairing || s.paving || !ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		// A damaged house first (the original's AI sends builders straight to it).
 		if house := ai_repair_target(a, view, &s); house >= 0 {
 			append(&a.orders, Command_Repair{settler = s.settler, workplace = house})
@@ -2687,16 +2690,15 @@ ai_site_keep :: proc(view: ^Player_View, row: ^Player_Menu_House) -> int {
 // Roads (the user: "adds road like in the original game"; the original's
 // computer player plans none, research/ai/computer_player.md, so this is our
 // rule, research/ai/road_planning.md). Every SCRIPT_ROAD_PERIOD seconds, when
-// none of his road orders is left unpaved, he keeps SCRIPT_ROAD_STONE_KEEP
-// stone beyond what his sites still need, and every site has a builder, he
+// none of his road orders is left unpaved and every site has a builder, he
 // orders one road line: from the door of the house with the most people
 // (workers, carriers, residents; nearer first on a tie) that has none yet to
 // its nearest store's door, for one between SCRIPT_ROAD_MIN and
-// SCRIPT_ROAD_MAX steps away. The line follows the walking path, which keeps
-// to roads already there (path_step_cost), so lines join into a network. All
-// four values guessed [A] (docs/TO_MEASURE.md).
+// SCRIPT_ROAD_MAX steps away whose stone (about one per two cells) the stone
+// left after his sites' needs pays for. The line follows the walking path,
+// which keeps to roads already there (path_step_cost), so lines join into a
+// network. The values are guessed [A] (docs/TO_MEASURE.md).
 SCRIPT_ROAD_PERIOD :: 30.0
-SCRIPT_ROAD_STONE_KEEP :: 10
 SCRIPT_ROAD_MIN :: 6
 SCRIPT_ROAD_MAX :: 40
 
@@ -2712,7 +2714,10 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if site.builders == 0 { return }
 		needed += max(site.needed[STONE_SLOT] - site.delivered[STONE_SLOT] - site.used[STONE_SLOT], 0)
 	}
-	if view.goods[GOOD_STONE] - needed < SCRIPT_ROAD_STONE_KEEP { return }
+	// The stone left once his sites have theirs; a road is ordered only when
+	// this pays for all of it (the user's rule).
+	spare := view.goods[GOOD_STONE] - needed
+	if spare <= 0 { return }
 	stores := make([dynamic][2]int, context.temp_allocator)
 	for &h in view.houses {
 		if h.kind != .Storage { continue }
@@ -2740,6 +2745,10 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 			}
 		}
 		if near < 0 || near_steps < SCRIPT_ROAD_MIN || near_steps > SCRIPT_ROAD_MAX { continue }
+		// Its stone: a line of near_steps + 1 cells, one stone paving a cell and
+		// the next one ordered (the builder's claim keeps the neighbours,
+		// economy_roads.odin), so about one stone per two cells [I].
+		if (near_steps + 2) / 2 > spare { continue }
 		people := h.workers + h.carriers + h.residents
 		if people > best_people || (people == best_people && near_steps < best_steps) {
 			best, best_people, best_steps = h.workplace, people, near_steps
