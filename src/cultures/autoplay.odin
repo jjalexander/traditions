@@ -48,6 +48,10 @@ Autoplay_Options :: struct {
 	// pictured into this folder
 	// (autoplay_capture_battle).
 	capture_battles: string,
+	// Every 10 game minutes each player's road orders and the cells paved;
+	// at the end, pictures where most cells became roads during the run, into
+	// this folder (autoplay_capture_roads).
+	capture_roads: string,
 	// When above 0: the peace treaty lasts until some player has this many
 	// living soldiers (combat.yaml peace_soldiers) instead of its minutes.
 	truce_soldiers: int,
@@ -215,6 +219,79 @@ autoplay_capture_battle :: proc(viewer: ^Viewer, best: ^int, dir: string, second
 	view_width, view_height := game_view_size(viewer)
 	viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, cx, cy), 1, view_width, view_height)
 	capture_mission_layer(viewer, path)
+}
+
+// AUTOPLAY_ROAD_PICTURES: at most this many road pictures; AUTOPLAY_ROAD_SPAN:
+// the cells round a picture's centre it counts as shown.
+AUTOPLAY_ROAD_PICTURES :: 4
+AUTOPLAY_ROAD_SPAN :: 14
+
+// autoplay_trace_roads prints each player's road orders and the paving so far.
+// With them, per player: his builders at a site, without a workplace, paving,
+// and the seconds his builders still leave the roads after finding no stone.
+autoplay_trace_roads :: proc(economy: ^Economy, session: ^Job_Session, present: [MAX_JOB_PLAYERS]bool, minute: int) {
+	b := strings.builder_make(context.temp_allocator)
+	for p in 0 ..< MAX_JOB_PLAYERS {
+		if !present[p] { continue }
+		at_site, free, paving := 0, 0, 0
+		for &s, i in session.settlers {
+			if s.dead || s.player != p || !job_is_builder(s.jobs.job) { continue }
+			if economy_paving_cell(economy, i) >= 0 { paving += 1 } else if s.workplace >= 0 { at_site += 1 } else { free += 1 }
+		}
+		fmt.sbprintf(&b, " p%d=%d(builders site %d free %d paving %d wait %.0f stone %d)", p, economy.road_counts[p], at_site, free, paving, max(economy.road_wait[p] - economy.seconds, 0), autoplay_player_stock(economy, session, p, GOOD_STONE))
+	}
+	fmt.printfln("AUTOPLAY minute %d roads: orders%s, cells paved %d (road cells on the walk grid %d)", minute, strings.to_string(b), economy.counts.roads_paved, economy.road_cells)
+}
+
+// autoplay_player_stock: a good his houses hold that builders may take
+// (stock_available, as nearest_supply counts it).
+autoplay_player_stock :: proc(economy: ^Economy, session: ^Job_Session, player, good: int) -> int {
+	total := 0
+	for &place, i in session.workplaces {
+		if place.player != player || i >= len(economy.stocks) { continue }
+		stock := &economy.stocks[i]
+		if !stock.storage && good not_in stock.outgoing { continue }
+		total += max(stock_available(stock, good), 0)
+	}
+	return total
+}
+
+// autoplay_capture_roads finds the cells that became roads during the run
+// (marked now, not in `start`), and pictures, greedily, the spots that show
+// the most of them, with the markers of the orders still standing.
+autoplay_capture_roads :: proc(viewer: ^Viewer, start: []u8, dir: string) {
+	economy := &viewer.jobs.economy.economy
+	width, height := economy.grid.width, economy.grid.height
+	if len(start) < width * height * 2 || len(economy.roads) < width * height * 2 { return }
+	fresh := make([dynamic][2]int, context.temp_allocator)
+	for y in 0 ..< height {
+		for x in 0 ..< width {
+			i := 2 * (y * width + x)
+			if economy.roads[i] & u8(ROAD_MARK) != 0 && economy.roads[i] & u8(ROAD_KIND_BITS) == 0 && start[i] & u8(ROAD_MARK) == 0 {
+				append(&fresh, [2]int{x, y})
+			}
+		}
+	}
+	fmt.printfln("AUTOPLAY roads: %d cells became roads during the run", len(fresh))
+	rl.SetWindowSize(1280, 960)
+	view_width, view_height := game_view_size(viewer)
+	shown := make([]bool, len(fresh), context.temp_allocator)
+	for n in 1 ..= AUTOPLAY_ROAD_PICTURES {
+		best, best_count := -1, 0
+		for c, i in fresh {
+			if shown[i] { continue }
+			count := 0
+			for d, j in fresh { if !shown[j] && ai_cells(c[0], c[1], d[0], d[1]) <= AUTOPLAY_ROAD_SPAN { count += 1 } }
+			if count > best_count { best, best_count = i, count }
+		}
+		if best < 0 { break }
+		c := fresh[best]
+		for d, j in fresh { if ai_cells(c[0], c[1], d[0], d[1]) <= AUTOPLAY_ROAD_SPAN { shown[j] = true } }
+		path := fmt.tprintf("%s/roads%d.png", dir, n)
+		fmt.printfln("AUTOPLAY roads picture %d at %d,%d: %d new road cells within %d -> %s", n, c[0], c[1], best_count, AUTOPLAY_ROAD_SPAN, path)
+		viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, c[0], c[1]), 1, view_width, view_height)
+		capture_mission_layer(viewer, path, 0, proc(viewer: ^Viewer) { draw_road_markers(viewer, &viewer.camera) })
+	}
 }
 
 // autoplay_capture_farms renders the map round each farm and farm site of
@@ -1028,6 +1105,10 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	}
 	write_rows(&csv, &hashed, 0, session, economy, present, players[:], &summary)
 	if options.has_watch { autoplay_watch(&viewer, options, 0, true) }
+	// The road layer at the start, against which the run's new roads are found.
+	start_roads: []u8
+	if options.capture_roads != "" { start_roads = make([]u8, len(economy.roads)); copy(start_roads, economy.roads) }
+	defer delete(start_roads)
 	fish_trace: Fish_Trace
 	defer { delete(fish_trace.last); delete(fish_trace.pictured) }
 
@@ -1065,6 +1146,9 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 		}
 		if step % AUTOPLAY_STEPS_PER_MINUTE == 0 {
 			write_rows(&csv, &hashed, step / AUTOPLAY_STEPS_PER_MINUTE, session, economy, present, players[:], &summary)
+			if minute := step / AUTOPLAY_STEPS_PER_MINUTE; options.capture_roads != "" && minute % 10 == 0 {
+				autoplay_trace_roads(economy, session, present, minute)
+			}
 			if minute := step / AUTOPLAY_STEPS_PER_MINUTE; options.has_watch && (minute % 10 == 0 || step == total_steps) {
 				autoplay_watch(&viewer, options, minute, step == total_steps || minute % 60 == 0)
 			}
@@ -1095,6 +1179,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	}
 	autoplay_print_summary(viewer.game_map, options, &summary)
 	if options.capture_farms != "" { autoplay_capture_farms(&viewer, present, options.capture_farms) }
+	if options.capture_roads != "" { autoplay_capture_roads(&viewer, start_roads, options.capture_roads) }
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !present[p] { continue }
 		player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)

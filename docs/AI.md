@@ -285,7 +285,12 @@ has no computer player, his walk order is taken and one for player 0's settler i
 ```
 bin/traditions.exe --game "D:/GOG Games/Cultures" --autoplay data_m/f_010.map --minutes 60 [--seed S]
     [--ai noop|refuse|script|script:PATH|script+NAME=VALUE] [--out file.csv] [--expect ref.csv] [--expect-hash H]
+    [--capture-roads DIR]
 ```
+
+`--capture-roads DIR` prints each player's road orders, builders (at a site, free, paving), road
+wait and stone every 10 game minutes. At the end it pictures, in up to 4 `DIR/roadsN.png` shots,
+the spots that show the most cells paved during the run (research/ai/road_planning.md).
 
 The harness works as follows:
 
@@ -2028,15 +2033,22 @@ The original's computer player plans no roads (research/ai/road_planning.md). Ou
 (`ai_roads`, every `SCRIPT_ROAD_PERIOD`, 30 s [A]), one road at a time:
 
 - Only while he has no road orders left and every site of his has a builder.
-- Only with spare stone: his stone, less what his sites still need, at least
-  `SCRIPT_ROAD_STONE_KEEP` (10 [A]).
+- Only when he has the stone for it (the user's rule): his stone, less what his sites still need,
+  must pay for the whole road, counted as one stone per two cells of its walking line (a builder
+  paves his cell and the next one ordered) [I].
 - The road goes from the door of the house with the most people (workers, carriers and
   residents; the nearer one on a tie) to the nearest store's door. The house must not be a store
   and must lie `SCRIPT_ROAD_MIN`-`SCRIPT_ROAD_MAX` (6-40 [A]) walking steps from that store.
 - It is one `Command_Plan_Road`. His idle builders pave it as the human's would
   (docs/PRODUCTION.md, Construction, Roads). Each house is tried once.
+- Road orders are building work for the builder crew (ai_builders): while any stand, an idle crew
+  builder is not sent to carry at a store, and a builder who is paving is not sent to a site.
+  Before this, the crew carried whenever no site stood, so no builder was ever idle to take a
+  road order [O: the user saw no road built].
+- A builder who is paving counts as having work in the needs check, as a merchant does; without
+  it he went on the no-work wait at every task boundary and never fetched his stone [O].
 
-Not yet watched in a game.
+On f_010, seed 1, the script players paved 265 cells in 60 minutes [O: `--capture-roads`].
 
 ## Player actions the engine does not have yet
 

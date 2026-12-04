@@ -88,8 +88,11 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 		return true
 	}
 	p := needs_profile(session, settler)
-	// A merchant with both posts has work: his trips (task 5, 0x45ab9d).
-	has_work := entry.workplace >= 0 || walker.task.role == .Merchant
+	// A merchant with both posts has work: his trips (task 5, 0x45ab9d). So has
+	// a builder paving a road order (task 7): without it the no-work wait came
+	// at every boundary of his task and he never fetched his stone [O: no bot
+	// road was ever paved].
+	has_work := entry.workplace >= 0 || walker.task.role == .Merchant || walker.task.role == .Paver
 	d := needs_decide(&needs.config, &entry.needs, p, has_work, task_gear_offer(economy, session, settler, p))
 	if d.hungry { needs_note_hungry(needs, settler, &entry.needs) }
 	if d.wants_marry { needs_note(needs, .Wants_Marry, settler, entry.needs.acquaintances[0].settler) }

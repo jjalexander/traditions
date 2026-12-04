@@ -1623,7 +1623,11 @@ map_light :: proc(view: ^Map_View, vertex: int, pattern: ^Pattern_Definition) ->
 }
 
 emit_map_vertex :: proc(position: rl.Vector2, point: Terrain_Point, binding: Terrain_Binding, brightness: f32) {
-	rlgl.Color4f(brightness, brightness, brightness, 1)
+	// rlgl turns the colour into bytes without clamping: a Gouraud light above 1
+	// (lights over 127, the road patterns') wrapped round to near black. The
+	// vertex colour only multiplies the texel, so it cannot brighten past 1.
+	shade := clamp(brightness, 0, 1)
+	rlgl.Color4f(shade, shade, shade, 1)
 	rlgl.TexCoord2f(f32(binding.offset_x + point.x) / binding.width, f32(binding.offset_y + point.y) / binding.height)
 	rlgl.Vertex2f(position.x, position.y)
 }

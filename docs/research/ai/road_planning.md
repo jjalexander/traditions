@@ -20,9 +20,11 @@ and sends `Command_Plan_Road`, the command the human's road tool would send.
 1. **One road at a time.** Nothing is planned while he still has road orders
    (`Player_View.road_orders`). Nothing is planned while any of his sites has no builder either,
    so roads never take builders a site needs.
-2. **Spare stone only.** His stone, less what his sites still need (a site's stone slot:
-   needed − delivered − used), must be at least `SCRIPT_ROAD_STONE_KEEP` [A]. One stone paves up
-   to 7 cells (construction.md §9.3), so a road of 40 steps costs 6 to 40 stones.
+2. **The stone for the whole road** (the user's rule). His stone, less what his sites still need
+   (a site's stone slot: needed − delivered − used), must pay for the road. One stone paves up to
+   7 cells (construction.md §9.3). Along a line, a builder's claim keeps the next order free for
+   him, so each stone paves his cell and the next: about one stone per two cells [I]. A house
+   n steps from the store costs (n + 2) / 2 stones.
 3. **Which house.** For every house that is not a store and has no road from him yet, find the
    walking distance from its door to the nearest store's door. The distance comes from the
    store-door floods the site search already keeps (`ai_walk_from`). A door on the house's own
@@ -41,8 +43,33 @@ and sends `Command_Plan_Road`, the command the human's road tool would send.
 | Name | Value | Tag |
 |---|---|---|
 | `SCRIPT_ROAD_PERIOD` | 30 s between looks | [A] |
-| `SCRIPT_ROAD_STONE_KEEP` | 10 stones kept over what sites need | [A] |
+| Stone per road | one per two cells of the line | [I] |
 | `SCRIPT_ROAD_MIN` / `SCRIPT_ROAD_MAX` | 6 / 40 walking steps door to store | [A] |
 | `ROAD_NO_STONE_SECONDS` (engine) | 20 s a player's builders leave roads after no stone was found | [A] |
 
-All four are in docs/TO_MEASURE.md. Nothing here has been watched in a game yet.
+The guessed values are in docs/TO_MEASURE.md.
+
+## Why no bot paved (Dec 2026)
+
+The user saw no road built by the computer players [O: the user]. Read from the code [V]: when
+no site stood and no house wanted repair, `ai_builders` sent every idle crew builder to carry at a
+store. While sites stood, it sent every idle builder to a site. The engine gives a road order only
+to an idle builder without a workplace (`construction_idle_builder`), so none ever took one. Road
+orders now count as building work for the crew, and a builder who is paving is left to finish.
+
+A second cause showed once builders took orders [O: `--capture-roads` trace, every paver stuck
+in the same errand]. A paver has no workplace, so the needs check (`task_needs_check`) found
+him without work. At every boundary of his task it sent him on the no-work wait, so he never
+fetched his stone. A paving builder now counts as having work, as a merchant does.
+
+Measured after both fixes, f_010, seed 1, 60 game minutes, all script players [O]: 110 cells
+paved by minute 10 and 265 by minute 60.
+
+## Why the paved roads looked black (Dec 2026)
+
+The road patterns (set 255) are the only ground with `Gouraud 1` [D patterndefs_normal.cif], so
+their corners take the map's light (`gilm`, 0 to 192 on f_010 [D]). Our light maps 127 to
+brightness 1 and higher values above 1 [A: map_gouraud_light_value]. rlgl turns the vertex colour
+into bytes without clamping, so 1.25 × 255 wrapped round to 62 and the roads drew near-black
+[O: the `--capture-roads` pictures]. The vertex colour is now clamped to 0..1. Lit corners lose
+their highlight above 1. How the original brightens past neutral was not read [U].
