@@ -2047,6 +2047,10 @@ The original's computer player plans no roads (research/ai/road_planning.md). Ou
   road order [O: the user saw no road built].
 - A builder who is paving counts as having work in the needs check, as a merchant does; without
   it he went on the no-work wait at every task boundary and never fetched his stone [O].
+- A paving builder is busy to the script, as a repairing one is (`ai_building_errand`): he is not
+  free for a workplace or trade (`ai_free`), counts with the builders at work in the crew, and is
+  not sent to carry. Before, only repairing was checked, so a staffing rule could take a paver
+  and end his paving (read from the code; not seen in a run).
 
 On f_010, seed 1, the script players paved 265 cells in 60 minutes [O: `--capture-roads`].
 

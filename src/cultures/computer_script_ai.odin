@@ -694,7 +694,15 @@ ai_rest :: proc(a: ^Script_Ai, settler: int, until: f64) {
 // went to 457 men, the same walking recruit ordered again every 30 s, and 43
 // were taken on the way by a staffing rule].
 ai_free :: proc(s: ^Player_Settler_View) -> bool {
-	return s.takes_workplace && !s.studying && (s.workplace < 0 || s.slot == .Visitor) && !ai_recruit(s) && !s.repairing
+	return s.takes_workplace && !s.studying && (s.workplace < 0 || s.slot == .Visitor) && !ai_recruit(s) && !ai_building_errand(s)
+}
+
+// ai_building_errand: a builder at work without a workplace, repairing a
+// house or paving a road order. A workplace or trade given to him ends it,
+// so he counts as busy (the guards knew repairing and not paving, so a
+// paving builder was free to any staffing rule).
+ai_building_errand :: proc(s: ^Player_Settler_View) -> bool {
+	return s.repairing || s.paving
 }
 
 // ai_recruit: a man who is no soldier yet on the barracks errand (walking to a
@@ -966,8 +974,8 @@ ai_reserve_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 		for &s in view.settlers {
 			if len(a.reserved) >= a.sn[.Builders] { return }
 			if !ai_is_builder(&s) || ai_reserved(a, s.settler) { continue }
-			at_site := (s.workplace >= 0 && s.slot == .Builder) || s.repairing
-			idle := s.workplace < 0 && !s.repairing
+			at_site := (s.workplace >= 0 && s.slot == .Builder) || ai_building_errand(&s)
+			idle := s.workplace < 0 && !ai_building_errand(&s)
 			if (pass == 0 && at_site) || (pass == 1 && idle) { append(&a.reserved, s.settler) }
 		}
 	}
@@ -1071,7 +1079,7 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 		// with room.
 		for c in a.crew {
 			s := ai_settler(view, c)
-			if s == nil || !ai_is_builder(s) || s.workplace >= 0 || s.repairing || ai_named(a, c) { continue }
+			if s == nil || !ai_is_builder(s) || s.workplace >= 0 || ai_building_errand(s) || ai_named(a, c) { continue }
 			job := ai_trade_job(s, SCRIPT_CARRIER_ROW, SCRIPT_CARRIER_MASTER)
 			if job < 0 { continue }
 			for &h in view.houses {
@@ -1090,7 +1098,7 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if !building {
 		wanted = repairs
 		for c in a.crew {
-			if s := ai_settler(view, c); s != nil && ai_is_builder(s) && s.workplace < 0 && !s.repairing && !ai_named(a, c) { wanted -= 1 }
+			if s := ai_settler(view, c); s != nil && ai_is_builder(s) && s.workplace < 0 && !ai_building_errand(s) && !ai_named(a, c) { wanted -= 1 }
 		}
 	}
 	back := 0
@@ -1134,7 +1142,7 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 	for &s in view.settlers {
 		// A builder paving a road finishes it.
-		if !ai_is_builder(&s) || s.workplace >= 0 || s.repairing || s.paving || !ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+		if !ai_is_builder(&s) || s.workplace >= 0 || ai_building_errand(&s) || !ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		// A damaged house first (the original's AI sends builders straight to it).
 		if house := ai_repair_target(a, view, &s); house >= 0 {
 			append(&a.orders, Command_Repair{settler = s.settler, workplace = house})
