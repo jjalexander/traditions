@@ -198,6 +198,12 @@ house_people_group_a_dwellings_families :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(families), 3)
 	runs := [3]Family_Group{{0, 3}, {3, 2}, {5, 2}}
 	for run, i in runs { testing.expect_value(t, families[i], run) }
+	// Their homes are numbered in that order, one per family and one per
+	// resident living alone; someone of another home has none.
+	homes := []int{1, 1, 1, 2, 2, 3, 3, 4, 5, 6}
+	for settler, i in order { testing.expect_value(t, house_home_number(&session, 4, settler), homes[i]) }
+	testing.expect_value(t, house_home_number(&session, 4, away), 0)
+	testing.expect_value(t, house_home_number(&session, 9, single), 0)
 }
 
 @(test)

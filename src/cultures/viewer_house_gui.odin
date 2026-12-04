@@ -393,8 +393,8 @@ house_person_rank :: proc(slot: Workplace_Slot) -> int {
 
 // house_people lists the settlers at a workplace in the box's order. 0x448995
 // fills the house's places 0..11 first, then a storage's residents (rank 0,
-// 0x448aa2; the session keeps no homes, so there are none), then the visitors
-// (0x448bd1), stopping at 50 (0x448a8f), and bubble-sorts the list by rank,
+// 0x448aa2; the session gives homes in dwellings only, so there are none),
+// then the visitors (0x448bd1), stopping at 50 (0x448a8f), and bubble-sorts the list by rank,
 // which keeps the fill order among equals: by rank, then place, then settler.
 // A dwelling's residents come family by family (home_family_order); `families`,
 // when given, gets each family's run of the list, cut at the cap.
@@ -737,13 +737,49 @@ TEXT_HOUSE_WORKER :: 389
 TEXT_HOUSE_TRAINEE :: 391
 TEXT_HOUSE_CARRIER :: 392
 TEXT_HOUSE_VISITOR :: 394
+// A resident's role in 0x448686's list, " %s %d" with his home's number:
+// "lives in home number" [O: row 393 of ongame_misc_eng.sal read through the
+// engine].
+TEXT_HOUSE_RESIDENT :: 393
 
-// house_person_label is a figure's hover text (0x448686): the name; for a man
-// ", ", his trade and "  " (0x4b2bd0, 0x4b1e6c); then " (" and ")" (0x4b1268,
-// 0x4b126c) around the roles, each after a space (0x4b0a68), or around Visitor
-// when he holds no place. Constructors and residents (" %s %d", text 393) are
-// not modelled by the session.
-house_person_label :: proc(jobs: ^Job_View, settler: int) -> string {
+// house_home_number is the home a resident of the dwelling at `workplace`
+// lives in, counted from 1 in the people box's order: one home per family of
+// home_family_order and one per resident living alone, as home_families counts
+// the families that fill a dwelling's homes (0x418931). 0 for someone who does
+// not live there. Which number the original prints was not read [I].
+house_home_number :: proc(session: ^Job_Session, workplace, settler: int) -> int {
+	if workplace < 0 || settler < 0 || settler >= len(session.settlers) { return 0 }
+	entry := &session.settlers[settler]
+	if entry.dead || !entry.has_home || entry.home != workplace { return 0 }
+	residents := make([dynamic]int, context.temp_allocator)
+	for &other, i in session.settlers {
+		if !other.dead && other.has_home && other.home == workplace { append(&residents, i) }
+	}
+	ordered := make([dynamic]int, context.temp_allocator)
+	groups := make([dynamic]Family_Group, context.temp_allocator)
+	home_family_order(session, residents[:], &ordered, &groups)
+	number, k, g := 0, 0, 0
+	for k < len(ordered) {
+		number += 1
+		run := 1
+		if g < len(groups) && groups[g].first == k {
+			run = groups[g].count
+			g += 1
+		}
+		for person in ordered[k:k + run] { if person == settler { return number } }
+		k += run
+	}
+	return 0
+}
+
+// house_person_label is a figure's hover text (0x448686) in the window of the
+// house at `workplace`: the name; for a man ", ", his trade and "  " (0x4b2bd0,
+// 0x4b1e6c); then " (" and ")" (0x4b1268, 0x4b126c) around the roles, each
+// after a space (0x4b0a68): his place's role when he holds one in this house,
+// then "lives in home number N" when he lives here (house_home_number); around
+// Visitor when he has neither. Constructors (text 390) are not used: a site's
+// builder reads "(builder)".
+house_person_label :: proc(jobs: ^Job_View, settler: int, workplace: int) -> string {
 	entry := &jobs.session.settlers[settler]
 	class := settler_class(&jobs.session.book, entry.jobs.job)
 	name, named := job_settler_name(jobs, settler)
@@ -755,18 +791,25 @@ house_person_label :: proc(jobs: ^Job_View, settler: int) -> string {
 		}
 	}
 	if class == .Man || class == .Soldier { name = fmt.tprintf("%s, %s  ", name, job_raw_name(jobs, entry.jobs.job)) }
-	role := -1
-	switch entry.slot {
-	case .Worker: role = TEXT_HOUSE_WORKER
-	case .Student: role = TEXT_HOUSE_TRAINEE
-	case .Carrier: role = TEXT_HOUSE_CARRIER
-	case .Visitor, .None:
-		return fmt.tprintf("%s (%s)", name, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_VISITOR))
-	case .Builder:
-		// The original's text row for a site's builder is not read; ours [A].
-		return fmt.tprintf("%s (builder)", name)
+	roles := ""
+	if entry.workplace == workplace {
+		role := -1
+		switch entry.slot {
+		case .Worker: role = TEXT_HOUSE_WORKER
+		case .Student: role = TEXT_HOUSE_TRAINEE
+		case .Carrier: role = TEXT_HOUSE_CARRIER
+		case .Visitor, .None:
+		case .Builder:
+			// The original's text row for a site's builder is not read; ours [A].
+			return fmt.tprintf("%s (builder)", name)
+		}
+		if role >= 0 { roles = fmt.tprintf(" %s", ingame_text(&jobs.gui, .Misc, role)) }
 	}
-	return fmt.tprintf("%s ( %s)", name, ingame_text(&jobs.gui, .Misc, role))
+	if home := house_home_number(&jobs.session, workplace, settler); home > 0 {
+		roles = fmt.tprintf("%s %s %d", roles, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_RESIDENT), home)
+	}
+	if roles == "" { return fmt.tprintf("%s (%s)", name, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_VISITOR)) }
+	return fmt.tprintf("%s (%s)", name, roles)
 }
 
 // house_figure_point is the window point a figure stands on: its feet 15
@@ -1183,7 +1226,7 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 	// The hover text of the box's figure under the pointer, the people
 	// control's (0x448686). Hover is limited to the box, so the pupils the
 	// window draws in their slots (0x44fef6) get none here.
-	if on_figure { draw_ingame_tooltip(gui, house_person_label(jobs, hovered), pointer, screen_width, screen_height, scale) }
+	if on_figure { draw_ingame_tooltip(gui, house_person_label(jobs, hovered, house_workplace(viewer, index)), pointer, screen_width, screen_height, scale) }
 }
 
 // The workshop goods rows (0x44efe5, house_stock_display.md 3): 6 px below the
@@ -1410,7 +1453,7 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 	labels := make([dynamic]u8, context.temp_allocator)
 	for settler, i in people {
 		if i > 0 { append(&labels, "; ") }
-		append(&labels, house_person_label(jobs, settler))
+		append(&labels, house_person_label(jobs, settler, house_workplace(viewer, index)))
 		append(&labels, fmt.tprintf(" (%v)", jobs.session.settlers[settler].slot))
 	}
 	rows := make([dynamic]int, context.temp_allocator)
