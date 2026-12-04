@@ -745,8 +745,7 @@ TEXT_HOUSE_VISITOR :: 394
 TEXT_HOUSE_RESIDENT :: 393
 // A married resident's home number is followed by the rings glyph, '$' (font
 // slot 0x04, docs/research/interface/settler_window_completeness_review.md)
-// [O: the user saw the married sign there in the original; the space before
-// it is ours].
+// after a space [O: the user saw the married sign so in the original].
 HOUSE_MARRIED_SIGN :: "$"
 
 // house_home_number is the home a resident of the dwelling at `workplace`
