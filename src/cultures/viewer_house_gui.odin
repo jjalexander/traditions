@@ -740,7 +740,8 @@ TEXT_HOUSE_CARRIER :: 392
 TEXT_HOUSE_VISITOR :: 394
 // A resident's role in 0x448686's list, " %s %d" with his home's number:
 // "lives in home number" [O: row 393 of ongame_misc_eng.sal read through the
-// engine].
+// engine; the user saw the original label residents so;
+// docs/research/interface/house_window_hover_labels.md].
 TEXT_HOUSE_RESIDENT :: 393
 
 // house_home_number is the home a resident of the dwelling at `workplace`
@@ -778,7 +779,8 @@ house_home_number :: proc(session: ^Job_Session, workplace, settler: int) -> int
 // 0x4b1e6c); then " (" and ")" (0x4b1268, 0x4b126c) around the roles, each
 // after a space (0x4b0a68): his place's role when he holds one in this house,
 // then "lives in home number N" when he lives here (house_home_number); around
-// Visitor when he has neither. A site's builder (role 0x10) is a Constructor.
+// Visitor when he has neither. A site's builder (role 0x10) is a Constructor
+// [O: the user checked these labels in the original].
 house_person_label :: proc(jobs: ^Job_View, settler: int, workplace: int) -> string {
 	entry := &jobs.session.settlers[settler]
 	class := settler_class(&jobs.session.book, entry.jobs.job)
