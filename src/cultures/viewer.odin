@@ -303,6 +303,7 @@ draw_game_layer :: proc(viewer: ^Viewer, game_time: f64) -> (fit, source: rl.Rec
 	}
 	draw_selected_work_area(viewer, &draw_camera)
 	draw_clearings(viewer, &draw_camera)
+	draw_road_markers(viewer, &draw_camera)
 	draw_build_preview(viewer, &draw_camera)
 	// Flush raylib's queued sprite geometry into the mission layer before it is
 	// unbound; otherwise those draws land on the window at the wrong scale.
@@ -834,6 +835,7 @@ viewer_update :: proc(viewer: ^Viewer, delta: f32) {
 				viewer.view_ring_pending = over_jobs && settler_window_view_settler(viewer, pointer, rl.GetScreenWidth(), rl.GetScreenHeight()) >= 0
 				viewer.jobs.picking = .None
 				viewer.jobs.build.placing = false
+				road_tool_stop(&viewer.jobs)
 			}
 			travel := pointer - viewer.order_press
 			if travel.x * travel.x + travel.y * travel.y > ORDER_CLICK_SLOP * ORDER_CLICK_SLOP {
@@ -1059,6 +1061,8 @@ viewer_game_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, window_width
 	if viewer.mode != .Game || !pointer.left_pressed || over_jobs { return }
 	if viewer.jobs.build.placing {
 		build_place_click(viewer, pointer.position, window_width, window_height)
+	} else if viewer.jobs.road.active {
+		road_tool_click(viewer, pointer.position, window_width, window_height)
 	} else if viewer.jobs.picking != .None {
 		viewer_pick(viewer, pointer.position, window_width, window_height)
 	} else {
@@ -1082,7 +1086,11 @@ viewer_mission_click :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width,
 	// A click on empty ground may hit a site waiting for its ground to be
 	// cleared (its ghost): it is selected, and its window offers Burn.
 	viewer.jobs.build.has_waiting = false
-	if !ok && house < 0 { waiting_select_at(viewer, pointer, i32(window_width), i32(window_height)) }
+	viewer.jobs.road.has_marker = false
+	if !ok && house < 0 && !waiting_select_at(viewer, pointer, i32(window_width), i32(window_height)) {
+		// Else one of his road markers there: its window offers Remove marker.
+		road_marker_select_at(viewer, pointer, i32(window_width), i32(window_height))
+	}
 	return
 }
 

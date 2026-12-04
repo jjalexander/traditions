@@ -87,6 +87,7 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 | interface/settler_window_status.md | Settler window (mode 1): what each element shows and when |
 | interface/settler_window_text.md | FNT text rendering in the in-game GUI: verified recipe |
 | interface/lobby_screen.md | The `MP Lobby` screen in gui.cif: its controls (no player rows), the Chat Back anchor, the lobby icons and colour dots in gui_rahmen_packed.bmd, the `Player Color` palette order |
+| interface/road_tool.md | The human's road tool: the manual's Build road (row of the build menu, start and end clicks, blue marker stones, Remove marker, S), the marker elements in landscapedefs.cif (Mode 91, player 01 and grey) [M][D], and the engine's tool (R, grey preview, faction-coloured markers, the marker window) [A] |
 | interface/settler_names.md | Settler names: person+0x2c8 (35 chars), random pick per tribe and sex from HumanNames.ini at person creation (births included, sim RNG, no duplicate check), fallbacks, Tribe pre-pass, SetCreatureName and the Rename button |
 
 ## rendering/

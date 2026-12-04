@@ -444,7 +444,8 @@ Ruins: `ruin_03 → ruin_02 → ruin_01 → ruin_00 → remove`, through `AddNex
   14.2.2.1].
 - **Display**: the type is also written to bits 5-7 of the per-cell UI byte (0x41d703). The marker
   art is the landscape group `signs` (`build_road_playerNN`, `build_fence_playerNN`,
-  `build_house_playerNN`, [D]; drawing not traced).
+  `build_house_playerNN`, [D]; drawing not traced). Only the `player01` elements and grey ones
+  exist, all Mode 91 (research/interface/road_tool.md) [D].
 
 ### 9.2 Planning a line (cmd 47 → 0x42f7e6 / 0x42f814 / 0x42f842 → 0x42fa7f) [V]
 

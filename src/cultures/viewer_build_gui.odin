@@ -17,6 +17,7 @@ import rl "vendor:raylib"
 //   ExtendedArea cells green when construction_check_place accepts it, red
 //   with the reason otherwise. A left click sends Command_Place_Site for that
 //   anchor; Escape or a right click gives up.
+// - The last row, Build road, starts the road tool (viewer_road_tool.odin).
 
 Build_Gui :: struct {
 	open:    bool,
@@ -48,7 +49,8 @@ build_gui_toggle :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	build := &viewer.jobs.build
 	if build.open { build.open = false; return }
 	build_gui_refresh(viewer)
-	if len(build.menu) == 0 { job_notice(&viewer.jobs, "Nothing can be built now"); return }
+	// The road row stays while he has an economy (viewer_road_tool.odin).
+	if _, _, roads := road_tool_economy(viewer); len(build.menu) == 0 && !roads { job_notice(&viewer.jobs, "Nothing can be built now"); return }
 	build.open = true
 	build.first = 0
 	build.origin = trade_window_place(viewer.jobs.last_pointer, screen_width, screen_height, ingame_gui_scale(screen_height))
@@ -70,12 +72,13 @@ build_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 	jobs := &viewer.jobs
 	build := &jobs.build
 	if waiting_window_pointer(viewer, pointer, screen_width, screen_height) { return true }
+	if road_marker_window_pointer(viewer, pointer, screen_width, screen_height) { return true }
 	if !build.open { return false }
 	scale := ingame_gui_scale(screen_height)
 	origin := build.origin
 	position := pointer.position
 	if !panel_hit(origin, scale, 0, 0, TRADE_WINDOW_WIDTH, TRADE_WINDOW_HEIGHT, position) { return false }
-	count := len(build.menu)
+	count := build_gui_rows(build)
 	if pointer.wheel != 0 {
 		build.first = trade_list_clamp_first(build.first - int(pointer.wheel) * TRADE_SCROLL_ROWS, count)
 		return true
@@ -89,13 +92,22 @@ build_gui_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, 
 		if panel_hit(origin, scale, down[0] - 8, down[1] - 8, 16, 16, position) { build.first = trade_list_clamp_first(build.first + TRADE_SCROLL_ROWS, count); return true }
 	}
 	if row, ok := trade_list_row_at(origin, scale, build.first, count, position); ok {
+		if row >= len(build.menu) { road_tool_start(viewer); return true }
 		build.house = build.menu[row]
+		road_tool_stop(jobs)
 		build.placing = true
 		build.open = false
 		jobs.picking = .None
 		job_notice(jobs, "Place %s", build_house_name(viewer, build.house))
 	}
 	return true
+}
+
+// build_gui_rows: the window's rows, the houses and then Build road (the
+// manual's menu has a Build road row, 14.2.2.1; its place in the original's
+// tree was not read [A]).
+build_gui_rows :: proc(build: ^Build_Gui) -> int {
+	return len(build.menu) + 1
 }
 
 // build_cell_at is the anchor the pointer names: the cell under it (any cell,
@@ -391,13 +403,14 @@ draw_build_gui :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 		draw_ingame_sprite(gui, assets, TRADE_WINDOW_SPRITE, origin, 0, 0, scale)
 		c := TRADE_CLOSE_BUTTON
 		draw_ingame_button(gui, assets, 122, origin, c[0], c[1], c[2], c[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, c[0], c[1], c[2], c[3], pointer)))
-		count := len(build.menu)
+		count := build_gui_rows(build)
 		build.first = trade_list_clamp_first(build.first, count)
 		width := trade_list_row_width(count)
 		hovered, on_row := trade_list_row_at(origin, scale, build.first, count, pointer)
 		for row in build.first ..< min(count, build.first + TRADE_VISIBLE_ROWS) {
 			y := TRADE_LIST_Y + (row - build.first) * INGAME_ROW
-			_ = draw_ingame_text(gui, .Small, .White, origin, TRADE_LIST_X + 3, y + 1, build_house_name(viewer, build.menu[row]), scale)
+			name := row < len(build.menu) ? build_house_name(viewer, build.menu[row]) : ROAD_MENU_ROW_NAME
+			_ = draw_ingame_text(gui, .Small, .White, origin, TRADE_LIST_X + 3, y + 1, name, scale)
 			if on_row && row == hovered { draw_ingame_outline(origin, TRADE_LIST_X, y, width, INGAME_ROW, scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX]) }
 		}
 		if count > TRADE_VISIBLE_ROWS {

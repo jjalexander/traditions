@@ -266,11 +266,13 @@ rebuild_house_banners :: proc(view: ^Map_View, session: ^Job_Session) {
 }
 
 // house_sign_texture is one bob of a sign or banner element in a faction colour.
-house_sign_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index, bob, colour: int) -> (int, bool) {
+// The cache keys by colour and bob under `key_base`, so art from another
+// library (the road markers) takes a base of its own.
+house_sign_texture :: proc(view: ^Map_View, assets: ^Render_Assets, element_index, bob, colour: int, key_base := HOUSE_SIGN_TEXTURE_BASE) -> (int, bool) {
 	if element_index < 0 || element_index >= len(view.landscape.elements) { return 0, false }
 	element := &view.landscape.elements[element_index]
 	// colour + 1, so the white of no faction (-1) has a key of its own.
-	cache_key := Map_Texture_Key{element = HOUSE_SIGN_TEXTURE_BASE + colour + 1, frame = bob}
+	cache_key := Map_Texture_Key{element = key_base + colour + 1, frame = bob}
 	if cached, found := view.texture_index[cache_key]; found {
 		return cached, view.textures[cached].texture.id != 0
 	}

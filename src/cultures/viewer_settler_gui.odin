@@ -600,6 +600,7 @@ job_ring_commands :: proc(jobs: ^Job_View, settler: int) -> (commands: [MAX_RING
 start_picking :: proc(jobs: ^Job_View, picking: Job_Picking, settler: int) {
 	jobs.picking = picking
 	jobs.picking_settler = settler
+	road_tool_stop(jobs)
 	jobs.ring.open = false
 	jobs.trade.open = false
 	jobs.trade.dragging = false
@@ -1225,4 +1226,6 @@ draw_settler_gui :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	if jobs.picking != .None { draw_picking_hint(viewer, screen_width, screen_height) }
 	if jobs.build.open || jobs.build.placing { draw_build_gui(viewer, screen_width, screen_height) }
 	if jobs.build.has_waiting { draw_waiting_window(viewer, screen_width, screen_height) }
+	if jobs.road.active { draw_road_tool_hint(viewer, screen_width, screen_height) }
+	if jobs.road.has_marker { draw_road_marker_window(viewer, screen_width, screen_height) }
 }

@@ -87,10 +87,16 @@ economy_paving_cell :: proc(economy: ^Economy, settler: int) -> int {
 	return economy.pavings[settler]
 }
 
+// economy_road_free: a road order may go on the cell (no order there, not yet
+// a road, and a road may go on it).
+economy_road_free :: proc(economy: ^Economy, x, y: int) -> bool {
+	return economy_road_order(economy, x, y) < 0 && !economy_road_cell(economy, x, y) && economy_can_pave(economy, x, y)
+}
+
 @(private = "file")
 roads_add :: proc(economy: ^Economy, player, x, y: int) -> bool {
 	if player < 0 || player >= MAX_JOB_PLAYERS || economy.road_counts[player] >= ROAD_ORDER_CAP { return false }
-	if economy_road_order(economy, x, y) >= 0 || economy_road_cell(economy, x, y) || !economy_can_pave(economy, x, y) { return false }
+	if !economy_road_free(economy, x, y) { return false }
 	append(&economy.road_orders, Road_Order{player = player, x = x, y = y})
 	economy.road_counts[player] += 1
 	economy.counts.road_orders += 1
@@ -108,20 +114,38 @@ roads_remove :: proc(economy: ^Economy, order: int) {
 // cell to the other (command 47); how many were added. Without a path, only
 // the start's order.
 economy_plan_road :: proc(economy: ^Economy, player, x0, y0, x1, y1: int) -> int {
+	cells := make([dynamic][2]int, context.temp_allocator)
+	economy_road_line(economy, &economy.road_search, &economy.road_path, player, x0, y0, x1, y1, &cells)
 	added := 0
-	if roads_add(economy, player, x0, y0) { added += 1 }
-	if x0 == x1 && y0 == y1 { return added }
-	grid := &economy.grid
-	if economy.road_search.width != grid.width || economy.road_search.height != grid.height {
-		destroy_path_search(&economy.road_search)
-		economy.road_search = make_path_search(grid.width, grid.height)
-	}
-	if !find_path(&economy.road_search, grid, x0, y0, Path_Goal{x = x1, y = y1}, &economy.road_path) { return added }
-	for cell in economy.road_path {
-		if economy.road_counts[player] >= ROAD_ORDER_CAP { break }
-		if roads_add(economy, player, int(cell.x), int(cell.y)) { added += 1 }
-	}
+	for c in cells { if roads_add(economy, player, c[0], c[1]) { added += 1 } }
 	return added
+}
+
+// economy_road_line lists, in order, the cells a road line from (x0, y0) to
+// (x1, y1) would give the player orders on (command 47): the start, then
+// every cell of the walking path, each only when economy_road_free, and no
+// more than his orders left under ROAD_ORDER_CAP. Without a path, only the
+// start. `search` and `path` are the caller's scratch (the road tool's
+// preview keeps its own).
+economy_road_line :: proc(economy: ^Economy, search: ^Path_Search, path: ^[dynamic]Path_Cell, player, x0, y0, x1, y1: int, out: ^[dynamic][2]int) {
+	clear(out)
+	if player < 0 || player >= MAX_JOB_PLAYERS { return }
+	room := ROAD_ORDER_CAP - economy.road_counts[player]
+	if room <= 0 { return }
+	if economy_road_free(economy, x0, y0) { append(out, [2]int{x0, y0}) }
+	if x0 == x1 && y0 == y1 { return }
+	grid := &economy.grid
+	if search.width != grid.width || search.height != grid.height {
+		destroy_path_search(search)
+		search^ = make_path_search(grid.width, grid.height)
+	}
+	if !find_path(search, grid, x0, y0, Path_Goal{x = x1, y = y1}, path) { return }
+	for cell in path {
+		if len(out) >= room { break }
+		c := [2]int{int(cell.x), int(cell.y)}
+		if c == {x0, y0} || !economy_road_free(economy, c[0], c[1]) { continue }
+		append(out, c)
+	}
 }
 
 // economy_cancel_road takes the player's order off the cell (command 48);

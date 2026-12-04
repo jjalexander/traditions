@@ -147,7 +147,7 @@ smoke_construction :: proc(viewer: ^Viewer, capture: string) -> bool {
 	for steps := 0; (cheapest < jobs.build.first || cheapest >= jobs.build.first + TRADE_VISIBLE_ROWS) && steps < len(menu); steps += 1 {
 		_ = viewer_game_pointer(viewer, Game_Pointer{position = inside, wheel = cheapest < jobs.build.first ? 1 : -1}, width, height)
 	}
-	row_point := trade_list_row_centre(jobs.build.origin, scale, jobs.build.first, len(menu), cheapest)
+	row_point := trade_list_row_centre(jobs.build.origin, scale, jobs.build.first, build_gui_rows(&jobs.build), cheapest)
 	_ = viewer_game_pointer(viewer, Game_Pointer{position = row_point, left_pressed = true, left_down = true}, width, height)
 	if !jobs.build.placing || jobs.build.house != menu[cheapest] { fmt.eprintln("SMOKE GAME construction: the row click did not start placing"); return false }
 	house := jobs.build.house

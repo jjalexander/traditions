@@ -723,14 +723,18 @@ windows and the computer players use the same checks.
     `ROAD_NO_STONE_SECONDS` (20 s [A]).
   - Roads, water holes and snow are drawn over the ground with `road.cif`'s patterns, as in the
     original.
-  - Not done: the order signs (`build_road_playerNN`) are not drawn, decoration on a paved cell is
-    not cleared (the original clears it, 0x41e6c6), and the human has no road tool yet. The
+  - **Road tool** (viewer_road_tool.odin; research/interface/road_tool.md). The build window's
+    last row, Build road, or R [A] starts it. Click the start, then the end. Once the start is
+    set, grey markers show the cells the order would mark. Each order shows a marker stone
+    (`build_road_player01`) in its player's colour. Clicking one of his markers opens a window
+    with Remove marker.
+  - Not done: decoration on a paved cell is not cleared (the original clears it, 0x41e6c6). The
     computer players plan roads (docs/AI.md, Roads).
 
 ## Not modelled
 
 Merchants' trading with other tribes and store trade offers; consumption
-(food, furniture); fences and the road order signs (Construction, above); the contractor digging water
+(food, furniture); fences (Construction, above); the contractor digging water
 holes; the scout burning trees (no scout task); PlantTree
 (no code that starts it was found); the fisherman's notification 0x17 (the
 research disagrees on when it is sent, animal_trades.md §1.2 against §8.8);

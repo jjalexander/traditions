@@ -65,6 +65,8 @@ Job_View :: struct {
 	combat:             Viewer_Combat,
 	// The build window and the house being placed (viewer_build_gui.odin).
 	build:              Build_Gui,
+	// The road tool and the selected road marker (viewer_road_tool.odin).
+	road:               Road_Tool,
 }
 
 JOB_PANEL_TEXT :: 18
@@ -151,6 +153,8 @@ close_job_windows :: proc(jobs: ^Job_View) {
 	jobs.follow = false
 	jobs.build.open = false
 	jobs.build.placing = false
+	road_tool_stop(jobs)
+	jobs.road.has_marker = false
 }
 
 // end_viewer_jobs drops the session; it borrows from the map view, so this runs
@@ -178,6 +182,7 @@ destroy_viewer_jobs :: proc(viewer: ^Viewer) {
 	jobs := &viewer.jobs
 	delete(jobs.options)
 	delete(jobs.build.menu)
+	destroy_road_tool(&jobs.road)
 	delete(jobs.shown_jobs)
 	delete(jobs.mini_draws)
 	if jobs.has_creature_names { destroy_language_table(&jobs.creature_names) }
@@ -337,6 +342,7 @@ viewer_jobs_take_escape :: proc(viewer: ^Viewer) -> bool {
 	case jobs.trade.open: jobs.trade.open = false; jobs.trade.dragging = false
 	case jobs.build.open: jobs.build.open = false
 	case jobs.build.placing: jobs.build.placing = false
+	case jobs.road.active: road_tool_stop(jobs)
 	case jobs.picking != .None: jobs.picking = .None
 	case jobs.ring.open: jobs.ring.open = false
 	case viewer.selected_house >= 0:
@@ -417,6 +423,8 @@ Job_Keys :: struct {
 	trade, workplace, chart: bool,
 	// The build window (C [A]; construction.md §1).
 	build:                   bool,
+	// The road tool (R [A]; the manual's S scrolls the camera here).
+	road:                    bool,
 	bonus:                   [Characteristic]bool,
 }
 
@@ -426,6 +434,7 @@ job_keys_from_raylib :: proc() -> Job_Keys {
 		workplace = rl.IsKeyPressed(.E),
 		chart     = rl.IsKeyPressed(.F8),
 		build     = rl.IsKeyPressed(.C),
+		road      = rl.IsKeyPressed(.R),
 	}
 	bonus_keys := [Characteristic]rl.KeyboardKey{.Strength = .ONE, .Stamina = .TWO, .Rhetoric = .THREE, .Piety = .FOUR}
 	for key, characteristic in bonus_keys { keys.bonus[characteristic] = rl.IsKeyPressed(key) }
@@ -495,6 +504,9 @@ viewer_jobs_step :: proc(viewer: ^Viewer, keys: Job_Keys) {
 	if jobs.chart { return }
 	// The build window needs no selection, only the GUI art.
 	if keys.build && job_gui_ready(viewer) { build_gui_toggle(viewer, rl.GetScreenWidth(), rl.GetScreenHeight()) }
+	if keys.road && job_gui_ready(viewer) {
+		if jobs.road.active { road_tool_stop(jobs) } else { road_tool_start(viewer) }
+	}
 	selected := viewer_selected_settler(viewer)
 	// Every window belongs to the selected settler and closes with the selection.
 	if jobs.trade.open && jobs.trade.settler != selected { jobs.trade.open = false }
