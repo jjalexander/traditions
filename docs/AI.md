@@ -155,6 +155,8 @@ player 0.
 | `Command_Place_Site{house, x, y}` | C, then a row of the build window, then a left click where the preview is green | economy running (`No_Economy`); a valid house type (`No_House`); in his build menu (`Not_In_Menu`); then `construction_check_place`, in order: anchor on the map (`Off_Map`); on the terrain-point lattice (`Bad_Anchor`); the type has a footprint (`No_Footprint`); a well's water (`No_Water`); ExtendedArea on buildable free ground (`Ground_Blocked`); BaseArea free (`Area_Blocked`) and level within BuildGroundDeltaHeight (`Too_Steep`); an own creature within 40 cells (`Too_Far`). There is no fog rule because the engine has no fog. |
 | `Command_Demolish{workplace}` | house window, Burn (sprite 144) | own standing house or site (`Not_Yours`, `No_House`). It refunds as piles; the house falls the way combat's destruction does. |
 | `Command_Repair{settler, workplace}` | E / ring Assign workplace, then a click on a damaged own house, with a builder selected | own living builder, job 55 or 11 (`Not_A_Builder`); own standing finished house (`Under_Construction` for a site); below full condition (`Not_Damaged`). |
+| `Command_Plan_Road{x0, y0, x1, y1}` | none yet (the human's road tool is not built) | economy running (`No_Economy`); both cells on the map (`Off_Map`); at least one order laid along the walking path (`No_Road_Cell`: every cell already ordered or paved, unpavable, or he holds 100 orders). |
+| `Command_Cancel_Road{x, y}` | none yet | economy running (`No_Economy`); an order of his on the cell (`No_Road_Order`). |
 
 `Command_Assign_Workplace` on a site is accepted for a builder, and answers `Full` when the site
 already holds 12 builders. Any other man is refused (`Under_Construction`), and so is every other
@@ -2020,14 +2022,31 @@ The changes are judged by whether the computer players do what the user asked, t
 seen live), not by the score: over 8 games the scores fell (32724 to 26190) before the last fixes
 above, and were not measured again.
 
+### Roads
+
+The original's computer player plans no roads (research/ai/road_planning.md). Ours plans them
+(`ai_roads`, every `SCRIPT_ROAD_PERIOD`, 30 s [A]), one road at a time:
+
+- Only while he has no road orders left and every site of his has a builder.
+- Only with spare stone: his stone, less what his sites still need, at least
+  `SCRIPT_ROAD_STONE_KEEP` (10 [A]).
+- The road goes from the door of the house with the most people (workers, carriers and
+  residents; the nearer one on a tie) to the nearest store's door. The house must not be a store
+  and must lie `SCRIPT_ROAD_MIN`-`SCRIPT_ROAD_MAX` (6-40 [A]) walking steps from that store.
+- It is one `Command_Plan_Road`. His idle builders pave it as the human's would
+  (docs/PRODUCTION.md, Construction, Roads). Each house is tried once.
+
+Not yet watched in a game.
+
 ## Player actions the engine does not have yet
 
 These actions exist in the original but not in the engine, so neither the human nor a computer
 player can take them:
 
-- **Roads.** Building sites, demolition and repair are commands (above). Roads are not modelled,
-  and the original's build window tree order and art are not captured (docs/PRODUCTION.md,
-  Construction). The script player places sites (Scripted computer players).
+- **Road tool, fences, water holes.** Roads are commands (above) and the script player plans them
+  (Scripted computer players, Roads), but the human has no road tool yet. Fences and water-hole
+  orders are not modelled. The original's build window tree order and art are not captured
+  (docs/PRODUCTION.md, Construction).
 - **Family, the rest.** Assign / Detach a home, Look for spouse and Get a boy / girl are commands
   (phase 3). Left out: the newly-weds' Goto_Partner walk and the homeless woman's message 8 and its
   answer (docs/NEEDS.md "Left out").

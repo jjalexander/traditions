@@ -29,6 +29,9 @@ import "core:slice"
 //              100 beer: Support with beer, then Leave barracks.
 //   bonus      every bonus point goes to strength, stamina, rhetoric, piety.
 //   posts      a merchant with no posts gets his two nearest stores.
+//   roads      every 30 s, with no road order left, stone to spare and every
+//              site manned: a road line from the busiest house's door to its
+//              nearest store's (ai_roads).
 //   refusals   a man whose order was refused is left alone for 30 s.
 // One owner per man per turn: every rule and service skips a man an order of
 // this turn, a pending trade change or a rest already names.
@@ -369,6 +372,10 @@ Script_Ai :: struct {
 	outpost_failed: [dynamic][2]int,
 	outpost_placed: [dynamic]Script_Placed,
 	outposts:       int,
+	// Roads (ai_roads): the houses whose door already got a road line to a
+	// store, and when he looks again.
+	roaded:         [dynamic]int,
+	next_roads:     f64,
 	// What scale-bread measures of the bread chain (ai_bread_sample).
 	bread:          Script_Bread,
 	// The warrior he trains next and how pursue-kit works toward his kit
@@ -480,6 +487,7 @@ computer_player_from_script :: proc(player: int, seed: u32, script: Script) -> C
 	// Players start their passes on different seconds.
 	a.next_staff = f64(player % 5)
 	a.next_homes = f64(player % int(SCRIPT_HOME_PERIOD))
+	a.next_roads = f64(player % int(SCRIPT_ROAD_PERIOD))
 	return Computer_Player{name = "script", player = player, memory = a, think = script_think, destroy = script_destroy}
 }
 
@@ -512,6 +520,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.walk_queue)
 	delete(a.outpost_failed)
 	delete(a.outpost_placed)
+	delete(a.roaded)
 	for &w in a.walks { delete(w.steps) }
 	delete(a.walks)
 	delete(a.bread.houses)
@@ -556,6 +565,10 @@ script_think :: proc(memory: rawptr, view: ^Player_View) -> []Player_Command {
 	ai_station(a, view)
 	ai_spend_bonus(a, view)
 	ai_merchant_posts(a, view)
+	if view.seconds >= a.next_roads {
+		a.next_roads = view.seconds + SCRIPT_ROAD_PERIOD
+		ai_roads(a, view)
+	}
 	for &rule, i in a.script.rules {
 		if a.disabled[i] { continue }
 		holds := true
@@ -2669,6 +2682,73 @@ ai_site_keep :: proc(view: ^Player_View, row: ^Player_Menu_House) -> int {
 	if ai_food_resource(row) != nil { return SCRIPT_HOSTILE_KEEP + SCRIPT_GATHER_ROAM }
 	if _, gathers := player_view_land_good(view, row); gathers { return SCRIPT_HOSTILE_KEEP + SCRIPT_GATHER_ROAM }
 	return SCRIPT_SITE_KEEP
+}
+
+// Roads (the user: "adds road like in the original game"; the original's
+// computer player plans none, research/ai/computer_player.md, so this is our
+// rule, research/ai/road_planning.md). Every SCRIPT_ROAD_PERIOD seconds, when
+// none of his road orders is left unpaved, he keeps SCRIPT_ROAD_STONE_KEEP
+// stone beyond what his sites still need, and every site has a builder, he
+// orders one road line: from the door of the house with the most people
+// (workers, carriers, residents; nearer first on a tie) that has none yet to
+// its nearest store's door, for one between SCRIPT_ROAD_MIN and
+// SCRIPT_ROAD_MAX steps away. The line follows the walking path, which keeps
+// to roads already there (path_step_cost), so lines join into a network. All
+// four values guessed [A] (docs/TO_MEASURE.md).
+SCRIPT_ROAD_PERIOD :: 30.0
+SCRIPT_ROAD_STONE_KEEP :: 10
+SCRIPT_ROAD_MIN :: 6
+SCRIPT_ROAD_MAX :: 40
+
+// ai_roads orders the next road line (see SCRIPT_ROAD_PERIOD).
+@(private = "file")
+ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
+	if view.road_orders > 0 { return }
+	// Stone his sites still need (a site's slots: wood, stone, clay, pelt,
+	// grain).
+	STONE_SLOT :: 1
+	needed := 0
+	for &site in view.sites {
+		if site.builders == 0 { return }
+		needed += max(site.needed[STONE_SLOT] - site.delivered[STONE_SLOT] - site.used[STONE_SLOT], 0)
+	}
+	if view.goods[GOOD_STONE] - needed < SCRIPT_ROAD_STONE_KEEP { return }
+	stores := make([dynamic][2]int, context.temp_allocator)
+	for &h in view.houses {
+		if h.kind != .Storage { continue }
+		if x, y, ok := player_view_door(view, h.workplace); ok { append(&stores, [2]int{x, y}) }
+	}
+	if len(stores) == 0 { return }
+	best, best_people, best_steps := -1, -1, 0
+	best_from, best_to: [2]int
+	for &h in view.houses {
+		if h.kind == .Storage || slice.contains(a.roaded[:], h.workplace) { continue }
+		dx, dy, has_door := player_view_door(view, h.workplace)
+		if !has_door { continue }
+		near, near_steps := -1, max(int)
+		for s, i in stores {
+			steps, width := ai_walk_from(a, view, s[0], s[1])
+			if steps == nil || width <= 0 { continue }
+			// The door, or the open cell beside it the walk reaches (a door
+			// may stand on the house's ground, which the flood does not enter).
+			cells := cell_neighbours(dx, dy)
+			for c, k in ([7][2]int{{dx, dy}, cells[0], cells[1], cells[2], cells[3], cells[4], cells[5]}) {
+				if c[0] < 0 || c[1] < 0 || c[0] >= width { continue }
+				cell := c[1] * width + c[0]
+				if cell >= len(steps) || steps[cell] < 0 { continue }
+				if d := int(steps[cell]) + (k > 0 ? 1 : 0); d < near_steps { near, near_steps = i, d }
+			}
+		}
+		if near < 0 || near_steps < SCRIPT_ROAD_MIN || near_steps > SCRIPT_ROAD_MAX { continue }
+		people := h.workers + h.carriers + h.residents
+		if people > best_people || (people == best_people && near_steps < best_steps) {
+			best, best_people, best_steps = h.workplace, people, near_steps
+			best_from, best_to = {dx, dy}, stores[near]
+		}
+	}
+	if best < 0 { return }
+	append(&a.roaded, best)
+	append(&a.orders, Command_Plan_Road{x0 = best_from[0], y0 = best_from[1], x1 = best_to[0], y1 = best_to[1]})
 }
 
 // ai_store_door: the door of his first storage house.

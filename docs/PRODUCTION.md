@@ -706,13 +706,31 @@ windows and the computer players use the same checks.
     BaseArea cells green or red under the pointer, with the verdict ("build
     here" or the refusal) below it.
   - A left click places the site. Escape or a right click gives up.
-- **Roads are not modelled** (§9). They are the next step: the road command,
-  road cells on the walk grid and their speed bonus.
+- **Roads** (§9; economy_roads.odin, viewer_roads.odin; research/production/roads_drawing.md).
+  - `Command_Plan_Road` lays one order on each cell of the walking path between two cells. A cell
+    that already has an order or a road is skipped, and so is a cell a road cannot go on. Each
+    player has at most 100 orders (0x42fc1f). `Command_Cancel_Road` takes one order off.
+  - An idle builder without a workplace weighs the road orders against the sites, nearest first.
+    Taking an order claims it and the player's orders on its six neighbours for 60 s, so two
+    builders do not pave the same stretch. The claim is renewed while he works on it [A].
+  - He fetches one stone, walks to the cell and plays BuildStreet (120 ticks; a master takes 48).
+    The cell, and every neighbour holding an order of his, becomes a road. One stone paves up to
+    7 cells.
+  - A road goes only on land that is not blocked and has no mark of its own. Paving writes the
+    `rtsm` value and marks the walk grid's road cell. A step between two road cells costs half in
+    the path search (Walking).
+  - When no stone is found, his idle builders leave the road orders for
+    `ROAD_NO_STONE_SECONDS` (20 s [A]).
+  - Roads, water holes and snow are drawn over the ground with `road.cif`'s patterns, as in the
+    original.
+  - Not done: the order signs (`build_road_playerNN`) are not drawn, decoration on a paved cell is
+    not cleared (the original clears it, 0x41e6c6), and the human has no road tool yet. The
+    computer players plan roads (docs/AI.md, Roads).
 
 ## Not modelled
 
 Merchants' trading with other tribes and store trade offers; consumption
-(food, furniture); roads (Construction, above); the contractor digging water
+(food, furniture); fences and the road order signs (Construction, above); the contractor digging water
 holes; the scout burning trees (no scout task); PlantTree
 (no code that starts it was found); the fisherman's notification 0x17 (the
 research disagrees on when it is sent, animal_trades.md §1.2 against §8.8);
