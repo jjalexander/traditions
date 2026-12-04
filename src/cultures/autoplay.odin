@@ -230,7 +230,11 @@ AUTOPLAY_ROAD_SPAN :: 14
 // autoplay_trace_roads prints each player's road orders and the paving so far.
 // With them, per player: his builders at a site, without a workplace, paving,
 // and the seconds his builders still leave the roads after finding no stone.
-autoplay_trace_roads :: proc(economy: ^Economy, session: ^Job_Session, present: [MAX_JOB_PLAYERS]bool, minute: int) {
+// A script player's last road look follows (Script_Road_Note): hottest cell,
+// stone above his sites, reserve, pairs scored, then the road ordered or the
+// markers weighed: price per stone, walking seconds saved, cells, stones, and
+// markers withdrawn.
+autoplay_trace_roads :: proc(economy: ^Economy, session: ^Job_Session, present: [MAX_JOB_PLAYERS]bool, players: []Computer_Player, minute: int) {
 	b := strings.builder_make(context.temp_allocator)
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !present[p] { continue }
@@ -239,7 +243,12 @@ autoplay_trace_roads :: proc(economy: ^Economy, session: ^Job_Session, present: 
 			if s.dead || s.player != p || !job_is_builder(s.jobs.job) { continue }
 			if economy_paving_cell(economy, i) >= 0 { paving += 1 } else if s.workplace >= 0 { at_site += 1 } else { free += 1 }
 		}
-		fmt.sbprintf(&b, " p%d=%d(builders site %d free %d paving %d wait %.0f stone %d)", p, economy.road_counts[p], at_site, free, paving, max(economy.road_wait[p] - economy.seconds, 0), autoplay_player_stock(economy, session, p, GOOD_STONE))
+		fmt.sbprintf(&b, " p%d=%d(builders site %d free %d paving %d wait %.0f stone %d", p, economy.road_counts[p], at_site, free, paving, max(economy.road_wait[p] - economy.seconds, 0), autoplay_player_stock(economy, session, p, GOOD_STONE))
+		if p < len(players) && players[p].name == "script" && players[p].memory != nil {
+			n := (^Script_Ai)(players[p].memory).roads.note
+			fmt.sbprintf(&b, " heat %.1f spare %d reserve %d pairs %d price %.1f saves %.1f cells %d stones %d withdrawn %d", n.heat, n.spare, n.reserve, n.pairs, n.price, n.value, n.cells, n.stones, n.withdrawn)
+		}
+		strings.write_byte(&b, ')')
 	}
 	fmt.printfln("AUTOPLAY minute %d roads: orders%s, cells paved %d (road cells on the walk grid %d)", minute, strings.to_string(b), economy.counts.roads_paved, economy.grid.roads)
 }
@@ -1152,7 +1161,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 			minute := step / AUTOPLAY_STEPS_PER_MINUTE
 			write_rows(&csv, &hashed, minute, session, economy, present, players[:], &summary)
 			if options.capture_roads != "" && minute % 10 == 0 {
-				autoplay_trace_roads(economy, session, present, minute)
+				autoplay_trace_roads(economy, session, present, players[:], minute)
 			}
 			if options.has_watch && (minute % 10 == 0 || step == total_steps) {
 				autoplay_watch(&viewer, options, minute, step == total_steps || minute % 60 == 0)

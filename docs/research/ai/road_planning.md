@@ -14,40 +14,81 @@ the human.
 
 ## Our rule (`ai_roads`, computer_script_ai.odin)
 
-Every `SCRIPT_ROAD_PERIOD` [A] the script player may plan one road. It reads only its Player_View
-and sends `Command_Plan_Road`, the command the human's road tool would send.
+Built from the design the user agreed (the last section below). The script player reads only his
+Player_View and sends the road tool's commands: `Command_Plan_Road` and `Command_Cancel_Road`.
+The engine facts come from `player_view_road_ground` (road, may be paved, or neither),
+`player_view_road_markers` (his unpaved orders and other players') and
+`player_view_road_step_time` (player_view.odin).
 
-1. **One road at a time.** Nothing is planned while he still has road orders
-   (`Player_View.road_orders`). Nothing is planned while any of his sites has no builder either,
-   so roads never take builders a site needs.
-2. **The stone for the whole road** (the user's rule). His stone, less what his sites still need
-   (a site's stone slot: needed − delivered − used), must pay for the road. One stone paves up to
-   7 cells (construction.md §9.3). Along a line, a builder's claim keeps the next order free for
-   him, so each stone paves his cell and the next: about one stone per two cells [I]. A house
-   n steps from the store costs (n + 2) / 2 stones.
-3. **Which house.** For every house that is not a store and has no road from him yet, find the
-   walking distance from its door to the nearest store's door. The distance comes from the
-   store-door floods the site search already keeps (`ai_walk_from`). A door on the house's own
-   ground, which the flood does not enter, is read from its nearest reached neighbour plus one
-   step. The house's distance must lie between `SCRIPT_ROAD_MIN` and `SCRIPT_ROAD_MAX` steps [A].
-   Nearer houses gain little, and farther ones cost too much stone. The house with the most
-   people (workers, carriers and residents) wins; on a tie, the nearer one.
-4. **The road.** He orders a road from the house's door to that store's door. The engine lays one
-   order on each cell of the walking path (economy_roads.odin). His idle builders then pave it as
-   the human's would.
-5. Each house is tried once (`Script_Ai.roaded`), whether or not every cell was ordered. A refused
-   or partly laid road is not planned again.
+1. **Footsteps** (`ai_road_heat`). Every `SCRIPT_ROAD_SAMPLE` [A] he adds one to the cell of each
+   of his settlers on the map who stands elsewhere than at the last sample, so walking counts and
+   standing at work does not. The whole map halves every `SCRIPT_ROAD_HALF_LIFE` (30 min, the
+   user's value). A sample stands for `SCRIPT_ROAD_SAMPLE` seconds of a walker's time, so a cell's
+   heat × 5 s is about the seconds his people walked over it, the older the less [I].
+2. **Walking saved.** The step speed onto a road is WalkSpeed × num / den (needs config
+   `road_speed_num` / `road_speed_den`, 6 / 4; viewer_family.odin), so a road step takes den / num
+   of the time and saves 1 − den / num, a third. A road cell is worth heat × 5 s × that.
+3. **Stone's price** (the user's "inverse to surplus"). `spare` is his stone (less what lies in
+   workshops' input rows) less what his sites still need. The reserve is two rows' worth: twice
+   the mean stone need over his build window's rows that need stone, at least
+   `SCRIPT_ROAD_RESERVE_MIN` [A]. A stone costs `SCRIPT_ROAD_STONE_SECONDS` × reserve / the stone
+   left above the sites' needs once the road's stones are counted out, so `base` when what is left
+   equals the reserve and half at twice it; infinite when nothing would be left. Pricing what is
+   left after the road keeps a road's price from rising while it is paved, since each stone laid
+   leaves one fewer in store and one fewer to lay [I]. Both the walking saved and the price are
+   over the heat's memory.
+4. **Stone per road.** One stone paves up to 7 cells (construction.md §9.3). Along a line, a
+   builder's claim keeps the next order free for him, so each stone paves his cell and the next:
+   about one stone per two cells, (n + 1) / 2 for n new cells [I].
+5. **One road at a time.** Nothing is planned while he has road orders standing or a site of his
+   has no builder, so roads never take builders a site needs. A road is planned only when its
+   stones fit the stone above the sites' needs and the reserve (the user's "only true surplus" and
+   "whole lines only").
+6. **Every pair of doors** (the user's "every building pair"). For each of his houses' doors one
+   Dijkstra search runs within `SCRIPT_ROAD_MAX` + `SCRIPT_ROAD_DETOUR` cells [A] of it and scores
+   every later door at most `SCRIPT_ROAD_MAX` cell steps away, so N searches score all pairs.
+   Entering a cell that may be paved costs half a stone at the price before the road less the
+   walking it saves, never below 0 (the search takes no negative step), plus
+   `SCRIPT_ROAD_STEP`. A walkable cell no road goes on (a road already, ground that cannot be
+   paved, another player's marker) costs only the step: it needs no stone and saves nothing new,
+   so routes join the roads he has. Routes start on the door or a cell beside it and end on the
+   other door or the cell beside it the search reached most cheaply (a door may stand on the
+   house's ground).
+7. **The best road.** For each pair the route's new cells give n, their walking saved and their
+   stones. The pair whose walking saved less stones × price (at the stone left after them) is
+   largest and above 0 wins, among those whose stones fit and whose n is within the 100 orders a
+   player may hold.
+8. **Orders.** One single-cell `Command_Plan_Road` on each new cell, door to door. A line from one
+   end to the other would follow the engine's walking path, not the route.
+9. **Cold markers** (the user's "cancel unpaved orders", "fails today's price", no margin). While
+   his markers stand he weighs them each look by the rule that orders roads: their walking saved
+   against their stones at the price after them. If they fail, all are withdrawn; paved cells
+   stay. Since no road is planned while markers stand, they are one road's, and they are weighed
+   as one stretch, not cell by cell [I: our reading of "a marker's measured saving"]. Cell by
+   cell, the cold cells joining two hot stretches would be withdrawn from a road that pays.
+
+The autoplay road trace (`--capture-roads`) prints each script player's last look (hottest cell,
+spare, reserve, pairs, price, walking saved, cells, stones, withdrawn), so `base` can be tuned.
 
 ## Values
 
 | Name | Value | Tag |
 |---|---|---|
 | `SCRIPT_ROAD_PERIOD` | 30 s between looks | [A] |
-| Stone per road | one per two cells of the line | [I] |
-| `SCRIPT_ROAD_MIN` / `SCRIPT_ROAD_MAX` | 6 / 40 walking steps door to store | [A] |
+| `SCRIPT_ROAD_SAMPLE` | 5 s between footstep samples | [A] |
+| `SCRIPT_ROAD_HALF_LIFE` | 1800 s | the user's choice |
+| `SCRIPT_ROAD_STONE_SECONDS` (`base`) | 120 walking seconds per stone when the stone left equals the reserve | [A] |
+| `SCRIPT_ROAD_RESERVE_MIN` | 8 stones | [A] |
+| `SCRIPT_ROAD_MAX` / `SCRIPT_ROAD_DETOUR` | 40 cell steps between doors / 8 cells more for the search | [A] |
+| `SCRIPT_ROAD_STEP` | 0.01 s per cell, a tie-break toward shorter routes | [A] |
+| Stone per road | one per two new cells | [I] |
+| Road step time | den / num of a step off a road (2/3) | [V viewer_family.odin, needs config] |
 | `ROAD_NO_STONE_SECONDS` (engine) | 20 s a player's builders leave roads after no stone was found | [A] |
 
 The guessed values are in docs/TO_MEASURE.md.
+
+The rule before this one (Dec 2026) ordered one line from the door of the house with the most
+people to its nearest store's door, 6-40 walking steps away, once per house.
 
 ## Why no bot paved (Dec 2026)
 
@@ -74,11 +115,11 @@ into bytes without clamping, so 1.25 × 255 wrapped round to 62 and the roads dr
 [O: the `--capture-roads` pictures]. The vertex colour is now clamped to 0..1. Lit corners lose
 their highlight above 1. How the original brightens past neutral was not read [U].
 
-## Stone against directness: the design agreed with the user (Dec 2026, not built)
+## Stone against directness: the design agreed with the user (Dec 2026, built)
 
 The user asked that the bots balance the stone a stretch of road costs against how directly it
-joins two buildings, and settled the rule in four rounds of questions. It replaces "busiest house to
-its nearest store" above once built. Nothing here is implemented yet.
+joins two buildings, and settled the rule in four rounds of questions. It replaced "busiest house
+to its nearest store"; "Our rule" above is how it was built.
 
 - **Directness is walking time saved.** A road is worth its walking time saved: the trips over it
   times the seconds each step saves (a road step is faster, `road_speed`, needs.odin), not its
@@ -102,5 +143,6 @@ its nearest store" above once built. Nothing here is implemented yet.
   its stone at the current price (the same rule that orders roads; the user chose no margin
   against flicker). Paved cells stay.
 
-Open for the build: scoring every pair is O(buildings²) path searches, so pairs are scored a few
-per road period; the stone a line costs stays about one per two cells [I, above].
+Settled in the build: one search per door scores every pair (N searches, not N²), all in one
+look; the stone a line costs stays about one per two cells [I, above]; markers are weighed as one
+stretch (rule 9 above).

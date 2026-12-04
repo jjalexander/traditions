@@ -862,6 +862,48 @@ player_view_map_size :: proc(view: ^Player_View) -> (width, height: int) {
 	return economy.grid.width, economy.grid.height
 }
 
+// Player_Road_Ground: what the road tool shows of a cell. Open: a road may go
+// on it and it is none yet (economy_can_pave); Road: a finished road;
+// Blocked: neither (water, unbuildable ground, a house, off the map).
+Player_Road_Ground :: enum u8 {
+	Blocked,
+	Open,
+	Road,
+}
+
+// player_view_road_ground is the cell's Player_Road_Ground; road orders on it
+// are not counted (player_view_road_markers lists them).
+player_view_road_ground :: proc(view: ^Player_View, x, y: int) -> Player_Road_Ground {
+	economy := view.place_world.economy
+	if economy == nil || !economy.has_world || !walk_grid_inside(&economy.grid, x, y) { return .Blocked }
+	if economy_road_cell(economy, x, y) { return .Road }
+	return economy_can_pave(economy, x, y) ? .Open : .Blocked
+}
+
+// player_view_road_markers fills `own` with the cells of his road orders not
+// yet paved and `others` with every other player's, as the map shows the
+// markers.
+player_view_road_markers :: proc(view: ^Player_View, own, others: ^[dynamic][2]int) {
+	clear(own)
+	clear(others)
+	economy := view.place_world.economy
+	if economy == nil { return }
+	for &order in economy.road_orders {
+		append(order.player == view.player ? own : others, [2]int{order.x, order.y})
+	}
+}
+
+// player_view_road_step_time is a step onto a road as a share of a step off
+// one: the step speed onto a road is WalkSpeed x road_speed_num /
+// road_speed_den (needs config, 0x4172f1), so the time is den / num (2/3 by
+// default); 1 without a world.
+player_view_road_step_time :: proc(view: ^Player_View) -> f64 {
+	economy := view.place_world.economy
+	if economy == nil { return 1 }
+	c := &economy.needs.config
+	return f64(max(c.road_speed_den, 1)) / f64(max(c.road_speed_num, 1))
+}
+
 // player_view_people_reach: the rings round (cx, cy) past which no site of
 // his can lie. A site needs one of his people within the vicinity
 // (construction.vicinity_cells, construction_own_creature_near), and a cell

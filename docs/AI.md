@@ -2057,17 +2057,36 @@ above, and were not measured again.
 ### Roads
 
 The original's computer player plans no roads (research/ai/road_planning.md). Ours plans them
-(`ai_roads`, every `SCRIPT_ROAD_PERIOD`, 30 s [A]), one road at a time:
+(`ai_roads`, every `SCRIPT_ROAD_PERIOD`, 30 s [A]), one road at a time. The user set how he
+weighs stone against walking (research/ai/road_planning.md has the rule and its reasons):
 
-- Only while he has no road orders left and every site of his has a builder.
-- Only when he has the stone for it (the user's rule): his stone, less what his sites still need,
-  must pay for the whole road, counted as one stone per two cells of its walking line (a builder
-  paves his cell and the next one ordered) [I].
-- The road goes from the door of the house with the most people (workers, carriers and
-  residents; the nearer one on a tie) to the nearest store's door. The house must not be a store
-  and must lie `SCRIPT_ROAD_MIN`-`SCRIPT_ROAD_MAX` (6-40 [A]) walking steps from that store.
-- It is one `Command_Plan_Road`. His idle builders pave it as the human's would
-  (docs/PRODUCTION.md, Construction, Roads). Each house is tried once.
+- **Footsteps.** Every `SCRIPT_ROAD_SAMPLE` (5 s [A]) he counts one footstep on the cell of each
+  of his settlers on the map who has moved since the last sample (`ai_road_heat`). The counts
+  halve every `SCRIPT_ROAD_HALF_LIFE` (30 min, the user's choice). A cell's count times 5 s is
+  about the seconds his people walked over it; times the share of a step a road saves (1 − den/num
+  of the needs config's `road_speed`, a third by default; `player_view_road_step_time`) it is the
+  walking a road there would have saved.
+- **Stone's price.** Stone above his sites' needs (`spare`) and a reserve pays for roads. The
+  reserve is twice the mean stone of his build window's rows that need stone, at least
+  `SCRIPT_ROAD_RESERVE_MIN` (8 [A]). A stone costs `SCRIPT_ROAD_STONE_SECONDS` (120 walking
+  seconds [A]) × reserve / the stone left above the sites' needs after the road. A road takes
+  one stone per two new cells [I].
+- **Which road.** Only while he has no road orders left and every site of his has a builder.
+  Every pair of his doors at most `SCRIPT_ROAD_MAX` (40 [A]) cell steps apart is scored: one
+  search from each door, kept within `SCRIPT_ROAD_DETOUR` (8 [A]) more cells, finds the route
+  whose new cells' stone at the price before the road, less their walking saved, is least. Cells
+  that are roads already, cannot be paved, or hold another player's marker cost no stone, so
+  routes join the roads he has. The pair whose route saves the most walking above its stone's
+  price wins, if its stone fits the stone above the reserve.
+- **Orders.** One single-cell `Command_Plan_Road` on each new cell of the route (a line between
+  its ends would follow the walking path instead). His idle builders pave them as the human's
+  would (docs/PRODUCTION.md, Construction, Roads).
+- **Cold markers.** While his markers stand he plans no road and weighs them by the same rule:
+  their walking saved against their stone at the price after them. If they no longer pay, every
+  one is withdrawn (`Command_Cancel_Road`); paved cells stay. They are weighed as one road, not
+  cell by cell, so the cold cells joining two hot stretches are not taken out of a road that pays.
+- The autoplay road trace (`--capture-roads`) prints each script player's last look: hottest
+  cell, spare, reserve, pairs scored, price, walking saved, cells, stones and markers withdrawn.
 - Road orders are building work for the builder crew (ai_builders): while any stand, an idle crew
   builder is not sent to carry at a store, and a builder who is paving is not sent to a site.
   Before this, the crew carried whenever no site stood, so no builder was ever idle to take a
@@ -2079,7 +2098,8 @@ The original's computer player plans no roads (research/ai/road_planning.md). Ou
   not sent to carry. Before, only repairing was checked, so a staffing rule could take a paver
   and end his paving (read from the code; not seen in a run).
 
-On f_010, seed 1, the script players paved 265 cells in 60 minutes [O: `--capture-roads`].
+On f_010, seed 1, the script players paved 265 cells in 60 minutes under the rule before this
+one (busiest house to its nearest store) [O: `--capture-roads`].
 
 ## Player actions the engine does not have yet
 
