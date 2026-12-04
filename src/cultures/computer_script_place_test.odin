@@ -43,13 +43,15 @@ place_house_lines := []Cif_Line{
 	{kind = 2, text = "Inhabitant 7"}, {kind = 2, text = "NumberOfWorkers 1"}, {kind = 2, text = "Stock 1 1 20 1 0 0"},
 	{kind = 1, text = "House"}, {kind = 2, text = "Name \"residence_tent\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 1"},
 	{kind = 2, text = "Stock 0 2 5 0 0 0"},
+	{kind = 1, text = "House"}, {kind = 2, text = "Name \"house_3\""}, {kind = 2, text = "TempLandscape \"tent_ls\""}, {kind = 2, text = "EntryPoint 0 2"}, {kind = 2, text = "State 1"},
+	{kind = 2, text = "Level 2"}, {kind = 2, text = "Stock 0 2 5 0 0 0"},
 }
 
 @(private = "file")
 place_tribe_lines := []Cif_Line{
 	{kind = 1, text = "TribeDescription"}, {kind = 2, text = "TribeId 0"},
-	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\" \"residence_tent\""},
-	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\" \"residence_tent\""},
+	{kind = 2, text = "AllowedHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\" \"residence_tent\" \"house_3\""},
+	{kind = 2, text = "StartHouses \"stock_tent\" \"farmer_tent\" \"mill_tent\" \"berrycollector_house\" \"shepherd_house\" \"woodworker_tent\" \"residence_tent\" \"house_3\""},
 	{kind = 2, text = "AllowedJobs 0 99"},
 }
 
@@ -287,24 +289,25 @@ a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 	}
 }
 
-// A dwelling stands by the store and off other tribes' houses [O: the user:
-// residences close to the enemy bases, far from the food stores]. Store door
-// (40, 62).
-// - Round an important worker's workplace door (`at`) at (8, 62) on the dry
-//   half, 32 cells west of the store's door: a spot within
-//   SCRIPT_HOME_STORE_REACH steps' walk of the store's door, not one beside
-//   the workplace (before: within a few cells of it).
+// A dwelling goes where its families walk least, and off other tribes'
+// houses [O: the user: residences close to the enemy bases, far from the food
+// stores; optimise walking distances]. Store door (40, 62); an important
+// worker's workplace door (`at`) at (8, 62) on the dry half, 32 cells west.
+// - A one-family tent: by the workplace. Per meal the husband walks home
+//   twice and his wife once to the store, so 2 x 0 + 32 beats 2 x 32 + 0.
+// - A three-family house: by the store. The two other husbands' work is not
+//   known and counts from the store: 2 x 32 + 7 x 0 beats 2 x 0 + 7 x 32.
 // - Round the store, with a neutral tribe's house 15 cells south of it: a spot
 //   SCRIPT_HOSTILE_KEEP or more off that house, though nobody is hostile.
 @(test)
-a_dwelling_stands_by_the_store_and_off_other_tribes :: proc(t: ^testing.T) {
-	dwelling_try :: proc(f: ^Trades_Fixture, at: Maybe([2]int), other: Maybe([2]int)) -> (x, y: int, ok: bool) {
+a_dwelling_goes_where_its_families_walk_least :: proc(t: ^testing.T) {
+	dwelling_try :: proc(f: ^Trades_Fixture, name: string, at: Maybe([2]int), other: Maybe([2]int)) -> (x, y: int, ok: bool) {
 		view: Player_View
 		defer destroy_player_view(&view)
 		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
 		if p, has := other.?; has { append(&view.foreign_houses, Player_Foreign_House{workplace = -1, player = 1, x = p[0], y = p[1]}) }
 		row: ^Player_Menu_House
-		for &r in view.menu { if r.name == "residence_tent" { row = &r } }
+		for &r in view.menu { if r.name == name { row = &r } }
 		if row == nil { return }
 		row.needed = {}
 		script, _, _ := script_parse("(defrule (false) => (feed))")
@@ -319,18 +322,21 @@ a_dwelling_stands_by_the_store_and_off_other_tribes :: proc(t: ^testing.T) {
 		f: Trades_Fixture
 		defer destroy_trades_fixture(&f)
 		testing.expect(t, place_fixture(&f))
-		x, y, ok := dwelling_try(&f, [2]int{8, 62}, nil)
+		// The door is two rows below the anchor.
+		x, y, ok := dwelling_try(&f, "residence_tent", [2]int{8, 62}, nil)
 		if testing.expect(t, ok) {
-			// The door is two rows below the anchor; a walk is never shorter
-			// than the cell steps.
-			testing.expectf(t, cell_steps(x, y + 2, 40, 62) <= SCRIPT_HOME_STORE_REACH, "dwelling at (%d, %d), %d cells from the store's door", x, y, cell_steps(x, y + 2, 40, 62))
+			testing.expectf(t, cell_steps(x, y + 2, 8, 62) <= 6, "tent at (%d, %d), %d cells from the workplace's door", x, y, cell_steps(x, y + 2, 8, 62))
+		}
+		x, y, ok = dwelling_try(&f, "house_3", [2]int{8, 62}, nil)
+		if testing.expect(t, ok) {
+			testing.expectf(t, cell_steps(x, y + 2, 40, 62) <= 6, "house at (%d, %d), %d cells from the store's door", x, y, cell_steps(x, y + 2, 40, 62))
 		}
 	}
 	{
 		f: Trades_Fixture
 		defer destroy_trades_fixture(&f)
 		testing.expect(t, place_fixture(&f))
-		x, y, ok := dwelling_try(&f, nil, [2]int{40, 75})
+		x, y, ok := dwelling_try(&f, "residence_tent", nil, [2]int{40, 75})
 		if testing.expect(t, ok) {
 			testing.expectf(t, cell_steps(x, y, 40, 75) > SCRIPT_HOSTILE_KEEP, "dwelling at (%d, %d), %d cells from the other tribe's house", x, y, cell_steps(x, y, 40, 75))
 		}

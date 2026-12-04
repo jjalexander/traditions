@@ -33,11 +33,31 @@ observed or measured [I].
 - A dwelling keeps `SCRIPT_HOSTILE_KEEP` (25 cells) off every other tribe's houses, friend or foe.
   Other rows are unchanged; whether gatherers should too is open, since their keep-off with their
   roam is 40 cells and could cost food tents their sites.
-- Round the workplace, only a spot whose door lies within `SCRIPT_HOME_STORE_REACH` (20) steps'
-  walk of the store whose door is nearest the workplace. Failing that, the stores' doors are the
-  centres, and the search past the rings runs from the first store's door. That search has no
-  limit, as before ("Where sites go" in docs/AI.md), so growth does not stop when the ground round
-  the store is full.
-- "Live near their work" (the user's rule, docs/AI.md) still holds within that reach.
+- A first fix capped the search round the workplace at 20 steps' walk from a store (c14c64c).
+  The user turned it down: "I did say one time that the bot should optimize walking distances.
+  Try again." [O: the user].
+- A dwelling's site is now the one with the least walking for its families (`ai_home_cost`). The
+  trip counts per meal of a husband are read off the needs rules in docs/NEEDS.md [I]:
+  - **He walks home and back twice.** He walks home to sleep below 2500, a visit adding +5000.
+    He eats on a home visit when his food is below 7000 and the pantry holds a unit, +5000. Food
+    loss is halved (the user's rule) and sleep loss is not, so sleep falls about twice as fast:
+    about two visits per meal. Assumes strength and stamina alike.
+  - **His wife makes one food run.** A carried food is 2 pantry units (4 with crockery, not
+    counted), and a home meal eats 1. With her own meals about as frequent as his [A], one run
+    covers his meal and hers. Children's meals and births are left out.
+  - **The other families of a larger dwelling** count both their trips from the stores: whose
+    husband moves in (`ai_home_candidate`) and where he works is not known when the site is
+    chosen, and most work stands round the stores [I].
+  - A site costs 2 × the walk from the workplace's door plus (3 × families − 2) × the walk from
+    the nearest store's door.
+- What it gives: a one-family tent for a worker far out still goes by his workplace (for 32 steps
+  out: 2 × 0 + 32 against 2 × 32 + 0, and any spot between costs 32 plus its distance from him);
+  a house of two or more families goes by the store (two families: 2 × 32 against 4 × 32).
+- Left out of the walking: the wife takes food from the nearest house holding any, which may be
+  the food tent itself (`nearest_supply_within`), so the tent side is if anything cheaper; and
+  food tents do not last (fish and game do not come back, production/fishing_reach.md), while the
+  dwelling stays, so its later families work elsewhere.
+- The search past the rings still has no limit ("Where sites go" in docs/AI.md) and runs from the
+  first store's door, nearest walk first.
 
-Both values are policy, listed in docs/TO_MEASURE.md. Not checked in a game yet.
+The trip counts are listed in docs/TO_MEASURE.md. Not checked in a game yet.
