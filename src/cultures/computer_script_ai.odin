@@ -4026,29 +4026,17 @@ ai_search_beyond :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Ho
 
 // ai_map_reach: the rings round any cell that take in the whole map.
 ai_map_reach :: proc(view: ^Player_View) -> int {
-	w := &view.place_world
-	if w.economy == nil { return SCRIPT_FAR_REACH }
-	return max(w.economy.grid.width, w.economy.grid.height, SCRIPT_FAR_REACH)
+	width, height := player_view_map_size(view)
+	return max(width, height, SCRIPT_FAR_REACH)
 }
 
 // ai_people_reach: the rings round (cx, cy) past which no site of his can
-// lie. A site needs one of his people within the vicinity
-// (construction.vicinity_cells, construction_own_creature_near), and a cell
-// within n cell steps lies within n + 1 rings, so past his farthest person's
-// ring plus that nothing passes; the whole map at most.
+// lie (player_view_people_reach: his farthest person's ring plus the
+// vicinity a site needs); the whole map at most.
 ai_people_reach :: proc(view: ^Player_View, cx, cy: int) -> int {
-	w := &view.place_world
-	if w.economy == nil || w.session == nil { return ai_map_reach(view) }
-	economy, session := w.economy, w.session
-	farthest := -1
-	for &walker in economy.pool.walkers {
-		if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) { continue }
-		entry := &session.settlers[walker.settler]
-		if entry.dead || entry.player != view.player { continue }
-		farthest = max(farthest, abs(walker.x - cx), abs(walker.y - cy))
-	}
-	if farthest < 0 { return 0 }
-	return min(farthest + economy.config.construction.vicinity_cells + 1, ai_map_reach(view))
+	reach, ok := player_view_people_reach(view, cx, cy)
+	if !ok { return ai_map_reach(view) }
+	return min(reach, ai_map_reach(view))
 }
 
 // ai_material_unmade: the good is a building material other than wood (stone,

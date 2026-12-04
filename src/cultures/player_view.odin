@@ -854,6 +854,34 @@ player_view_walkable :: proc(view: ^Player_View, x, y: int) -> bool {
 	return !walk_grid_blocked(&economy.grid, x, y)
 }
 
+// player_view_map_size is the map's width and height in cells; 0, 0 without
+// a map.
+player_view_map_size :: proc(view: ^Player_View) -> (width, height: int) {
+	economy := view.place_world.economy
+	if economy == nil { return 0, 0 }
+	return economy.grid.width, economy.grid.height
+}
+
+// player_view_people_reach: the rings round (cx, cy) past which no site of
+// his can lie. A site needs one of his people within the vicinity
+// (construction.vicinity_cells, construction_own_creature_near), and a cell
+// within n cell steps lies within n + 1 rings, so his farthest person's ring
+// plus that; 0 when he has nobody on the map, false without a world.
+player_view_people_reach :: proc(view: ^Player_View, cx, cy: int) -> (reach: int, ok: bool) {
+	w := &view.place_world
+	if w.economy == nil || w.session == nil { return 0, false }
+	economy, session := w.economy, w.session
+	farthest := -1
+	for &walker in economy.pool.walkers {
+		if walker.dead || walker.settler < 0 || walker.settler >= len(session.settlers) { continue }
+		entry := &session.settlers[walker.settler]
+		if entry.dead || entry.player != view.player { continue }
+		farthest = max(farthest, abs(walker.x - cx), abs(walker.y - cy))
+	}
+	if farthest < 0 { return 0, true }
+	return farthest + economy.config.construction.vicinity_cells + 1, true
+}
+
 // player_view_open_near: the cell one may stand on fewest steps from (x, y)
 // over the blocked ground round it, (x, y) itself when open
 // (walk_grid_nearest_open); false without a map or with none near.
