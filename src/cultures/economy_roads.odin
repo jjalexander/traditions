@@ -44,15 +44,17 @@ ROAD_PAVE_TICKS_MASTER :: 48
 // How long a player's idle builders leave his road orders after no stone was
 // found [A].
 ROAD_NO_STONE_SECONDS :: 20.0
-// The `rtsm` mark bit, its kind bits and the 0x20 kind (snow).
+// The `rtsm` mark bit, its kind bits and the kinds: 0 a road, 0x10 a water
+// hole, 0x20 snow (research/production/roads_drawing.md).
 ROAD_MARK :: u16(1)
 ROAD_KIND_BITS :: u16(0x30)
+ROAD_KIND_WATER :: u16(0x10)
 ROAD_KIND_SNOW :: u16(0x20)
 
 Road_Order :: struct {
-	player, x, y: int,
-	// Seconds left of a builder's claim; 0: free.
-	reserved:     f64,
+	player, x, y:   int,
+	// When a builder's claim runs out (economy.seconds); free once passed.
+	reserved_until: f64,
 }
 
 // economy_road_order is the order on the cell, any player's; -1 for none (the
@@ -60,6 +62,19 @@ Road_Order :: struct {
 economy_road_order :: proc(economy: ^Economy, x, y: int) -> int {
 	for &order, i in economy.road_orders { if order.x == x && order.y == y { return i } }
 	return -1
+}
+
+// economy_road_order_of is the player's order on the cell; -1 when the cell
+// has none or another player's.
+economy_road_order_of :: proc(economy: ^Economy, player, x, y: int) -> int {
+	order := economy_road_order(economy, x, y)
+	if order < 0 || economy.road_orders[order].player != player { return -1 }
+	return order
+}
+
+// road_claimed: a builder's claim on the order still runs.
+road_claimed :: proc(economy: ^Economy, order: ^Road_Order) -> bool {
+	return order.reserved_until > economy.seconds
 }
 
 // economy_road_cell: the cell is a finished road.
@@ -87,20 +102,10 @@ economy_paving_cell :: proc(economy: ^Economy, settler: int) -> int {
 	return economy.pavings[settler]
 }
 
-// economy_road_free: a road order may go on the cell (no order there, not yet
-// a road, and a road may go on it).
+// economy_road_free: a road order may go on the cell (no order there, and a
+// road may go on it, so it is not one yet).
 economy_road_free :: proc(economy: ^Economy, x, y: int) -> bool {
-	return economy_road_order(economy, x, y) < 0 && !economy_road_cell(economy, x, y) && economy_can_pave(economy, x, y)
-}
-
-@(private = "file")
-roads_add :: proc(economy: ^Economy, player, x, y: int) -> bool {
-	if player < 0 || player >= MAX_JOB_PLAYERS || economy.road_counts[player] >= ROAD_ORDER_CAP { return false }
-	if !economy_road_free(economy, x, y) { return false }
-	append(&economy.road_orders, Road_Order{player = player, x = x, y = y})
-	economy.road_counts[player] += 1
-	economy.counts.road_orders += 1
-	return true
+	return economy_road_order(economy, x, y) < 0 && economy_can_pave(economy, x, y)
 }
 
 @(private = "file")
@@ -112,13 +117,14 @@ roads_remove :: proc(economy: ^Economy, order: int) {
 
 // economy_plan_road lays the player's orders along the walking path from one
 // cell to the other (command 47); how many were added. Without a path, only
-// the start's order.
+// the start's order. economy_road_line already keeps to the free cells and
+// the cap.
 economy_plan_road :: proc(economy: ^Economy, player, x0, y0, x1, y1: int) -> int {
 	cells := make([dynamic][2]int, context.temp_allocator)
 	economy_road_line(economy, &economy.road_search, &economy.road_path, player, x0, y0, x1, y1, &cells)
-	added := 0
-	for c in cells { if roads_add(economy, player, c[0], c[1]) { added += 1 } }
-	return added
+	for c in cells { append(&economy.road_orders, Road_Order{player = player, x = c[0], y = c[1]}) }
+	if len(cells) > 0 { economy.road_counts[player] += len(cells) }
+	return len(cells)
 }
 
 // economy_road_line lists, in order, the cells a road line from (x0, y0) to
@@ -151,72 +157,46 @@ economy_road_line :: proc(economy: ^Economy, search: ^Path_Search, path: ^[dynam
 // economy_cancel_road takes the player's order off the cell (command 48);
 // false when he has none there.
 economy_cancel_road :: proc(economy: ^Economy, player, x, y: int) -> bool {
-	order := economy_road_order(economy, x, y)
-	if order < 0 || economy.road_orders[order].player != player { return false }
+	order := economy_road_order_of(economy, player, x, y)
+	if order < 0 { return false }
 	roads_remove(economy, order)
 	return true
 }
 
-// roads_update runs the claims down (0x42fcb5).
-roads_update :: proc(economy: ^Economy, seconds: f64) {
-	for &order in economy.road_orders { if order.reserved > 0 { order.reserved = max(order.reserved - seconds, 0) } }
-}
-
-// roads_claim claims the order and the same player's orders on its six
-// neighbours (0x42fcf8).
-@(private = "file")
-roads_claim :: proc(economy: ^Economy, order: int) {
+// roads_take gives the builder the order: Construct_On_Position (task 7). It
+// claims the order and the same player's orders on its six neighbours
+// (0x42fcf8; the original lowers the claim once a second, 0x42fcb5).
+roads_take :: proc(economy: ^Economy, settler, order: int) {
 	o := economy.road_orders[order]
-	economy.road_orders[order].reserved = ROAD_RESERVE_SECONDS
-	for n in cell_neighbours(o.x, o.y) {
-		if near := economy_road_order(economy, n[0], n[1]); near >= 0 && economy.road_orders[near].player == o.player {
-			economy.road_orders[near].reserved = ROAD_RESERVE_SECONDS
-		}
+	until := economy.seconds + ROAD_RESERVE_SECONDS
+	for c in cell_and_neighbours(o.x, o.y) {
+		if near := economy_road_order_of(economy, o.player, c[0], c[1]); near >= 0 { economy.road_orders[near].reserved_until = until }
 	}
-}
-
-// roads_take gives the builder the order: Construct_On_Position (task 7).
-roads_take :: proc(economy: ^Economy, settler, order: int) -> bool {
-	if order < 0 || order >= len(economy.road_orders) { return false }
-	roads_claim(economy, order)
 	for len(economy.pavings) <= settler { append(&economy.pavings, -1) }
-	o := economy.road_orders[order]
 	economy.pavings[settler] = o.y * economy.grid.width + o.x
 	if settler < len(economy.repairs) { economy.repairs[settler] = -1 }
-	return true
 }
 
 // economy_pave makes the cell a road (0x41f490); false when it cannot be one.
 economy_pave :: proc(economy: ^Economy, x, y: int) -> bool {
 	if !economy_can_pave(economy, x, y) { return false }
-	set :: proc(economy: ^Economy, x, y: int, value: u16) {
-		i := 2 * (y * economy.grid.width + x)
-		economy.roads[i] = u8(value & 0xff)
-		economy.roads[i + 1] = u8(value >> 8)
-	}
 	for n in cell_neighbours(x, y) {
 		value := economy_road_value(economy, n[0], n[1])
-		if value & ROAD_MARK != 0 && value & ROAD_KIND_BITS == ROAD_KIND_SNOW { set(economy, n[0], n[1], value & 0xff00) }
+		if value & ROAD_MARK != 0 && value & ROAD_KIND_BITS == ROAD_KIND_SNOW { economy_set_road_value(economy, n[0], n[1], value & 0xff00) }
 	}
-	set(economy, x, y, (economy_road_value(economy, x, y) & 0xff01) | ROAD_MARK)
-	if walk_grid_set_road(&economy.grid, x, y) { economy.road_cells += 1 }
+	economy_set_road_value(economy, x, y, (economy_road_value(economy, x, y) & 0xff01) | ROAD_MARK)
+	walk_grid_set_road(&economy.grid, x, y)
 	// What stands or lies on the cell goes: grass, flowers, a pile (0x43664b →
 	// 0x41e6c6 → 0x41e25a, the cell's landscape element removed when no house
 	// holds the cell; a road cell is never blocked, so no house does). The walk
 	// grid and the view follow the changes.
-	field := &economy.resources
-	if x < field.width && y < field.height && len(field.cell_head) == field.width * field.height {
-		for p := field.cell_head[y * field.width + x]; p >= 0; p = field.cell_next[p] {
-			if field.element[p] >= 0 { resource_set_element(field, int(p), RESOURCE_REMOVED) }
-		}
-	}
+	resource_remove_cell(&economy.resources, x, y)
 	economy.counts.roads_paved += 1
 	return true
 }
 
 // roads_stop ends the builder's paving: he is idle again with whatever he
 // carries.
-@(private = "file")
 roads_stop :: proc(economy: ^Economy, settler: int) {
 	if settler >= 0 && settler < len(economy.pavings) { economy.pavings[settler] = -1 }
 }
@@ -242,14 +222,15 @@ task_paver_update :: proc(economy: ^Economy, session: ^Job_Session, index: int, 
 	width := economy.grid.width
 	if cell < 0 || width <= 0 { return }
 	x, y := cell % width, cell / width
-	order := economy_road_order(economy, x, y)
-	if order < 0 || economy.road_orders[order].player != player || economy_road_cell(economy, x, y) {
+	order := economy_road_order_of(economy, player, x, y)
+	if order < 0 || economy_road_cell(economy, x, y) {
 		// Paved by another builder or taken off: he is free again.
 		task_release(economy, index)
 		roads_stop(economy, settler)
 		return
 	}
-	economy.road_orders[order].reserved = max(economy.road_orders[order].reserved, ROAD_RESERVE_SECONDS / 2)
+	held := &economy.road_orders[order].reserved_until
+	held^ = max(held^, economy.seconds + ROAD_RESERVE_SECONDS / 2)
 	send_to_cell :: proc(economy: ^Economy, index, x, y: int) {
 		walker := &economy.pool.walkers[index]
 		walker.task.phase = .Pave_Walk
@@ -258,41 +239,18 @@ task_paver_update :: proc(economy: ^Economy, session: ^Job_Session, index: int, 
 		walker_send(&economy.pool, index, Path_Goal{x = x, y = y, accept_adjacent = true})
 	}
 	#partial switch task.phase {
-	case .Build_Fetch:
-		if walker.motion != .Standing { return }
-		if !walker.arrived {
-			economy.counts.path_failures += 1
-			task_release(economy, index)
-			roads_stop(economy, settler)
-			return
+	case .Build_Fetch, .Build_Pick:
+		pick := task.phase == .Build_Pick
+		switch task_fetch_arrive(economy, index, seconds) {
+		case .Waiting:
+		case .Failed:
+			// A house out of reach ends the paving; an unreachable pile is
+			// remembered and he looks again.
+			if pick { task.phase, task.timer = .Idle, TASK_RETRY_SECONDS } else { roads_stop(economy, settler) }
+		case .Done:
+			if task.carry != GOOD_STONE { task.phase, task.timer = .Idle, pick ? 0 : TASK_RETRY_SECONDS; return }
+			send_to_cell(economy, index, x, y)
 		}
-		if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return }
-		source := &economy.stocks[task.source]
-		source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
-		if stock_take(source, task.good, 1) == 1 { task.carry = task.good }
-		task.good, task.source = -1, -1
-		task.action = 0
-		if task.carry != GOOD_STONE { task.phase, task.timer = .Idle, TASK_RETRY_SECONDS; return }
-		send_to_cell(economy, index, x, y)
-		return
-	case .Build_Pick:
-		if walker.motion != .Standing { return }
-		if !walker.arrived {
-			economy.counts.path_failures += 1
-			task_remember_unreachable(task, task.resource)
-			task_release(economy, index)
-			task.phase, task.timer = .Idle, TASK_RETRY_SECONDS
-			return
-		}
-		if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return }
-		if taken, ok := resource_take(&economy.resources, task.resource); ok {
-			task.carry = taken
-			economy.counts.gathered[taken] += 1
-		}
-		task_release(economy, index)
-		task.action = 0
-		if task.carry != GOOD_STONE { task.phase, task.timer = .Idle, 0; return }
-		send_to_cell(economy, index, x, y)
 		return
 	case .Pave_Walk:
 		if walker.motion != .Standing { return }
@@ -312,19 +270,15 @@ task_paver_update :: proc(economy: ^Economy, session: ^Job_Session, index: int, 
 		if task.timer > 0 { return }
 		task.action = 0
 		// The cell, then every neighbour holding an order of his (0x45af68).
-		cells := make([dynamic][2]int, 0, 7, context.temp_allocator)
-		append(&cells, [2]int{x, y})
-		for n in cell_neighbours(x, y) { append(&cells, n) }
 		paved := false
-		for c, k in cells {
-			o := economy_road_order(economy, c[0], c[1])
-			if o < 0 || economy.road_orders[o].player != player { continue }
+		for c, k in cell_and_neighbours(x, y) {
+			o := economy_road_order_of(economy, player, c[0], c[1])
+			if o < 0 { continue }
 			roads_remove(economy, o)
 			if economy_pave(economy, c[0], c[1]) { paved = true } else if k == 0 { break }
 		}
 		if paved {
 			task.carry = -1
-			economy.counts.road_stones += 1
 			// Experience and the work cycle's needs (0x45b6f8).
 			task_credit_work(economy, session, index)
 		}
@@ -349,14 +303,7 @@ task_paver_update :: proc(economy: ^Economy, session: ^Job_Session, index: int, 
 	// Work_GetResourceForPosition: a house of his holding stone, else stone
 	// lying near the cell (as a site's builder may, the user's rule).
 	if source := nearest_supply(economy, session, player, GOOD_STONE, -1, walker.x, walker.y); source >= 0 {
-		task.good = GOOD_STONE
-		task.source = source
-		economy.stocks[source].promised_out[GOOD_STONE] += 1
-		task.phase = .Build_Fetch
-		task.action = 0
-		task.timer = 0
-		door := economy.doors[source]
-		walker_send(&economy.pool, index, Path_Goal{x = door[0], y = door[1]})
+		task_begin_fetch(economy, index, source, GOOD_STONE)
 		return
 	}
 	if placement := nearest_lying(economy, session, task, GOOD_STONE, x, y, economy.config.construction.pickup_cells, player); placement >= 0 {

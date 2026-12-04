@@ -29,19 +29,39 @@ package cultures
 WELL_MAX_HOLES :: 2
 SLOT_BUILD_RIVER :: 2003
 // The `rtsm` marks: bit 0 a mark, & 0x30 the kind (0x10 a water hole).
-DIG_HOLE_MARK :: u16(0x11)
+DIG_HOLE_MARK :: ROAD_KIND_WATER | ROAD_MARK
 
 Well_Dig_Plan :: struct {
 	holes: [WELL_MAX_HOLES][2]int,
 	count: int,
 }
 
+// road_layer_value: a cell's `rtsm` value in a road layer (two bytes per cell,
+// little-endian); 0 off the map or without the layer. The map view reads the
+// economy's layer through it too.
+road_layer_value :: proc(roads: []u8, width, height, x, y: int) -> u16 {
+	if x < 0 || y < 0 || x >= width || y >= height || len(roads) < width * height * 2 { return 0 }
+	i := 2 * (y * width + x)
+	return u16(roads[i]) | u16(roads[i + 1]) << 8
+}
+
+// road_kind: an `rtsm` value's kind (ROAD_KIND_BITS) as 0..3: road, water
+// hole, snow.
+road_kind :: proc(value: u16) -> int {
+	return int(value & ROAD_KIND_BITS) >> 4
+}
+
 // economy_road_value: the cell's `rtsm` value; 0 off the map or without one.
 economy_road_value :: proc(economy: ^Economy, x, y: int) -> u16 {
-	w, h := economy.grid.width, economy.grid.height
-	if x < 0 || y < 0 || x >= w || y >= h || len(economy.roads) < w * h * 2 { return 0 }
-	i := y * w + x
-	return u16(economy.roads[2 * i]) | u16(economy.roads[2 * i + 1]) << 8
+	return road_layer_value(economy.roads, economy.grid.width, economy.grid.height, x, y)
+}
+
+// economy_set_road_value writes the cell's `rtsm` value (the caller checked
+// the cell is on the map and the layer is there).
+economy_set_road_value :: proc(economy: ^Economy, x, y: int, value: u16) {
+	i := 2 * (y * economy.grid.width + x)
+	economy.roads[i] = u8(value & 0xff)
+	economy.roads[i + 1] = u8(value >> 8)
 }
 
 // economy_water_hole: the cell is a dug water hole (0x41f5d4).
@@ -53,10 +73,10 @@ economy_water_hole :: proc(economy: ^Economy, x, y: int) -> bool {
 // and every neighbour has none or is a hole.
 economy_can_dig :: proc(economy: ^Economy, x, y: int) -> bool {
 	if !walk_grid_inside(&economy.grid, x, y) || len(economy.roads) < economy.grid.width * economy.grid.height * 2 { return false }
-	if economy_road_value(economy, x, y) & 1 != 0 { return false }
+	if economy_road_value(economy, x, y) & ROAD_MARK != 0 { return false }
 	for nb in cell_neighbours(x, y) {
 		value := economy_road_value(economy, nb[0], nb[1])
-		if value & 1 != 0 && !ground_water_hole(value) { return false }
+		if value & ROAD_MARK != 0 && !ground_water_hole(value) { return false }
 	}
 	return true
 }
@@ -66,10 +86,7 @@ economy_can_dig :: proc(economy: ^Economy, x, y: int) -> bool {
 // it is (0x41d606).
 economy_dig_hole :: proc(economy: ^Economy, x, y: int) -> bool {
 	if !economy_can_dig(economy, x, y) { return false }
-	i := y * economy.grid.width + x
-	value := (economy_road_value(economy, x, y) & 0xff01) | DIG_HOLE_MARK
-	economy.roads[2 * i] = u8(value & 0xff)
-	economy.roads[2 * i + 1] = u8(value >> 8)
+	economy_set_road_value(economy, x, y, (economy_road_value(economy, x, y) & 0xff01) | DIG_HOLE_MARK)
 	economy.counts.water_holes += 1
 	layer := &economy.ground
 	if layer.points_w == 0 || len(economy.ground_patterns.water_a) == 0 { return true }

@@ -783,8 +783,7 @@ player_command_check :: proc(world: ^Player_World, player: int, command: Player_
 		if world.economy.road_counts[player] >= ROAD_ORDER_CAP { return .No_Road_Cell }
 	case Command_Cancel_Road:
 		if world.economy == nil { return .No_Economy }
-		order := economy_road_order(world.economy, c.x, c.y)
-		if order < 0 || world.economy.road_orders[order].player != player { return .No_Road_Order }
+		if economy_road_order_of(world.economy, player, c.x, c.y) < 0 { return .No_Road_Order }
 	case Command_Demolish:
 		// The house window's Burn button: any own house or site.
 		if refusal := own_house(session, player, c.workplace, true); refusal != .None { return refusal }

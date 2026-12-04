@@ -319,19 +319,60 @@ waiting_clearing :: proc(viewer: ^Viewer) -> (c: Site_Clearing, ok: bool) {
 	return economy.clearings[i], true
 }
 
+// Waiting_Click is where the pointer is on the waiting site's window and
+// which of its buttons a left press hit.
+Waiting_Click :: enum u8 {
+	Outside,
+	Inside,
+	Close,
+	Action,
+}
+
+// waiting_frame_click reads the pointer on the waiting site's window frame
+// (shared with the road marker's window).
+waiting_frame_click :: proc(pointer: Game_Pointer, screen_width, screen_height: i32) -> Waiting_Click {
+	scale := ingame_gui_scale(screen_height)
+	origin := waiting_window_origin(screen_width, screen_height, scale)
+	position := pointer.position
+	if !panel_hit(origin, scale, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, position) { return .Outside }
+	if !pointer.left_pressed { return .Inside }
+	b := WAITING_CLOSE
+	if panel_hit(origin, scale, b[0], b[1], b[2], b[3], position) { return .Close }
+	b = WAITING_BURN
+	if panel_hit(origin, scale, b[0], b[1], b[2], b[3], position) { return .Action }
+	return .Inside
+}
+
+// draw_waiting_frame draws the waiting site's window: its frame, title,
+// subtitle, close button and action button (Burn's art); the origin and scale
+// for anything the caller adds.
+draw_waiting_frame :: proc(viewer: ^Viewer, screen_width, screen_height: i32, title, subtitle: string) -> (origin: rl.Vector2, scale: i32) {
+	jobs := &viewer.jobs
+	gui := &jobs.gui
+	assets := &viewer.assets
+	scale = ingame_gui_scale(screen_height)
+	origin = waiting_window_origin(screen_width, screen_height, scale)
+	pointer := jobs.last_pointer
+	draw_ingame_rect(origin, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, scale, rl.Color{20, 16, 10, 220})
+	draw_ingame_outline(origin, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX])
+	_ = draw_ingame_text(gui, .Medium, .White, origin, 10, 10, title, scale)
+	_ = draw_ingame_text(gui, .Small, .Gold, origin, 10, 26, subtitle, scale)
+	b := WAITING_CLOSE
+	draw_ingame_button(gui, assets, 122, origin, b[0], b[1], b[2], b[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, b[0], b[1], b[2], b[3], pointer)))
+	b = WAITING_BURN
+	draw_ingame_button(gui, assets, 144, origin, b[0], b[1], b[2], b[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, b[0], b[1], b[2], b[3], pointer)))
+	return
+}
+
 waiting_window_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, screen_height: i32) -> bool {
 	jobs := &viewer.jobs
 	c, ok := waiting_clearing(viewer)
 	if !ok { return false }
-	scale := ingame_gui_scale(screen_height)
-	origin := waiting_window_origin(screen_width, screen_height, scale)
-	position := pointer.position
-	if !panel_hit(origin, scale, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, position) { return false }
-	if !pointer.left_pressed { return true }
-	b := WAITING_CLOSE
-	if panel_hit(origin, scale, b[0], b[1], b[2], b[3], position) { jobs.build.has_waiting = false; return true }
-	b = WAITING_BURN
-	if panel_hit(origin, scale, b[0], b[1], b[2], b[3], position) {
+	switch waiting_frame_click(pointer, screen_width, screen_height) {
+	case .Outside: return false
+	case .Inside:
+	case .Close: jobs.build.has_waiting = false
+	case .Action:
 		name := build_house_name(viewer, c.house)
 		done, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Cancel_Plan{x = c.x, y = c.y})
 		if done {
@@ -345,22 +386,9 @@ waiting_window_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_wi
 }
 
 draw_waiting_window :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
-	jobs := &viewer.jobs
 	c, ok := waiting_clearing(viewer)
 	if !ok { return }
-	gui := &jobs.gui
-	assets := &viewer.assets
-	scale := ingame_gui_scale(screen_height)
-	origin := waiting_window_origin(screen_width, screen_height, scale)
-	pointer := jobs.last_pointer
-	draw_ingame_rect(origin, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, scale, rl.Color{20, 16, 10, 220})
-	draw_ingame_outline(origin, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX])
-	_ = draw_ingame_text(gui, .Medium, .White, origin, 10, 10, build_house_name(viewer, c.house), scale)
-	_ = draw_ingame_text(gui, .Small, .Gold, origin, 10, 26, "Waiting for the ground to be cleared", scale)
-	b := WAITING_CLOSE
-	draw_ingame_button(gui, assets, 122, origin, b[0], b[1], b[2], b[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, b[0], b[1], b[2], b[3], pointer)))
-	b = WAITING_BURN
-	draw_ingame_button(gui, assets, 144, origin, b[0], b[1], b[2], b[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, b[0], b[1], b[2], b[3], pointer)))
+	draw_waiting_frame(viewer, screen_width, screen_height, build_house_name(viewer, c.house), "Waiting for the ground to be cleared")
 }
 
 // draw_build_preview paints the placing grid and the placing house's

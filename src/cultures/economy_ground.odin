@@ -126,7 +126,7 @@ ground_cell_point :: proc(x, y: int) -> (hx, hy, sx, sy: int) {
 
 // ground_water_hole: an `rtsm` value marks a dug water hole (0x41f5d4).
 ground_water_hole :: proc(value: u16) -> bool {
-	return value & 1 != 0 && value & 0x30 == 0x10
+	return value & ROAD_MARK != 0 && value & ROAD_KIND_BITS == ROAD_KIND_WATER
 }
 
 // Ground_Patterns is what the layer is computed from, per terrain point: the

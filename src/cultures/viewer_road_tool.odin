@@ -152,13 +152,15 @@ draw_road_markers :: proc(viewer: ^Viewer, camera: ^Map_Camera) {
 			road_marker_draw(view, &viewer.assets, camera, marker, order.x, order.y, player_colour(view.player_colors, order.player))
 		}
 	}
+	// The selected marker is only ever selected while the tool is off, so its
+	// outline goes before the preview's early return.
+	if jobs.road.has_marker {
+		draw_build_grid_tile(view, camera, jobs.road.marker[0], jobs.road.marker[1], rl.Color{0, 0, 0, 0}, BUILD_WAIT_SELECTED_EDGE)
+	}
 	road_tool_update_preview(viewer)
 	if !jobs.road.has_preview { return }
 	if grey, found := find_landscape(&view.landscape, ROAD_PREVIEW_ELEMENT); found && view.landscape.elements[grey].has_graphics {
 		for c in jobs.road.preview { road_marker_draw(view, &viewer.assets, camera, grey, c[0], c[1], -2) }
-	}
-	if jobs.road.has_marker {
-		draw_build_grid_tile(view, camera, jobs.road.marker[0], jobs.road.marker[1], rl.Color{0, 0, 0, 0}, BUILD_WAIT_SELECTED_EDGE)
 	}
 }
 
@@ -170,8 +172,7 @@ road_marker_select_at :: proc(viewer: ^Viewer, pointer: rl.Vector2, window_width
 	economy, player, ok := road_tool_economy(viewer)
 	if !ok { return false }
 	x, y := build_cell_at(viewer, pointer, window_width, window_height)
-	order := economy_road_order(economy, x, y)
-	if order < 0 || economy.road_orders[order].player != player { return false }
+	if economy_road_order_of(economy, player, x, y) < 0 { return false }
 	tool.has_marker, tool.marker = true, {x, y}
 	return true
 }
@@ -181,24 +182,20 @@ road_marker_selected :: proc(viewer: ^Viewer) -> bool {
 	tool := &viewer.jobs.road
 	if !tool.has_marker { return false }
 	economy, player, ok := road_tool_economy(viewer)
-	order := ok ? economy_road_order(economy, tool.marker[0], tool.marker[1]) : -1
-	if order < 0 || economy.road_orders[order].player != player { tool.has_marker = false }
+	if !ok || economy_road_order_of(economy, player, tool.marker[0], tool.marker[1]) < 0 { tool.has_marker = false }
 	return tool.has_marker
 }
 
-// The marker window shares the waiting site's frame and places.
+// The marker window is the waiting site's window (waiting_frame_click,
+// draw_waiting_frame) with its own title and action.
 road_marker_window_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, screen_width, screen_height: i32) -> bool {
 	jobs := &viewer.jobs
 	if !road_marker_selected(viewer) { return false }
-	scale := ingame_gui_scale(screen_height)
-	origin := waiting_window_origin(screen_width, screen_height, scale)
-	position := pointer.position
-	if !panel_hit(origin, scale, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, position) { return false }
-	if !pointer.left_pressed { return true }
-	b := WAITING_CLOSE
-	if panel_hit(origin, scale, b[0], b[1], b[2], b[3], position) { jobs.road.has_marker = false; return true }
-	b = WAITING_BURN
-	if panel_hit(origin, scale, b[0], b[1], b[2], b[3], position) {
+	switch waiting_frame_click(pointer, screen_width, screen_height) {
+	case .Outside: return false
+	case .Inside:
+	case .Close: jobs.road.has_marker = false
+	case .Action:
 		m := jobs.road.marker
 		done, reason := viewer_player_command(viewer, viewer_local_player(viewer), Command_Cancel_Road{x = m[0], y = m[1]})
 		if done {
@@ -212,32 +209,16 @@ road_marker_window_pointer :: proc(viewer: ^Viewer, pointer: Game_Pointer, scree
 }
 
 draw_road_marker_window :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
-	jobs := &viewer.jobs
 	if !road_marker_selected(viewer) { return }
-	gui := &jobs.gui
-	assets := &viewer.assets
-	scale := ingame_gui_scale(screen_height)
-	origin := waiting_window_origin(screen_width, screen_height, scale)
-	pointer := jobs.last_pointer
-	draw_ingame_rect(origin, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, scale, rl.Color{20, 16, 10, 220})
-	draw_ingame_outline(origin, 0, 0, WAITING_WINDOW_W, WAITING_WINDOW_H, scale, gui.palette[INGAME_HOVER_OUTLINE_INDEX])
-	_ = draw_ingame_text(gui, .Medium, .White, origin, 10, 10, "Road marker", scale)
-	_ = draw_ingame_text(gui, .Small, .Gold, origin, 10, 26, "A builder paves it with stone", scale)
-	b := WAITING_CLOSE
-	draw_ingame_button(gui, assets, 122, origin, b[0], b[1], b[2], b[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, b[0], b[1], b[2], b[3], pointer)))
-	b = WAITING_BURN
-	draw_ingame_button(gui, assets, 144, origin, b[0], b[1], b[2], b[3], scale, .Small, button_state(jobs, panel_hit(origin, scale, b[0], b[1], b[2], b[3], pointer)))
-	_ = draw_ingame_text(gui, .Small, .White, origin, b[0] + b[2] + 6, b[1] + 5, "Remove marker", scale)
+	origin, scale := draw_waiting_frame(viewer, screen_width, screen_height, "Road marker", "A builder paves it with stone")
+	b := WAITING_BURN
+	_ = draw_ingame_text(&viewer.jobs.gui, .Small, .White, origin, b[0] + b[2] + 6, b[1] + 5, "Remove marker", scale)
 }
 
 // draw_road_tool_hint is the line under the pointer while planning.
 draw_road_tool_hint :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
-	jobs := &viewer.jobs
-	tool := &jobs.road
+	tool := &viewer.jobs.road
 	if !tool.active { return }
-	gui := &jobs.gui
-	scale := ingame_gui_scale(screen_height)
-	pointer := jobs.last_pointer
 	text := "Build road: click where it starts"
 	if tool.has_start {
 		count := tool.has_preview ? len(tool.preview) : 0
@@ -246,11 +227,5 @@ draw_road_tool_hint :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 			text = "Build road: too many markers"
 		}
 	}
-	width := ingame_text_width(gui, .Medium, text)
-	s := f32(scale)
-	origin := rl.Vector2{pointer.x - f32(3 + width / 2) * s, pointer.y + 25 * s}
-	origin.x = clamp(origin.x, 0, max(f32(screen_width) - f32(width + 6) * s, 0))
-	origin.y = clamp(origin.y, -18 * s, max(f32(screen_height) - 34 * s, -18 * s))
-	draw_ingame_rect(origin, 0, 18, width + 6, 16, scale, rl.Color{0, 0, 0, 160})
-	_ = draw_ingame_text(gui, .Medium, .White, origin, 3, 20, text, scale)
+	draw_pointer_hint(viewer, text, screen_width, screen_height)
 }

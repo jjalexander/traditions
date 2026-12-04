@@ -541,6 +541,12 @@ economy_add_house :: proc(economy: ^Economy, session: ^Job_Session, houses: ^Hou
 		grid := &economy.grid
 		// The landscape object on the anchor goes (0x41e41d).
 		if live, _ := resource_at(&economy.resources, x, y); live >= 0 { resource_set_element(&economy.resources, live, RESOURCE_REMOVED) }
+		// The owner's road orders on a site's BaseArea cells are deleted
+		// (0x41e41d → 0x41fdcd, construction.md §4), whether the human placed
+		// it or a cleared spot became it (economy_clearing.odin).
+		if site {
+			for c in house_base_cells(economy.landscape, houses, house, x, y) { economy_cancel_road(economy, player, c[0], c[1]) }
+		}
 		if element, found := construction_footprint(economy, houses, house); found {
 			stamp_element(grid, economy.landscape, element, x, y, true)
 		}
@@ -601,17 +607,7 @@ construction_open_cell :: proc(grid: ^Walk_Grid, x, y, reach: int) -> (int, int,
 }
 
 // construction_place_site carries out a checked Command_Place_Site.
-// The owner's road orders on the site's BaseArea cells are deleted (0x41e41d
-// → 0x41fdcd, construction.md §4).
 construction_place_site :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Set, player, house, x, y: int) -> int {
-	if element, found := construction_footprint(economy, houses, house); found {
-		for run in landscape_area(economy.landscape, economy.landscape.elements[element].base_area) {
-			for offset_x in run.x ..< run.x + run.count {
-				cx, cy := footprint_cell(x, y, offset_x, run.row)
-				_ = economy_cancel_road(economy, player, cx, cy)
-			}
-		}
-	}
 	return economy_add_house(economy, session, houses, player, house, x, y, true)
 }
 
@@ -638,10 +634,7 @@ construction_terrain_work :: proc(economy: ^Economy, houses: ^House_Set, workpla
 	for run in landscape_area(economy.landscape, entry.base_area) {
 		for offset_x in run.x ..< run.x + run.count {
 			cx, cy := footprint_cell(place_x, place_y, offset_x, run.row)
-			if cx < 0 || cy < 0 || cx >= economy.resources.width || cy >= economy.resources.height || len(economy.resources.cell_head) == 0 { continue }
-			for p := economy.resources.cell_head[cy * economy.resources.width + cx]; p >= 0; p = economy.resources.cell_next[p] {
-				if economy.resources.element[p] >= 0 { resource_set_element(&economy.resources, int(p), RESOURCE_REMOVED) }
-			}
+			resource_remove_cell(&economy.resources, cx, cy)
 		}
 	}
 }
@@ -830,7 +823,7 @@ construction_join_site :: proc(economy: ^Economy, session: ^Job_Session, settler
 	if workplace < 0 || workplace >= len(session.workplaces) || !session.workplaces[workplace].building { return false }
 	if construction_site_full(economy, session, workplace) { return false }
 	if settler < len(economy.repairs) { economy.repairs[settler] = -1 }
-	if settler < len(economy.pavings) { economy.pavings[settler] = -1 }
+	roads_stop(economy, settler)
 	return job_session_occupy_builder(session, settler, workplace)
 }
 
@@ -857,24 +850,28 @@ construction_idle_builder :: proc(economy: ^Economy, session: ^Job_Session, inde
 	if entry.dead || entry.workplace >= 0 || !job_is_builder(entry.jobs.job) { return false }
 	if walker.combat_idle || walker.hidden || walker.task.phase != .Idle { return false }
 	best, best_score := -1, max(int)
-	for &place, w in session.workplaces {
-		if economy.site_orders[entry.player] == 0 { break }
-		if place.destroyed || !place.building || place.player != entry.player || w >= len(economy.builds) || !economy.builds[w].ordered { continue }
-		if construction_site_full(economy, session, w) { continue }
-		door := economy.doors[w]
-		score := cell_steps(walker.x, walker.y, door[0], door[1]) + economy.builds[w].steps
-		if score < best_score { best, best_score = w, score }
+	if economy.site_orders[entry.player] > 0 {
+		for &place, w in session.workplaces {
+			if place.destroyed || !place.building || place.player != entry.player || w >= len(economy.builds) || !economy.builds[w].ordered { continue }
+			if construction_site_full(economy, session, w) { continue }
+			door := economy.doors[w]
+			score := cell_steps(walker.x, walker.y, door[0], door[1]) + economy.builds[w].steps
+			if score < best_score { best, best_score = w, score }
+		}
 	}
 	// Road orders are in the same nearest-order choice (0x42f870, §9.3): the
 	// distance to the cell alone.
 	road := -1
 	if roads {
 		for &order, i in economy.road_orders {
-			if order.player != entry.player || order.reserved > 0 { continue }
+			if order.player != entry.player || road_claimed(economy, &order) { continue }
 			if score := cell_steps(walker.x, walker.y, order.x, order.y); score < best_score { road, best_score = i, score }
 		}
 	}
-	if road >= 0 { return roads_take(economy, settler, road) }
+	if road >= 0 {
+		roads_take(economy, settler, road)
+		return true
+	}
 	if best < 0 { return false }
 	return construction_join_site(economy, session, settler, best)
 }
@@ -920,41 +917,15 @@ task_builder_update :: proc(economy: ^Economy, session: ^Job_Session, index: int
 	settler := walker.settler
 	player := session.settlers[settler].player
 	#partial switch task.phase {
-	case .Build_Fetch:
-		if walker.motion != .Standing { return }
-		if !walker.arrived {
-			economy.counts.path_failures += 1
-			task_release(economy, index)
+	case .Build_Fetch, .Build_Pick:
+		switch task_fetch_arrive(economy, index, seconds) {
+		case .Waiting:
+		case .Failed:
 			task.phase, task.timer = .Idle, TASK_RETRY_SECONDS
-			return
+		case .Done:
+			if task.carry < 0 { task.phase, task.timer = .Idle, 0; return }
+			construction_send_to_site(economy, index, workplace)
 		}
-		if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return }
-		source := &economy.stocks[task.source]
-		source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
-		if stock_take(source, task.good, 1) == 1 { task.carry = task.good }
-		task.good, task.source = -1, -1
-		task.action = 0
-		if task.carry < 0 { task.phase, task.timer = .Idle, 0; return }
-		construction_send_to_site(economy, index, workplace)
-		return
-	case .Build_Pick:
-		if walker.motion != .Standing { return }
-		if !walker.arrived {
-			economy.counts.path_failures += 1
-			task_remember_unreachable(task, task.resource)
-			task_release(economy, index)
-			task.phase, task.timer = .Idle, TASK_RETRY_SECONDS
-			return
-		}
-		if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return }
-		if taken, ok := resource_take(&economy.resources, task.resource); ok {
-			task.carry = taken
-			economy.counts.gathered[taken] += 1
-		}
-		task_release(economy, index)
-		task.action = 0
-		if task.carry < 0 { task.phase, task.timer = .Idle, 0; return }
-		construction_send_to_site(economy, index, workplace)
 		return
 	case .Build_Carry:
 		if walker.motion != .Standing { return }
@@ -1033,6 +1004,13 @@ task_builder_update :: proc(economy: ^Economy, session: ^Job_Session, index: int
 		task.timer = TASK_RETRY_SECONDS
 		return
 	}
+	task_begin_fetch(economy, index, source, good)
+}
+
+// task_begin_fetch sends a builder (on a site or paving) to a house for one
+// good, promised to him there (Build_Fetch).
+task_begin_fetch :: proc(economy: ^Economy, index, source, good: int) {
+	task := &economy.pool.walkers[index].task
 	task.good = good
 	task.source = source
 	economy.stocks[source].promised_out[good] += 1
@@ -1041,6 +1019,45 @@ task_builder_update :: proc(economy: ^Economy, session: ^Job_Session, index: int
 	task.timer = 0
 	door := economy.doors[source]
 	walker_send(&economy.pool, index, Path_Goal{x = door[0], y = door[1]})
+}
+
+Fetch_Step :: enum u8 {
+	Waiting,
+	Failed,
+	Done,
+}
+
+// task_fetch_arrive runs a builder's fetch of one good (Build_Fetch at a
+// house door, Build_Pick at a pile): Waiting while he walks or takes it out,
+// Failed when he did not get there (counted, his promise or pile released,
+// an unreachable pile remembered), Done with what he got in task.carry (-1
+// for nothing). The caller sends him on.
+task_fetch_arrive :: proc(economy: ^Economy, index: int, seconds: f64) -> Fetch_Step {
+	walker := &economy.pool.walkers[index]
+	task := &walker.task
+	if walker.motion != .Standing { return .Waiting }
+	pick := task.phase == .Build_Pick
+	if !walker.arrived {
+		economy.counts.path_failures += 1
+		if pick { task_remember_unreachable(task, task.resource) }
+		task_release(economy, index)
+		return .Failed
+	}
+	if !task_at_door(task, seconds, TASK_TAKE_OUT_SECONDS) { return .Waiting }
+	if pick {
+		if taken, ok := resource_take(&economy.resources, task.resource); ok {
+			task.carry = taken
+			economy.counts.gathered[taken] += 1
+		}
+		task_release(economy, index)
+	} else {
+		source := &economy.stocks[task.source]
+		source.promised_out[task.good] = max(source.promised_out[task.good] - 1, 0)
+		if stock_take(source, task.good, 1) == 1 { task.carry = task.good }
+		task.good, task.source = -1, -1
+	}
+	task.action = 0
+	return .Done
 }
 
 @(private = "file")
@@ -1070,7 +1087,7 @@ construction_order_repair :: proc(economy: ^Economy, session: ^Job_Session, sett
 	job_session_release(session, settler, session.settlers[settler].player)
 	for len(economy.repairs) <= settler { append(&economy.repairs, -1) }
 	economy.repairs[settler] = workplace
-	if settler < len(economy.pavings) { economy.pavings[settler] = -1 }
+	roads_stop(economy, settler)
 }
 
 // economy_repair_target is the house a builder repairs, -1 for none.

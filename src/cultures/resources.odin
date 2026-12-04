@@ -355,6 +355,15 @@ resource_add :: proc(field: ^Resource_Field, x, y, element: int) -> int {
 	return index
 }
 
+// resource_remove_cell removes every element on the cell but the placement
+// `keep` (-1: all of them).
+resource_remove_cell :: proc(field: ^Resource_Field, x, y: int, keep := -1) {
+	if x < 0 || y < 0 || x >= field.width || y >= field.height || len(field.cell_head) != field.width * field.height { return }
+	for p := field.cell_head[y * field.width + x]; p >= 0; p = field.cell_next[p] {
+		if int(p) != keep && field.element[p] >= 0 { resource_set_element(field, int(p), RESOURCE_REMOVED) }
+	}
+}
+
 // resource_place puts an element on a cell, replacing what is there (0x41e190:
 // placing removes any element on the cell). A placement already on the cell is
 // reused, others there are removed; otherwise a new one is added.
@@ -362,9 +371,7 @@ resource_place :: proc(field: ^Resource_Field, x, y, element: int) -> int {
 	live, any := resource_at(field, x, y)
 	target := live >= 0 ? live : any
 	if target < 0 { return resource_add(field, x, y, element) }
-	for p := field.cell_head[y * field.width + x]; p >= 0; p = field.cell_next[p] {
-		if int(p) != target && field.element[p] >= 0 { resource_set_element(field, int(p), RESOURCE_REMOVED) }
-	}
+	resource_remove_cell(field, x, y, target)
 	field.timer[target] = 0
 	resource_set_element(field, target, i32(element))
 	return target

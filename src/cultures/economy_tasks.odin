@@ -95,7 +95,7 @@ Walker_Role :: enum u8 {
 
 // WALKER_ROLES_WITHOUT_HOUSE are the roles with no house of their own to go
 // home to: the merchant's trips, the repairer's and the paver's errands. They
-// leave their boundary where they stand (task_send_home, task_role_change).
+// leave their boundary where they stand (task_send_home, update_walker_task).
 WALKER_ROLES_WITHOUT_HOUSE :: bit_set[Walker_Role]{.Merchant, .Repairer, .Paver}
 
 Task_Phase :: enum u8 {
@@ -227,10 +227,8 @@ Economy_Counts :: struct {
 	repairs:         int,
 	// Water holes dug for wells (economy_digging.odin).
 	water_holes:     int,
-	// Roads (economy_roads.odin): cells ordered, cells paved, stones laid.
-	road_orders:     int,
+	// Road cells paved (economy_roads.odin).
 	roads_paved:     int,
-	road_stones:     int,
 	refunded:        [GOOD_TYPES]int,
 	// The shepherds' tries, by player (for the autoplay trace).
 	shear:           [MAX_JOB_PLAYERS]Shear_Counts,

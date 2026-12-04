@@ -56,7 +56,7 @@ WALK_UNBUILDABLE :: u8(16)
 // map_road_cell reads one `rtsm` value: a finished road (0x10 is a water
 // channel, 0x20 a snow path) [V 0x41f5b2].
 map_road_cell :: proc(value: u16) -> bool {
-	return value & 1 != 0 && value & 0x30 == 0
+	return value & ROAD_MARK != 0 && value & ROAD_KIND_BITS == 0
 }
 
 walk_grid_road :: proc(grid: ^Walk_Grid, x, y: int) -> bool {
@@ -201,6 +201,13 @@ cell_neighbours :: proc(x, y: int) -> [6][2]int {
 		{x - 1 + shift, y + 1}, {x + shift, y + 1},
 		{x - 1 + shift, y - 1}, {x + shift, y - 1},
 	}
+}
+
+// cell_and_neighbours: the cell, then its six neighbours in cell_neighbours'
+// order.
+cell_and_neighbours :: proc(x, y: int) -> [7][2]int {
+	n := cell_neighbours(x, y)
+	return [7][2]int{{x, y}, n[0], n[1], n[2], n[3], n[4], n[5]}
 }
 
 cells_adjacent :: proc(ax, ay, bx, by: int) -> bool {

@@ -1196,7 +1196,6 @@ draw_trade_window :: proc(viewer: ^Viewer, screen_height: i32) {
 draw_picking_hint :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	jobs := &viewer.jobs
 	gui := &jobs.gui
-	scale := ingame_gui_scale(screen_height)
 	hint := TEXT_CHOOSE_WORKPLACE
 	#partial switch jobs.picking {
 	case .Walk: hint = TEXT_SEND_TO
@@ -1205,7 +1204,16 @@ draw_picking_hint :: proc(viewer: ^Viewer, screen_width, screen_height: i32) {
 	case .Home: hint = 397
 	case .Eat: hint = 412
 	}
-	text := ingame_text(gui, .Misc, hint)
+	draw_pointer_hint(viewer, ingame_text(gui, .Misc, hint), screen_width, screen_height)
+}
+
+// draw_pointer_hint writes one line under the pointer in the tooltip style
+// (style 6), one line below the tooltip's place at mouse y+25, kept on the
+// screen as the tooltip is (the waiting command's and the road tool's hints).
+draw_pointer_hint :: proc(viewer: ^Viewer, text: string, screen_width, screen_height: i32) {
+	jobs := &viewer.jobs
+	gui := &jobs.gui
+	scale := ingame_gui_scale(screen_height)
 	width := ingame_text_width(gui, .Medium, text)
 	s := f32(scale)
 	origin := rl.Vector2{jobs.last_pointer.x - f32(3 + width / 2) * s, jobs.last_pointer.y + 25 * s}

@@ -289,8 +289,6 @@ Economy :: struct {
 	counts: Economy_Counts,
 	// Resource changes already applied to the walk grid.
 	grid_changes: int,
-	// Road cells read from the map (WALK_ROAD).
-	road_cells:   int,
 	// Per job number: the trade's timing (production.odin); empty for defaults.
 	timings: []Walker_Timing,
 	// Sim steps run, and the game seconds they make.
@@ -786,8 +784,8 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 	economy.grain_seeds = make([dynamic]i32, allocator)
 	if len(world.roads) == world.width * world.height * 2 {
 		for i in 0 ..< world.width * world.height {
-			value := u16(world.roads[2 * i]) | u16(world.roads[2 * i + 1]) << 8
-			if map_road_cell(value) && walk_grid_set_road(&economy.grid, i % world.width, i / world.width) { economy.road_cells += 1 }
+			x, y := i % world.width, i / world.width
+			if map_road_cell(road_layer_value(world.roads, world.width, world.height, x, y)) { walk_grid_set_road(&economy.grid, x, y) }
 		}
 	}
 	set := world.landscape
@@ -937,8 +935,6 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	update_animals(economy, session, houses, SIM_STEP)
 	// The house update's site branch, every 12 ticks (economy_construction.odin).
 	construction_update(economy, session, houses, SIM_STEP)
-	// Builders' claims on road orders run out (economy_roads.odin).
-	roads_update(economy, SIM_STEP)
 	// A reserved spot placed by Command_Place_Site becomes its site once
 	// cleared (economy_clearing.odin), checked once a second.
 	if len(economy.clearings) > 0 && economy.steps % 60 == 0 { clearing_update(economy, session, houses) }

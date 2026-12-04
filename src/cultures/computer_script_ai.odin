@@ -1065,7 +1065,8 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 	// Road orders are building work too: idle builders take them by themselves
 	// (the engine's nearest-order choice), so the crew stays builders.
-	if len(view.sites) == 0 && repairs == 0 && view.road_orders == 0 {
+	building := len(view.sites) > 0 || view.road_orders > 0
+	if !building && repairs == 0 {
 		// Nothing to build or repair: an idle crew builder carries at a store
 		// with room.
 		for c in a.crew {
@@ -1086,7 +1087,7 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// building (changing trade releases their place); for repairs alone, only
 	// as many as the idle crew builders leave wanted.
 	wanted := max(int)
-	if len(view.sites) == 0 && view.road_orders == 0 {
+	if !building {
 		wanted = repairs
 		for c in a.crew {
 			if s := ai_settler(view, c); s != nil && ai_is_builder(s) && s.workplace < 0 && !s.repairing && !ai_named(a, c) { wanted -= 1 }
@@ -2706,13 +2707,13 @@ SCRIPT_ROAD_MAX :: 40
 @(private = "file")
 ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if view.road_orders > 0 { return }
-	// Stone his sites still need (a site's slots: wood, stone, clay, pelt,
-	// grain).
-	STONE_SLOT :: 1
+	// Stone his sites still need.
 	needed := 0
 	for &site in view.sites {
 		if site.builders == 0 { return }
-		needed += max(site.needed[STONE_SLOT] - site.delivered[STONE_SLOT] - site.used[STONE_SLOT], 0)
+		for slot in 0 ..< CONSTRUCTION_SLOTS {
+			if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_STONE { needed += max(site.needed[slot] - site.delivered[slot] - site.used[slot], 0) }
+		}
 	}
 	// The stone left once his sites have theirs; a road is ordered only when
 	// this pays for all of it (the user's rule).
@@ -2736,8 +2737,7 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if steps == nil || width <= 0 { continue }
 			// The door, or the open cell beside it the walk reaches (a door
 			// may stand on the house's ground, which the flood does not enter).
-			cells := cell_neighbours(dx, dy)
-			for c, k in ([7][2]int{{dx, dy}, cells[0], cells[1], cells[2], cells[3], cells[4], cells[5]}) {
+			for c, k in cell_and_neighbours(dx, dy) {
 				if c[0] < 0 || c[1] < 0 || c[0] >= width { continue }
 				cell := c[1] * width + c[0]
 				if cell >= len(steps) || steps[cell] < 0 { continue }

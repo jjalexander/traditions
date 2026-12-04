@@ -53,12 +53,9 @@ map_load_road_patterns :: proc(view: ^Map_View, assets: ^Render_Assets) {
 // map_road_mark: the cell's own mark (bit 0) and its kind (0x30) as 0..3; false
 // off the map or without the layer.
 map_road_mark :: proc(view: ^Map_View, x, y: int) -> (kind: int, marked: bool) {
-	width, height := int(view.parsed.width), int(view.parsed.depth)
-	if x < 0 || y < 0 || x >= width || y >= height || len(view.roads) < width * height * 2 { return 0, false }
-	i := 2 * (y * width + x)
-	value := u16(view.roads[i]) | u16(view.roads[i + 1]) << 8
-	if value & 1 == 0 { return 0, false }
-	return int(value >> 4) & 3, true
+	value := road_layer_value(view.roads, int(view.parsed.width), int(view.parsed.depth), x, y)
+	if value & ROAD_MARK == 0 { return 0, false }
+	return road_kind(value), true
 }
 
 // map_cell_corner is a cell's place on the terrain: its point, or the midpoint
@@ -127,15 +124,16 @@ draw_map_roads :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_Cam
 			if !own && !e && !dl && !dr { continue }
 			// Down: the cell, down-right, down-left; mask own 1, down-left 2,
 			// down-right 4; the kind the cell's, else its two neighbours' ORed.
+			// An unmarked neighbour's kind is 0, so the ORs need no test.
 			down := (own ? 1 : 0) | (dl ? 2 : 0) | (dr ? 4 : 0)
 			if down != 0 {
-				kind := own ? own_kind : (dl ? dl_kind : 0) | (dr ? dr_kind : 0)
+				kind := own ? own_kind : dl_kind | dr_kind
 				draw_road_triangle(view, assets, camera, kind, 0, down, [3][2]int{{x, y}, {x + shift, y + 1}, {x - 1 + shift, y + 1}}, current_texture, batch_open)
 			}
 			// Up: the cell, east, down-right; mask own 1, east 2, down-right 4.
 			up := (own ? 1 : 0) | (e ? 2 : 0) | (dr ? 4 : 0)
 			if up != 0 {
-				kind := own ? own_kind : (e ? e_kind : 0) | (dr ? dr_kind : 0)
+				kind := own ? own_kind : e_kind | dr_kind
 				draw_road_triangle(view, assets, camera, kind, 1, up, [3][2]int{{x, y}, {x + 1, y}, {x + shift, y + 1}}, current_texture, batch_open)
 			}
 		}

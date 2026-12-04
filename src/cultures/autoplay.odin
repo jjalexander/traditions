@@ -241,7 +241,7 @@ autoplay_trace_roads :: proc(economy: ^Economy, session: ^Job_Session, present: 
 		}
 		fmt.sbprintf(&b, " p%d=%d(builders site %d free %d paving %d wait %.0f stone %d)", p, economy.road_counts[p], at_site, free, paving, max(economy.road_wait[p] - economy.seconds, 0), autoplay_player_stock(economy, session, p, GOOD_STONE))
 	}
-	fmt.printfln("AUTOPLAY minute %d roads: orders%s, cells paved %d (road cells on the walk grid %d)", minute, strings.to_string(b), economy.counts.roads_paved, economy.road_cells)
+	fmt.printfln("AUTOPLAY minute %d roads: orders%s, cells paved %d (road cells on the walk grid %d)", minute, strings.to_string(b), economy.counts.roads_paved, economy.grid.roads)
 }
 
 // player_view_fetchable: a good that builders may take from the player's houses
