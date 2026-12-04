@@ -58,8 +58,10 @@ The setters are 0x41c61a (high) and 0x41c560 (low).
   +0xa9 [V 0x406644..0x40668a; keyword table 0x4ace60].
 - The triangle patterns come from the two u16 layers `[0x4bd01c]`/`[0x4bd020]` (map +0x50,
   +0x54). At load, 0x41f1db/0x41f0ff build them from the map's `apem`/`bpem`
-  (`[0x4bd024]`/`[0x4bd028]`) through 0x407102 [V structure; I: 0x407102 maps the authored
-  patterns to the displayed ones, roads and rivers included].
+  (`[0x4bd024]`/`[0x4bd028]`) through 0x407102 [V]. 0x407102 only looks up the (set, id) pair in
+  the pattern table and returns its index (0xffff, then the default pattern, when absent); it does
+  not change the ground under roads or rivers, which are drawn over it from `rtsm`
+  (roads_drawing.md). An earlier [I] here read it as a mapping that put roads into the layers.
 
 **When the layer is recomputed [V]:**
 

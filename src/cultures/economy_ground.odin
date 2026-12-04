@@ -15,9 +15,10 @@ package cultures
 //   dug-water bonus counts the water holes (`rtsm` bit 0 set, & 0x30 == 0x10) on
 //   the point's cell and its six neighbours, and the sum wraps.
 //
-// The triangle patterns are taken from the map's authored `apem`/`bpem`; the
-// original first maps them through 0x407102 [I: authored to displayed, roads and
-// rivers included], so ground under roads may differ. A cell reads its point,
+// The triangle patterns are taken from the map's authored `apem`/`bpem`, as the
+// original's are (0x41f0ff looks each pair up with 0x407102, a plain table search;
+// roads and water holes are drawn over the ground from `rtsm`,
+// research/production/roads_drawing.md). A cell reads its point,
 // or the mean of two points between them (0x41c3ce, 0x41c2c0).
 //
 // **Regions** (animal_trades.md 1.4; combat/SPEC.md alarm). The original floods
