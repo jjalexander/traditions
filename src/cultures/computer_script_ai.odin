@@ -1252,10 +1252,12 @@ ai_court_workers :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 }
 
-// ai_dwelling_anchor: where a new dwelling goes: by the workplace of the
-// highest-ranked worker (rank 2 or more) with a wife and no home, then one
-// whose home lies SCRIPT_REHOME_GAIN cells or more from his work, then a
-// single one; false when there is none.
+// ai_dwelling_anchor: the workplace a new dwelling is meant for, whose walk
+// counts in its site (ai_home_cost): that of the highest-ranked worker (rank
+// 2 or more) with a wife and no home, then one whose home lies
+// SCRIPT_REHOME_GAIN cells or more from his work; false when there is none.
+// Not a single man's: a new home goes to a homeless couple or woman
+// (ai_home_candidate), so he would not live in it.
 ai_dwelling_anchor :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 	best_key := 0
 	for &s in view.settlers {
@@ -1268,7 +1270,6 @@ ai_dwelling_anchor :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 		case s.has_partner && !s.has_home: need = 3
 		case s.has_partner:
 			if home := ai_house(view, s.home); home != nil && ai_cells(home.x, home.y, w.x, w.y) >= SCRIPT_REHOME_GAIN { need = 2 }
-		case !s.has_home: need = 1
 		}
 		if need == 0 { continue }
 		if key := need * 10 + rank; key > best_key {

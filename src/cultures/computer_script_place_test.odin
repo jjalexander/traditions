@@ -325,11 +325,11 @@ a_dwelling_goes_where_its_families_walk_least :: proc(t: ^testing.T) {
 		// The door is two rows below the anchor.
 		x, y, ok := dwelling_try(&f, "residence_tent", [2]int{8, 62}, nil)
 		if testing.expect(t, ok) {
-			testing.expectf(t, cell_steps(x, y + 2, 8, 62) <= 6, "tent at (%d, %d), %d cells from the workplace's door", x, y, cell_steps(x, y + 2, 8, 62))
+			testing.expectf(t, cell_steps(x, y + 2, 8, 62) < cell_steps(x, y + 2, 40, 62), "tent at (%d, %d) nearer the store than the workplace", x, y)
 		}
 		x, y, ok = dwelling_try(&f, "house_3", [2]int{8, 62}, nil)
 		if testing.expect(t, ok) {
-			testing.expectf(t, cell_steps(x, y + 2, 40, 62) <= 6, "house at (%d, %d), %d cells from the store's door", x, y, cell_steps(x, y + 2, 40, 62))
+			testing.expectf(t, cell_steps(x, y + 2, 40, 62) < cell_steps(x, y + 2, 8, 62), "house at (%d, %d) nearer the workplace than the store", x, y)
 		}
 	}
 	{

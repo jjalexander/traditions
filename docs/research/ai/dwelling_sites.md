@@ -50,6 +50,9 @@ observed or measured [I].
     chosen, and most work stands round the stores [I].
   - A site costs 2 × the walk from the workplace's door plus (3 × families − 2) × the walk from
     the nearest store's door.
+  - The workplace counts only for a married man (`ai_dwelling_anchor`). A single man with no home
+    was an anchor too, but a new home goes to a homeless couple's husband or a homeless woman
+    (`ai_home_candidate`), so he would not live in it.
 - What it gives: a one-family tent for a worker far out still goes by his workplace (for 32 steps
   out: 2 × 0 + 32 against 2 × 32 + 0, and any spot between costs 32 plus its distance from him);
   a house of two or more families goes by the store (two families: 2 × 32 against 4 × 32).
