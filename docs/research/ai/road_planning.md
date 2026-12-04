@@ -48,10 +48,12 @@ The engine facts come from `player_view_road_ground` (road, may be paved, or nei
    Dijkstra search runs within `SCRIPT_ROAD_MAX` + `SCRIPT_ROAD_DETOUR` cells [A] of it and scores
    every later door at most `SCRIPT_ROAD_MAX` cell steps away, so N searches score all pairs.
    Entering a cell that may be paved costs half a stone at the price before the road less the
-   walking it saves, never below 0 (the search takes no negative step), plus
-   `SCRIPT_ROAD_STEP`. A walkable cell no road goes on (a road already, ground that cannot be
-   paved, another player's marker) costs only the step: it needs no stone and saves nothing new,
-   so routes join the roads he has. Routes start on the door or a cell beside it and end on the
+   walking it saves, never below `SCRIPT_ROAD_PULL` of that half stone, plus `SCRIPT_ROAD_STEP`.
+   A walkable cell no road goes on (a road already, ground that cannot be paved, another player's
+   marker) costs only the step: it needs no stone and saves nothing new, so routes join the roads
+   he has. The floor came after the user asked that existing roads pull new ones more. Before
+   it, a busy cell cost the search no more than a road cell (both fell to the step), so a route
+   paved its own line beside a road as readily as it followed the road. Routes start on the door or a cell beside it and end on the
    other door or the cell beside it the search reached most cheaply (a door may stand on the
    house's ground).
 7. **The best road.** For each pair the route's new cells give n, their walking saved and their
@@ -81,6 +83,7 @@ spare, reserve, pairs, price, walking saved, cells, stones, withdrawn), so `base
 | `SCRIPT_ROAD_RESERVE_MIN` | 4 stones | [A], tuned with `base` |
 | `SCRIPT_ROAD_MAX` / `SCRIPT_ROAD_DETOUR` | 40 cell steps between doors / 8 cells more for the search | [A] |
 | `SCRIPT_ROAD_STEP` | 0.01 s per cell, a tie-break toward shorter routes | [A] |
+| `SCRIPT_ROAD_PULL` | a new cell costs the search at least half its half stone | [A] |
 | Stone per road | one per two new cells | [I] |
 | Road step time | den / num of a step off a road (2/3) | [V viewer_family.odin, needs config] |
 | `ROAD_NO_STONE_SECONDS` (engine) | 20 s a player's builders leave roads after no stone was found | [A] |
@@ -107,6 +110,10 @@ f_010, seed 1, all script players, `--capture-roads` [O]:
   build window's rows' mean need, doubled, now stands above the floor, which had held it at 8.
   The best roads were 3-16 cells. No markers were withdrawn. One picture shows a road winding
   past a field and goods piles.
+- **With `SCRIPT_ROAD_PULL` 0.5, 60 minutes: 224 cells paved.** The busiest picture shows one
+  trunk with branches off it to the doors, and no two lines side by side. The run is not the same
+  game as the one before (other routes change what follows), so the counts do not compare one to
+  one.
 - The rule before (busiest house to store) paved 265 cells in the same run. It kept no reserve and
   put no price on stone, so it spent stone this rule keeps for sites [I].
 

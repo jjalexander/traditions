@@ -2074,9 +2074,11 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
 - **Which road.** Only while he has no road orders left and every site of his has a builder.
   Every pair of his doors at most `SCRIPT_ROAD_MAX` (40 [A]) cell steps apart is scored: one
   search from each door, kept within `SCRIPT_ROAD_DETOUR` (8 [A]) more cells, finds the route
-  whose new cells' stone at the price before the road, less their walking saved, is least. Cells
-  that are roads already, cannot be paved, or hold another player's marker cost no stone, so
-  routes join the roads he has. The pair whose route saves the most walking above its stone's
+  whose new cells' stone at the price before the road, less their walking saved, is least. A new
+  cell costs the search at least `SCRIPT_ROAD_PULL` (half [A]) of its half stone, however busy.
+  Cells that are roads already, cannot be paved, or hold another player's marker cost no stone,
+  so routes follow and join the roads he has rather than pave beside them (the user: existing
+  roads should pull new ones more). The pair whose route saves the most walking above its stone's
   price wins, if its stone fits the stone above the reserve.
 - **Orders.** One single-cell `Command_Plan_Road` on each new cell of the route (a line between
   its ends would follow the walking path instead). His idle builders pave them as the human's

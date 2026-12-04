@@ -2751,6 +2751,11 @@ SCRIPT_ROAD_DETOUR :: 8
 // What entering a cell costs the route search besides its stone, so that of
 // routes at the same price the shortest wins.
 SCRIPT_ROAD_STEP :: 0.01
+// The least a new road cell costs the route search, however busy, as a share
+// of its half stone (the user: existing roads should pull new ones more).
+// Without it a busy cell cost no more than a road cell, so a route paved its
+// own line beside a road as readily as it followed it.
+SCRIPT_ROAD_PULL :: 0.5
 
 // Script_Roads: what ai_roads keeps. `heat`: his people's footsteps by cell,
 // one per sample a settler of his stood on it having moved since the last,
@@ -2928,7 +2933,7 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if spare <= reserve { return }
 	// What entering each cell costs the route search: a new road cell's half
 	// stone at the price before the road, less the walking it saves, never
-	// below nothing (the search takes no negative step), plus SCRIPT_ROAD_STEP.
+	// below SCRIPT_ROAD_PULL of that half stone, plus SCRIPT_ROAD_STEP.
 	// A walkable cell no road goes on (a road already, unpavable ground,
 	// another player's marker) costs the step only; -1: no walking there.
 	price := ai_road_price(spare, reserve, 0)
@@ -2942,7 +2947,7 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 			switch {
 			case !player_view_walkable(view, x, y): r.enter[cell] = -1
 			case !r.open[cell]: r.enter[cell] = SCRIPT_ROAD_STEP
-			case: r.enter[cell] = f32(max(price / 2 - ai_road_value(r, {x, y}, saved), 0) + SCRIPT_ROAD_STEP)
+			case: r.enter[cell] = f32(max(price / 2 - ai_road_value(r, {x, y}, saved), SCRIPT_ROAD_PULL * price / 2) + SCRIPT_ROAD_STEP)
 			}
 		}
 	}
