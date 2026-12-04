@@ -477,7 +477,8 @@ Ruins: `ruin_03 → ruin_02 → ruin_01 → ruin_00 → remove`, through `AddNex
     2004** / **BuildRiver 2003**.
 - **Animation events** (only on the last replay):
   - **Road, code 123 → action 3 (0x45af68)**: road on the cell (0x43664b → 0x41f490 → `rtsm`;
-    landscape on the cell is cleared when no house is there, 0x41e6c6), its order removed. Then
+    landscape on the cell is cleared when no house is there, 0x41e6c6, roads_drawing.md §4), its
+    order removed. Then
     **every one of the 6 neighbours holding this player's road order has the order removed and is
     paved if not yet a road**. **One stone paves up to 7 cells.**
   - **Water, code 125 → action 5**: water hole (wells_growth_planting.md §2).

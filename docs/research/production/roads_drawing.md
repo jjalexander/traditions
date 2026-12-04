@@ -83,3 +83,35 @@ positions, which are the midpoints of the terrain vertices:
   record is 0xac bytes (0x407102's stride), so the path search's terrain value at `+0x72` of
   `[0x4bcf70]` is read from the pattern table [I: the `Resistance` field]. A road-to-road step
   (cost 1) is therefore half an ordinary land step (2) (pathing.md; needs/fork_b.md §4).
+
+## 4. What paving removes from the cell [V]
+
+Read from Cultures.exe with a scratch disassembly, Dec 2026.
+
+- **0x43664b** (action 3 of BuildStreet's last replay, construction.md §9.3) calls 0x41f490 to
+  place the road. If it fails, nothing else happens. Otherwise it calls 0x4404f1(cell, 1) on
+  `[0x4bd834]` [U: what that object is], then 0x41e7f3(cell). When that returns 0xffff (no house
+  at the cell), it calls **0x41e6c6(cell)**.
+- **The cell's object word.** 0x41d0a7(x, y) reads one u16 per cell from `[0x4bd034]`
+  (combat/buildings.md):
+  - 0xffff means nothing is there;
+  - bit 15 set means a house, index `& 0x1fff` (0x41d35c; 0x41e7f3 returns that index);
+  - bit 15 clear means a landscape element, index `& 0x3ff` (0x41d345).
+- **0x41e6c6** reads the word. For a landscape element it calls **0x41e25a(cell)**. Its branch for
+  bit 15 with bit 14 (0x41833a) cannot be reached from 0x43664b, which has already ruled out a
+  house.
+- **0x41e25a** removes the cell's landscape element, whatever it is:
+  - calls the element type's handlers at +0x5c and +0x60 of its 0x6c-byte record at `[0x4bcf8c]`
+    when set [I: they undo its area stamps];
+  - when the record's byte +0x29 has 0x08 set, calls 0x42c5ee on `[0x4bcf64]` [U];
+  - writes 0xffff to the cell's word (0x41d103) and calls 0x41d9a4(x, y);
+  - for Mode 0x5a (90, the one element `milestone`, rendering/sign_colours.md), takes it off the
+    list at `[0x4bd068]` (0x42ed0d, 0x42ec84) [I: the signposts].
+- **What can be there.** 0x41f5f8 refuses a road on a cell whose flag byte `[0x4bd044]` has bit 0,
+  the bit an object's BaseArea sets (movement/pathing.md). Trees, rocks and houses therefore never
+  stand on a road cell. What paving removes is what does not cover the ground: grass, flowers,
+  small plants, and goods lying there, which are landscape elements too (resources.odin header)
+  [I: from the BaseArea rule; no element list was checked].
+- **The engine** (`economy_pave`) removes every live placement on the cell, since its resource
+  field may hold more than one per cell. The walk grid and the view follow the field's changes.
+  Signposts are not modelled.

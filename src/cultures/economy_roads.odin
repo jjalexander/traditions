@@ -25,8 +25,8 @@ package cultures
 //   carries both), not blocked, and without a mark of its own (a water hole
 //   stays). The `rtsm` value becomes (old & 0xff01) | 1 and the neighbours'
 //   0x20 marks are cleared (0x41f55a); the walk grid marks it WALK_ROAD.
-//   Landscape decoration on the cell is not cleared [the original clears it,
-//   0x41e6c6].
+//   Every landscape element on the cell is removed, decoration and lying goods
+//   alike (0x41e6c6 → 0x41e25a; research/production/roads_drawing.md §4).
 // - **No stone**: when a builder finds none in a house of his and none lying
 //   near the cell, his player's idle builders leave the road orders alone for
 //   ROAD_NO_STONE_SECONDS [A], so they do not search again every step.
@@ -200,6 +200,16 @@ economy_pave :: proc(economy: ^Economy, x, y: int) -> bool {
 	}
 	set(economy, x, y, (economy_road_value(economy, x, y) & 0xff01) | ROAD_MARK)
 	if walk_grid_set_road(&economy.grid, x, y) { economy.road_cells += 1 }
+	// What stands or lies on the cell goes: grass, flowers, a pile (0x43664b →
+	// 0x41e6c6 → 0x41e25a, the cell's landscape element removed when no house
+	// holds the cell; a road cell is never blocked, so no house does). The walk
+	// grid and the view follow the changes.
+	field := &economy.resources
+	if x < field.width && y < field.height && len(field.cell_head) == field.width * field.height {
+		for p := field.cell_head[y * field.width + x]; p >= 0; p = field.cell_next[p] {
+			if field.element[p] >= 0 { resource_set_element(field, int(p), RESOURCE_REMOVED) }
+		}
+	}
 	economy.counts.roads_paved += 1
 	return true
 }

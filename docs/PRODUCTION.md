@@ -728,8 +728,9 @@ windows and the computer players use the same checks.
     set, grey markers show the cells the order would mark. Each order shows a marker stone
     (`build_road_player01`) in its player's colour. Clicking one of his markers opens a window
     with Remove marker.
-  - Not done: decoration on a paved cell is not cleared (the original clears it, 0x41e6c6). The
-    computer players plan roads (docs/AI.md, Roads).
+  - Paving removes everything on the cell: grass, flowers and goods lying there
+    (0x41e6c6 → 0x41e25a; research/production/roads_drawing.md §4).
+  - The computer players plan roads (docs/AI.md, Roads).
 
 ## Not modelled
 
