@@ -92,7 +92,6 @@ When a value is settled: put the measured number in its place, change its tag to
 | How long a builder takes to put a good down at the site | `TASK_UNLOAD_SECONDS` | `task_builder_update`, economy_construction.odin | Probe: a builder's arrival at a site to the start of BuildHouse |
 | Whether the vicinity rule (own creature within 40) counts people inside houses | they count | `construction_own_creature_near`, economy_construction.odin | Disassemble 0x436abd's creature walk (hidden flag test) |
 | A site's look | the house's body, alpha 60..255 by progress, tint {200,190,170}; no BuildLayers | `draw_map_house_item`, viewer_map.odin | Read the BuildLayers drawing and capture a site in the original |
-| Row label of a builder in a site's window | "(builder)" | `house_person_label`, viewer_house_gui.odin | Capture a site's window (mode 11) in the original |
 | A site's window | its type's window with a progress line; a damaged house's condition line | `house_construction_text`, viewer_house_gui.odin | Capture a site's window (mode 11) and a damaged house's window |
 | Build window key and art | C; the Change Trade list's frame (sprite 173), listbox and close button | viewer_build_gui.odin | Capture the original's build window and read its key binding |
 | Placement verdict text | "<house>: build here" or the refusal's name, under the pointer | `draw_build_gui`, viewer_build_gui.odin | Capture the original's placement cursor over good and bad ground |

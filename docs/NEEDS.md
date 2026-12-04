@@ -310,7 +310,20 @@ the job session before the needs config loads; [V] like the cap 10), the equipme
   `.Housekeeper` role, her home as her house, and runs task 36 through `Walker_Task.housework`.
 - **Window**: the man's four need bars and the woman's or child's food and sleep bars show the
   values (value x 100 / max); the status icons light for gear, home, partner and the home's
-  crockery, furniture and burning oil; the heart is combat's (`Job_Settler.life`).
+  crockery, furniture and burning oil; the heart is combat's (`Job_Settler.life`). A dwelling's
+  house window shows its residents family by family [O: the user]: `home_family_order` lists each
+  family as `home_families` counts it (husband, wife, linked child; the families in the women's
+  settler order), then those who live alone (a single man or woman, a child whose mother lives
+  elsewhere) in settler order. The people box (`house_figures`, viewer_house_gui.odin) keeps an
+  empty place between a family and its neighbours, inside the original's spreading rule (the box's
+  width less 40, at most 30 apart), and draws each family of two or more on a light block of its
+  own. Not the original's: its box lists the house's places, residents and visitors in one row.
+  A resident's hover text ends "( lives in home number N)", the original's role text 393, after
+  his place's role when he holds one in that house [O: the user checked it in the original;
+  research/interface/house_window_hover_labels.md]. N counts the
+  dwelling's homes in the box's order, one per family and one per resident living alone
+  (`house_home_number`), as the original numbers them [O: the user]. A married resident's number
+  is followed by the rings glyph ('$', font slot 0x04) [O: the user].
 - **Notices**: hungry, starved, grown up and wants to marry for player 0's settlers, and a
   player's elimination (`announce_needs_events`).
 - **Smoke** (case 9, after the c1_01 captures): `SMOKE GAME needs map=data_m/c1_01.map settler=0

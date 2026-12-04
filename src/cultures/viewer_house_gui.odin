@@ -23,8 +23,10 @@ import rl "vendor:raylib"
 //
 // Every kind has the close box, a live view of the house, the house's name and
 // a function bar; most add a box of figures, one per person holding a place in
-// the house (people control 0x4483e9). The player's storage adds its stock
-// (below), a workshop its goods rows (0x44efe5: icon, name, units/capacity and
+// the house (people control 0x4483e9), and, the user's addition, a dwelling's
+// residents family by family, each family on a block of its own and those
+// living alone after them (house_people, house_figures). The player's storage
+// adds its stock (below), a workshop its goods rows (0x44efe5: icon, name, units/capacity and
 // "<" in or ">" out per Stock row; house_stock_display.md 3), the school its
 // pupils and the trades it teaches. A click on a
 // pupil's slot chooses him, and a click on a course has him study that trade.
@@ -48,7 +50,7 @@ import rl "vendor:raylib"
 // "Required goods" of a workshop (0x450b47), the storage's trade page (0x44b14b
 // toggle), the defence-mode icon and line (0x44f16c, 0x44f124), the
 // trade window's offers (0x44faaf), the barracks' recruits (0x44ff38), and the
-// people box's residents and constructors (0x448a21, 0x448aa2). Of the
+// people box's constructors and a storage's residents (0x448a21, 0x448aa2). Of the
 // function bar Jump to house (a click on the live view does the same) and Burn
 // house (Command_Demolish) are carried out; the defence, trade offers and
 // online help buttons leave their slots empty.
@@ -391,12 +393,16 @@ house_person_rank :: proc(slot: Workplace_Slot) -> int {
 
 // house_people lists the settlers at a workplace in the box's order. 0x448995
 // fills the house's places 0..11 first, then a storage's residents (rank 0,
-// 0x448aa2; the session keeps no homes, so there are none), then the visitors
-// (0x448bd1), stopping at 50 (0x448a8f), and bubble-sorts the list by rank,
+// 0x448aa2; the session gives homes in dwellings only, so there are none),
+// then the visitors (0x448bd1), stopping at 50 (0x448a8f), and bubble-sorts the list by rank,
 // which keeps the fill order among equals: by rank, then place, then settler.
-house_people :: proc(settlers: []Job_Settler, workplace: int, list: ^[dynamic]int) {
+// A dwelling's residents come family by family (home_family_order); `families`,
+// when given, gets each family's run of the list, cut at the cap.
+house_people :: proc(session: ^Job_Session, workplace: int, list: ^[dynamic]int, families: ^[dynamic]Family_Group = nil) {
 	clear(list)
+	if families != nil { clear(families) }
 	if workplace < 0 { return }
+	settlers := session.settlers[:]
 	before :: proc(a, b: ^Job_Settler, a_index, b_index: int) -> bool {
 		ra, rb := house_person_rank(a.slot), house_person_rank(b.slot)
 		if ra != rb { return ra < rb }
@@ -412,10 +418,26 @@ house_people :: proc(settlers: []Job_Settler, workplace: int, list: ^[dynamic]in
 		}
 	}
 	// A dwelling's residents follow its places, wherever they are (the user's
-	// rule: selecting a house shows who lives there).
+	// rule: selecting a house shows who lives there), each family together and
+	// those living alone after the families (the user's rule as well).
+	residents := make([dynamic]int, context.temp_allocator)
 	for &settler, i in settlers {
+		if settler.has_home && settler.home == workplace && settler.workplace != workplace && !settler.dead { append(&residents, i) }
+	}
+	ordered := make([dynamic]int, context.temp_allocator)
+	groups := make([dynamic]Family_Group, context.temp_allocator)
+	home_family_order(session, residents[:], &ordered, &groups)
+	base := len(list)
+	for settler in ordered {
 		if len(list) >= HOUSE_PEOPLE_MAX { break }
-		if settler.has_home && settler.home == workplace && settler.workplace != workplace && !settler.dead { append(list, i) }
+		append(list, settler)
+	}
+	if families != nil {
+		for group in groups {
+			first := base + group.first
+			count := min(group.count, len(list) - first)
+			if count >= 2 { append(families, Family_Group{first = first, count = count}) }
+		}
 	}
 	for &settler, i in settlers {
 		if len(list) >= HOUSE_PEOPLE_MAX { break }
@@ -444,6 +466,54 @@ house_person_x :: proc(index, count, width: int) -> int {
 	x := f64(20)
 	for _ in 0 ..< index { x += f64(step) }
 	return int(x)
+}
+
+// The people box keeps an empty place between a family and the figures next
+// to it, and draws each family on a block of its own [O: the user wants a
+// house's residents grouped by family; the original's box has no families].
+HOUSE_FAMILY_FILL :: rl.Color{255, 236, 190, 44}
+HOUSE_FAMILY_EDGE :: rl.Color{255, 236, 190, 120}
+// A block reaches this far beyond its outer figures' feet, at most.
+HOUSE_FAMILY_MARGIN :: 10
+
+// house_family_gaps gives, for each of `count` figures, the empty places left
+// of it: one before a family that does not open the box, one after a family
+// that does not close it, a single one between two families.
+house_family_gaps :: proc(count: int, families: []Family_Group, gaps: []int) {
+	for &g in gaps[:count] { g = 0 }
+	for family in families {
+		if family.first > 0 && family.first < count { gaps[family.first] = 1 }
+		next := family.first + family.count
+		if next > 0 && next < count { gaps[next] = 1 }
+	}
+	for i in 1 ..< count { gaps[i] += gaps[i - 1] }
+}
+
+// house_family_step is the distance between neighbours in the box: as
+// house_person_x, over the figures and `gaps` empty places.
+house_family_step :: proc(count, width, gaps: int) -> f32 {
+	slots := count - 1 + gaps
+	if slots <= 0 { return 30 }
+	return min(f32(width - 40) / f32(slots), 30)
+}
+
+// house_family_person_x is house_person_x with `gaps_before` of the box's
+// `gaps` empty places left of the figure; without any it is house_person_x.
+house_family_person_x :: proc(index, count, width, gaps_before, gaps: int) -> int {
+	if gaps == 0 { return house_person_x(index, count, width) }
+	step := house_family_step(count, width, gaps)
+	x := f64(20)
+	for _ in 0 ..< index + gaps_before { x += f64(step) }
+	return int(x)
+}
+
+// house_family_block is a family's block in box pixels (x, width): from its
+// first figure to its last, widened by a margin that keeps it clear of its
+// neighbours, inside the box.
+house_family_block :: proc(first_x, last_x, step, width: int) -> (x, w: int) {
+	margin := clamp(step * 4 / 5, 2, HOUSE_FAMILY_MARGIN)
+	left, right := max(first_x - margin, 1), min(last_x + margin, width - 1)
+	return left, max(right - left, 0)
 }
 
 // House_Window keeps, for the house it was opened on, the school list's pixel
@@ -671,16 +741,61 @@ house_pupils :: proc(settlers: []Job_Settler, people: []int) -> (pupils: [HOUSE_
 // The hover text's roles (0x448738-0x44893d): Worker (place flag 0x08),
 // Constructor (0x10), Trainee (0x20), Carrier (0x40); Visitor without flags.
 TEXT_HOUSE_WORKER :: 389
+TEXT_HOUSE_CONSTRUCTOR :: 390
 TEXT_HOUSE_TRAINEE :: 391
 TEXT_HOUSE_CARRIER :: 392
 TEXT_HOUSE_VISITOR :: 394
+// A resident's role in 0x448686's list, " %s %d" with his home's number:
+// "lives in home number" [O: row 393 of ongame_misc_eng.sal read through the
+// engine; the user saw the original label residents so;
+// docs/research/interface/house_window_hover_labels.md].
+TEXT_HOUSE_RESIDENT :: 393
+// A married resident's home number is followed by the rings glyph, '$' (font
+// slot 0x04, docs/research/interface/settler_window_completeness_review.md)
+// after a space; residents only, not a married visitor or worker [O: the user
+// saw the married sign so in the original].
+HOUSE_MARRIED_SIGN :: "$"
 
-// house_person_label is a figure's hover text (0x448686): the name; for a man
-// ", ", his trade and "  " (0x4b2bd0, 0x4b1e6c); then " (" and ")" (0x4b1268,
-// 0x4b126c) around the roles, each after a space (0x4b0a68), or around Visitor
-// when he holds no place. Constructors and residents (" %s %d", text 393) are
-// not modelled by the session.
-house_person_label :: proc(jobs: ^Job_View, settler: int) -> string {
+// house_home_number is the home a resident of the dwelling at `workplace`
+// lives in, counted from 1 in the people box's order: one home per family of
+// home_family_order and one per resident living alone, as home_families counts
+// the families that fill a dwelling's homes (0x418931). 0 for someone who does
+// not live there. [O: the user saw the original number homes so;
+// docs/research/interface/house_window_hover_labels.md]
+house_home_number :: proc(session: ^Job_Session, workplace, settler: int) -> int {
+	if workplace < 0 || settler < 0 || settler >= len(session.settlers) { return 0 }
+	entry := &session.settlers[settler]
+	if entry.dead || !entry.has_home || entry.home != workplace { return 0 }
+	residents := make([dynamic]int, context.temp_allocator)
+	for &other, i in session.settlers {
+		if !other.dead && other.has_home && other.home == workplace { append(&residents, i) }
+	}
+	ordered := make([dynamic]int, context.temp_allocator)
+	groups := make([dynamic]Family_Group, context.temp_allocator)
+	home_family_order(session, residents[:], &ordered, &groups)
+	number, k, g := 0, 0, 0
+	for k < len(ordered) {
+		number += 1
+		run := 1
+		if g < len(groups) && groups[g].first == k {
+			run = groups[g].count
+			g += 1
+		}
+		for person in ordered[k:k + run] { if person == settler { return number } }
+		k += run
+	}
+	return 0
+}
+
+// house_person_label is a figure's hover text (0x448686) in the window of the
+// house at `workplace`: the name; for a man ", ", his trade and "  " (0x4b2bd0,
+// 0x4b1e6c); then " (" and ")" (0x4b1268, 0x4b126c) around the roles, each
+// after a space (0x4b0a68): his place's role when he holds one in this house,
+// then "lives in home number N" when he lives here (house_home_number), and
+// the rings glyph when he is married (HOUSE_MARRIED_SIGN); around
+// Visitor when he has neither. A site's builder (role 0x10) is a Constructor
+// [O: the user checked these labels in the original].
+house_person_label :: proc(jobs: ^Job_View, settler: int, workplace: int) -> string {
 	entry := &jobs.session.settlers[settler]
 	class := settler_class(&jobs.session.book, entry.jobs.job)
 	name, named := job_settler_name(jobs, settler)
@@ -692,18 +807,24 @@ house_person_label :: proc(jobs: ^Job_View, settler: int) -> string {
 		}
 	}
 	if class == .Man || class == .Soldier { name = fmt.tprintf("%s, %s  ", name, job_raw_name(jobs, entry.jobs.job)) }
-	role := -1
-	switch entry.slot {
-	case .Worker: role = TEXT_HOUSE_WORKER
-	case .Student: role = TEXT_HOUSE_TRAINEE
-	case .Carrier: role = TEXT_HOUSE_CARRIER
-	case .Visitor, .None:
-		return fmt.tprintf("%s (%s)", name, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_VISITOR))
-	case .Builder:
-		// The original's text row for a site's builder is not read; ours [A].
-		return fmt.tprintf("%s (builder)", name)
+	roles := ""
+	if entry.workplace == workplace {
+		role := -1
+		switch entry.slot {
+		case .Worker: role = TEXT_HOUSE_WORKER
+		case .Student: role = TEXT_HOUSE_TRAINEE
+		case .Carrier: role = TEXT_HOUSE_CARRIER
+		case .Builder: role = TEXT_HOUSE_CONSTRUCTOR
+		case .Visitor, .None:
+		}
+		if role >= 0 { roles = fmt.tprintf(" %s", ingame_text(&jobs.gui, .Misc, role)) }
 	}
-	return fmt.tprintf("%s ( %s)", name, ingame_text(&jobs.gui, .Misc, role))
+	if home := house_home_number(&jobs.session, workplace, settler); home > 0 {
+		roles = fmt.tprintf("%s %s %d", roles, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_RESIDENT), home)
+		if entry.has_partner { roles = fmt.tprintf("%s %s", roles, HOUSE_MARRIED_SIGN) }
+	}
+	if roles == "" { return fmt.tprintf("%s (%s)", name, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_VISITOR)) }
+	return fmt.tprintf("%s (%s)", name, roles)
 }
 
 // house_figure_point is the window point a figure stands on: its feet 15
@@ -792,26 +913,42 @@ house_figure_at :: proc(viewer: ^Viewer, panel: House_Panel, origin: rl.Vector2,
 }
 
 // House_Figures are the figures a window shows: the people box's, then the
-// school's pupils, with their window points.
+// school's pupils, with their window points, and the people box's family
+// blocks (box x and width of each).
 @(private = "file")
 House_Figures :: struct {
 	settlers: [dynamic]int,
 	points:   [dynamic]rl.Vector2,
+	blocks:   [dynamic][2]int,
 }
 
 @(private = "file")
 house_figures :: proc(viewer: ^Viewer, index: int, origin: rl.Vector2, scale: i32, allocator := context.temp_allocator) -> (figures: House_Figures, people: [dynamic]int) {
 	figures.settlers = make([dynamic]int, allocator)
 	figures.points = make([dynamic]rl.Vector2, allocator)
+	figures.blocks = make([dynamic][2]int, allocator)
 	people = make([dynamic]int, allocator)
-	settlers := viewer.jobs.session.settlers[:]
-	house_people(settlers, house_workplace(viewer, index), &people)
+	families := make([dynamic]Family_Group, allocator)
+	session := &viewer.jobs.session
+	settlers := session.settlers[:]
+	house_people(session, house_workplace(viewer, index), &people, &families)
 	panel := HOUSE_PANELS[house_kind(viewer, index)]
 	if panel.has_people {
 		box := panel.people
+		count := len(people)
+		gaps := make([]int, count, allocator)
+		house_family_gaps(count, families[:], gaps)
+		total := count > 0 ? gaps[count - 1] : 0
+		xs := make([]int, count, allocator)
 		for settler, i in people {
+			xs[i] = house_family_person_x(i, count, box[2], gaps[i], total)
 			append(&figures.settlers, settler)
-			append(&figures.points, house_figure_point(origin, scale, box[0] + house_person_x(i, len(people), box[2]), box[1] + box[3] - 15))
+			append(&figures.points, house_figure_point(origin, scale, box[0] + xs[i], box[1] + box[3] - 15))
+		}
+		step := int(house_family_step(count, box[2], total))
+		for family in families {
+			x, w := house_family_block(xs[family.first], xs[family.first + family.count - 1], step, box[2])
+			append(&figures.blocks, [2]int{x, w})
 		}
 	}
 	if house_kind(viewer, index) == .School {
@@ -944,7 +1081,7 @@ prepare_house_gui :: proc(viewer: ^Viewer, time: f64) {
 	panel := HOUSE_PANELS[house_kind(viewer, index)]
 	render_mini_view(viewer, i32(panel.view[2] - 2), i32(panel.view[3] - 2), house_view_centre(viewer, index), time)
 	people := make([dynamic]int, context.temp_allocator)
-	house_people(viewer.jobs.session.settlers[:], house_workplace(viewer, index), &people)
+	house_people(&viewer.jobs.session, house_workplace(viewer, index), &people)
 	view := &viewer.map_view
 	for settler in people {
 		draw_index, _, ok := house_figure_texture(viewer, settler)
@@ -1084,6 +1221,12 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 	if box_count > 0 {
 		box := panel.people
 		rl.BeginScissorMode(i32(origin.x + f32(box[0]) * s), i32(origin.y + f32(box[1]) * s), i32(f32(box[2]) * s), i32(f32(box[3]) * s))
+		// Each family's block behind its figures, over the box's height.
+		for block in figures.blocks {
+			rect := rl.Rectangle{origin.x + f32(box[0] + block[0]) * s, origin.y + f32(box[1] + 2) * s, f32(block[1]) * s, f32(box[3] - 4) * s}
+			rl.DrawRectangleRec(rect, HOUSE_FAMILY_FILL)
+			rl.DrawRectangleLinesEx(rect, s, HOUSE_FAMILY_EDGE)
+		}
 		for i in 0 ..< box_count { draw_house_figure(viewer, figures.settlers[i], figures.points[i], scale, on_figure && figures.settlers[i] == hovered) }
 		rl.EndScissorMode()
 	}
@@ -1098,7 +1241,7 @@ draw_house_window :: proc(viewer: ^Viewer, index: int, screen_width, screen_heig
 	// The hover text of the box's figure under the pointer, the people
 	// control's (0x448686). Hover is limited to the box, so the pupils the
 	// window draws in their slots (0x44fef6) get none here.
-	if on_figure { draw_ingame_tooltip(gui, house_person_label(jobs, hovered), pointer, screen_width, screen_height, scale) }
+	if on_figure { draw_ingame_tooltip(gui, house_person_label(jobs, hovered, house_workplace(viewer, index)), pointer, screen_width, screen_height, scale) }
 }
 
 // The workshop goods rows (0x44efe5, house_stock_display.md 3): 6 px below the
@@ -1320,11 +1463,12 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 	kind := house_kind(viewer, index)
 	panel := HOUSE_PANELS[kind]
 	people := make([dynamic]int, context.temp_allocator)
-	house_people(jobs.session.settlers[:], house_workplace(viewer, index), &people)
+	families := make([dynamic]Family_Group, context.temp_allocator)
+	house_people(&jobs.session, house_workplace(viewer, index), &people, &families)
 	labels := make([dynamic]u8, context.temp_allocator)
 	for settler, i in people {
 		if i > 0 { append(&labels, "; ") }
-		append(&labels, house_person_label(jobs, settler))
+		append(&labels, house_person_label(jobs, settler, house_workplace(viewer, index)))
 		append(&labels, fmt.tprintf(" (%v)", jobs.session.settlers[settler].slot))
 	}
 	rows := make([dynamic]int, context.temp_allocator)
@@ -1431,9 +1575,9 @@ smoke_house_window :: proc(viewer: ^Viewer, index: int, path: string, min_people
 			storage_check = fmt.tprintf("line=%q selected=%v good=%d required +10=%d config reload=%v reloads=%d", text, selected, good, required, reloaded, jobs.economy.config_reloads)
 		}
 	}
-	fmt.printfln("SMOKE GAME house window %s house=%d cell=%d,%d player=%d kind=%v name=%q info=%q frame=%d size=%dx%d shown=%v people=%d [%s] school rows=%d body click taken=%v selection kept=%v close taken=%v deselects=%v escape closes=%v second pupil click %s figure %s storage %s",
+	fmt.printfln("SMOKE GAME house window %s house=%d cell=%d,%d player=%d kind=%v name=%q info=%q frame=%d size=%dx%d shown=%v people=%d families=%v [%s] school rows=%d body click taken=%v selection kept=%v close taken=%v deselects=%v escape closes=%v second pupil click %s figure %s storage %s",
 		path, index, house.x, house.y, house.player, kind, house_display_name(viewer, index), info, panel.sprite, panel.width, panel.height, shown,
-		len(people), string(labels[:]), len(rows), body_taken, body_kept, close_taken, close_clears, escape_clears, pupil_check, figure_check, storage_check)
+		len(people), families[:], string(labels[:]), len(rows), body_taken, body_kept, close_taken, close_clears, escape_clears, pupil_check, figure_check, storage_check)
 	return shown && len(people) >= min_people && body_kept && close_clears && escape_clears && pupil_ok && figure_ok && storage_ok && (kind != .School || len(rows) > 0) && (kind != .Storage || info != "")
 }
 
