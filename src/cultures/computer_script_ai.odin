@@ -6388,64 +6388,52 @@ ai_attack :: proc(a: ^Script_Ai, view: ^Player_View) {
 }
 
 // ai_war_target: the player an army of this strength goes for (ai_attack); -1
-// for none.
+// for none. Only the closest enemy base (the user's rule: "the bots should
+// always only attack the closest enemy base"): the player not his friend whose
+// house nearest his base is nearest, or with no house left, whose nearest
+// adult is; none when the army is too weak for that one, though a farther
+// player may be weaker. A player out of walking reach is passed over for
+// SCRIPT_WAR_UNREACHABLE. A defeated player's houses standing with nobody of
+// his left are a target too, so they are torn down (the user: "be better with
+// clearing out remaining buildings of defeated foes"); before, a player with
+// nobody on the map was none, and his houses stood for good.
 @(private = "file")
 ai_war_target :: proc(a: ^Script_Ai, view: ^Player_View, strength, bx, by: int) -> int {
-	best, best_d, best_def, best_houses := -1, max(int), max(int), 0
+	near, near_d, hx, hy := -1, max(int), 0, 0
 	for p in 0 ..< COMBAT_PLAYERS {
 		// A friend (the mission's diplomacy, 70) is never attacked.
 		if p == view.player || view.attitude[p] >= SCRIPT_FRIEND_AT_LEAST || view.seconds < a.war.unreachable[p] { continue }
-		// Nobody of his on the map (all dead, his houses left standing): no
-		// target.
-		people := false
-		for &o in view.others { if o.player == p { people = true; break } }
-		if !people { continue }
-		// What the army would meet: his soldiers and stationed archers within
-		// SCRIPT_WAR_LOCAL cells of the house it goes for; with no house left,
-		// of the nearest of his people (the user's rule: they are killed too).
-		house := ai_target_house(view, p, bx, by)
-		hx, hy := 0, 0
-		if house >= 0 {
-			for &h in view.foreign_houses { if h.workplace == house { hx, hy = h.x, h.y } }
+		// The house the army would go for; with no house left, the nearest of
+		// his adults (the user's rule: they are killed too). Children cannot
+		// be struck.
+		px, py, pd := 0, 0, max(int)
+		if house := ai_target_house(view, p, bx, by); house >= 0 {
+			for &h in view.foreign_houses { if h.workplace == house { px, py, pd = h.x, h.y, ai_distance(h.x, h.y, bx, by) } }
 		} else {
-			best_v := max(int)
 			for &o in view.others {
 				if !ai_war_victim(&o, p) { continue }
-				if d := ai_distance(o.x, o.y, bx, by); d < best_v { hx, hy, best_v = o.x, o.y, d }
+				if d := ai_distance(o.x, o.y, bx, by); d < pd { px, py, pd = o.x, o.y, d }
 			}
-			if best_v == max(int) { continue }
 		}
-		defence := 0
-		for &o in view.others {
-			if o.player == p && o.class == .Soldier && max(abs(o.x - hx), abs(o.y - hy)) <= SCRIPT_WAR_LOCAL { defence += ai_soldier_rank(o.job) }
-		}
-		// A tower does no harm by itself; the archers in it shoot from safety
-		// (they cannot be hit), so they count guard-bonus percent (the user's
-		// rule).
-		for &h in view.foreign_houses {
-			if h.player == p && max(abs(h.x - hx), abs(h.y - hy)) <= SCRIPT_WAR_LOCAL { defence += h.guards * a.sn[.Guard_Bonus] / 100 }
-		}
-		// Nothing there that can hurt him: the weakest target of all; the
-		// army finds no defender and tears the base down (ai_war_raze, the
-		// user's rule) [O: the user's game on f_005, the Mayans with 38
-		// soldiers sent armies only to the two Native tribes, whose
-		// defenders they had beaten (how, for the second, unseen [U]), never
-		// to the Vikings, none of whose soldiers stood near the house an
-		// army would go for].
-		if strength * 100 < a.sn[.Attack_Ratio] * defence { continue }
-		d := ai_distance(hx, hy, bx, by)
-		// On equal defence the player with more houses standing, then the
-		// nearer [A; I: in that game the Native Americans the Mayans had torn
-		// down stood nearest (120 cells, the Vikings 168) and rebuilt 13
-		// houses within minutes, so nearest first would send every army back
-		// to them while the Vikings' 43 houses stood].
-		houses := 0
-		for &h in view.foreign_houses { if h.player == p { houses += 1 } }
-		if defence < best_def || (defence == best_def && (houses > best_houses || (houses == best_houses && d < best_d))) {
-			best, best_d, best_def, best_houses = p, d, defence, houses
-		}
+		if pd < near_d { near, near_d, hx, hy = p, pd, px, py }
 	}
-	return best
+	if near < 0 { return -1 }
+	// What the army would meet: his soldiers within SCRIPT_WAR_LOCAL cells of
+	// that house (or adult), and the archers stationed in his towers there.
+	defence := 0
+	for &o in view.others {
+		if o.player == near && o.class == .Soldier && max(abs(o.x - hx), abs(o.y - hy)) <= SCRIPT_WAR_LOCAL { defence += ai_soldier_rank(o.job) }
+	}
+	// A tower does no harm by itself; the archers in it shoot from safety
+	// (they cannot be hit), so they count guard-bonus percent (the user's
+	// rule).
+	for &h in view.foreign_houses {
+		if h.player == near && max(abs(h.x - hx), abs(h.y - hy)) <= SCRIPT_WAR_LOCAL { defence += h.guards * a.sn[.Guard_Bonus] / 100 }
+	}
+	// Nothing there that can hurt him: the army finds no defender and tears
+	// the base down (ai_war_raze, the user's rule).
+	if strength * 100 < a.sn[.Attack_Ratio] * defence { return -1 }
+	return near
 }
 
 // SCRIPT_WAR_SLEPT: the sleep (percent) a soldier wakes with that counts as

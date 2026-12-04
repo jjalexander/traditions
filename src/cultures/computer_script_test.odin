@@ -1141,10 +1141,11 @@ script_defend_attacks_an_intruder_near_his_houses :: proc(t: ^testing.T) {
 }
 
 // attack: nothing during the 30-minute treaty; after it, six soldiers (two
-// stay home) go for the weaker of two neighbours, declaring war first, and
-// fall back once half their strength is gone.
+// stay home) go only for the closest enemy base (the user's rule): too strong,
+// no attack, though a weaker one stands farther; that neighbour a friend, the
+// next, declaring war first. They fall back once half their strength is gone.
 @(test)
-script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.T) {
+script_attack_waits_out_the_treaty_and_goes_for_the_closest_enemy :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (attack))")
 	ai := computer_player_from_script(0, 1, script)
 	defer destroy_computer_player(&ai)
@@ -1186,13 +1187,15 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 	testing.expect_value(t, war + houses + creatures, 0)
 	testing.expect(t, !a.war.active)
 	view.peace = false
-	// Player 3 a friend (the mission's 70): nobody weak enough is left.
+	// Player 2 is the closest and too strong: no attack, never the weaker
+	// player 3 farther off.
 	for &value in view.attitude { value = 50 }
-	view.attitude[3] = SCRIPT_FRIEND_AT_LEAST
 	view.seconds = 30 * 60 + 1
 	war, houses, creatures, home = count(script_think(a, &view))
 	testing.expect_value(t, war + houses + creatures, 0)
-	view.attitude[3] = 50
+	testing.expect(t, !a.war.active)
+	// Player 2 a friend (the mission's 70): player 3 is the closest enemy.
+	view.attitude[2] = SCRIPT_FRIEND_AT_LEAST
 	view.seconds += SCRIPT_WAR_DECIDE
 	war, houses, creatures, home = count(script_think(a, &view))
 	testing.expect_value(t, war, 0)
@@ -1253,10 +1256,10 @@ script_attack_waits_out_the_treaty_and_picks_a_weaker_enemy :: proc(t: ^testing.
 // The user's rules: the army leaves the target's people alone while his
 // defenders stand; once they are gone it kills his people (adults; children
 // cannot be struck), then tears down his whole base, house after house, and
-// goes home. A player with no defence is the weakest target; of two such, the
-// one with more houses goes first, though farther (player 4's two against
-// player 3's one rebuilt); one with people left and no house is a target too,
-// and one with houses and nobody on the map is none.
+// goes home. Only the closest enemy is a target (player 3's house rebuilt
+// before player 4's two farther off); one with houses and nobody left on the
+// map is still one, so they come down (the user: clear out defeated foes'
+// buildings); one with people left and no house is one too.
 @(test)
 script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T) {
 	script, _, _ := script_parse("(defrule (true) => (attack))")
@@ -1342,7 +1345,7 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	view.seconds += SCRIPT_WAR_REST + 1
 	script_think(a, &view)
 	testing.expect(t, a.war.active && a.war.target == 3)
-	// Player 4, two houses, a woman and no soldier, farther: he goes first.
+	// Player 4, two houses, a woman and no soldier, farther: player 3 still.
 	clear(&a.war.soldiers)
 	a.war.active, a.war.preparing = false, false
 	append(&view.foreign_houses, Player_Foreign_House{workplace = 40, player = 4, x = 100, y = 10})
@@ -1350,13 +1353,18 @@ script_an_army_that_beat_the_defenders_tears_the_base_down :: proc(t: ^testing.T
 	append(&view.others, Player_Foreign_Settler{settler = 70, player = 4, x = 102, y = 12, class = .Woman})
 	view.seconds += SCRIPT_WAR_REST + 1
 	script_think(a, &view)
-	testing.expect(t, a.war.active && a.war.target == 4)
-	// His houses gone, she is left: still a target. Player 3 keeps his house
-	// but nobody of his is on the map now: none.
+	testing.expect(t, a.war.active && a.war.target == 3)
+	// Nobody of player 3's on the map now, his house left: still the target.
 	clear(&a.war.soldiers)
 	a.war.active, a.war.preparing = false, false
-	for i := len(view.foreign_houses) - 1; i >= 0; i -= 1 { if view.foreign_houses[i].player == 4 { ordered_remove(&view.foreign_houses, i) } }
 	for i := len(view.others) - 1; i >= 0; i -= 1 { if view.others[i].player == 3 { ordered_remove(&view.others, i) } }
+	view.seconds += SCRIPT_WAR_REST + 1
+	script_think(a, &view)
+	testing.expect(t, a.war.active && a.war.target == 3)
+	// That house down, and player 4's houses: his woman is left, a target.
+	clear(&a.war.soldiers)
+	a.war.active, a.war.preparing = false, false
+	for i := len(view.foreign_houses) - 1; i >= 0; i -= 1 { if view.foreign_houses[i].player == 3 || view.foreign_houses[i].player == 4 { ordered_remove(&view.foreign_houses, i) } }
 	view.seconds += SCRIPT_WAR_REST + 1
 	script_think(a, &view)
 	testing.expect(t, a.war.active && a.war.target == 4)

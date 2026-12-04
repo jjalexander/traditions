@@ -816,8 +816,13 @@ archers stationed in his towers and headquarters there, by rank at `guard-bonus`
 a tower does no harm by itself, but its archers shoot from where they cannot be hit (the user's
 rule; the original leaves them on the map at the door, so they are seen) [A]. Counting a player's
 whole army instead left every army on f_010 too weak to set out (7 against 13-30). The army goes
-for the weakest player it is
-`attack-ratio` (150) percent as strong as, nearer first on a tie.
+only for the closest such player, measured from his base to the house it would go for (or, with no
+house left, to the nearest of his people), and only if it is `attack-ratio` (150) percent as strong
+as the defence there; when it is not, there is no attack, and no farther player is picked instead
+[O: the user: "the bots should always only attack the closest enemy base and should be better with
+clearing out remaining buildings of defeated foes"] (`ai_war_target`). Before, it went for the
+weakest player, then the one with more houses, then the nearer, so armies crossed the map past a
+nearer enemy.
 
 **Getting ready (the user's rule).** The army does not set out at once [O: the user: the bot sends
 every warrior it is going to send on an attack to sleep; once they wake up at 100 % sleep, they go to
@@ -853,9 +858,8 @@ already hostile to, he declares war (`Command_Declare_War`: his own attitude fal
 original does at 0x45f640). The army moves as one, and goes first only for what can hurt it (the
 user's rule): the target's soldiers (or any hostile one) and his houses with archers in them, never
 his other people; his other houses only once his defenders are gone (below). A player with nothing
-of the kind near the house it would go for is the weakest target of all: the army finds no defender
-there and tears his base down (below). On equal defence the player with more houses standing goes
-first, then the nearer [A] (`ai_war_target`). Before, such a player was not attacked at all unless
+of the kind near the house it would go for has no defence: the army finds no defender there and
+tears his base down (below). Earlier still, such a player was not attacked at all unless
 an army had already beaten his defenders: in the user's game on f_005 the Mayans, with 38 soldiers
 after the treaty, sent armies only to the two Native tribes, never to the Vikings, who had no
 soldier near the house an army would go for [O: the game-state API; how the Mayans came to count
@@ -895,7 +899,9 @@ as before. A soldier of his who comes near, or a manned tower, is fought first. 
 once nothing of his is left, or none of it can be walked to (that player is then left alone 10
 minutes), or when it falls back as before: soldiers who go hungry or tired leave it. A player with
 people on the map and no house left is still a target (the defence counted round the nearest of
-them); one with houses and nobody on the map (all dead) is none. A player is eliminated once nobody
+them). One with houses and nobody on the map (all dead) is a target too, so the houses a defeated
+foe leaves standing are torn down by the nearest army and free the land [O: the user, as above];
+before, he was none, and his houses stood for the rest of the game. A player is eliminated once nobody
 of his is left (needs_world.odin, 0x41b92d); his children grow up before they can be killed.
 A player with no house left fights on: his soldiers' middle stands for his base (`ai_soldiers_middle`),
 so his army's war goes on from where it stands and "home" is there. Before, the attack rule stopped
@@ -942,9 +948,10 @@ hostile house at its task cell before creatures [V 0x4608b9, research/ai/compute
 - Unit test `script_an_army_that_beat_the_defenders_tears_the_base_down`: the man and the child by
   the army are left alone while the defender stands; he falls, the army kills the man (never the
   child), then attacks the nearest house, then the next, goes home with none left, and the next army
-  goes for that player with no defence; a player with no defence and more houses, though farther,
-  goes first; one with a woman left and no house is still a target, one with a house and nobody on
-  the map is none. `script_an_army_walks_to_a_door_and_passes_over_a_house_out_of_reach`: on a map, the army
+  goes for that player with no defence; the nearer player goes first, though a farther one has more
+  houses; one with a house and nobody on the map is still a target, and so is one with a woman left
+  and no house. `script_attack_waits_out_the_treaty_and_goes_for_the_closest_enemy`: the closest
+  player, too strong, gives no attack, though a farther one is weaker. `script_an_army_walks_to_a_door_and_passes_over_a_house_out_of_reach`: on a map, the army
   passes over a house rock closes in and walks to the other's door.
 
 **Every defender, those in towers too (the user's rule).** An attack is meant to kill all the
