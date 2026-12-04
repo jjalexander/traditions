@@ -734,6 +734,7 @@ house_pupils :: proc(settlers: []Job_Settler, people: []int) -> (pupils: [HOUSE_
 // The hover text's roles (0x448738-0x44893d): Worker (place flag 0x08),
 // Constructor (0x10), Trainee (0x20), Carrier (0x40); Visitor without flags.
 TEXT_HOUSE_WORKER :: 389
+TEXT_HOUSE_CONSTRUCTOR :: 390
 TEXT_HOUSE_TRAINEE :: 391
 TEXT_HOUSE_CARRIER :: 392
 TEXT_HOUSE_VISITOR :: 394
@@ -777,8 +778,7 @@ house_home_number :: proc(session: ^Job_Session, workplace, settler: int) -> int
 // 0x4b1e6c); then " (" and ")" (0x4b1268, 0x4b126c) around the roles, each
 // after a space (0x4b0a68): his place's role when he holds one in this house,
 // then "lives in home number N" when he lives here (house_home_number); around
-// Visitor when he has neither. Constructors (text 390) are not used: a site's
-// builder reads "(builder)".
+// Visitor when he has neither. A site's builder (role 0x10) is a Constructor.
 house_person_label :: proc(jobs: ^Job_View, settler: int, workplace: int) -> string {
 	entry := &jobs.session.settlers[settler]
 	class := settler_class(&jobs.session.book, entry.jobs.job)
@@ -798,10 +798,8 @@ house_person_label :: proc(jobs: ^Job_View, settler: int, workplace: int) -> str
 		case .Worker: role = TEXT_HOUSE_WORKER
 		case .Student: role = TEXT_HOUSE_TRAINEE
 		case .Carrier: role = TEXT_HOUSE_CARRIER
+		case .Builder: role = TEXT_HOUSE_CONSTRUCTOR
 		case .Visitor, .None:
-		case .Builder:
-			// The original's text row for a site's builder is not read; ours [A].
-			return fmt.tprintf("%s (builder)", name)
 		}
 		if role >= 0 { roles = fmt.tprintf(" %s", ingame_text(&jobs.gui, .Misc, role)) }
 	}

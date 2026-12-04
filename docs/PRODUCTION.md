@@ -627,6 +627,8 @@ windows and the computer players use the same checks.
     BuildHouse (210 ticks), using the next good at the start.
   - With nothing left to fetch he leaves the site.
   - `Command_Assign_Workplace` sends a chosen builder to a site.
+  - In the site's window his hover text names his role "Constructor" (place role 0x10, text
+    390, the people control's role list at 0x448738-0x44893d) [V], as a worker's names "Worker".
   - Carriers never deliver to sites. Other trades are refused a site
     (`Under_Construction` from the command; `Wrong_Trade` from the session).
 - **Surplus — a deliberate deviation** (§6.3, the research's
