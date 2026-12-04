@@ -62,6 +62,16 @@ house_people_spread_over_the_box :: proc(t: ^testing.T) {
 	testing.expect_value(t, house_person_x(9, 10, 220), 200)
 }
 
+// house_people_session holds the settlers in a session with no book: nobody
+// is an adult woman, so every resident lives alone.
+@(private = "file")
+house_people_session :: proc(settlers: []Job_Settler) -> Job_Session {
+	session: Job_Session
+	session.settlers = make([dynamic]Job_Settler)
+	append(&session.settlers, ..settlers)
+	return session
+}
+
 @(test)
 house_people_rank_workers_carriers_pupils_then_visitors :: proc(t: ^testing.T) {
 	settlers := []Job_Settler{
@@ -73,13 +83,15 @@ house_people_rank_workers_carriers_pupils_then_visitors :: proc(t: ^testing.T) {
 		{workplace = 2, slot = .Worker, place = 0},
 		{workplace = -1},
 	}
+	session := house_people_session(settlers)
+	defer delete(session.settlers)
 	list := make([dynamic]int)
 	defer delete(list)
-	house_people(settlers, 2, &list)
+	house_people(&session, 2, &list)
 	testing.expect_value(t, len(list), 5)
 	order := [5]int{5, 3, 1, 4, 0}
 	for settler, i in order { testing.expect_value(t, list[i], settler) }
-	house_people(settlers, -1, &list)
+	house_people(&session, -1, &list)
 	testing.expect_value(t, len(list), 0)
 }
 
@@ -93,9 +105,11 @@ house_people_fill_places_before_visitors_up_to_fifty :: proc(t: ^testing.T) {
 	settlers[55] = Job_Settler{workplace = 3, slot = .Worker, place = 2}
 	settlers[56] = Job_Settler{workplace = 3, slot = .Carrier, place = 0}
 	settlers[57] = Job_Settler{workplace = 3, slot = .Worker, place = 1}
+	session := house_people_session(settlers)
+	defer delete(session.settlers)
 	list := make([dynamic]int)
 	defer delete(list)
-	house_people(settlers, 3, &list)
+	house_people(&session, 3, &list)
 	testing.expect_value(t, len(list), HOUSE_PEOPLE_MAX)
 	testing.expect_value(t, list[0], 57)
 	testing.expect_value(t, list[1], 55)
@@ -116,12 +130,95 @@ house_people_list_a_dwellings_residents :: proc(t: ^testing.T) {
 		{workplace = -1, home = 5, has_home = true},
 		{workplace = 4, slot = .Worker, place = 0},
 	}
+	session := house_people_session(settlers)
+	defer delete(session.settlers)
 	list := make([dynamic]int)
 	defer delete(list)
-	house_people(settlers, 4, &list)
+	house_people(&session, 4, &list)
 	testing.expect_value(t, len(list), 4)
 	order := [4]int{5, 1, 2, 0}
 	for settler, i in order { testing.expect_value(t, list[i], settler) }
+}
+
+@(test)
+house_people_group_a_dwellings_families :: proc(t: ^testing.T) {
+	// Dwelling 4: a single man, a couple with their child, a mother with her
+	// child, a couple, a single woman, and a child whose mother lives
+	// elsewhere. Each family is listed husband, wife, child, the families in
+	// the women's order, then those who live alone in settler order.
+	MAN, WOMAN, CHILD :: 1, 2, 3
+	session: Job_Session
+	session.settlers = make([dynamic]Job_Settler)
+	session.book.types = make([dynamic]Job_Type)
+	session.book.type_by_job = make(map[int]int)
+	defer { delete(session.settlers); delete(session.book.types); delete(session.book.type_by_job) }
+	for flags, job in ([4]int{0, MASTER_TYPE_HUMAN | MASTER_TYPE_MALE, MASTER_TYPE_HUMAN | MASTER_TYPE_FEMALE, MASTER_TYPE_HUMAN | MASTER_TYPE_CHILD}) {
+		if job == 0 { continue }
+		session.book.type_by_job[job] = len(session.book.types)
+		append(&session.book.types, Job_Type{job = job, flags = flags})
+	}
+	person :: proc(session: ^Job_Session, job: int, home := 4) -> int {
+		entry := Job_Settler{workplace = -1, home = home, has_home = true, partner = -1, child = -1, mother = -1}
+		entry.jobs.job = job
+		append(&session.settlers, entry)
+		return len(session.settlers) - 1
+	}
+	marry :: proc(session: ^Job_Session, a, b: int) {
+		session.settlers[a].partner, session.settlers[a].has_partner = b, true
+		session.settlers[b].partner, session.settlers[b].has_partner = a, true
+	}
+	link :: proc(session: ^Job_Session, mother, child: int) {
+		session.settlers[mother].child, session.settlers[mother].has_child = child, true
+		session.settlers[child].mother, session.settlers[child].has_mother = mother, true
+	}
+	single := person(&session, MAN)          // 0
+	child_a := person(&session, CHILD)       // 1
+	wife_a := person(&session, WOMAN)        // 2
+	husband_a := person(&session, MAN)       // 3
+	mother_b := person(&session, WOMAN)      // 4
+	child_b := person(&session, CHILD)       // 5
+	husband_c := person(&session, MAN)       // 6
+	wife_c := person(&session, WOMAN)        // 7
+	lone_woman := person(&session, WOMAN)    // 8
+	away := person(&session, WOMAN, home = 9) // 9
+	orphan := person(&session, CHILD)        // 10
+	marry(&session, husband_a, wife_a)
+	link(&session, wife_a, child_a)
+	link(&session, mother_b, child_b)
+	marry(&session, husband_c, wife_c)
+	link(&session, away, orphan)
+
+	list := make([dynamic]int)
+	families := make([dynamic]Family_Group)
+	defer { delete(list); delete(families) }
+	house_people(&session, 4, &list, &families)
+	order := []int{husband_a, wife_a, child_a, mother_b, child_b, husband_c, wife_c, single, lone_woman, orphan}
+	testing.expect_value(t, len(list), len(order))
+	for settler, i in order { testing.expect_value(t, list[i], settler) }
+	testing.expect_value(t, len(families), 3)
+	runs := [3]Family_Group{{0, 3}, {3, 2}, {5, 2}}
+	for run, i in runs { testing.expect_value(t, families[i], run) }
+}
+
+@(test)
+house_people_space_families_apart :: proc(t: ^testing.T) {
+	// Two families of two and a single man in a dwelling's 156-pixel box: an
+	// empty place between the families and before the single man, so six
+	// steps of 116 / 6 pixels.
+	families := []Family_Group{{0, 2}, {2, 2}}
+	gaps: [5]int
+	house_family_gaps(5, families, gaps[:])
+	testing.expect_value(t, gaps, [5]int{0, 0, 1, 1, 2})
+	xs: [5]int
+	for i in 0 ..< 5 { xs[i] = house_family_person_x(i, 5, 156, gaps[i], gaps[4]) }
+	testing.expect_value(t, xs, [5]int{20, 39, 78, 97, 136})
+	// Without families the box spreads its figures as the original does.
+	for i in 0 ..< 5 { testing.expect_value(t, house_family_person_x(i, 5, 156, 0, 0), house_person_x(i, 5, 156)) }
+	// The blocks keep clear of each other and inside the box.
+	step := int(house_family_step(5, 156, 2))
+	ax, aw := house_family_block(xs[0], xs[1], step, 156)
+	bx, _ := house_family_block(xs[2], xs[3], step, 156)
+	testing.expect(t, ax >= 1 && ax + aw < bx)
 }
 
 @(test)

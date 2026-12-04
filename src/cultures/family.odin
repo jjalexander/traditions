@@ -145,6 +145,46 @@ home_residents :: proc(session: ^Job_Session, home: int) -> int {
 	return count
 }
 
+// Family_Group is a run of home_family_order's list that forms one family.
+Family_Group :: struct {
+	first, count: int,
+}
+
+// home_family_order appends `residents` (settler indices of one home, in
+// settler order) to `out` family by family, by the families home_families
+// counts (0x418931): each adult woman among them with her husband and her
+// linked child among them, as husband, wife, child, the families in the
+// women's order; then everyone who is a family of his own (a single man or
+// woman, a child whose mother is not among them), in settler order. Each
+// family of two or more is appended to `groups` as its run of `out`
+// [O: the user wants a house's residents shown family by family].
+home_family_order :: proc(session: ^Job_Session, residents: []int, out: ^[dynamic]int, groups: ^[dynamic]Family_Group) {
+	position :: proc(residents: []int, settler: int) -> int {
+		for resident, k in residents { if resident == settler { return k } }
+		return -1
+	}
+	used := make([]bool, len(residents), context.temp_allocator)
+	for woman, k in residents {
+		if !settler_is_adult(session, woman) || !settler_is_female(session, woman) { continue }
+		entry := &session.settlers[woman]
+		husband := entry.has_partner ? position(residents, entry.partner) : -1
+		if husband >= 0 && (used[husband] || settler_is_female(session, entry.partner)) { husband = -1 }
+		child := entry.has_child ? position(residents, entry.child) : -1
+		if child >= 0 {
+			linked := &session.settlers[entry.child]
+			if used[child] || !linked.has_mother || linked.mother != woman || settler_is_adult(session, entry.child) { child = -1 }
+		}
+		if husband < 0 && child < 0 { continue }
+		first := len(out)
+		if husband >= 0 { append(out, residents[husband]); used[husband] = true }
+		append(out, woman)
+		used[k] = true
+		if child >= 0 { append(out, residents[child]); used[child] = true }
+		if groups != nil { append(groups, Family_Group{first = first, count = len(out) - first}) }
+	}
+	for resident, k in residents { if !used[k] { append(out, resident) } }
+}
+
 // dwelling_has_room is 0x419c27: a standing dwelling, and the room test
 // 0x418820 (already a resident, his spouse is one, he is a child, or fewer
 // families than it holds).
