@@ -650,7 +650,7 @@ ai_command_settler :: proc(c: Player_Command) -> int {
 	case Command_Give_Birth: return v.settler
 	case Command_Barracks: return v.settler
 	case Command_Repair: return v.settler
-	case Command_Declare_War, Command_Store_Policy, Command_Place_Site, Command_Plan_Site, Command_Cancel_Plan, Command_Demolish, Command_Salvage:
+	case Command_Declare_War, Command_Store_Policy, Command_Place_Site, Command_Plan_Site, Command_Cancel_Plan, Command_Plan_Road, Command_Cancel_Road, Command_Demolish, Command_Salvage:
 	}
 	return -1
 }

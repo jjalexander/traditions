@@ -73,6 +73,8 @@ Player_Settler_View :: struct {
 	// repair_house.
 	repairing:       bool,
 	repair_house:    int,
+	// A builder paving one of his road orders, as the map shows him at it.
+	paving:          bool,
 	// Adult, female; the child link (a mother's child, a child's mother) and a
 	// woman's birth order (0, 4 boy, 5 girl).
 	adult:           bool,
@@ -213,6 +215,9 @@ Player_View :: struct {
 	// build window offers (houses.cif indices, in the window's order), and the
 	// preview's placement test (player_view_check_place).
 	sites:          [dynamic]Player_Site_View,
+	// His road orders not yet paved (the markers the map shows him; at most
+	// ROAD_ORDER_CAP).
+	road_orders:    int,
 	build_menu:     [dynamic]int,
 	// The build window's rows described (one per build_menu entry, same order).
 	menu:           [dynamic]Player_Menu_House,
@@ -316,6 +321,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 	clear(&view.others)
 	clear(&view.foreign_houses)
 	view.player = player
+	view.road_orders = economy != nil && player >= 0 && player < MAX_JOB_PLAYERS ? economy.road_counts[player] : 0
 	view.goods = {}
 	view.seconds = economy != nil ? economy.seconds : 0
 	view.eliminated = economy != nil && player >= 0 && player < MAX_JOB_PLAYERS && economy.needs.eliminated[player]
@@ -373,6 +379,7 @@ player_view_build :: proc(view: ^Player_View, player: int, session: ^Job_Session
 		// The repair holds while he has no workplace (economy_tasks' Repairer role).
 		s.repair_house = economy != nil && entry.workplace < 0 ? economy_repair_target(economy, i) : -1
 		s.repairing = s.repair_house >= 0
+		s.paving = economy != nil && entry.workplace < 0 && !s.repairing && economy_paving_cell(economy, i) >= 0
 		if economy != nil && economy.has_world && i < len(economy.walker_of_settler) {
 			if index := economy.walker_of_settler[i]; index >= 0 && index < len(economy.pool.walkers) {
 				walker := &economy.pool.walkers[index]

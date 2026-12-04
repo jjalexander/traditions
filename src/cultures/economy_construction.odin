@@ -820,6 +820,7 @@ construction_join_site :: proc(economy: ^Economy, session: ^Job_Session, settler
 	if workplace < 0 || workplace >= len(session.workplaces) || !session.workplaces[workplace].building { return false }
 	if construction_site_full(economy, session, workplace) { return false }
 	if settler < len(economy.repairs) { economy.repairs[settler] = -1 }
+	if settler < len(economy.pavings) { economy.pavings[settler] = -1 }
 	return job_session_occupy_builder(session, settler, workplace)
 }
 
@@ -840,17 +841,30 @@ construction_idle_builder :: proc(economy: ^Economy, session: ^Job_Session, inde
 	settler := walker.settler
 	if settler < 0 || settler >= len(session.settlers) { return false }
 	entry := &session.settlers[settler]
-	if entry.player < 0 || entry.player >= MAX_JOB_PLAYERS || economy.site_orders[entry.player] == 0 { return false }
+	if entry.player < 0 || entry.player >= MAX_JOB_PLAYERS { return false }
+	roads := roads_open(economy, entry.player)
+	if economy.site_orders[entry.player] == 0 && !roads { return false }
 	if entry.dead || entry.workplace >= 0 || !job_is_builder(entry.jobs.job) { return false }
 	if walker.combat_idle || walker.hidden || walker.task.phase != .Idle { return false }
 	best, best_score := -1, max(int)
 	for &place, w in session.workplaces {
+		if economy.site_orders[entry.player] == 0 { break }
 		if place.destroyed || !place.building || place.player != entry.player || w >= len(economy.builds) || !economy.builds[w].ordered { continue }
 		if construction_site_full(economy, session, w) { continue }
 		door := economy.doors[w]
 		score := cell_steps(walker.x, walker.y, door[0], door[1]) + economy.builds[w].steps
 		if score < best_score { best, best_score = w, score }
 	}
+	// Road orders are in the same nearest-order choice (0x42f870, §9.3): the
+	// distance to the cell alone.
+	road := -1
+	if roads {
+		for &order, i in economy.road_orders {
+			if order.player != entry.player || order.reserved > 0 { continue }
+			if score := cell_steps(walker.x, walker.y, order.x, order.y); score < best_score { road, best_score = i, score }
+		}
+	}
+	if road >= 0 { return roads_take(economy, settler, road) }
 	if best < 0 { return false }
 	return construction_join_site(economy, session, settler, best)
 }
@@ -1046,6 +1060,7 @@ construction_order_repair :: proc(economy: ^Economy, session: ^Job_Session, sett
 	job_session_release(session, settler, session.settlers[settler].player)
 	for len(economy.repairs) <= settler { append(&economy.repairs, -1) }
 	economy.repairs[settler] = workplace
+	if settler < len(economy.pavings) { economy.pavings[settler] = -1 }
 }
 
 // economy_repair_target is the house a builder repairs, -1 for none.

@@ -182,6 +182,9 @@ begin_economy :: proc(economy: ^Economy, session: ^Job_Session, mission: ^Missio
 	economy.builds = make([dynamic]House_Build, allocator)
 	economy.anchors = make([dynamic]Economy_Anchor, allocator)
 	economy.repairs = make([dynamic]int, allocator)
+	economy.road_orders = make([dynamic]Road_Order, allocator)
+	economy.pavings = make([dynamic]int, allocator)
+	economy.road_path = make([dynamic]Path_Cell, allocator)
 	for place in session.workplaces {
 		stock := house_stock_for(houses, place.house, &economy.config)
 		if stock.storage { economy.report.storages += 1 } else if stock.outgoing != {} { economy.report.workshops += 1 }
@@ -344,6 +347,16 @@ Economy :: struct {
 	jobs_seen:   [MAX_JOB_PLAYERS]Job_Set,
 	// Per settler: the house a builder repairs (task 8), -1 none; grown on use.
 	repairs: [dynamic]int,
+	// Roads (economy_roads.odin): every player's road orders, how many each
+	// has, the cell each builder paves (per settler, y * width + x, -1 none;
+	// grown on use), when a player's idle builders may look for stone again,
+	// and the search a road line is laid along.
+	road_orders: [dynamic]Road_Order,
+	road_counts: [MAX_JOB_PLAYERS]int,
+	pavings:     [dynamic]int,
+	road_wait:   [MAX_JOB_PLAYERS]f64,
+	road_search: Path_Search,
+	road_path:   [dynamic]Path_Cell,
 	// Water holes (economy_digging.odin): the map's `rtsm` layer, copied so a
 	// finished well's holes can be dug (zeros when the map has none); the
 	// terrain patterns the ground water is recomputed from (copied).
@@ -621,6 +634,10 @@ destroy_economy :: proc(economy: ^Economy) {
 	delete(economy.builds)
 	delete(economy.anchors)
 	delete(economy.repairs)
+	delete(economy.road_orders)
+	delete(economy.pavings)
+	delete(economy.road_path)
+	destroy_path_search(&economy.road_search)
 	delete(economy.roads)
 	delete(economy.ground_patterns.water_a)
 	delete(economy.ground_patterns.water_b)
@@ -913,6 +930,8 @@ economy_step :: proc(economy: ^Economy, session: ^Job_Session, houses: ^House_Se
 	update_animals(economy, session, houses, SIM_STEP)
 	// The house update's site branch, every 12 ticks (economy_construction.odin).
 	construction_update(economy, session, houses, SIM_STEP)
+	// Builders' claims on road orders run out (economy_roads.odin).
+	roads_update(economy, SIM_STEP)
 	// A reserved spot placed by Command_Place_Site becomes its site once
 	// cleared (economy_clearing.odin), checked once a second.
 	if len(economy.clearings) > 0 && economy.steps % 60 == 0 { clearing_update(economy, session, houses) }

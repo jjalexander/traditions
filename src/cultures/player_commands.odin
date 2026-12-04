@@ -52,6 +52,18 @@ Command_Cancel_Plan :: struct {
 	x, y: int,
 }
 
+// Plan a road ("Build a road", command 47 with kind 1): his road orders on
+// every cell of the walking path from (x0, y0) to (x1, y1), which his idle
+// builders pave with stone (economy_roads.odin).
+Command_Plan_Road :: struct {
+	x0, y0, x1, y1: int,
+}
+
+// Take his road order off a cell (command 48).
+Command_Cancel_Road :: struct {
+	x, y: int,
+}
+
 // Demolish ("Burn house", command 46) a house or building site of his.
 Command_Demolish :: struct {
 	workplace: int,
@@ -208,6 +220,8 @@ Player_Command :: union {
 	Command_Place_Site,
 	Command_Plan_Site,
 	Command_Cancel_Plan,
+	Command_Plan_Road,
+	Command_Cancel_Road,
 	Command_Demolish,
 	Command_Salvage,
 	Command_Repair,
@@ -296,6 +310,10 @@ Command_Refusal :: enum u8 {
 	Not_A_Builder,
 	// Repair: the house is at full condition.
 	Not_Damaged,
+	// Roads: no order of his on that cell to take off; no cell of the line
+	// could take an order (all ordered, roads, unpavable, or his 100 used).
+	No_Road_Order,
+	No_Road_Cell,
 }
 
 // The barracks window's rows (0x4ab0c8; combat/data.md §7).
@@ -478,6 +496,10 @@ player_command_apply :: proc(world: ^Player_World, player: int, command: Player_
 		clearing_add(world.economy, world.houses, player, c.house, c.x, c.y)
 	case Command_Cancel_Plan:
 		clearing_remove(world.economy, world.houses, player, c.x, c.y)
+	case Command_Plan_Road:
+		if economy_plan_road(world.economy, player, c.x0, c.y0, c.x1, c.y1) == 0 { return false, .No_Road_Cell }
+	case Command_Cancel_Road:
+		economy_cancel_road(world.economy, player, c.x, c.y)
 	case Command_Demolish:
 		construction_demolish(world.economy, session, world.houses, c.workplace)
 		// The combat house falls with it, so the game drops its draw.
@@ -752,6 +774,17 @@ player_command_check :: proc(world: ^Player_World, player: int, command: Player_
 	case Command_Cancel_Plan:
 		if world.economy == nil { return .No_Economy }
 		if clearing_find(world.economy, player, c.x, c.y) < 0 { return .No_House }
+	case Command_Plan_Road:
+		// No terrain or ownership test beyond the path search (§9.2).
+		if world.economy == nil || !world.economy.has_world { return .No_Economy }
+		if player < 0 || player >= MAX_JOB_PLAYERS { return .Not_Yours }
+		grid := &world.economy.grid
+		if !walk_grid_inside(grid, c.x0, c.y0) || !walk_grid_inside(grid, c.x1, c.y1) { return .Off_Map }
+		if world.economy.road_counts[player] >= ROAD_ORDER_CAP { return .No_Road_Cell }
+	case Command_Cancel_Road:
+		if world.economy == nil { return .No_Economy }
+		order := economy_road_order(world.economy, c.x, c.y)
+		if order < 0 || world.economy.road_orders[order].player != player { return .No_Road_Order }
 	case Command_Demolish:
 		// The house window's Burn button: any own house or site.
 		if refusal := own_house(session, player, c.workplace, true); refusal != .None { return refusal }
