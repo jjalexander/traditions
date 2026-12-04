@@ -200,6 +200,12 @@ Map_View :: struct {
 	patterns_a: []u8,
 	patterns_b: []u8,
 	pattern_indices: []int,
+	// Roads, water holes and snow are drawn over the ground from the cells'
+	// `rtsm` marks (draw_map_roads): the running economy's layer, borrowed and
+	// nil outside a game, and road.cif's patterns per kind, triangle (A down,
+	// B up) and corner mask - 1, as indices into terrain.patterns (-1 none).
+	roads: []u8,
+	road_patterns: [MAP_ROAD_KINDS][2][MAP_ROAD_SHAPES]int,
 	atlases: [dynamic]Map_Atlas,
 	textures: [dynamic]Map_Texture,
 	sprite_pages: [dynamic]Map_Sprite_Page,
@@ -356,6 +362,7 @@ load_map_view :: proc(assets: ^Render_Assets, path: string, allocator := context
 		key := (pattern.set_id << 8) | pattern.id
 		if key >= 0 && key < len(view.pattern_indices) { view.pattern_indices[key] = i }
 	}
+	map_load_road_patterns(&view, assets)
 	landscape_bytes, landscape_found := render_asset_bytes(assets, MAP_LANDSCAPE_PATH)
 	if !landscape_found { view.error = .Missing_Asset; return view }
 	landscape, landscape_error := parse_landscape(landscape_bytes, allocator)
@@ -1668,6 +1675,15 @@ terrain_batch_end :: proc() {
 
 draw_terrain_triangle :: proc(view: ^Map_View, assets: ^Render_Assets, pattern: ^Pattern_Definition, triangle: Terrain_Triangle, positions: [3]rl.Vector2, vertices: [3]int, current_texture: ^u32, batch_open: ^bool) {
 	if !map_triangle_visible(positions) { return }
+	brightness: [3]f32
+	for i in 0 ..< 3 { brightness[i] = map_light(view, vertices[i], pattern) }
+	draw_pattern_triangle(view, assets, pattern, triangle, positions, brightness, current_texture, batch_open)
+}
+
+// draw_pattern_triangle draws one triangle of a pattern's atlas art at the
+// given screen corners and brightness, inside the terrain's open batch.
+draw_pattern_triangle :: proc(view: ^Map_View, assets: ^Render_Assets, pattern: ^Pattern_Definition, triangle: Terrain_Triangle, positions: [3]rl.Vector2, brightness: [3]f32, current_texture: ^u32, batch_open: ^bool) {
+	if !map_triangle_visible(positions) { return }
 	// Uploading an atlas texture must never happen between rlgl.Begin/End: it loses the
 	// batch state, which showed up as bands of foreign art on large windows.
 	if batch_open^ && !map_atlas_exists(view, pattern.set_id) {
@@ -1697,10 +1713,7 @@ draw_terrain_triangle :: proc(view: ^Map_View, assets: ^Render_Assets, pattern: 
 		}
 	}
 	view.batch_vertices += 3
-	for i in 0 ..< 3 {
-		brightness := map_light(view, vertices[i], pattern)
-		emit_map_vertex(positions[i], triangle.points[i], binding, brightness)
-	}
+	for i in 0 ..< 3 { emit_map_vertex(positions[i], triangle.points[i], binding, brightness[i]) }
 }
 
 map_pattern :: proc(view: ^Map_View, layer: []u8, cell: int) -> (^Pattern_Definition, bool) {
@@ -1882,6 +1895,7 @@ draw_map_terrain :: proc(view: ^Map_View, assets: ^Render_Assets, camera: ^Map_C
 			}
 		}
 	}
+	draw_map_roads(view, assets, camera, row_min, row_max, column_min, column_max, &current_texture, &batch_open)
 	if batch_open {
 		terrain_batch_end()
 		rlgl.SetTexture(0)

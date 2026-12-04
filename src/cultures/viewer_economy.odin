@@ -200,6 +200,8 @@ begin_viewer_economy :: proc(viewer: ^Viewer) {
 	ve.house_draws = make([dynamic]int)
 	for &place in session.workplaces { append(&ve.house_draws, mission_house_at(view, place.x, place.y)) }
 	view.walker_alpha = 1
+	// The map draws the economy's roads and water holes (draw_map_roads).
+	view.roads = ve.economy.roads
 	ve.active = true
 	viewer_economy_sync_stock(viewer)
 }
@@ -223,6 +225,7 @@ viewer_economy_sync_stock :: proc(viewer: ^Viewer) {
 end_viewer_economy :: proc(viewer: ^Viewer) {
 	ve := &viewer.jobs.economy
 	if ve.active { destroy_economy(&ve.economy) }
+	viewer.map_view.roads = nil
 	delete(ve.looks)
 	ve.looks = nil
 	delete(ve.animal_draws)
