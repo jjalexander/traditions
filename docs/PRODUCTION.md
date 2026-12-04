@@ -374,8 +374,11 @@ every step and is drawn interpolated between steps.
   and the drawn walk follows the path at the walk type's speed; a blocked
   target sends him to the open cell nearest it, and no way refuses the order
   [A]. Animals ordered by the player still walk straight.
-- Not modelled: terrain step costs and roads in the search (the original's
-  road-to-road step costs 1, other steps 1..4, cost 1000 blocks), blocked
+- Roads in the search: a step between two road cells costs half (the original's
+  road-to-road 1 against land's `Resistance` 2, research/production/roads_drawing.md
+  §3); on a map with roads the A* estimate is scaled by 10/21 to stay a lower
+  bound, so such searches expand more cells (`path_step_cost`).
+- Not modelled: other terrain step costs (stone 3; 1000 blocks), blocked
   terrain other than water, `WalkRange` as a search limit.
 
 ## Ground water, nutrition and regions (economy_ground.odin)

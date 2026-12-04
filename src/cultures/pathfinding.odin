@@ -38,10 +38,8 @@ PATH_SEARCH_LIMIT :: 120_000
 
 WALK_BLOCKED :: u8(1)
 // A road cell (map layer `rtsm`: bit 0 set and bits 0x30 clear, 0x41f5b2):
-// cheaper and faster to step onto (needs.odin, walkers.odin). The path search
-// does not use it: the original's road-to-road step costs 1, the cheapest
-// terrain step, and the engine models no terrain costs (pathfinding is
-// otherwise unchanged).
+// cheaper and faster to step onto (needs.odin, walkers.odin), and a step
+// between two of them costs half in the search (path_step_cost).
 WALK_ROAD :: u8(2)
 // Water (a cell off buildable ground whose terrain is a water pattern,
 // GroundFlagSet 2; Economy_World.ground_kind): blocked to walkers, the ground
@@ -75,6 +73,34 @@ Walk_Grid :: struct {
 	// Per cell: how many objects' ExtendedArea covers it (the cell flag bit 2,
 	// 0x41dbe3): no seedling grows there and the farmer sows nothing there.
 	extended: []u8,
+	// How many cells are roads (WALK_ROAD, walk_grid_set_road). While any are,
+	// a step between two road cells costs half (path_step_cost) and the
+	// search's estimate is halved to stay a lower bound.
+	roads: int,
+}
+
+// walk_grid_set_road marks a road cell; false when it already is one or lies
+// off the grid.
+walk_grid_set_road :: proc(grid: ^Walk_Grid, x, y: int) -> bool {
+	if !walk_grid_inside(grid, x, y) { return false }
+	i := y * grid.width + x
+	if grid.flags[i] & WALK_ROAD != 0 { return false }
+	grid.flags[i] |= WALK_ROAD
+	grid.roads += 1
+	return true
+}
+
+// path_step_cost is one step's cost in the search: the per-direction cost
+// (cell_step_cost), half of it from a road cell onto a road cell. The
+// original's search costs a road-to-road step 1 and any other step the
+// terrain's value, 2 on every land pattern bar stone and a few variants (3)
+// [V 0x4259c4 structure; D patterndefs_normal.cif `Resistance`;
+// research/production/roads_drawing.md §3]. The engine models no terrain
+// costs, so off a road every land step stays at the full cost.
+path_step_cost :: proc(grid: ^Walk_Grid, x, y, nx, ny: int) -> int {
+	cost := cell_step_cost(y, ny)
+	if grid.roads > 0 && walk_grid_road(grid, x, y) && walk_grid_road(grid, nx, ny) { cost /= 2 }
+	return cost
 }
 
 Path_Cell :: struct {
@@ -306,10 +332,15 @@ goal_reached :: proc(goal: Path_Goal, x, y: int) -> bool {
 	return goal.accept_adjacent && cells_adjacent(x, y, goal.x, goal.y)
 }
 
+// goal_estimate is A*'s lower bound on the cost left: the empty-grid cost, all
+// of it at road prices on a map with roads (`halve`). A road step costs the
+// whole cost halved and rounded down (16 and 10), so the bound scales by
+// 10/21, the smaller of the two ratios.
 @(private = "file")
-goal_estimate :: proc(goal: Path_Goal, x, y: int) -> i32 {
+goal_estimate :: proc(goal: Path_Goal, x, y: int, halve := false) -> i32 {
 	d := cell_distance(x, y, goal.x, goal.y)
 	if goal.accept_adjacent { d = max(d - PATH_COST_ROW, 0) }
+	if halve { d = d * (PATH_COST_DIAGONAL / 2) / PATH_COST_DIAGONAL }
 	return i32(d)
 }
 
@@ -384,13 +415,13 @@ path_search_run :: proc(search: ^Path_Search, grid: ^Walk_Grid, budget: int) -> 
 			}
 			next := ny * width + nx
 			if search.closed[next] == gen { continue }
-			cost := g + i32(cell_step_cost(y, ny))
+			cost := g + i32(path_step_cost(grid, x, y, nx, ny))
 			if escape { cost += PATH_COST_ESCAPE }
 			if search.seen[next] == gen && search.g[next] <= cost { continue }
 			search.seen[next] = gen
 			search.g[next] = cost
 			search.parent[next] = i32(cell)
-			heap_push(&search.heap, Path_Heap_Node{f = cost + goal_estimate(search.goal, nx, ny), cell = i32(next)})
+			heap_push(&search.heap, Path_Heap_Node{f = cost + goal_estimate(search.goal, nx, ny, grid.roads > 0), cell = i32(next)})
 		}
 	}
 	return

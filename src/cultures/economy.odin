@@ -763,7 +763,7 @@ begin_economy_world :: proc(economy: ^Economy, session: ^Job_Session, houses: ^H
 	if len(world.roads) == world.width * world.height * 2 {
 		for i in 0 ..< world.width * world.height {
 			value := u16(world.roads[2 * i]) | u16(world.roads[2 * i + 1]) << 8
-			if map_road_cell(value) { economy.grid.flags[i] |= WALK_ROAD; economy.road_cells += 1 }
+			if map_road_cell(value) && walk_grid_set_road(&economy.grid, i % world.width, i / world.width) { economy.road_cells += 1 }
 		}
 	}
 	set := world.landscape

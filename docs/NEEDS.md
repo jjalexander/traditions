@@ -254,8 +254,9 @@ the job session before the needs config loads; [V] like the cap 10), the equipme
   flags and the economy passes none.
 - **Women gathering berries** for the pantry (Q8): the engine has bush food only as a place to eat
   [I], so this is left out; a hungry settler does eat at a ripe bush within his WalkRange.
-- **Roads, the rest** (Q13): path costs are unchanged (road to road would cost 1, already the
-  cheapest, and the engine has no terrain costs); slopes (+-2) and signposts are not modelled.
+- **Roads, the rest** (Q13): a step between two road cells costs half in the path search, as the
+  original's 1 against land's 2 (`path_step_cost`, research/production/roads_drawing.md §3); other
+  terrain costs (stone 3) are not modelled; slopes (+-2) and signposts are not modelled.
 - **Elimination, the rest** (Q12): it counts the living settlers, not a statistics sample; the
   contact condition on message 0x1b, switching the AI off and the loss screen are not modelled.
   A notice is all.

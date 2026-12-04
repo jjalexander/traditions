@@ -105,5 +105,6 @@ cell is open on the walk grid (headquarters at 258,216 from 10 steps: 12 waypoin
   steps onto that one cell at the end, and the capture check exempted goal cells, so it does not
   measure that.
 - **Terrain costs** are not modelled: every open step costs the same per direction
-  (32 along a row, 21 to the next row, docs/TO_MEASURE.md), roads are not preferred in the
-  search, and only water blocks.
+  (32 along a row, 21 to the next row, docs/TO_MEASURE.md), and only water blocks. Roads are
+  (Dec 2026): a step between two road cells costs half, as the original's 1 against land's
+  `Resistance` 2 (production/roads_drawing.md §3).
