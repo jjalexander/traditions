@@ -3,7 +3,8 @@ package cultures
 import "core:testing"
 
 // The script AI's site search (computer_script_ai.odin, ai_place) and a
-// huntsman's crew on small worlds. The site search's: an 80 x 80 flat map whose northern half (cells y < 40) suits grain
+// huntsman's crew on small worlds. The site search's world: an 80 x 80 flat
+// map whose northern half (cells y < 40) suits grain
 // and whose southern half is dry. Player 0 has a store at (40, 60) on the dry
 // half and a farm at (40, 26) on the green half; every house has a tent's
 // 5-cell-wide footprint with its door at row +2.
@@ -241,8 +242,7 @@ a_mill_is_not_placed_on_its_farm_s_green_land :: proc(t: ^testing.T) {
 	player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
 	testing.expect(t, player_view_field_ground(&view, 40, 20))
 	testing.expect(t, !player_view_field_ground(&view, 40, 60))
-	row: ^Player_Menu_House
-	for &r in view.menu { if r.name == "mill_tent" { row = &r } }
+	row := ai_menu_named(&view, "mill_tent")
 	if !testing.expect(t, row != nil) { return }
 	// The materials are not what this test is about.
 	row.needed = {}
@@ -571,8 +571,7 @@ a_dead_wood_hut_is_no_wood_hut :: proc(t: ^testing.T) {
 	view: Player_View
 	defer destroy_player_view(&view)
 	player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
-	row: ^Player_Menu_House
-	for &r in view.menu { if r.name == "woodworker_tent" { row = &r } }
+	row := ai_menu_named(&view, "woodworker_tent")
 	if !testing.expect(t, row != nil) { return }
 	workplace := -1
 	for &h in view.houses { if h.name == "woodworker_tent" { workplace = h.workplace } }
@@ -598,7 +597,7 @@ a_dead_wood_hut_is_no_wood_hut :: proc(t: ^testing.T) {
 //   sheep it does not;
 // - with sheep, woolly or shorn, within its shepherd's search it is live, even
 //   sheep too far for a new site's; with none there for ground-memory seconds it
-//   is dead (whether it comes down: a_dead_house_comes_down_only_with_a_replacement);
+//   is dead (whether it comes down: a_dead_house_is_salvaged_before_a_new_site);
 // - with no sheep on the map wool is out of a kit's reach (No_Sheep).
 // [O: verify16, 13 of 27 shepherds' houses stood with no sheep in reach; f_005
 // seed 2 player 1 put three on the same few sheep; the user saw useless

@@ -1054,19 +1054,19 @@ script_sites_go_by_the_walk_not_the_straight_line :: proc(t: ^testing.T) {
 	append(&view.houses, Player_House_View{workplace = 0, kind = .Storage, x = 2, y = 2})
 	x, y, ok := ai_store_door(&view)
 	testing.expect(t, ok && x == 2 && y == 2)
-	steps := ai_walk_steps(a, &view, 2, 2)
-	testing.expect_value(t, a.walk_width, 40)
-	near := ai_site_steps(&view, steps, a.walk_width, 0, 4, 2)
-	behind := ai_site_steps(&view, steps, a.walk_width, 0, 8, 2)
+	steps, width := ai_walk_steps(a, &view, 2, 2)
+	testing.expect_value(t, width, 40)
+	near := ai_site_steps(&view, steps, width, 0, 4, 2)
+	behind := ai_site_steps(&view, steps, width, 0, 8, 2)
 	testing.expect_value(t, near, 2)
 	// 6 cells away in a straight line, but round the wall's end at row 39.
 	testing.expect(t, behind > 2 * 6 + SCRIPT_DETOUR_SLACK)
-	testing.expect_value(t, ai_site_steps(&view, steps, a.walk_width, 0, 6, 2), -1)
+	testing.expect_value(t, ai_site_steps(&view, steps, width, 0, 6, 2), -1)
 	// Closed off entirely: unreachable.
 	economy.grid.flags[39 * 40 + 6] = WALK_BLOCKED
 	a.walk_at = 0
-	steps = ai_walk_steps(a, &view, 2, 2)
-	testing.expect_value(t, ai_site_steps(&view, steps, a.walk_width, 0, 8, 2), -1)
+	steps, width = ai_walk_steps(a, &view, 2, 2)
+	testing.expect_value(t, ai_site_steps(&view, steps, width, 0, 8, 2), -1)
 }
 
 @(test)

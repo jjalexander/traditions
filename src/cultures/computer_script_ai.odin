@@ -721,7 +721,7 @@ ai_is_builder :: proc(s: ^Player_Settler_View) -> bool {
 }
 
 ai_makes_food :: proc(h: ^Player_House_View) -> bool {
-	return (h.kind == .Workshop || h.kind == .Other) && GOOD_FOOD in h.stock.outgoing
+	return ai_producer_kind(h.kind) && GOOD_FOOD in h.stock.outgoing
 }
 
 // ai_trade_for: the trade he would work at a house with these jobs: his own
@@ -1168,8 +1168,7 @@ ai_worker_rank :: proc(view: ^Player_View, s: ^Player_Settler_View) -> int {
 	h := ai_house(view, s.workplace)
 	if h == nil { return 0 }
 	if ai_makes_food(h) { return 3 }
-	if h.kind != .Workshop { return 1 }
-	for good in CONSTRUCTION_SLOT_GOODS { if good in h.stock.outgoing { return 1 } }
+	if h.kind != .Workshop || ai_makes_material(h) { return 1 }
 	return 2
 }
 
@@ -1373,9 +1372,16 @@ ai_storm_towers :: proc(a: ^Script_Ai, view: ^Player_View) {
 // ai_dwelling_rows: the build window's dwellings, most families first, then
 // in the window's order (temp memory).
 ai_dwelling_rows :: proc(view: ^Player_View) -> []^Player_Menu_House {
+	rows := ai_rows_of_kind(view, .Dwelling)
+	slice.stable_sort_by(rows, proc(x, y: ^Player_Menu_House) -> bool { return x.family_capacity > y.family_capacity })
+	return rows
+}
+
+// ai_rows_of_kind: the build window's rows of this kind, in its order (temp
+// memory).
+ai_rows_of_kind :: proc(view: ^Player_View, kind: Player_House_Kind) -> []^Player_Menu_House {
 	rows := make([dynamic]^Player_Menu_House, context.temp_allocator)
-	for &row in view.menu { if row.kind == .Dwelling { append(&rows, &row) } }
-	slice.stable_sort_by(rows[:], proc(x, y: ^Player_Menu_House) -> bool { return x.family_capacity > y.family_capacity })
+	for &row in view.menu { if row.kind == kind { append(&rows, &row) } }
 	return rows[:]
 }
 
@@ -1807,7 +1813,7 @@ ai_outpost_target :: proc(a: ^Script_Ai, view: ^Player_View) -> (target: [2]int,
 // Valley seed 1, a hunter 26 cells from a neighbour's houses, then 55 killed].
 ai_near_foreign :: proc(view: ^Player_View, x, y, keep: int) -> bool {
 	for &h in view.foreign_houses {
-		if max(abs(h.x - x), abs(h.y - y)) <= keep { return true }
+		if ai_cells(h.x, h.y, x, y) <= keep { return true }
 	}
 	return false
 }
@@ -1898,11 +1904,10 @@ ai_outpost :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// The gatherer may go down past max-sites and its row's site-retry: the
 	// walker stands waiting for it.
 	if row := ai_menu_row(view, o.house); row != nil && a.sites_this_turn < a.sn[.Sites_Per_Turn] && ai_affordable(view, row) {
-		land := -1
-		if ai_food_resource(row) == nil { land, _ = player_view_land_good(view, row) }
-		steps := ai_walk_steps(a, view, o.target[0], o.target[1])
-		width := a.walk_width
-		if x, y, found := ai_find_site(view, row.house, o.target[0], o.target[1], 0, SCRIPT_OUTPOST_REACH, ai_food_resource(row), ai_site_keep(view, row), land, steps, width); found && !ai_near_foreign(view, x, y, ai_site_keep(view, row)) {
+		needs, keep, land := ai_food_resource(row), ai_site_keep(view, row), -1
+		if needs == nil { land, _ = player_view_land_good(view, row) }
+		steps, width := ai_walk_steps(a, view, o.target[0], o.target[1])
+		if x, y, found := ai_find_site(view, row, o.target[0], o.target[1], 0, SCRIPT_OUTPOST_REACH, needs, keep, land, steps, width); found && !ai_near_foreign(view, x, y, keep) {
 			append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
 			a.sites_this_turn += 1
 			a.outposts += 1
@@ -1928,9 +1933,8 @@ ai_outpost_store :: proc(a: ^Script_Ai, view: ^Player_View) {
 	row := ai_store_row(view)
 	if row == nil || !ai_affordable(view, row) { return }
 	for g in far {
-		steps := ai_walk_steps(a, view, g[0], g[1])
-		width := a.walk_width
-		if x, y, found := ai_find_site(view, row.house, g[0], g[1], SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, SCRIPT_SITE_KEEP, -1, steps, width); found {
+		steps, width := ai_walk_steps(a, view, g[0], g[1])
+		if x, y, found := ai_find_site(view, row, g[0], g[1], SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, SCRIPT_SITE_KEEP, -1, steps, width); found {
 			append(&a.orders, Command_Place_Site{house = row.house, x = x, y = y})
 			a.sites_this_turn += 1
 			return
@@ -2266,10 +2270,7 @@ ai_food_staffer :: proc(a: ^Script_Ai, view: ^Player_View, h: ^Player_House_View
 		if !s.takes_workplace || s.workplace < 0 || s.slot != .Worker || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
 		from := ai_house(view, s.workplace)
-		if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept(a, from) { continue }
-		material := false
-		for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
-		if material { continue }
+		if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept(a, from) || ai_makes_material(from) { continue }
 		return &s, true
 	}
 	return nil, false
@@ -2320,12 +2321,30 @@ ai_affordable :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 		// A material the row does not take is no shortfall, however much the
 		// sites owe of it [O: autoplay f_010 seeds 1-3: one site owing clay
 		// that could not be had froze every build of player 2 from minute 9].
-		if row.needed[slot] <= 0 { continue }
-		owed := 0
-		for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
-		if ai_material_held(view, CONSTRUCTION_SLOT_GOODS[slot]) - owed < row.needed[slot] { return false }
+		if row.needed[slot] > 0 && ai_slot_spare(view, slot) < row.needed[slot] { return false }
 	}
 	return true
+}
+
+// ai_slot_spare: the slot's material his builders could fetch
+// (ai_material_held) less what his sites still owe of it.
+ai_slot_spare :: proc(view: ^Player_View, slot: int) -> int {
+	n := ai_material_held(view, CONSTRUCTION_SLOT_GOODS[slot])
+	for &s in view.sites { n -= max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
+	return n
+}
+
+// ai_good_slot: the construction slot of a building material, -1 for any
+// other good.
+ai_good_slot :: proc(good: int) -> int {
+	for slot in 0 ..< CONSTRUCTION_SLOTS { if CONSTRUCTION_SLOT_GOODS[slot] == good { return slot } }
+	return -1
+}
+
+// ai_makes_material: the house makes a building material.
+ai_makes_material :: proc(h: ^Player_House_View) -> bool {
+	for good in CONSTRUCTION_SLOT_GOODS { if good in h.stock.outgoing { return true } }
+	return false
 }
 
 // ai_material_held: the goods of a kind his builders could fetch: all he
@@ -2588,10 +2607,7 @@ ai_keep_staffed :: proc(a: ^Script_Ai, view: ^Player_View, name: string, want, r
 					if r, from_ladder := ai_kept_rank(a, from); r >= 0 && (from_ladder != ladder || r >= rank) && !spare { continue }
 					if pass == 1 && !ai_may_leave(a, view, from, s.settler) { continue }
 					if pass == 2 {
-						if ai_kept(a, from) && !spare { continue }
-						material := false
-						for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
-						if material { continue }
+						if (ai_kept(a, from) && !spare) || ai_makes_material(from) { continue }
 						// Nor the only worker of the house that makes what this
 						// one takes in: the house would get its last delivery
 						// and then stand idle [O: autoplay f_001, every seed: at
@@ -2611,7 +2627,7 @@ ai_keep_staffed :: proc(a: ^Script_Ai, view: ^Player_View, name: string, want, r
 // ai_can_staff: a free man (not kept) has one of the row's trades, or for a
 // path house an employed man could pioneer it.
 ai_can_staff :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
-	if row.kind != .Workshop && row.kind != .Other { return true }
+	if !ai_producer_kind(row.kind) { return true }
 	for &s in view.settlers {
 		if !s.takes_workplace || ai_reserved(a, s.settler) || s.studying { continue }
 		if job, _ := ai_trade_for(&s, row.jobs); job < 0 { continue }
@@ -2629,12 +2645,9 @@ ai_can_staff :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House)
 ai_detachable_for :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set) -> bool {
 	for &s in view.settlers {
 		if !s.takes_workplace || s.workplace < 0 || s.slot != .Worker || ai_reserved(a, s.settler) { continue }
+		if job, _ := ai_trade_for(&s, jobs); job < 0 { continue }
 		h := ai_house(view, s.workplace)
-		if h == nil || h.kind != .Workshop || ai_makes_food(h) { continue }
-		material := false
-		for good in CONSTRUCTION_SLOT_GOODS { if good in h.stock.outgoing { material = true } }
-		if material { continue }
-		if job, _ := ai_trade_for(&s, jobs); job >= 0 { return true }
+		if h != nil && h.kind == .Workshop && !ai_makes_food(h) && !ai_makes_material(h) { return true }
 	}
 	return false
 }
@@ -2678,10 +2691,10 @@ ai_people_middle :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 // ai_near_hostile: a hostile house or soldier within `keep` cells of (x, y).
 ai_near_hostile :: proc(view: ^Player_View, x, y, keep: int) -> bool {
 	for &h in view.foreign_houses {
-		if h.hostile && max(abs(h.x - x), abs(h.y - y)) <= keep { return true }
+		if h.hostile && ai_cells(h.x, h.y, x, y) <= keep { return true }
 	}
 	for &s in view.others {
-		if s.hostile && s.class == .Soldier && max(abs(s.x - x), abs(s.y - y)) <= keep { return true }
+		if s.hostile && s.class == .Soldier && ai_cells(s.x, s.y, x, y) <= keep { return true }
 	}
 	return false
 }
@@ -2778,13 +2791,13 @@ ai_store_door :: proc(view: ^Player_View) -> (x, y: int, ok: bool) {
 
 // ai_walk_steps is the walking distance from the door (ox, oy) to every cell
 // (player_view_walk_flood), flooded again for another door or every
-// SCRIPT_REACH_PERIOD; nil without a map.
-ai_walk_steps :: proc(a: ^Script_Ai, view: ^Player_View, ox, oy: int) -> []i32 {
-	if a.walk_width > 0 && view.seconds < a.walk_at && a.walk_from == {ox, oy} { return a.walk[:] }
+// SCRIPT_REACH_PERIOD; nil without a map. `width`: the grid's.
+ai_walk_steps :: proc(a: ^Script_Ai, view: ^Player_View, ox, oy: int) -> (steps: []i32, width: int) {
+	if a.walk_width > 0 && view.seconds < a.walk_at && a.walk_from == {ox, oy} { return a.walk[:], a.walk_width }
 	a.walk_at = view.seconds + SCRIPT_REACH_PERIOD
 	a.walk_from = {ox, oy}
 	a.walk_width = player_view_walk_flood(view, ox, oy, &a.walk, &a.walk_queue)
-	return a.walk_width > 0 ? a.walk[:] : nil
+	return a.walk_width > 0 ? a.walk[:] : nil, a.walk_width
 }
 
 // ai_walk_from: the walking distances from the door (ox, oy) and the grid's
@@ -2795,8 +2808,7 @@ ai_walk_steps :: proc(a: ^Script_Ai, view: ^Player_View, ox, oy: int) -> []i32 {
 // reservation's search, ai_place).
 ai_walk_from :: proc(a: ^Script_Ai, view: ^Player_View, ox, oy: int, trees := false) -> (steps: []i32, width: int) {
 	if !trees && (a.walk_at == 0 || a.walk_from == {ox, oy}) {
-		steps = ai_walk_steps(a, view, ox, oy)
-		return steps, a.walk_width
+		return ai_walk_steps(a, view, ox, oy)
 	}
 	for &w in a.walks {
 		if w.from != {ox, oy} || w.trees != trees { continue }
@@ -2890,15 +2902,18 @@ ai_site_steps :: proc(view: ^Player_View, steps: []i32, width, house, x, y: int)
 	return int(steps[i])
 }
 
+// ai_site_worse: a site scored `walk` at squared distance `d` from the search
+// centre loses to the best so far (the nearer wins a tie).
+ai_site_worse :: proc(walk, d, best_walk, best_d: int) -> bool {
+	return walk > best_walk || (walk == best_walk && d >= best_d)
+}
+
 // ai_farm_spots: the doors of his farms and farm sites (rows whose men sow):
 // the farmer sows the nearest free cells to his door, so the green land round
 // it is kept for the grain.
 ai_farm_spots :: proc(view: ^Player_View, out: ^[dynamic][2]int) {
 	for &h in view.houses {
-		if !ai_sows(ai_menu_row(view, h.house)) { continue }
-		x, y, ok := player_view_door(view, h.workplace)
-		if !ok { x, y = h.x, h.y }
-		append(out, [2]int{x, y})
+		if ai_sows(ai_menu_row(view, h.house)) { append(out, ai_house_door(view, &h)) }
 	}
 	for &s in view.sites {
 		if !ai_sows(ai_menu_row(view, s.house)) { continue }
@@ -3016,10 +3031,10 @@ ai_green_scarce :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy: int) -> bool 
 // With `home` too (a dwelling's), the score is its families' walking
 // (ai_home_cost) instead, and every ring is searched, as that score has no
 // bound by the ring. Without `steps`, the nearest anchor in the first ring
-// with one.
-ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE, clear_trees := false, land_need := SCRIPT_LAND_ENOUGH, home: ^Home_Walks = nil) -> (x, y: int, found: bool) {
-	row := ai_menu_row(view, house)
-	dwelling := row != nil && row.kind == .Dwelling
+// with one. `row` is a build window row of his.
+ai_find_site :: proc(view: ^Player_View, row: ^Player_Menu_House, cx, cy, near, reach: int, needs: Maybe(Player_Map_Resource), keep := 0, land := -1, steps: []i32 = nil, width := 0, farms: [][2]int = nil, field_range := SCRIPT_FIELD_RANGE, off_green := false, near_green: [][2]int = nil, near_count := 0, keep_green: [][2]int = nil, land_range := SCRIPT_LAND_RANGE, clear_trees := false, land_need := SCRIPT_LAND_ENOUGH, home: ^Home_Walks = nil) -> (x, y: int, found: bool) {
+	house := row.house
+	dwelling := row.kind == .Dwelling
 	// A gatherer's site needs `land_need` of its good within `land_range`,
 	// never farther than its men search from the door (the row's reach). A
 	// fruit farm needs SCRIPT_FRUIT_ENOUGH ripe bushes within that reach, not
@@ -3037,16 +3052,11 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 	land_enough := land_need
 	taken := make([dynamic][2]int, context.temp_allocator)
 	taken_range := 0
-	if land >= 0 && row != nil && row.reach > 0 {
+	if land >= 0 && row.reach > 0 {
 		land_range = min(land_range, row.reach)
 		if land == GOOD_FOOD {
 			land_range, land_enough, taken_range = row.reach, SCRIPT_FRUIT_ENOUGH, row.reach
-			for &h in view.houses {
-				if h.house != house { continue }
-				dx, dy, ok := player_view_door(view, h.workplace)
-				if !ok { dx, dy = h.x, h.y }
-				append(&taken, [2]int{dx, dy})
-			}
+			for &h in view.houses { if h.house == house { append(&taken, ai_house_door(view, &h)) } }
 			for &s in view.sites {
 				if s.house == house { dx, dy := player_view_site_door(view, s.house, s.x, s.y); append(&taken, [2]int{dx, dy}) }
 			}
@@ -3068,6 +3078,9 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 		}
 		if len(spots) < land_enough { return 0, 0, false }
 	}
+	// A candidate's walks to the spots its men would reach, one buffer for the
+	// whole search.
+	land_walks := make([dynamic]int, 0, len(spots), context.temp_allocator)
 	walking := steps != nil && width > 0
 	// `best_walk` is the site's score: the walk to its door, or for a farm
 	// the walking per SCRIPT_FARM_ROOM grain, the farmer's to his field and
@@ -3110,7 +3123,7 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 					}
 					// Off the best before the dearer checks below; only a
 					// farm's score is not the walk (later scores only add).
-					if !sows && (walk > best_walk || (walk == best_walk && d >= best_d)) { continue }
+					if !sows && ai_site_worse(walk, d, best_walk, best_d) { continue }
 				}
 				if keep > 0 && ai_near_hostile(view, ax, ay, keep) { continue }
 				if dwelling && ai_near_foreign(view, ax, ay, SCRIPT_HOSTILE_KEEP) { continue }
@@ -3144,9 +3157,7 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 					if !ok { continue }
 					walk = field + 2 * SCRIPT_FARM_ROOM * trip
 				}
-				if walking || sows {
-					if walk > best_walk || (walk == best_walk && d >= best_d) { continue }
-				}
+				if (walking || sows) && ai_site_worse(walk, d, best_walk, best_d) { continue }
 				if resource, has := needs.?; has {
 					if resource == .Sheep {
 						n, nearest := player_view_sheep_near(view, ax, ay, SCRIPT_SHEEP_RANGE, shepherds[:], SCRIPT_SHEEP_REACH)
@@ -3160,7 +3171,7 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 						// steps].
 						if walking {
 							walk += SCRIPT_GATHER_WEIGHT * nearest
-							if walk > best_walk || (walk == best_walk && d >= best_d) { continue }
+							if ai_site_worse(walk, d, best_walk, best_d) { continue }
 						}
 					} else {
 						range := resource == .Fish ? SCRIPT_FISH_RANGE : SCRIPT_GAME_RANGE
@@ -3170,13 +3181,12 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 				if land >= 0 {
 					// Counted within the walked working area its men would have.
 					area := player_view_work_area(view, ax, ay, land_range)
-					near := make([dynamic]int, 0, len(spots), context.temp_allocator)
+					clear(&land_walks)
 					for p in spots {
 						if !work_area_has(&area, p[0], p[1]) { continue }
-						d := area.open ? cell_steps(ax, ay, p[0], p[1]) : int(area.dist[work_area_index(&area, p[0], p[1])])
-						append(&near, d)
+						append(&land_walks, area.open ? cell_steps(ax, ay, p[0], p[1]) : int(area.dist[work_area_index(&area, p[0], p[1])]))
 					}
-					if len(near) < land_enough { continue }
+					if len(land_walks) < land_enough { continue }
 					// A gatherer's score adds SCRIPT_GATHER_WEIGHT times its
 					// men's mean walk to the nearest land_enough of its good: he
 					// walks there and back for every good, the carrier once per
@@ -3188,11 +3198,11 @@ ai_find_site :: proc(view: ^Player_View, house, cx, cy, near, reach: int, needs:
 					// from the trunks its builders fetch, so they had no wood
 					// until minute 40 [O: autoplay f_005 seed 1].
 					if walking && !sows && land != GOOD_WOOD {
-						slice.sort(near[:])
+						slice.sort(land_walks[:])
 						gather := 0
-						for d in near[:land_enough] { gather += d }
+						for w in land_walks[:land_enough] { gather += w }
 						walk += SCRIPT_GATHER_WEIGHT * gather / land_enough
-						if walk > best_walk || (walk == best_walk && d >= best_d) { continue }
+						if ai_site_worse(walk, d, best_walk, best_d) { continue }
 					}
 				}
 				best_x, best_y, best_walk, best_d = ax, ay, walk, d
@@ -3215,7 +3225,7 @@ Place_Refusal :: enum {
 	Room_Left,    // a food house of the row with live ground has a free place
 	Planned,      // a spot of the row is reserved while its trees are cleared
 	One_Only,     // a military workshop of the row stands or is being built
-	Pelt_Reserve, // it costs pelts kept for a hunter's tent (ai_pelts_held)
+	Pelt_Reserve, // it costs pelts kept for a hunter's tent (ai_pelt_hold)
 	Gatherer_Live, // a house of the gatherer's row still has its good in reach (ai_gatherer_live)
 }
 
@@ -3249,8 +3259,7 @@ ai_one_only :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 // user: "only after the building is emptied and salvaged, should a new spot
 // be searched"].
 ai_gatherer_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
-	if row == nil || ai_shears(row.jobs) || ai_sows(row) || ai_food_resource(row) != nil { return false }
-	if _, gathers := player_view_land_good(view, row); !gathers { return false }
+	if row == nil || ai_shears(row.jobs) || ai_food_resource(row) != nil || !ai_gatherer_row(view, row) { return false }
 	for &s in view.sites { if s.house == row.house { return true } }
 	for &h in view.houses {
 		if counts := ai_house_row(view, &h); counts != nil && counts.house == row.house { return true }
@@ -3268,8 +3277,7 @@ ai_gatherer_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Ho
 // view].
 ai_food_room :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	if a.sn[.Feed_Before_Build] == 0 || GOOD_FOOD not_in row.outgoing { return false }
-	resource, has := ai_food_resource(row).?
-	game := has && resource == .Game
+	game := ai_hunts(row)
 	for &h in view.houses {
 		if h.house != row.house || h.workers + ai_queued(a, h.workplace) >= h.places { continue }
 		// Not a fruit farm whose bushes are gone: it takes nobody, and would bar
@@ -3335,28 +3343,20 @@ ai_hunting_live :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 // ai_pelts_spare: the pelts his builders could fetch (ai_material_held, as
 // ai_affordable counts them) less what his sites still owe.
 ai_pelts_spare :: proc(view: ^Player_View) -> int {
-	n := ai_material_held(view, GOOD_PELT)
-	for slot in 0 ..< CONSTRUCTION_SLOTS {
-		if CONSTRUCTION_SLOT_GOODS[slot] != GOOD_PELT { continue }
-		for &s in view.sites { n -= max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
-	}
-	return n
+	slot := ai_good_slot(GOOD_PELT)
+	return slot >= 0 ? ai_slot_spare(view, slot) : ai_material_held(view, GOOD_PELT)
 }
 
 // ai_site_owes_pelts: pelts are still to be brought to the site.
 ai_site_owes_pelts :: proc(s: ^Player_Site_View) -> bool {
-	for slot in 0 ..< CONSTRUCTION_SLOTS {
-		if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_PELT { return s.needed[slot] - s.delivered[slot] - s.used[slot] > 0 }
-	}
-	return false
+	slot := ai_good_slot(GOOD_PELT)
+	return slot >= 0 && s.needed[slot] - s.delivered[slot] - s.used[slot] > 0
 }
 
 // ai_row_pelts: the pelts the row's site takes.
 ai_row_pelts :: proc(row: ^Player_Menu_House) -> int {
-	for slot in 0 ..< CONSTRUCTION_SLOTS {
-		if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_PELT { return row.needed[slot] }
-	}
-	return 0
+	slot := ai_good_slot(GOOD_PELT)
+	return slot >= 0 ? row.needed[slot] : 0
 }
 
 // SCRIPT_PELT_REACH: how far, by the walk from his first store's door, he
@@ -3641,7 +3641,7 @@ ai_pelt_salvage_site :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Men
 	if !has || !ai_hunts(row) || !player_view_good_piles(view, GOOD_PELT) { return false }
 	for &s in view.sites { if ai_hunts(ai_menu_row(view, s.house)) { return false } }
 	unpelted := row^
-	for slot in 0 ..< CONSTRUCTION_SLOTS { if CONSTRUCTION_SLOT_GOODS[slot] == GOOD_PELT { unpelted.needed[slot] = 0 } }
+	if slot := ai_good_slot(GOOD_PELT); slot >= 0 { unpelted.needed[slot] = 0 }
 	return ai_affordable(view, &unpelted) && ai_pelt_salvage_house(a, view, centre) != nil
 }
 
@@ -3887,16 +3887,16 @@ ai_place_rows :: proc(a: ^Script_Ai, view: ^Player_View, rows: []^Player_Menu_Ho
 // American carpenter's workshop put up by a woodcutter's tent at the forest's
 // edge, far from the village].
 ai_chain_anchors :: proc(view: ^Player_View, row: ^Player_Menu_House, centres: ^[dynamic][2]int) {
-	if row.kind != .Workshop && row.kind != .Other { return }
+	if !ai_producer_kind(row.kind) { return }
 	for &h in view.houses {
-		if h.kind != .Workshop && h.kind != .Other { continue }
+		if !ai_producer_kind(h.kind) { continue }
 		if !ai_anchors(ai_menu_row(view, h.house)) { continue }
 		if row.incoming & h.stock.outgoing == {} && row.outgoing & h.stock.incoming == {} { continue }
 		if x, y, ok := player_view_door(view, h.workplace); ok { append(centres, [2]int{x, y}) }
 	}
 	for &s in view.sites {
 		r := ai_menu_row(view, s.house)
-		if r == nil || (r.kind != .Workshop && r.kind != .Other) || !ai_anchors(r) { continue }
+		if r == nil || !ai_producer_kind(r.kind) || !ai_anchors(r) { continue }
 		if row.incoming & r.outgoing == {} && row.outgoing & r.incoming == {} { continue }
 		if x, y := player_view_site_door(view, s.house, s.x, s.y); x >= 0 && y >= 0 { append(centres, [2]int{x, y}) }
 	}
@@ -3911,27 +3911,32 @@ ai_anchors :: proc(row: ^Player_Menu_House) -> bool {
 	return role == .Farm || role == .Well
 }
 
+// ai_site_needs: what a row's site must stand by: its animals
+// (ai_site_resource), else the land good it gathers (trees for the
+// woodcutter, ore for the miner, gold for the gold miner), -1 for none; a
+// farm may stand anywhere, as the farmer sows.
+ai_site_needs :: proc(view: ^Player_View, row: ^Player_Menu_House) -> (needs: Maybe(Player_Map_Resource), land: int) {
+	needs, land = ai_site_resource(row), -1
+	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
+	return
+}
+
 // ai_search_off_green is ai_place's first search round one door (cx, cy):
 // the near rings, with no cell of the house's outline, nor one next to it, on
 // green land. `home` as in ai_find_site.
 ai_search_off_green :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, clear := false, home: ^Home_Walks = nil) -> (x, y: int, found: bool) {
-	needs := ai_site_resource(row)
-	land := -1
-	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
+	needs, land := ai_site_needs(view, row)
 	steps, width := ai_walk_from(a, view, cx, cy, clear)
-	return ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, ai_site_keep(view, row), land, steps, width, off_green = true, clear_trees = clear, home = home)
+	return ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, ai_site_keep(view, row), land, steps, width, off_green = true, clear_trees = clear, home = home)
 }
 
 // ai_search_from is ai_place's search round one door (cx, cy). With `clear`,
 // as if the trees and logs were gone (ai_room_row). `home` as in
 // ai_find_site.
 ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, far: bool, clear := false, home: ^Home_Walks = nil) -> (x, y: int, found: bool) {
-	needs := ai_site_resource(row)
-	// A house that gathers from the land goes where its good lies (trees for
-	// the woodcutter, ore for the miner, gold for the gold miner), in the
-	// wider rings too; a farm may stand anywhere, as the farmer sows.
-	land := -1
-	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
+	// A house that gathers from the land goes where its good lies, in the
+	// wider rings too (ai_site_needs).
+	needs, land := ai_site_needs(view, row)
 	// By the walk there, not the straight line: never where nobody can walk
 	// (across water, inside a forest), nor the long way round a mountain.
 	steps, width := ai_walk_from(a, view, cx, cy, clear)
@@ -3953,35 +3958,35 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 	// fertile cells of its shore].
 	if ai_green_scarce(a, view, cx, cy) {
 		if !ai_sows(row) {
-			x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear, home = home)
-			if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear, home = home) }
+			x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear, home = home)
+			if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear, home = home) }
 		} else {
 			need := min(SCRIPT_FARM_GREEN, len(a.green_spots))
 			if need > 0 {
-				x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need, home = home)
-				if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, nil, far_keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need, home = home) }
+				x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need, home = home)
+				if !found { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, nil, far_keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need, home = home) }
 			}
 			// No farm without green land in reach: none of the plain searches below.
 			return x, y, found
 		}
 	}
-	if !found { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], clear_trees = clear, home = home) }
+	if !found { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], clear_trees = clear, home = home) }
 	// Beyond the core round the farm doors the green land is a preference: a
 	// near site there beats a far one (a base ringed by green land would
 	// otherwise stop growing). The core stays free [O: the user saw a mill
 	// built in front of a farm].
-	if !found && len(farms) > 0 { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], SCRIPT_FIELD_CORE, clear_trees = clear, home = home) }
-	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], clear_trees = clear, home = home) }
+	if !found && len(farms) > 0 { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], SCRIPT_FIELD_CORE, clear_trees = clear, home = home) }
+	if !found && (far || land >= 0) { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_REACH + 1, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], clear_trees = clear, home = home) }
 	// No grain in reach: a farm takes a plain near site, as the farmer sows.
 	// Any other gatherer (berries, wood, stone, ore) is not built without its
 	// resource; the row waits site-retry seconds.
-	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, home = home) }
+	if !found && land >= 0 && ai_sows(row) { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, keep, -1, steps, width, home = home) }
 	// Its good lies only farther off (clay in the hills round the Mayans on
 	// Heirs of Vinland, 21 steps from every free site): a near site with the
 	// good within SCRIPT_LAND_RANGE_FAR, still inside the gatherer's own reach,
 	// rather than none [O: autoplay f_005 seed 1, their clay-worker's tent
 	// failed every search for 180 minutes, so they never built a mill].
-	if !found && land >= 0 && !ai_sows(row) { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, home = home) }
+	if !found && land >= 0 && !ai_sows(row) { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, home = home) }
 	// A building material nothing of his makes, of which fewer than
 	// SCRIPT_LAND_ENOUGH placements lie together: a site by the few there are,
 	// in the wider rings too, rather than none [O: the user saw clay rocks
@@ -3990,7 +3995,7 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 	// found a site and they never had a mill; autoplay f_010 seed 1 and a
 	// probe, research/ai/mayan_unpaid_mill.md].
 	if !found && land >= 0 && !ai_sows(row) && ai_material_unmade(view, land) {
-		x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, land_need = 1, home = home)
+		x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_FAR_REACH, needs, far_keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, land_need = 1, home = home)
 	}
 	return x, y, found
 }
@@ -4006,9 +4011,7 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 // bots do not expand into free land"; asked whether to found stores at the
 // edge or turn outposts on, the user said "remove the limit"].
 ai_search_beyond :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, cx, cy: int, far: bool, clear := false) -> (x, y: int, found: bool) {
-	needs := ai_site_resource(row)
-	land := -1
-	if good, gathers := player_view_land_good(view, row); gathers && needs == nil { land = good }
+	needs, land := ai_site_needs(view, row)
 	sows := ai_sows(row)
 	reach := ai_people_reach(view, cx, cy)
 	from := far || land >= 0 ? SCRIPT_FAR_REACH + 1 : SCRIPT_SITE_REACH + 1
@@ -4024,20 +4027,20 @@ ai_search_beyond :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Ho
 		if sows {
 			need := min(SCRIPT_FARM_GREEN, len(a.green_spots))
 			if need == 0 { return }
-			return ai_find_site(view, row.house, cx, cy, SCRIPT_FAR_REACH + 1, reach, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need)
+			return ai_find_site(view, row, cx, cy, SCRIPT_FAR_REACH + 1, reach, nil, keep, -1, steps, width, off_green = true, near_green = a.green_spots[:], near_count = need)
 		}
-		if from <= reach { x, y, found = ai_find_site(view, row.house, cx, cy, from, reach, needs, keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear) }
+		if from <= reach { x, y, found = ai_find_site(view, row, cx, cy, from, reach, needs, keep, land, steps, width, farms[:], off_green = true, keep_green = a.green_spots[:], clear_trees = clear) }
 	}
-	if !found && from <= reach { x, y, found = ai_find_site(view, row.house, cx, cy, from, reach, needs, keep, land, steps, width, farms[:], clear_trees = clear) }
+	if !found && from <= reach { x, y, found = ai_find_site(view, row, cx, cy, from, reach, needs, keep, land, steps, width, farms[:], clear_trees = clear) }
 	// The fallbacks ai_search_from tries in its near rings only: a farm on
 	// plain ground, as the farmer sows; a gatherer with its good within
 	// SCRIPT_LAND_RANGE_FAR.
-	if !found && land >= 0 && sows { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, reach, nil, keep, -1, steps, width) }
-	if !found && land >= 0 && !sows { x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_SITE_REACH + 1, reach, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear) }
+	if !found && land >= 0 && sows { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_REACH + 1, reach, nil, keep, -1, steps, width) }
+	if !found && land >= 0 && !sows { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_REACH + 1, reach, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear) }
 	// A building material nothing of his makes, by the few placements there
 	// are (ai_search_from's last rule, which stops at SCRIPT_FAR_REACH).
 	if !found && land >= 0 && !sows && ai_material_unmade(view, land) {
-		x, y, found = ai_find_site(view, row.house, cx, cy, SCRIPT_FAR_REACH + 1, reach, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, land_need = 1)
+		x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_FAR_REACH + 1, reach, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, land_need = 1)
 	}
 	return x, y, found
 }
@@ -4097,7 +4100,7 @@ ai_next_path_row :: proc(a: ^Script_Ai, view: ^Player_View, goal: string) -> ^Pl
 		if r := ai_menu_row(view, s.house); r != nil && job_set_has(r.jobs, master) { return nil }
 	}
 	for &r in view.menu {
-		if (r.kind == .Workshop || r.kind == .Other) && job_set_has(r.jobs, master) { return &r }
+		if ai_producer_kind(r.kind) && job_set_has(r.jobs, master) { return &r }
 	}
 	return nil
 }
@@ -4241,11 +4244,11 @@ ai_intruder :: proc(a: ^Script_Ai, view: ^Player_View, x, y: int) -> int {
 		if !o.hostile || o.class != .Soldier { continue }
 		near := false
 		for &h in view.houses {
-			if max(abs(h.x - o.x), abs(h.y - o.y)) <= reach { near = true; break }
+			if ai_cells(h.x, h.y, o.x, o.y) <= reach { near = true; break }
 		}
 		if !near {
 			for &s in view.sites {
-				if max(abs(s.x - o.x), abs(s.y - o.y)) <= reach { near = true; break }
+				if ai_cells(s.x, s.y, o.x, o.y) <= reach { near = true; break }
 			}
 		}
 		if !near { continue }
@@ -4378,14 +4381,8 @@ ai_action :: proc(a: ^Script_Ai, view: ^Player_View, act: ^Script_Action, rule: 
 			// ai_place passes over what he cannot afford.
 			ai_place_rows(a, view, ai_dwelling_rows(view), false, at, dries)
 		}
-	case .Build_School:
-		rows := make([dynamic]^Player_Menu_House, context.temp_allocator)
-		for &row in view.menu { if row.kind == .School { append(&rows, &row) } }
-		ai_place_rows(a, view, rows[:])
-	case .Build_Barracks:
-		rows := make([dynamic]^Player_Menu_House, context.temp_allocator)
-		for &row in view.menu { if row.kind == .Barracks { append(&rows, &row) } }
-		ai_place_rows(a, view, rows[:], true)
+	case .Build_School: ai_place_rows(a, view, ai_rows_of_kind(view, .School))
+	case .Build_Barracks: ai_place_rows(a, view, ai_rows_of_kind(view, .Barracks), true)
 	case .Build_Store: ai_build_store(a, view)
 	case .Build_Workshop: ai_build_workshop(a, view)
 	case .Build_Path: ai_place(a, view, ai_next_path_row(a, view, act.arg))
@@ -4440,15 +4437,12 @@ ai_build_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 				for &s in view.settlers {
 					if !s.takes_workplace || s.studying || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 					if pass == 0 && !ai_free(&s) { continue }
+					if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
 					if pass == 1 {
 						if ai_free(&s) || s.workplace < 0 || s.slot != .Worker { continue }
 						from := ai_house(view, s.workplace)
-						if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept(a, from) { continue }
-						material := false
-						for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
-						if material { continue }
+						if from == nil || from.kind != .Workshop || ai_makes_food(from) || ai_kept(a, from) || ai_makes_material(from) { continue }
 					}
-					if job, _ := ai_trade_for(&s, h.jobs); job < 0 { continue }
 					if d := ai_distance(s.x, s.y, h.x, h.y); d < best_d { best, best_d = &s, d }
 				}
 				if best != nil { break }
@@ -4458,7 +4452,7 @@ ai_build_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 	best: ^Player_Menu_House
 	best_n := max(int)
-	rows: for &row in view.menu {
+	for &row in view.menu {
 		// Gatherers only: the bread chain's houses have their own rules [O:
 		// Bone Valley, with the tents held back build-food put up three
 		// bakeries a player beside one mill].
@@ -4472,7 +4466,7 @@ ai_build_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 			if _, ok := ai_pelt_target(a, view); ok { continue }
 		}
 		if !ai_affordable(view, &row) || !(ai_can_staff(a, view, &row) || ai_detachable_for(a, view, row.jobs)) { continue }
-		if ai_food_room(a, view, &row) { continue rows }
+		if ai_food_room(a, view, &row) { continue }
 		n := 0
 		for &h in view.houses { if h.house == row.house && !ai_ground_dead(a, view, h.workplace) { n += 1 } }
 		for &s in view.sites { if s.house == row.house { n += 1 } }
@@ -4496,7 +4490,7 @@ Bread_Role :: enum u8 { None, Farm, Mill, Bakery, Well }
 // the farm grows grain, the mill grinds it to flour, the bakery bakes food
 // from flour (and water), the well gives water.
 ai_bread_role :: proc(row: ^Player_Menu_House) -> Bread_Role {
-	if row == nil || (row.kind != .Workshop && row.kind != .Other) { return .None }
+	if row == nil || !ai_producer_kind(row.kind) { return .None }
 	switch {
 	case GOOD_FOOD in row.outgoing && GOOD_FLOUR in row.incoming: return .Bakery
 	case GOOD_FLOUR in row.outgoing:                              return .Mill
@@ -4525,7 +4519,7 @@ ai_bread_sample :: proc(a: ^Script_Ai, view: ^Player_View) {
 			append(&b.houses, Script_Bread_House{workplace = h.workplace})
 			entry = &b.houses[len(b.houses) - 1]
 		}
-		if h.stock.incoming != {} && h.workers > 0 {
+		if h.workers > 0 {
 			entry.samples += 1
 			for good in h.stock.incoming { if h.stock.tenths[good] < 10 { entry.lacked[good] += 1 } }
 		}
@@ -4621,13 +4615,14 @@ ai_bread_staffable :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_
 ai_scale_bread :: proc(a: ^Script_Ai, view: ^Player_View) {
 	b := &a.bread
 	if b.windows < 2 || b.placed_at > 0 && view.seconds - b.placed_at < SCRIPT_BREAD_SETTLE { return }
-	bakeries, wells := 0, 0
+	bakeries, wells, mills := 0, 0, 0
 	farm_open := false
 	for &h in view.houses {
 		role := ai_bread_role(ai_menu_row(view, h.house))
 		if role == .Well { wells += 1 }
 		if role == .None || role == .Well { continue }
 		if role == .Bakery { bakeries += 1 }
+		if role == .Mill { mills += 1 }
 		// Staffing first: an empty chain house waits for its men.
 		if h.places > 0 && h.workers == 0 { return }
 		if role == .Farm && h.workers < h.places { farm_open = true }
@@ -4635,8 +4630,6 @@ ai_scale_bread :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for &s in view.sites { if ai_bread_role(ai_menu_row(view, s.house)) != .None { return } }
 	for c in player_view_clearings(view) { if ai_bread_role(ai_menu_row(view, c.house)) != .None { return } }
 	if bakeries == 0 { return }
-	mills := 0
-	for &h in view.houses { if ai_bread_role(ai_menu_row(view, h.house)) == .Mill { mills += 1 } }
 	// Flour or grain piled in a store or at the mill is fetched too slowly, not
 	// made too slowly: the house-row test counts only while his houses hold
 	// less than one a house [O: autoplay f_005 seed 1, the Native Americans'
@@ -5323,15 +5316,12 @@ ai_type_live :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House)
 @(private = "file")
 ai_quarry :: proc(a: ^Script_Ai, view: ^Player_View) {
 	if ai_count_kind(view, .Barracks) > 0 || !ai_makes_kit(view) { return }
-	stone_slot := 1
+	stone_slot := ai_good_slot(GOOD_STONE)
 	needed := 0
 	for &row in view.menu { if row.kind == .Barracks { needed = row.needed[stone_slot] } }
-	if needed == 0 { return }
-	owed := 0
-	for &s in view.sites { owed += max(s.needed[stone_slot] - s.delivered[stone_slot] - s.used[stone_slot], 0) }
-	if ai_material_held(view, CONSTRUCTION_SLOT_GOODS[stone_slot]) - owed >= needed { return }
+	if needed == 0 || ai_slot_spare(view, stone_slot) >= needed { return }
 	for &h in view.houses {
-		if h.kind != .Workshop || CONSTRUCTION_SLOT_GOODS[stone_slot] not_in h.stock.outgoing { continue }
+		if h.kind != .Workshop || GOOD_STONE not_in h.stock.outgoing { continue }
 		if h.workers + ai_queued(a, h.workplace) >= ai_open_places(a, view, &h) { continue }
 		for pass in 0 ..< 2 {
 			for &s in view.settlers {
@@ -5571,7 +5561,7 @@ ai_pursue_kit :: proc(a: ^Script_Ai, view: ^Player_View) {
 ai_kit_moving :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 	if a.kit.step != .Making { return false }
 	for &h in view.houses {
-		if h.name != a.kit.house || !ai_kit_producer_kind(h.kind) || h.workers <= 0 { continue }
+		if h.name != a.kit.house || !ai_producer_kind(h.kind) || h.workers <= 0 { continue }
 		for input in h.stock.incoming - {GOOD_FOOD, GOOD_WATER} {
 			if stock_units(&h.stock, input) > 0 { return true }
 		}
@@ -5837,20 +5827,20 @@ ai_kit_good_steps :: proc(view: ^Player_View, good: int) -> int {
 	if ai_kit_held(view, good) > 0 { return 0 }
 	best := SCRIPT_KIT_UNREACHABLE
 	for &h in view.houses {
-		if !ai_kit_producer_kind(h.kind) || good not_in h.stock.outgoing { continue }
+		if !ai_producer_kind(h.kind) || good not_in h.stock.outgoing { continue }
 		best = min(best, h.workers > 0 ? 1 : 2)
 	}
 	for &s in view.sites {
 		if row := ai_menu_row(view, s.house); row != nil && good in row.outgoing { best = min(best, 2) }
 	}
-	for &r in view.menu { if ai_kit_producer_kind(r.kind) && good in r.outgoing { best = min(best, 3) } }
+	for &r in view.menu { if ai_producer_kind(r.kind) && good in r.outgoing { best = min(best, 3) } }
 	for &u in view.unlocks { if good in u.outgoing { best = min(best, 4) } }
 	return best
 }
 
-// ai_kit_producer_kind: houses of this kind make goods (stores, barracks and
+// ai_producer_kind: houses of this kind make goods (stores, barracks and
 // homes hold them).
-ai_kit_producer_kind :: proc(kind: Player_House_Kind) -> bool {
+ai_producer_kind :: proc(kind: Player_House_Kind) -> bool {
 	return kind == .Workshop || kind == .Other
 }
 
@@ -5860,14 +5850,14 @@ ai_kit_producer_kind :: proc(kind: Player_House_Kind) -> bool {
 ai_kit_producer :: proc(view: ^Player_View, good: int) -> (name: string, ok: bool) {
 	most := -1
 	for &h in view.houses {
-		if !ai_kit_producer_kind(h.kind) || good not_in h.stock.outgoing || h.workers <= most { continue }
+		if !ai_producer_kind(h.kind) || good not_in h.stock.outgoing || h.workers <= most { continue }
 		name, most, ok = h.name, h.workers, true
 	}
 	if ok { return }
 	for &s in view.sites {
 		if row := ai_menu_row(view, s.house); row != nil && good in row.outgoing { return row.name, true }
 	}
-	for &r in view.menu { if ai_kit_producer_kind(r.kind) && good in r.outgoing { return r.name, true } }
+	for &r in view.menu { if ai_producer_kind(r.kind) && good in r.outgoing { return r.name, true } }
 	for &u in view.unlocks { if good in u.outgoing { return u.house, true } }
 	return "", false
 }
@@ -5935,7 +5925,7 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, pro
 	standing := false
 	incoming: Good_Mask
 	for &h in view.houses {
-		if h.name == name && ai_kit_producer_kind(h.kind) { standing = true; incoming += h.stock.incoming }
+		if h.name == name && ai_producer_kind(h.kind) { standing = true; incoming += h.stock.incoming }
 	}
 	if !standing {
 		building := false
@@ -5958,11 +5948,8 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, pro
 				incoming += r.incoming
 				if !ai_affordable(view, r) && !ai_first_wood_hut(nil, view, r) {
 					for slot in 0 ..< CONSTRUCTION_SLOTS {
-						if r.needed[slot] <= 0 { continue }
-						owed := 0
-						for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
+						if r.needed[slot] <= 0 || ai_slot_spare(view, slot) >= r.needed[slot] { continue }
 						material := CONSTRUCTION_SLOT_GOODS[slot]
-						if ai_material_held(view, material) - owed >= r.needed[slot] { continue }
 						if !ai_kit_reachable(view, material, depth + 1, proven, path) { ai_kit_why(.Row_Material, material); return false }
 					}
 				}
@@ -6036,7 +6023,7 @@ ai_pursue_house :: proc(a: ^Script_Ai, view: ^Player_View, name: string, good, d
 	// tent as unstaffed [O: verify20, 534 minute samples].
 	standing: ^Player_House_View
 	for &h in view.houses {
-		if h.name != name || !ai_kit_producer_kind(h.kind) || ai_land_dead(a, view, h.workplace) { continue }
+		if h.name != name || !ai_producer_kind(h.kind) || ai_land_dead(a, view, h.workplace) { continue }
 		if standing == nil || h.workers > standing.workers { standing = &h }
 	}
 	if standing != nil {
@@ -6136,10 +6123,7 @@ ai_kit_worker :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set, to: int)
 		// The man of a dead food house may go (ai_dead_food).
 		if ai_dead_food(a, view, from) { return &s }
 		if from.kind != .Workshop || ai_makes_food(from) || from.stock.outgoing & kit != {} { continue }
-		if from.stock.outgoing & chain != {} || slice.contains(masters[:], from.name) { continue }
-		material := false
-		for good in CONSTRUCTION_SLOT_GOODS { if good in from.stock.outgoing { material = true } }
-		if material { continue }
+		if from.stock.outgoing & chain != {} || slice.contains(masters[:], from.name) || ai_makes_material(from) { continue }
 		return &s
 	}
 	return nil
@@ -6148,8 +6132,8 @@ ai_kit_worker :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set, to: int)
 // ai_kit_trade_house: a house where the job is worked, his own first, else a
 // row of the build window; "" for none.
 ai_kit_trade_house :: proc(view: ^Player_View, job: int) -> string {
-	for &h in view.houses { if ai_kit_producer_kind(h.kind) && job_set_has(h.jobs, job) { return h.name } }
-	for &r in view.menu { if ai_kit_producer_kind(r.kind) && job_set_has(r.jobs, job) { return r.name } }
+	for &h in view.houses { if ai_producer_kind(h.kind) && job_set_has(h.jobs, job) { return h.name } }
+	for &r in view.menu { if ai_producer_kind(r.kind) && job_set_has(r.jobs, job) { return r.name } }
 	// A house still locked itself, by a master of its own (the iron
 	// smelter's works behind the iron miner master, the shoemaker's workshop
 	// behind the hunter master): pursue-kit follows that lock in turn [O:
@@ -6167,12 +6151,8 @@ ai_kit_build :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House,
 	if ai_retrying(a, view, row.house) { ai_kit_note(a, row.name, .Retrying, good); return false }
 	if !ai_affordable(view, row) && !ai_first_wood_hut(a, view, row) {
 		for slot in 0 ..< CONSTRUCTION_SLOTS {
-			if row.needed[slot] <= 0 { continue }
-			owed := 0
-			for &s in view.sites { owed += max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
-			material_good := CONSTRUCTION_SLOT_GOODS[slot]
-			if ai_material_held(view, material_good) - owed >= row.needed[slot] { continue }
-			if ai_pursue_good(a, view, material_good, depth + 1, visited, true) { return true }
+			if row.needed[slot] <= 0 || ai_slot_spare(view, slot) >= row.needed[slot] { continue }
+			if ai_pursue_good(a, view, CONSTRUCTION_SLOT_GOODS[slot], depth + 1, visited, true) { return true }
 		}
 		ai_kit_note(a, row.name, .Material, good)
 		return false
@@ -6185,7 +6165,7 @@ ai_kit_build :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House,
 			if ai_pursue_good(a, view, input, depth + 1, visited, false) { return true }
 		}
 	}
-	if (row.kind == .Workshop || row.kind == .Other) && !ai_anyone_for(a, view, row.jobs) && ai_kit_worker(a, view, row.jobs, -1) == nil {
+	if ai_producer_kind(row.kind) && !ai_anyone_for(a, view, row.jobs) && ai_kit_worker(a, view, row.jobs, -1) == nil {
 		ai_kit_note(a, row.name, .Unstaffed, good)
 		return false
 	}
