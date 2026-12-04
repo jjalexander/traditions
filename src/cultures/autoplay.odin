@@ -802,6 +802,7 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 			// age: seconds since pursue-kit last ran (it waits while food is
 			// short; the step shown is then that old).
 			fmt.sbprintf(&line, " kit: target=%s step=%v house=%s good=%d picks=%d stalls=%d age=%.0f", target, sa.kit.step, sa.kit.house, sa.kit.good, sa.kit.picks, sa.kit.stalls, view.seconds - sa.kit.last_pass)
+			if sa.kit.step == .Refused { fmt.sbprintf(&line, " refusal=%v", sa.kit.refusal) }
 			// Why each kit was out of reach at the latest draw.
 			for option in SCRIPT_KITS {
 				if w := sa.kit.why[option]; w.fail != .None { fmt.sbprintf(&line, " out_%v=%v:%d", option, w.fail, w.good) }

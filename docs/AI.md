@@ -1107,7 +1107,7 @@ the trees as they stand and the normal walk reaches its door. Reserved spots hav
 the sites it held the Mayans' bakery back (Site_Limit refusals 165 → 276). A reserved spot stops its
 row from planning a second one (`Planned` refusal); after `SCRIPT_PLAN_PATIENCE` (1200 s [A]) it is
 dropped, the row waits out its site-retry and then searches without counting the trees as gone for
-another 1200 s (`no_clear`), since the same search would find the same spot. A well's reservation
+another 1200 s (`no_clear`, whose lapsed entries are dropped), since the same search would find the same spot. A well's reservation
 counts the trees on the cells its water holes would be dug as on the spot too. While a spot
 waits (`clearing-waiting`) every woodcutter's tent takes 3 men instead of 2. A gatherer clears a
 spot `CLEARING_REACH_FACTOR` (2 [A]) times as far from his door as he searches for other work
@@ -1355,6 +1355,33 @@ the orders (end script line, game API).
   ground within 30 cells of it) [O: the user]: of the 99 sites a woodcutter's hut could take
   within 20 cells, the anchor test passed 3 that lie on green and the outline test catches 7.
   Untested in an autoplay run; both values are guesses.
+
+### Rules that pick a row agree with `ai_place`
+
+A review of the site placement code found rules that tested less than `ai_place` does, so a row
+could pass the rule and still be refused [I: read from the code, not seen in a run; untested in a
+game]. They now agree:
+
+- **Picking one row.** `build-workshop`, `build-food` and `build-path` test `ai_row_payable`: paid as
+  `ai_place` pays (`ai_may_pay`, so the first woodcutter's hut counts as paid there too), no spot of
+  the row reserved (`Planned`) and not held back by the pelts kept for a huntsman's tent
+  (`Pelt_Reserve`; a first store is exempt). Before, a row `ai_place` refused left the pass
+  placing nothing while another row could have gone up. `build-path` counts the two new refusals in
+  its own tally.
+- **The pelt reserve holds every site.** An outpost gatherer's site, an outpost store and a spot
+  reserved while its trees are cleared (`ai_tend_plans`) are placed outside `ai_place`; they now
+  wait for the pelt reserve too. A reservation made before the hold waits for it, and is dropped
+  after `SCRIPT_PLAN_PATIENCE` as any other.
+- **The staffing test for a new food house** (`ai_detachable_for`) counts only a worker the staffing
+  pass would send (`ai_food_staffer`): not named this turn, and not from a kept house.
+- **The first wood site** in the kit reach check (`ai_first_wood_site`) counts a tribal woodcutter
+  house through `ai_house_row`, as `ai_first_wood_hut` does, so a tribe whose only woodcutter is
+  `indians_worker` no longer counts as without wood there.
+- **The far land fallback** near the base counts the trees as gone for a reserved spot, as every
+  other fallback and the same search past the rings did.
+- **pursue-kit's step.** A kit house whose site `ai_place` refused shows `Retrying` only when its
+  search failed now or lately; any other refusal (the site limit, a reserved spot, the pelt
+  reserve, room left in a food house) shows `Refused`, and the autoplay trace adds `refusal=`.
 
 ### No workshop copies without men and goods
 

@@ -406,6 +406,8 @@ Script_Kit_Focus :: struct {
 	house:  string,
 	step:   Kit_Step,
 	good:   int,
+	// Why ai_place refused the site, with step .Refused.
+	refusal: Place_Refusal,
 	// Until when each warrior is set aside after his kit stalled
 	// (SCRIPT_KIT_STUCK), and how many times one was.
 	aside:  [Barracks_Option]f64,
@@ -432,7 +434,8 @@ Kit_Step :: enum u8 {
 	Unstaffed, // the house, standing or in the window, has nobody who can work it
 	Material,  // the house cannot be paid for and its materials could not be pursued
 	Retrying,  // the house's site search failed lately
-	Blocked,   // no house makes the good, in the window or unlockable
+	Refused,   // ai_place refused the house's site for another reason (Script_Kit_Focus.refusal)
+	Blocked,  // no house makes the good, in the window or unlockable
 	Stocked,   // SCRIPT_KIT_BUFFER full kits of the warrior are held: nothing pursued
 }
 
@@ -1903,7 +1906,8 @@ ai_outpost :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 	// The gatherer may go down past max-sites and its row's site-retry: the
 	// walker stands waiting for it.
-	if row := ai_menu_row(view, o.house); row != nil && a.sites_this_turn < a.sn[.Sites_Per_Turn] && ai_affordable(view, row) {
+	// The pelts kept for a huntsman's house hold it back as any site.
+	if row := ai_menu_row(view, o.house); row != nil && a.sites_this_turn < a.sn[.Sites_Per_Turn] && ai_affordable(view, row) && !ai_pelt_reserve_blocks(a, view, row) {
 		needs, keep, land := ai_food_resource(row), ai_site_keep(view, row), -1
 		if needs == nil { land, _ = player_view_land_good(view, row) }
 		steps, width := ai_walk_steps(a, view, o.target[0], o.target[1])
@@ -1931,7 +1935,7 @@ ai_outpost_store :: proc(a: ^Script_Ai, view: ^Player_View) {
 	ai_far_gatherers(view, &far)
 	if len(far) == 0 { return }
 	row := ai_store_row(view)
-	if row == nil || !ai_affordable(view, row) { return }
+	if row == nil || !ai_affordable(view, row) || ai_pelt_reserve_blocks(a, view, row) { return }
 	for g in far {
 		steps, width := ai_walk_steps(a, view, g[0], g[1])
 		if x, y, found := ai_find_site(view, row, g[0], g[1], SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, nil, SCRIPT_SITE_KEEP, -1, steps, width); found {
@@ -2639,15 +2643,17 @@ ai_can_staff :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House)
 	return false
 }
 
-// ai_detachable_for: a man (not kept) working in a workshop that makes no food
-// and no building material has one of these trades on his list: the staffing
-// test for a new food house (the staffing pass then sends him).
+// ai_detachable_for: a man, not named this turn, working in a workshop that
+// is not kept and makes no food and no building material has one of these
+// trades on his list: the staffing test for a new food house, by the rule the
+// staffing pass sends him by (ai_food_staffer), so no house goes up for a man
+// nobody would send.
 ai_detachable_for :: proc(a: ^Script_Ai, view: ^Player_View, jobs: Job_Set) -> bool {
 	for &s in view.settlers {
-		if !s.takes_workplace || s.workplace < 0 || s.slot != .Worker || ai_reserved(a, s.settler) { continue }
+		if !s.takes_workplace || s.workplace < 0 || s.slot != .Worker || ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		if job, _ := ai_trade_for(&s, jobs); job < 0 { continue }
 		h := ai_house(view, s.workplace)
-		if h != nil && h.kind == .Workshop && !ai_makes_food(h) && !ai_makes_material(h) { return true }
+		if h != nil && h.kind == .Workshop && !ai_makes_food(h) && !ai_makes_material(h) && !ai_kept(a, h) { return true }
 	}
 	return false
 }
@@ -3466,6 +3472,17 @@ ai_pelt_reserve_blocks :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_M
 	return !ai_hunts(row) && ai_row_pelts(row) > 0 && ai_pelt_hold(a, view)
 }
 
+// ai_row_payable: ai_place would pay for the row's site (ai_may_pay) and not
+// hold it back for a reserved spot of the row (ai_planned) or the pelts kept
+// for a huntsman's house (ai_pelt_reserve_blocks; a first store is exempt).
+// The rules that pick one row to place test this, not ai_affordable alone:
+// a row ai_place refuses would leave the pass placing nothing while another
+// row could have gone up.
+ai_row_payable :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House) -> bool {
+	if !ai_may_pay(a, view, row) || ai_planned(a, view, row.house) { return false }
+	return ai_storeless_store(view, row) || !ai_pelt_reserve_blocks(a, view, row)
+}
+
 // ai_pelt_user_held: the house is a workshop making no food that takes pelts
 // in, and the brake is on (ai_pelt_brake): no man is sent into it meanwhile
 // (ai_send refuses, so every mover keeps it).
@@ -3671,9 +3688,13 @@ ai_may_plan :: proc(a: ^Script_Ai, view: ^Player_View) -> bool {
 
 // ai_clearing_off: the row's last reservation was given up lately, so it
 // searches without counting the trees as gone until then (the same search
-// would only find the same spot again).
+// would only find the same spot again). Lapsed entries are dropped, as in
+// ai_retrying.
 ai_clearing_off :: proc(a: ^Script_Ai, view: ^Player_View, house: int) -> bool {
-	for r in a.no_clear { if r.house == house && view.seconds < r.until { return true } }
+	for i := len(a.no_clear) - 1; i >= 0; i -= 1 {
+		if a.no_clear[i].until <= view.seconds { ordered_remove(&a.no_clear, i); continue }
+		if a.no_clear[i].house == house { return true }
+	}
 	return false
 }
 
@@ -3722,7 +3743,9 @@ SCRIPT_PLAN_PATIENCE :: 1200
 ai_tend_plans :: proc(a: ^Script_Ai, view: ^Player_View) {
 	for c in player_view_clearings(view) {
 		row := ai_menu_row(view, c.house)
-		paid := row == nil || ai_may_pay(a, view, row)
+		// Paid as ai_place pays, the pelts kept for a huntsman's house
+		// included: a spot reserved before the hold waits for it.
+		paid := row == nil || (ai_may_pay(a, view, row) && (ai_storeless_store(view, row) || !ai_pelt_reserve_blocks(a, view, row)))
 		if paid && ai_may_place(a, view) && ai_plan_ready(a, view, c.house, c.x, c.y) {
 			append(&a.orders, Command_Place_Site{house = c.house, x = c.x, y = c.y})
 			a.sites_this_turn += 1
@@ -3986,7 +4009,7 @@ ai_search_from :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_Hous
 	// good within SCRIPT_LAND_RANGE_FAR, still inside the gatherer's own reach,
 	// rather than none [O: autoplay f_005 seed 1, their clay-worker's tent
 	// failed every search for 180 minutes, so they never built a mill].
-	if !found && land >= 0 && !ai_sows(row) { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, home = home) }
+	if !found && land >= 0 && !ai_sows(row) { x, y, found = ai_find_site(view, row, cx, cy, SCRIPT_SITE_NEAR, SCRIPT_SITE_REACH, needs, keep, land, steps, width, farms[:], land_range = SCRIPT_LAND_RANGE_FAR, clear_trees = clear, home = home) }
 	// A building material nothing of his makes, of which fewer than
 	// SCRIPT_LAND_ENOUGH placements lie together: a site by the few there are,
 	// in the wider rings too, rather than none [O: the user saw clay rocks
@@ -4088,7 +4111,9 @@ ai_next_path_row :: proc(a: ^Script_Ai, view: ^Player_View, goal: string) -> ^Pl
 	if ai_count_name(view, goal) > 0 { return nil }
 	if r := ai_menu_named(view, goal); r != nil {
 		if ai_retrying(a, view, r.house) { a.path_refused[.Retrying] += 1; return nil }
-		if !ai_affordable(view, r) { a.path_refused[.Unaffordable] += 1; return nil }
+		if !ai_may_pay(a, view, r) { a.path_refused[.Unaffordable] += 1; return nil }
+		if ai_planned(a, view, r.house) { a.path_refused[.Planned] += 1; return nil }
+		if !ai_storeless_store(view, r) && ai_pelt_reserve_blocks(a, view, r) { a.path_refused[.Pelt_Reserve] += 1; return nil }
 		if !ai_supplied(view, r) { a.path_refused[.Unsupplied] += 1; return nil }
 		if !ai_can_staff(a, view, r) { a.path_refused[.Unstaffed] += 1; return nil }
 		return r
@@ -4465,7 +4490,7 @@ ai_build_food :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if ai_hunts(&row) && !ai_hunting_live(a, view) {
 			if _, ok := ai_pelt_target(a, view); ok { continue }
 		}
-		if !ai_affordable(view, &row) || !(ai_can_staff(a, view, &row) || ai_detachable_for(a, view, row.jobs)) { continue }
+		if !ai_row_payable(a, view, &row) || !(ai_can_staff(a, view, &row) || ai_detachable_for(a, view, row.jobs)) { continue }
 		if ai_food_room(a, view, &row) { continue }
 		n := 0
 		for &h in view.houses { if h.house == row.house && !ai_ground_dead(a, view, h.workplace) { n += 1 } }
@@ -4675,7 +4700,7 @@ ai_build_workshop :: proc(a: ^Script_Ai, view: ^Player_View) {
 	best_n := max(int)
 	for &row in view.menu {
 		if row.kind != .Workshop || row.places <= 0 { continue }
-		if ai_retrying(a, view, row.house) || !ai_affordable(view, &row) || !ai_supplied(view, &row) || !ai_can_staff(a, view, &row) || ai_food_room(a, view, &row) { continue }
+		if ai_retrying(a, view, row.house) || !ai_row_payable(a, view, &row) || !ai_supplied(view, &row) || !ai_can_staff(a, view, &row) || ai_food_room(a, view, &row) { continue }
 		if ai_copy_waits(a, view, &row) || ai_one_only(view, &row) || ai_gatherer_live(a, view, &row) { continue }
 		if n := ai_count_type(view, row.house); n < best_n { best, best_n = &row, n }
 	}
@@ -5980,11 +6005,12 @@ ai_kit_house_reachable :: proc(view: ^Player_View, name: string, depth: int, pro
 }
 
 // ai_first_wood_site: the row gathers wood and no house of his that does
-// stands (its site's builders bring fallen logs, ai_first_wood_hut).
+// stands (its site's builders bring fallen logs, ai_first_wood_hut). A tribe's
+// own woodcutter house counts through ai_house_row, as in ai_first_wood_hut.
 ai_first_wood_site :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 	if good, gathers := player_view_land_good(view, row); !gathers || good != GOOD_WOOD { return false }
 	for &h in view.houses {
-		if other := ai_menu_row(view, h.house); other != nil {
+		if other := ai_house_row(view, &h); other != nil {
 			if good, gathers := player_view_land_good(view, other); gathers && good == GOOD_WOOD { return false }
 		}
 	}
@@ -6169,8 +6195,22 @@ ai_kit_build :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House,
 		ai_kit_note(a, row.name, .Unstaffed, good)
 		return false
 	}
+	before := a.refused
 	if ai_place(a, view, row, true) { ai_kit_note(a, row.name, .Build, good); return true }
-	ai_kit_note(a, row.name, .Retrying, good)
+	// The refusal ai_place counted: a search that failed now or lately is
+	// Retrying, any other (the site limit, a reserved spot, the pelt reserve,
+	// room left in a food house) Refused with its reason.
+	step, refusal := Kit_Step.Retrying, Place_Refusal.Retrying
+	for r in Place_Refusal {
+		if a.refused[r] > before[r] {
+			if r != .Retrying && r != .No_Site { step, refusal = .Refused, r }
+			break
+		}
+	}
+	// ai_kit_note keeps a step that is not Staff or Build only as the pass's
+	// first.
+	if step == .Refused && a.kit.step == .None { a.kit.refusal = refusal }
+	ai_kit_note(a, row.name, step, good)
 	return false
 }
 
