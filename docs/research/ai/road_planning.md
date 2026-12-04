@@ -77,7 +77,7 @@ spare, reserve, pairs, price, walking saved, cells, stones, withdrawn), so `base
 | `SCRIPT_ROAD_PERIOD` | 30 s between looks | [A] |
 | `SCRIPT_ROAD_SAMPLE` | 5 s between footstep samples | [A] |
 | `SCRIPT_ROAD_HALF_LIFE` | 1800 s | the user's choice |
-| `SCRIPT_ROAD_STONE_SECONDS` (`base`) | 120 walking seconds per stone when the stone left equals the reserve | [A] |
+| `SCRIPT_ROAD_STONE_SECONDS` (`base`) | 60 walking seconds per stone when the stone left equals the reserve | [A], tuned once (below) |
 | `SCRIPT_ROAD_RESERVE_MIN` | 8 stones | [A] |
 | `SCRIPT_ROAD_MAX` / `SCRIPT_ROAD_DETOUR` | 40 cell steps between doors / 8 cells more for the search | [A] |
 | `SCRIPT_ROAD_STEP` | 0.01 s per cell, a tie-break toward shorter routes | [A] |
@@ -86,6 +86,23 @@ spare, reserve, pairs, price, walking saved, cells, stones, withdrawn), so `base
 | `ROAD_NO_STONE_SECONDS` (engine) | 20 s a player's builders leave roads after no stone was found | [A] |
 
 The guessed values are in docs/TO_MEASURE.md.
+
+### Measured: tuning `base` (Dec 2026)
+
+f_010, seed 1, all script players, `--capture-roads` [O]:
+
+- **`base` 120 s, 60 minutes: no road.** The trace's best fitting road per look reached 20-80 %
+  of its price. Example: p0 at minute 30, 8 cells, 4 stones, 117 s saved against 37 s a stone.
+  The hottest cell held 20-75 footsteps.
+- **Stone is what limits it on this map.** p2 and p4 never held more than 2 stones above the
+  reserve of 8, too few for any door pair. By minute 40 every player's spare stone was 0-6, all of
+  it going to sites.
+- **`base` 60 s, 60 minutes: 15 cells paved**, 11 for p0 and 4 for p1. At minute 20 p0 withdrew a
+  10-marker road it had ordered: sites took stone (spare 39 to 27), so the price rose to 21.8 s
+  and the road's 87 s saved no longer paid its 5 stones. That is the cold-marker rule working as
+  the user chose (no margin).
+- The rule before (busiest house to store) paved 265 cells in the same run. It kept no reserve and
+  put no price on stone, so it spent stone this rule keeps for sites [I].
 
 The rule before this one (Dec 2026) ordered one line from the door of the house with the most
 people to its nearest store's door, 6-40 walking steps away, once per house.

@@ -2736,8 +2736,10 @@ SCRIPT_ROAD_PERIOD :: 30.0
 SCRIPT_ROAD_SAMPLE :: 5.0
 SCRIPT_ROAD_HALF_LIFE :: 1800.0
 // A stone's price in walking seconds saved when the stone left above his
-// sites' needs equals the reserve (ai_road_price).
-SCRIPT_ROAD_STONE_SECONDS :: 120.0
+// sites' needs equals the reserve (ai_road_price). At 120 s no road paid on
+// f_010 in an hour; at 60 s 15 cells were paved [O: --capture-roads,
+// research/ai/road_planning.md].
+SCRIPT_ROAD_STONE_SECONDS :: 60.0
 // The reserve: two of his build window's rows' worth of stone (the mean over
 // the rows that need any), at least SCRIPT_ROAD_RESERVE_MIN.
 SCRIPT_ROAD_RESERVE_MIN :: 8
@@ -2781,7 +2783,8 @@ Script_Road_Node :: struct {
 
 // Script_Road_Note: the last look. heat: the hottest cell's footsteps; spare:
 // his stone above his sites' needs; reserve; pairs: the door pairs scored;
-// price, value, cells, stones: the road ordered (or the markers weighed): a
+// price, value, cells, stones: the best road whose stone fits, ordered only
+// if it pays (or the markers weighed): a
 // stone's price and the walking seconds saved, both over the heat's memory,
 // the new cells and their stone; withdrawn: the markers taken back.
 Script_Road_Note :: struct {
@@ -2956,9 +2959,10 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 	}
 	// Every pair of his doors: one search from each door scores every door
 	// after it. The best road saves the most walking above its stone's price
-	// at the stone left after it.
+	// at the stone left after it; the best that fits is noted (Script_Road_Note)
+	// even when it does not pay.
 	clear(&r.best)
-	best_net := 0.0
+	best_net := math.INF_F64 * -1
 	for from, i in r.doors {
 		x0, y0, bw, bh := ai_road_search(r, from, width, height)
 		for j in i + 1 ..< len(r.doors) {
@@ -2995,6 +2999,7 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 			}
 		}
 	}
+	if best_net <= 0 { return }
 	// One order on each new cell of the route: a line between its ends would
 	// follow the walking path, not the route.
 	#reverse for c in r.best { append(&a.orders, Command_Plan_Road{x0 = c[0], y0 = c[1], x1 = c[0], y1 = c[1]}) }

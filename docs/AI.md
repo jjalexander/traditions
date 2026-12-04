@@ -2068,8 +2068,8 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
   walking a road there would have saved.
 - **Stone's price.** Stone above his sites' needs (`spare`) and a reserve pays for roads. The
   reserve is twice the mean stone of his build window's rows that need stone, at least
-  `SCRIPT_ROAD_RESERVE_MIN` (8 [A]). A stone costs `SCRIPT_ROAD_STONE_SECONDS` (120 walking
-  seconds [A]) × reserve / the stone left above the sites' needs after the road. A road takes
+  `SCRIPT_ROAD_RESERVE_MIN` (8 [A]). A stone costs `SCRIPT_ROAD_STONE_SECONDS` (60 walking
+  seconds [A], from one autoplay) × reserve / the stone left above the sites' needs after the road. A road takes
   one stone per two new cells [I].
 - **Which road.** Only while he has no road orders left and every site of his has a builder.
   Every pair of his doors at most `SCRIPT_ROAD_MAX` (40 [A]) cell steps apart is scored: one
@@ -2086,7 +2086,8 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
   one is withdrawn (`Command_Cancel_Road`); paved cells stay. They are weighed as one road, not
   cell by cell, so the cold cells joining two hot stretches are not taken out of a road that pays.
 - The autoplay road trace (`--capture-roads`) prints each script player's last look: hottest
-  cell, spare, reserve, pairs scored, price, walking saved, cells, stones and markers withdrawn.
+  cell, spare, reserve, pairs scored, the best road whose stone fits (price, walking saved,
+  cells, stones; ordered only if it pays) and markers withdrawn.
 - Road orders are building work for the builder crew (ai_builders): while any stand, an idle crew
   builder is not sent to carry at a store, and a builder who is paving is not sent to a site.
   Before this, the crew carried whenever no site stood, so no builder was ever idle to take a
