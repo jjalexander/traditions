@@ -17,6 +17,10 @@ The hover text of a figure in a house window's people box (people control 0x4483
 - [O] The user checked the labels in the original game against the engine's captures (a dwelling's
   husband, wife and single man, and a site's builder): the original writes them the same way, a
   resident's as "( lives in home number N)" and a builder's role as "Constructor".
+- [O] The user also confirmed the home numbers match the original's: N counts the dwelling's
+  homes in the people box's order, one per family (a woman with her husband and linked child) and
+  one per resident living alone, as 0x418931 counts the families that fill a dwelling's places
+  (two families and a single man: 1, 2, 3).
 
 ## What the engine shows
 
@@ -27,9 +31,5 @@ The hover text of a figure in a house window's people box (people control 0x4483
 
 ## Open
 
-- [I] Which number N the original prints. The engine counts the dwelling's homes in the people
-  box's order, one per family (`home_family_order`: a woman with her husband and linked child) and
-  one per resident living alone, as 0x418931 counts the families that fill a dwelling's places.
-  Settle by reading the %d argument at 0x448686's resident branch.
 - [U] Whether the original joins a place role and the home part for someone who works in the house
   he lives in; the engine does ("( Worker lives in home number 1)").

@@ -748,7 +748,8 @@ TEXT_HOUSE_RESIDENT :: 393
 // lives in, counted from 1 in the people box's order: one home per family of
 // home_family_order and one per resident living alone, as home_families counts
 // the families that fill a dwelling's homes (0x418931). 0 for someone who does
-// not live there. Which number the original prints was not read [I].
+// not live there. [O: the user saw the original number homes so;
+// docs/research/interface/house_window_hover_labels.md]
 house_home_number :: proc(session: ^Job_Session, workplace, settler: int) -> int {
 	if workplace < 0 || settler < 0 || settler >= len(session.settlers) { return 0 }
 	entry := &session.settlers[settler]

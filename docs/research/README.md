@@ -85,7 +85,7 @@ Mapping from the old scratch names: r1 = manual_settler_interface, r2 = gui_art_
 | interface/settler_window_status.md | Settler window (mode 1): what each element shows and when |
 | interface/settler_window_text.md | FNT text rendering in the in-game GUI: verified recipe |
 | interface/lobby_screen.md | The `MP Lobby` screen in gui.cif: its controls (no player rows), the Chat Back anchor, the lobby icons and colour dots in gui_rahmen_packed.bmd, the `Player Color` palette order |
-| interface/house_window_hover_labels.md | House window people box hover text: the label's build (0x448686), role texts 389-394 incl. "lives in home number" and "Constructor", confirmed in the original by the user; the home number's meaning still open |
+| interface/house_window_hover_labels.md | House window people box hover text: the label's build (0x448686), role texts 389-394 incl. "lives in home number" and "Constructor", and the home number (families in box order, singles after), confirmed in the original by the user |
 | interface/settler_names.md | Settler names: person+0x2c8 (35 chars), random pick per tribe and sex from HumanNames.ini at person creation (births included, sim RNG, no duplicate check), fallbacks, Tribe pre-pass, SetCreatureName and the Rename button |
 
 ## rendering/
