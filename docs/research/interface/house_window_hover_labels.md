@@ -21,15 +21,23 @@ The hover text of a figure in a house window's people box (people control 0x4483
   homes in the people box's order, one per family (a woman with her husband and linked child) and
   one per resident living alone, as 0x418931 counts the families that fill a dwelling's places
   (two families and a single man: 1, 2, 3).
+- [O] The user: a married resident's label has the married sign between the home number and the
+  closing bracket ("... lives in home number 1 <rings>)"). The engine draws it with the font's
+  rings glyph, '$' (slot 0x04; settler_window_completeness_review.md, "Fonts"), the sign the
+  manual's status icons call rings = married (gui_art_inventory.md).
 
 ## What the engine shows
 
 - A man: "Name, Trade  (" roles ")"; a woman or child: "Name (" roles ")".
 - Roles: his place's role when he holds a place in the house whose window it is; then, when he
-  lives there, " lives in home number N"; "(Visitor)" when he has neither.
+  lives there, " lives in home number N", and " $" (the rings) when he is married; "(Visitor)"
+  when he has neither.
 - A building site's builder (role 0x10): "( Constructor)".
 
 ## Open
 
 - [U] Whether the original joins a place role and the home part for someone who works in the house
   he lives in; the engine does ("( Worker lives in home number 1)").
+- [U] Whether a space stands before the married sign (the engine puts one), and whether the
+  original shows the sign for a married person who does not live in the house (the engine shows it
+  only after the home number).

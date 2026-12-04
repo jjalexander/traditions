@@ -321,7 +321,8 @@ the job session before the needs config loads; [V] like the cap 10), the equipme
   his place's role when he holds one in that house [O: the user checked it in the original;
   research/interface/house_window_hover_labels.md]. N counts the
   dwelling's homes in the box's order, one per family and one per resident living alone
-  (`house_home_number`), as the original numbers them [O: the user].
+  (`house_home_number`), as the original numbers them [O: the user]. A married resident's number
+  is followed by the rings glyph ('$', font slot 0x04) [O: the user].
 - **Notices**: hungry, starved, grown up and wants to marry for player 0's settlers, and a
   player's elimination (`announce_needs_events`).
 - **Smoke** (case 9, after the c1_01 captures): `SMOKE GAME needs map=data_m/c1_01.map settler=0

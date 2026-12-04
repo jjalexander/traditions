@@ -743,6 +743,11 @@ TEXT_HOUSE_VISITOR :: 394
 // engine; the user saw the original label residents so;
 // docs/research/interface/house_window_hover_labels.md].
 TEXT_HOUSE_RESIDENT :: 393
+// A married resident's home number is followed by the rings glyph, '$' (font
+// slot 0x04, docs/research/interface/settler_window_completeness_review.md)
+// [O: the user saw the married sign there in the original; the space before
+// it is ours].
+HOUSE_MARRIED_SIGN :: "$"
 
 // house_home_number is the home a resident of the dwelling at `workplace`
 // lives in, counted from 1 in the people box's order: one home per family of
@@ -779,7 +784,8 @@ house_home_number :: proc(session: ^Job_Session, workplace, settler: int) -> int
 // house at `workplace`: the name; for a man ", ", his trade and "  " (0x4b2bd0,
 // 0x4b1e6c); then " (" and ")" (0x4b1268, 0x4b126c) around the roles, each
 // after a space (0x4b0a68): his place's role when he holds one in this house,
-// then "lives in home number N" when he lives here (house_home_number); around
+// then "lives in home number N" when he lives here (house_home_number), and
+// the rings glyph when he is married (HOUSE_MARRIED_SIGN); around
 // Visitor when he has neither. A site's builder (role 0x10) is a Constructor
 // [O: the user checked these labels in the original].
 house_person_label :: proc(jobs: ^Job_View, settler: int, workplace: int) -> string {
@@ -808,6 +814,7 @@ house_person_label :: proc(jobs: ^Job_View, settler: int, workplace: int) -> str
 	}
 	if home := house_home_number(&jobs.session, workplace, settler); home > 0 {
 		roles = fmt.tprintf("%s %s %d", roles, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_RESIDENT), home)
+		if entry.has_partner { roles = fmt.tprintf("%s %s", roles, HOUSE_MARRIED_SIGN) }
 	}
 	if roles == "" { return fmt.tprintf("%s (%s)", name, ingame_text(&jobs.gui, .Misc, TEXT_HOUSE_VISITOR)) }
 	return fmt.tprintf("%s (%s)", name, roles)
