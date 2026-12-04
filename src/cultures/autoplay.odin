@@ -244,6 +244,14 @@ autoplay_trace_roads :: proc(economy: ^Economy, session: ^Job_Session, present: 
 	fmt.printfln("AUTOPLAY minute %d roads: orders%s, cells paved %d (road cells on the walk grid %d)", minute, strings.to_string(b), economy.counts.roads_paved, economy.road_cells)
 }
 
+// player_view_fetchable: a good that builders may take from the player's houses
+// (stock_fetchable, as site_short_goods counts it).
+player_view_fetchable :: proc(view: ^Player_View, good: int) -> int {
+	total := 0
+	for &h in view.houses { total += stock_fetchable(&h.stock, good) }
+	return total
+}
+
 // autoplay_player_stock: a good his standing houses hold that builders may
 // take (stock_fetchable, as site_short_goods counts it).
 autoplay_player_stock :: proc(economy: ^Economy, session: ^Job_Session, player, good: int) -> int {
@@ -274,26 +282,17 @@ autoplay_capture_roads :: proc(viewer: ^Viewer, start: []u8, dir: string) {
 	rl.SetWindowSize(1280, 960)
 	view_width, view_height := game_view_size(viewer)
 	shown := make([]bool, len(fresh), context.temp_allocator)
-	// The fresh cells not yet in a picture within the span of c, marked as
-	// shown when `mark` is set.
-	near :: proc(fresh: [][2]int, shown: []bool, c: [2]int, mark: bool) -> int {
-		count := 0
-		for d, j in fresh {
-			if shown[j] || cell_steps(c[0], c[1], d[0], d[1]) > AUTOPLAY_ROAD_SPAN { continue }
-			count += 1
-			if mark { shown[j] = true }
-		}
-		return count
-	}
 	for n in 1 ..= AUTOPLAY_ROAD_PICTURES {
 		best, best_count := -1, 0
 		for c, i in fresh {
 			if shown[i] { continue }
-			if count := near(fresh[:], shown, c, false); count > best_count { best, best_count = i, count }
+			count := 0
+			for d, j in fresh { if !shown[j] && cell_steps(c[0], c[1], d[0], d[1]) <= AUTOPLAY_ROAD_SPAN { count += 1 } }
+			if count > best_count { best, best_count = i, count }
 		}
 		if best < 0 { break }
 		c := fresh[best]
-		near(fresh[:], shown, c, true)
+		for d, j in fresh { if cell_steps(c[0], c[1], d[0], d[1]) <= AUTOPLAY_ROAD_SPAN { shown[j] = true } }
 		path := fmt.tprintf("%s/roads%d.png", dir, n)
 		fmt.printfln("AUTOPLAY roads picture %d at %d,%d: %d new road cells within %d -> %s", n, c[0], c[1], best_count, AUTOPLAY_ROAD_SPAN, path)
 		viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, c[0], c[1]), 1, view_width, view_height)
@@ -684,8 +683,7 @@ autoplay_trace_menu :: proc(view: ^Player_View, ai: ^Computer_Player, minute: in
 	line := strings.builder_make(context.temp_allocator)
 	for slot in 0 ..< CONSTRUCTION_SLOTS {
 		good := CONSTRUCTION_SLOT_GOODS[slot]
-		fetchable := 0
-		for &h in view.houses { fetchable += stock_fetchable(&h.stock, good) }
+		fetchable := player_view_fetchable(view, good)
 		fmt.sbprintf(&line," %d:%d/%d", good, view.goods[good], fetchable)
 	}
 	// Houses torn down for a tent's pelt (ai_pelt_salvage): how many, the last
@@ -1418,8 +1416,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		materials := strings.builder_make(context.temp_allocator)
 		for slot in 0 ..< CONSTRUCTION_SLOTS {
 			good := CONSTRUCTION_SLOT_GOODS[slot]
-			fetchable := 0
-			for &h in view.houses { fetchable += stock_fetchable(&h.stock, good) }
+			fetchable := player_view_fetchable(view, good)
 			fmt.sbprintf(&materials," %d:%d/%d", good, view.goods[good], fetchable)
 		}
 		fmt.printfln("AUTOPLAY end materials %d (good:held/fetchable):%s refused=%v path_refused=%v", view.player, strings.to_string(materials), sa.refused, sa.path_refused)

@@ -91,8 +91,9 @@ task_need_check :: proc(economy: ^Economy, session: ^Job_Session, index: int) ->
 	// A merchant with both posts has work: his trips (task 5, 0x45ab9d). So has
 	// a builder paving a road order (task 7): without it the no-work wait came
 	// at every boundary of his task and he never fetched his stone [O: no bot
-	// road was ever paved].
-	has_work := entry.workplace >= 0 || walker.task.role in WALKER_ROLES_WITHOUT_HOUSE
+	// road was ever paved]. A repairer is not listed: his errand is not a
+	// need-checked task, and a change there is a gameplay change of its own.
+	has_work := entry.workplace >= 0 || walker.task.role == .Merchant || walker.task.role == .Paver
 	d := needs_decide(&needs.config, &entry.needs, p, has_work, task_gear_offer(economy, session, settler, p))
 	if d.hungry { needs_note_hungry(needs, settler, &entry.needs) }
 	if d.wants_marry { needs_note(needs, .Wants_Marry, settler, entry.needs.acquaintances[0].settler) }
@@ -440,9 +441,7 @@ nearest_supply_within_search :: proc(economy: ^Economy, session: ^Job_Session, p
 	best, best_distance := -1, max(int)
 	for &place, i in session.workplaces {
 		if i == except || place.player != player || i >= len(economy.stocks) || i >= len(economy.doors) { continue }
-		stock := &economy.stocks[i]
-		if !stock.storage && good not_in stock.outgoing { continue }
-		if stock_available(stock, good) <= 0 { continue }
+		if stock_fetchable(&economy.stocks[i], good) <= 0 { continue }
 		door := economy.doors[i]
 		if cell_steps(from_x, from_y, door[0], door[1]) > reach { continue }
 		distance := cell_distance(from_x, from_y, door[0], door[1])

@@ -93,9 +93,9 @@ Walker_Role :: enum u8 {
 	Guard,
 }
 
-// WALKER_ROLES_WITHOUT_HOUSE work with no house of their own to go home to:
-// the merchant's trips, the repairer's and the paver's errands. Their work
-// counts as work in the needs check (task_need_check).
+// WALKER_ROLES_WITHOUT_HOUSE are the roles with no house of their own to go
+// home to: the merchant's trips, the repairer's and the paver's errands. They
+// leave their boundary where they stand (task_send_home, task_role_change).
 WALKER_ROLES_WITHOUT_HOUSE :: bit_set[Walker_Role]{.Merchant, .Repairer, .Paver}
 
 Task_Phase :: enum u8 {
@@ -413,7 +413,7 @@ task_send_to_house :: proc(economy: ^Economy, index, workplace: int, phase: Task
 task_send_home :: proc(economy: ^Economy, session: ^Job_Session, index: int) {
 	workplace := economy.pool.walkers[index].task.workplace
 	role := economy.pool.walkers[index].task.role
-	if workplace < 0 || role == .Builder || role == .Repairer || role == .Paver {
+	if workplace < 0 || role == .Builder || role in WALKER_ROLES_WITHOUT_HOUSE {
 		// No house to go to (a merchant): he decides afresh where he is.
 		walker := &economy.pool.walkers[index]
 		walker_go_outside(walker)
@@ -523,10 +523,8 @@ nearest_supply :: proc(economy: ^Economy, session: ^Job_Session, player, good, e
 	best, best_distance := -1, max(int)
 	for &place, i in session.workplaces {
 		if i == except || place.player != player { continue }
-		stock := &economy.stocks[i]
-		if !stock.storage && good not_in stock.outgoing { continue }
 		// A wet well always gives its water: it is drawn on the spot.
-		if stock_available(stock, good) <= 0 && !well_supplies(economy, session, i, good) { continue }
+		if stock_fetchable(&economy.stocks[i], good) <= 0 && !well_supplies(economy, session, i, good) { continue }
 		door := economy.doors[i]
 		distance := cell_distance(from_x, from_y, door[0], door[1])
 		if distance < best_distance { best, best_distance = i, distance }
