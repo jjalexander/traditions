@@ -53,9 +53,15 @@ The engine facts come from `player_view_road_ground` (road, may be paved, or nei
    marker) costs only the step: it needs no stone and saves nothing new, so routes join the roads
    he has. The floor came after the user asked that existing roads pull new ones more. Before
    it, a busy cell cost the search no more than a road cell (both fell to the step), so a route
-   paved its own line beside a road as readily as it followed the road. Routes start on the door or a cell beside it and end on the
-   other door or the cell beside it the search reached most cheaply (a door may stand on the
-   house's ground).
+   paved its own line beside a road as readily as it followed the road. The search starts on the
+   door or a cell beside it and ends on the other door or the cell beside it that it reached most
+   cheaply (a door may stand on the house's ground, which the search does not enter).
+   **Both doors join the route** whenever a road may go on them (the user: roads occupy the door
+   hexes). Before, the search's end was the road's end, so a road stopped beside a door on the
+   house's ground, and beside a walkable door too, since that was a cell cheaper. A door on the
+   house's ground can still be paved: the paving check (`economy_can_pave`) reads the walk grid's
+   flags, not the house's cover, and a builder paves a cell from beside it [V
+   economy_roads.odin].
 7. **The best road.** For each pair the route's new cells give n, their walking saved and their
    stones. The pair whose walking saved less stones × price (at the stone left after them) is
    largest and above 0 wins, among those whose stones fit and whose n is within the 100 orders a
@@ -114,6 +120,10 @@ f_010, seed 1, all script players, `--capture-roads` [O]:
   trunk with branches off it to the doors, and no two lines side by side. The run is not the same
   game as the one before (other routes change what follows), so the counts do not compare one to
   one.
+- **With the doors on the route, 60 minutes: 134 cells paved.** The trace's door count (doors that
+  are roads / with a road only beside them / all, standing houses) at minutes 30 and 60: p0
+  6/0/23, then no house left; p1 4/0/23 and 10/0/27; p4 2/0/20 and 1/0/14; p2 and p3 none. Every
+  house a road reached had its door paved.
 - The rule before (busiest house to store) paved 265 cells in the same run. It kept no reserve and
   put no price on stone, so it spent stone this rule keeps for sites [I].
 

@@ -2778,6 +2778,7 @@ Script_Roads :: struct {
 	own:     [dynamic][2]int,
 	others:  [dynamic][2]int,
 	doors:   [dynamic][2]int,
+	route:   [dynamic][2]int,
 	best:    [dynamic][2]int,
 	note:    Script_Road_Note,
 }
@@ -2816,6 +2817,7 @@ ai_roads_destroy :: proc(r: ^Script_Roads) {
 	delete(r.own)
 	delete(r.others)
 	delete(r.doors)
+	delete(r.route)
 	delete(r.best)
 }
 
@@ -2984,13 +2986,16 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 				if k := ly * bw + lx; r.cost[k] < end_cost { end, end_cost = k, r.cost[k] }
 			}
 			if end < 0 { continue }
-			n, value := 0, 0.0
-			for k := end; k >= 0; k = int(r.prev[k]) {
-				c := [2]int{x0 + k % bw, y0 + k / bw}
-				if !r.open[c[1] * width + c[0]] { continue }
-				n += 1
-				value += ai_road_value(r, c, saved)
-			}
+			// The route's new cells, from `to` back to `from`. Both doors are
+			// in it whenever a road may go on them (the user: roads occupy the
+			// door hexes), though the search ends beside a door that stands on
+			// the house's ground, or where that is cheaper.
+			clear(&r.route)
+			ai_road_add(r, to, width)
+			for k := end; k >= 0; k = int(r.prev[k]) { ai_road_add(r, {x0 + k % bw, y0 + k / bw}, width) }
+			ai_road_add(r, from, width)
+			n, value := len(r.route), 0.0
+			for c in r.route { value += ai_road_value(r, c, saved) }
 			stones := ai_road_stones(n)
 			if n == 0 || n > ROAD_ORDER_CAP || stones > spare - reserve { continue }
 			p := ai_road_price(spare, reserve, stones)
@@ -2999,16 +3004,20 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 			best_net = net
 			r.note.price, r.note.value, r.note.cells, r.note.stones = p, value, n, stones
 			clear(&r.best)
-			for k := end; k >= 0; k = int(r.prev[k]) {
-				c := [2]int{x0 + k % bw, y0 + k / bw}
-				if r.open[c[1] * width + c[0]] { append(&r.best, c) }
-			}
+			append(&r.best, ..r.route[:])
 		}
 	}
 	if best_net <= 0 { return }
 	// One order on each new cell of the route: a line between its ends would
 	// follow the walking path, not the route.
 	#reverse for c in r.best { append(&a.orders, Command_Plan_Road{x0 = c[0], y0 = c[1], x1 = c[0], y1 = c[1]}) }
+}
+
+// ai_road_add puts the cell on Script_Roads.route when a new road may go on
+// it (Script_Roads.open) and it is not there yet.
+@(private = "file")
+ai_road_add :: proc(r: ^Script_Roads, c: [2]int, width: int) {
+	if r.open[c[1] * width + c[0]] && !slice.contains(r.route[:], c) { append(&r.route, c) }
 }
 
 // ai_road_search runs the route search from the door `from` (Dijkstra over

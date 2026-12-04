@@ -2078,7 +2078,10 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
   cell costs the search at least `SCRIPT_ROAD_PULL` (half [A]) of its half stone, however busy.
   Cells that are roads already, cannot be paved, or hold another player's marker cost no stone,
   so routes follow and join the roads he has rather than pave beside them (the user: existing
-  roads should pull new ones more). The pair whose route saves the most walking above its stone's
+  roads should pull new ones more). Both doors are on the road whenever a road may go on them
+  (the user: roads occupy the door hexes). The search itself ends beside a door that stands on
+  the house's ground, or where that is cheaper, so the doors are added to the route. Builders pave
+  a cell from beside it, so a door on the house's ground is paved too. The pair whose route saves the most walking above its stone's
   price wins, if its stone fits the stone above the reserve.
 - **Orders.** One single-cell `Command_Plan_Road` on each new cell of the route (a line between
   its ends would follow the walking path instead). His idle builders pave them as the human's
@@ -2089,7 +2092,9 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
   cell by cell, so the cold cells joining two hot stretches are not taken out of a road that pays.
 - The autoplay road trace (`--capture-roads`) prints each script player's last look: hottest
   cell, spare, reserve, pairs scored, the best road whose stone fits (price, walking saved,
-  cells, stones; ordered only if it pays) and markers withdrawn.
+  cells, stones; ordered only if it pays) and markers withdrawn. For every player it also prints
+  how many of his standing houses' doors are roads, how many more have a road beside them, and
+  how many doors he has.
 - Road orders are building work for the builder crew (ai_builders): while any stand, an idle crew
   builder is not sent to carry at a store, and a builder who is paving is not sent to a site.
   Before this, the crew carried whenever no site stood, so no builder was ever idle to take a
