@@ -35,7 +35,8 @@ The hover text of a figure in a house window's people box (people control 0x4483
   when he has neither.
 - A building site's builder (role 0x10): "( Constructor)".
 
-## Open
-
-- [U] Whether the original joins a place role and the home part for someone who works in the house
-  he lives in; the engine does ("( Worker lives in home number 1)").
+- [O] The user: nobody works in the house he lives in (no house is both a home and a workplace),
+  so a label never carries a place role and the home part together. The engine would join them
+  ("( Worker lives in home number 1)"), but the case does not arise.
+- [O] The user confirmed the whole label, e.g. "Thorarin, <crown> Iron ore miner ( lives in home
+  number 1 <rings>)", matches the original. Nothing about these labels is open.
