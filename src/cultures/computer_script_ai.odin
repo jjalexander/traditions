@@ -2736,13 +2736,14 @@ SCRIPT_ROAD_PERIOD :: 30.0
 SCRIPT_ROAD_SAMPLE :: 5.0
 SCRIPT_ROAD_HALF_LIFE :: 1800.0
 // A stone's price in walking seconds saved when the stone left above his
-// sites' needs equals the reserve (ai_road_price). At 120 s no road paid on
-// f_010 in an hour; at 60 s 15 cells were paved [O: --capture-roads,
+// sites' needs equals the reserve (ai_road_price). On f_010 in an hour, 120 s
+// paved nothing, 60 s 15 cells, and 30 s (with a least reserve of 4) 159
+// cells; the user asked for more roads than 15 [O: --capture-roads,
 // research/ai/road_planning.md].
-SCRIPT_ROAD_STONE_SECONDS :: 60.0
+SCRIPT_ROAD_STONE_SECONDS :: 30.0
 // The reserve: two of his build window's rows' worth of stone (the mean over
 // the rows that need any), at least SCRIPT_ROAD_RESERVE_MIN.
-SCRIPT_ROAD_RESERVE_MIN :: 8
+SCRIPT_ROAD_RESERVE_MIN :: 4
 // Doors farther apart (cell steps) make no pair; the route search keeps within
 // SCRIPT_ROAD_DETOUR cells more round its first door.
 SCRIPT_ROAD_MAX :: 40

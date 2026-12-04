@@ -2068,8 +2068,8 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
   walking a road there would have saved.
 - **Stone's price.** Stone above his sites' needs (`spare`) and a reserve pays for roads. The
   reserve is twice the mean stone of his build window's rows that need stone, at least
-  `SCRIPT_ROAD_RESERVE_MIN` (8 [A]). A stone costs `SCRIPT_ROAD_STONE_SECONDS` (60 walking
-  seconds [A], from one autoplay) × reserve / the stone left above the sites' needs after the road. A road takes
+  `SCRIPT_ROAD_RESERVE_MIN` (4 [A]). A stone costs `SCRIPT_ROAD_STONE_SECONDS` (30 walking
+  seconds [A], tuned in autoplay to the user's "pave more") × reserve / the stone left above the sites' needs after the road. A road takes
   one stone per two new cells [I].
 - **Which road.** Only while he has no road orders left and every site of his has a builder.
   Every pair of his doors at most `SCRIPT_ROAD_MAX` (40 [A]) cell steps apart is scored: one

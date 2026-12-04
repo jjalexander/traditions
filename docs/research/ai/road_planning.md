@@ -77,8 +77,8 @@ spare, reserve, pairs, price, walking saved, cells, stones, withdrawn), so `base
 | `SCRIPT_ROAD_PERIOD` | 30 s between looks | [A] |
 | `SCRIPT_ROAD_SAMPLE` | 5 s between footstep samples | [A] |
 | `SCRIPT_ROAD_HALF_LIFE` | 1800 s | the user's choice |
-| `SCRIPT_ROAD_STONE_SECONDS` (`base`) | 60 walking seconds per stone when the stone left equals the reserve | [A], tuned once (below) |
-| `SCRIPT_ROAD_RESERVE_MIN` | 8 stones | [A] |
+| `SCRIPT_ROAD_STONE_SECONDS` (`base`) | 30 walking seconds per stone when the stone left equals the reserve | [A], tuned in autoplay (below) |
+| `SCRIPT_ROAD_RESERVE_MIN` | 4 stones | [A], tuned with `base` |
 | `SCRIPT_ROAD_MAX` / `SCRIPT_ROAD_DETOUR` | 40 cell steps between doors / 8 cells more for the search | [A] |
 | `SCRIPT_ROAD_STEP` | 0.01 s per cell, a tie-break toward shorter routes | [A] |
 | Stone per road | one per two new cells | [I] |
@@ -101,6 +101,12 @@ f_010, seed 1, all script players, `--capture-roads` [O]:
   10-marker road it had ordered: sites took stone (spare 39 to 27), so the price rose to 21.8 s
   and the road's 87 s saved no longer paid its 5 stones. That is the cold-marker rule working as
   the user chose (no margin).
+- The user found 15 cells too few ("Pave more"). **`base` 30 s and `SCRIPT_ROAD_RESERVE_MIN` 4,
+  60 minutes: 159 cells paved**. The 10-minute traces show orders standing for p0, p1 and p2
+  (p2 after minute 40), none for p3 (no spare stone) or p4. The reserve came out at 5-7: the
+  build window's rows' mean need, doubled, now stands above the floor, which had held it at 8.
+  The best roads were 3-16 cells. No markers were withdrawn. One picture shows a road winding
+  past a field and goods piles.
 - The rule before (busiest house to store) paved 265 cells in the same run. It kept no reserve and
   put no price on stone, so it spent stone this rule keeps for sites [I].
 
