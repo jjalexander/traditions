@@ -151,21 +151,22 @@ place_fixture :: proc(f: ^Trades_Fixture, mission: []Cif_Line = nil, placements:
 }
 
 // place_try puts one site of the named row through ai_place on a fresh view
-// (materials waived): where it went, or false.
+// (materials waived): where it went, or false. `at` and `dries` go to
+// ai_place; `other` adds player 1's house there to the view.
 @(private = "file")
-place_try :: proc(f: ^Trades_Fixture, name: string) -> (x, y: int, ok: bool) {
+place_try :: proc(f: ^Trades_Fixture, name: string, at: Maybe([2]int) = nil, other: Maybe([2]int) = nil, dries := false) -> (x, y: int, ok: bool) {
 	view: Player_View
 	defer destroy_player_view(&view)
 	player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
-	row: ^Player_Menu_House
-	for &r in view.menu { if r.name == name { row = &r } }
+	if p, has := other.?; has { append(&view.foreign_houses, Player_Foreign_House{workplace = -1, player = 1, x = p[0], y = p[1]}) }
+	row := ai_menu_named(&view, name)
 	if row == nil { return }
 	row.needed = {}
 	script, _, _ := script_parse("(defrule (false) => (feed))")
 	ai := computer_player_from_script(0, 1, script)
 	defer destroy_computer_player(&ai)
 	a := (^Script_Ai)(ai.memory)
-	if !ai_place(a, &view, row) || len(a.orders) != 1 { return }
+	if !ai_place(a, &view, row, at = at, at_dries = dries) || len(a.orders) != 1 { return }
 	order := a.orders[0].(Command_Place_Site) or_return
 	return order.x, order.y, true
 }
@@ -304,49 +305,25 @@ a_shepherd_s_site_goes_beside_the_flock :: proc(t: ^testing.T) {
 //   SCRIPT_HOSTILE_KEEP or more off that house, though nobody is hostile.
 @(test)
 a_dwelling_goes_where_its_families_walk_least :: proc(t: ^testing.T) {
-	dwelling_try :: proc(f: ^Trades_Fixture, name: string, at: Maybe([2]int), other: Maybe([2]int), dries := false) -> (x, y: int, ok: bool) {
-		view: Player_View
-		defer destroy_player_view(&view)
-		player_view_build(&view, 0, &f.session, &f.economy, &f.jobs.houses, nil, nil)
-		if p, has := other.?; has { append(&view.foreign_houses, Player_Foreign_House{workplace = -1, player = 1, x = p[0], y = p[1]}) }
-		row: ^Player_Menu_House
-		for &r in view.menu { if r.name == name { row = &r } }
-		if row == nil { return }
-		row.needed = {}
-		script, _, _ := script_parse("(defrule (false) => (feed))")
-		ai := computer_player_from_script(0, 1, script)
-		defer destroy_computer_player(&ai)
-		a := (^Script_Ai)(ai.memory)
-		if !ai_place(a, &view, row, at = at, at_dries = dries) || len(a.orders) != 1 { return }
-		order := a.orders[0].(Command_Place_Site) or_return
-		return order.x, order.y, true
+	f: Trades_Fixture
+	defer destroy_trades_fixture(&f)
+	testing.expect(t, place_fixture(&f))
+	// The door is two rows below the anchor.
+	x, y, ok := place_try(&f, "residence_tent", at = [2]int{8, 62})
+	if testing.expect(t, ok) {
+		testing.expectf(t, cell_steps(x, y + 2, 8, 62) < cell_steps(x, y + 2, 40, 62), "tent at (%d, %d) nearer the store than the workplace", x, y)
 	}
-	{
-		f: Trades_Fixture
-		defer destroy_trades_fixture(&f)
-		testing.expect(t, place_fixture(&f))
-		// The door is two rows below the anchor.
-		x, y, ok := dwelling_try(&f, "residence_tent", [2]int{8, 62}, nil)
-		if testing.expect(t, ok) {
-			testing.expectf(t, cell_steps(x, y + 2, 8, 62) < cell_steps(x, y + 2, 40, 62), "tent at (%d, %d) nearer the store than the workplace", x, y)
-		}
-		x, y, ok = dwelling_try(&f, "house_3", [2]int{8, 62}, nil)
-		if testing.expect(t, ok) {
-			testing.expectf(t, cell_steps(x, y + 2, 40, 62) < cell_steps(x, y + 2, 8, 62), "house at (%d, %d) nearer the workplace than the store", x, y)
-		}
-		x, y, ok = dwelling_try(&f, "residence_tent", [2]int{8, 62}, nil, dries = true)
-		if testing.expect(t, ok) {
-			testing.expectf(t, cell_steps(x, y + 2, 40, 62) < cell_steps(x, y + 2, 8, 62), "tent for a dry workplace at (%d, %d) nearer the workplace than the store", x, y)
-		}
+	x, y, ok = place_try(&f, "house_3", at = [2]int{8, 62})
+	if testing.expect(t, ok) {
+		testing.expectf(t, cell_steps(x, y + 2, 40, 62) < cell_steps(x, y + 2, 8, 62), "house at (%d, %d) nearer the workplace than the store", x, y)
 	}
-	{
-		f: Trades_Fixture
-		defer destroy_trades_fixture(&f)
-		testing.expect(t, place_fixture(&f))
-		x, y, ok := dwelling_try(&f, "residence_tent", nil, [2]int{40, 75})
-		if testing.expect(t, ok) {
-			testing.expectf(t, cell_steps(x, y, 40, 75) > SCRIPT_HOSTILE_KEEP, "dwelling at (%d, %d), %d cells from the other tribe's house", x, y, cell_steps(x, y, 40, 75))
-		}
+	x, y, ok = place_try(&f, "residence_tent", at = [2]int{8, 62}, dries = true)
+	if testing.expect(t, ok) {
+		testing.expectf(t, cell_steps(x, y + 2, 40, 62) < cell_steps(x, y + 2, 8, 62), "tent for a dry workplace at (%d, %d) nearer the workplace than the store", x, y)
+	}
+	x, y, ok = place_try(&f, "residence_tent", other = [2]int{40, 75})
+	if testing.expect(t, ok) {
+		testing.expectf(t, cell_steps(x, y, 40, 75) > SCRIPT_HOSTILE_KEEP, "dwelling at (%d, %d), %d cells from the other tribe's house", x, y, cell_steps(x, y, 40, 75))
 	}
 }
 
