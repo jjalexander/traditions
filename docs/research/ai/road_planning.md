@@ -73,3 +73,34 @@ brightness 1 and higher values above 1 [A: map_gouraud_light_value]. rlgl turns 
 into bytes without clamping, so 1.25 × 255 wrapped round to 62 and the roads drew near-black
 [O: the `--capture-roads` pictures]. The vertex colour is now clamped to 0..1. Lit corners lose
 their highlight above 1. How the original brightens past neutral was not read [U].
+
+## Stone against directness: the design agreed with the user (Dec 2026, not built)
+
+The user asked that the bots balance the stone a stretch of road costs against how directly it
+joins two buildings, and settled the rule in four rounds of questions. It replaces "busiest house to
+its nearest store" above once built. Nothing here is implemented yet.
+
+- **Directness is walking time saved.** A road is worth its walking time saved: the trips over it
+  times the seconds each step saves (a road step is faster, `road_speed`, needs.odin), not its
+  length against a straight line.
+- **Traffic is measured, not modelled.** Each bot keeps a heat map of the cells his own people walk
+  over, sampled every few seconds from the player view (his settlers' positions), with a half-life
+  of 30 minutes [A: the user's choice of value].
+- **Which buildings.** Any two of his buildings, door to door, are candidates; the footsteps along
+  a pair's walking path rank it, and the route is pulled toward hot cells, so roads follow where
+  people already walk. Houses to stores, chain partners and store to store are not special cases:
+  the heat decides.
+- **Stone has a price in walking.** The planner weighs walking seconds saved against stone at a
+  price `base × reserve / surplus`: a stone costs `base` when his surplus equals the reserve, half
+  that at twice the reserve, and so on. Reusing an existing road instead of paving a direct line
+  follows from the same sum (fewer stones, maybe less time saved). `base` is a guessed value to be
+  tuned from autoplay runs (docs/TO_MEASURE.md once built).
+- **Only true surplus.** Roads take only the stone above what standing sites still need plus a
+  reserve of about two houses' worth.
+- **Whole lines only.** A road is ordered only when that surplus pays for all of it, as now.
+- **Cold markers go.** An unpaved marker is withdrawn once its cell's measured saving no longer pays
+  its stone at the current price (the same rule that orders roads; the user chose no margin
+  against flicker). Paved cells stay.
+
+Open for the build: scoring every pair is O(buildings²) path searches, so pairs are scored a few
+per road period; the stone a line costs stays about one per two cells [I, above].
