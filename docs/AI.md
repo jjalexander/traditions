@@ -290,7 +290,10 @@ bin/traditions.exe --game "D:/GOG Games/Cultures" --autoplay data_m/f_010.map --
 
 `--capture-roads DIR` prints each player's road orders, builders (at a site, free, paving), road
 wait and stone every 10 game minutes. At the end it pictures, in up to 4 `DIR/roadsN.png` shots,
-the spots that show the most cells paved during the run (research/ai/road_planning.md).
+the spots that show the most cells paved during the run (research/ai/road_planning.md). It also
+prints the 50 cells gatherer workers walked most, which of them are roads or road orders, how far
+those lie from a gatherer's door and how much other people walk them, and pictures the hottest in
+`DIR/gatherpath.png`.
 
 The harness works as follows:
 

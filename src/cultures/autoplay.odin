@@ -384,7 +384,10 @@ autoplay_gather_sample :: proc(t: ^Gather_Trace, economy: ^Economy, session: ^Jo
 // autoplay_gather_report prints how many of the gatherers' AUTOPLAY_GATHER_TOP
 // hottest cells are roads or hold a road order at the end, the five hottest,
 // and pictures the hottest one into `dir`/gatherpath.png.
-autoplay_gather_report :: proc(viewer: ^Viewer, t: ^Gather_Trace, dir: string) {
+// For a paved or ordered one, also the script players' own footstep count
+// there (Script_Roads.heat, which leaves gatherers out: the other people who
+// walk the cell; 0 means only gatherers did, over the heat's memory).
+autoplay_gather_report :: proc(viewer: ^Viewer, t: ^Gather_Trace, players: []Computer_Player, dir: string) {
 	economy := &viewer.jobs.economy.economy
 	width := economy.grid.width
 	if width <= 0 || len(t.heat) == 0 { return }
@@ -416,7 +419,13 @@ autoplay_gather_report :: proc(viewer: ^Viewer, t: ^Gather_Trace, dir: string) {
 				d := economy.doors[w]
 				if s := cell_steps(x, y, d[0], d[1]); near < 0 || s < near { near = s }
 			}
-			fmt.sbprintf(&paved, " %d,%d heat %d door %d", x, y, t.heat[c], near)
+			others: f32 = 0
+			for &ai in players {
+				if ai.name != "script" || ai.memory == nil { continue }
+				r := &(^Script_Ai)(ai.memory).roads
+				if r.width == width && c < len(r.heat) { others = max(others, r.heat[c]) }
+			}
+			fmt.sbprintf(&paved, " %d,%d heat %d door %d others %.1f", x, y, t.heat[c], near, others)
 		}
 	}
 	fmt.printfln("AUTOPLAY gatherers' paths: of the %d hottest cells (of %d walked), %d are roads and %d hold a road order; hottest:%s; paved or ordered (steps to a gatherer's door):%s", len(top), len(cells), roads, orders, strings.to_string(b), strings.to_string(paved))
@@ -1364,7 +1373,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	if options.capture_farms != "" { autoplay_capture_farms(&viewer, present, options.capture_farms) }
 	if options.capture_roads != "" {
 		autoplay_capture_roads(&viewer, start_roads, options.capture_roads)
-		autoplay_gather_report(&viewer, &gather, options.capture_roads)
+		autoplay_gather_report(&viewer, &gather, players[:], options.capture_roads)
 	}
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !present[p] { continue }

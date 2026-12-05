@@ -190,3 +190,28 @@ to its nearest store"; "Our rule" above is how it was built.
 Settled in the build: one search per door scores every pair (N searches, not N²), all in one
 look; the stone a line costs stays about one per two cells [I, above]; markers are weighed as one
 stretch (rule 9 above).
+
+## Checked: the gatherers' paths stay unpaved (Dec 2026)
+
+The user asked that a very hot path between a woodcutter's hut and the forest not be paved.
+`--capture-roads` now also samples, every 5 game minutes, the cells where gatherer workers walk
+(the same test as rule 1, `autoplay_gather_sample`), and at the end prints the 50 hottest of
+those cells, which of them are roads or road orders, each such cell's steps to the nearest
+gatherer's door and the bots' own heat there ("others", footsteps of everyone else), and pictures
+the hottest cell in `DIR/gatherpath.png` (`autoplay_gather_report`, autoplay.odin).
+
+f_010, seed 1, 60 minutes [O]:
+
+| Build | Gatherer cells walked | Top 50 paved or ordered | Where |
+|---|---|---|---|
+| Before the change (a348bed) | — | 6 | 4 at a door, one 3 steps out, one 14 |
+| After (gatherers count no heat) | 2935 | 4 roads, 1 order | 1 at a door, 3 at 10–11 steps, 1 at 14 |
+
+- The hottest cell, 18,37 (heat 90) beside a woodcutter's hut, is not paved; nor are the next
+  three (127,21; 94,289; 249,186).
+- Every paved hot cell after the change also carries other people's heat (9 to 40), so it was
+  paved for their walks: one is a door shared with the village, the others lie on the paths
+  between houses 10 to 14 steps from the hut.
+
+So a woodcutter's walks add no value to any road [V: `ai_road_heat`]; a gatherer's cell is paved
+only where other people's walks pay for it, or as the door at the end of such a road.
