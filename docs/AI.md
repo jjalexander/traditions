@@ -2114,13 +2114,18 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
 - **Orders.** One single-cell `Command_Plan_Road` on each new cell of the route (a line between
   its ends would follow the walking path instead). His idle builders pave them as the human's
   would (docs/PRODUCTION.md, Construction, Roads).
-- **Cold markers.** While his markers stand he plans no road and weighs them by the same rule:
-  their walking saved against their stone at the price after them. If they no longer pay, every
-  one is withdrawn (`Command_Cancel_Road`); paved cells stay. They are weighed as one road, not
-  cell by cell, so the cold cells joining two hot stretches are not taken out of a road that pays.
+- **A road ordered is paved to the end.** While his markers stand he plans no road. Their stone
+  (one per two unpaved cells) is owed like a site's: `ai_slot_spare` takes it off his stone, so
+  neither a new road nor a new building counts on it (the user: "stones should also be owed to
+  roads, so once the bot decides to lay a stretch of road, it does complete it"). The markers
+  are withdrawn (`Command_Cancel_Road`) only when the building at either end is gone or marked
+  for salvage (the user's one exception); paved cells stay. Before, standing markers were
+  weighed again by the walking they would save and withdrawn half paved
+  (research/ai/road_planning.md, "Roads owe their stone").
 - The autoplay road trace (`--capture-roads`) prints each script player's last look: hottest
   cell, spare, reserve, pairs scored, the best road whose stone fits (price, walking saved,
-  cells, stones; ordered only if it pays) and markers withdrawn. For every player it also prints
+  cells, stones; ordered only if it pays) and markers withdrawn, and how many cells all players
+  paved with how many stones. For every player it also prints
   how many of his standing houses' doors are roads, how many more have a road beside them, and
   how many doors he has. Each road a script player orders is printed once: the houses whose
   doors lie nearest its ends, its cells, and its heat split by walker (builders, carriers,

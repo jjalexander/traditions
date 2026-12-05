@@ -279,6 +279,7 @@ task_paver_update :: proc(economy: ^Economy, session: ^Job_Session, index: int, 
 		}
 		if paved {
 			task.carry = -1
+			economy.counts.roads_stones += 1
 			// Experience and the work cycle's needs (0x45b6f8).
 			task_credit_work(economy, session, index)
 		}

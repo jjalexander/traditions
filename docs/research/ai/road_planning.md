@@ -74,12 +74,10 @@ The engine facts come from `player_view_road_ground` (road, may be paved, or nei
    player may hold.
 8. **Orders.** One single-cell `Command_Plan_Road` on each new cell, door to door. A line from one
    end to the other would follow the engine's walking path, not the route.
-9. **Cold markers** (the user's "cancel unpaved orders", "fails today's price", no margin). While
-   his markers stand he weighs them each look by the rule that orders roads: their walking saved
-   against their stones at the price after them. If they fail, all are withdrawn; paved cells
-   stay. Since no road is planned while markers stand, they are one road's, and they are weighed
-   as one stretch, not cell by cell [I: our reading of "a marker's measured saving"]. Cell by
-   cell, the cold cells joining two hot stretches would be withdrawn from a road that pays.
+9. **Standing markers are paved to the end** (replaced the cold-marker rule, see "Roads owe
+   their stone" below). While his markers stand no road is planned, so they are one road's.
+   Their stone is owed like a site's (`ai_slot_spare`), and they are withdrawn only when the
+   building at either end (`Script_Roads.ends`, the two doors) is gone or marked for salvage.
 
 The autoplay road trace (`--capture-roads`) prints each script player's last look (hottest cell,
 spare, reserve, pairs, price, walking saved, cells, stones, withdrawn), so `base` can be tuned.
@@ -187,7 +185,8 @@ to its nearest store"; "Our rule" above is how it was built.
 - **Whole lines only.** A road is ordered only when that surplus pays for all of it, as now.
 - **Cold markers go.** An unpaved marker is withdrawn once its cell's measured saving no longer pays
   its stone at the current price (the same rule that orders roads; the user chose no margin
-  against flicker). Paved cells stay.
+  against flicker). Paved cells stay. (Later replaced: a road ordered is paved to the end, see
+  "Roads owe their stone".)
 
 Settled in the build: one search per door scores every pair (N searches, not N²), all in one
 look; the stone a line costs stays about one per two cells [I, above]; markers are weighed as one
@@ -271,3 +270,53 @@ autoplay runs of one seed are not identical):
   that woodcutters cross, where others walk more than they do.
 - `DIR/woodpath.png` pictures the hottest woodcutter-only cell, 17,38, beside a woodcutter's hut:
   no road.
+
+## Roads owe their stone (Dec 2026)
+
+The user: "A piece of road should only be built if all the resources necessary for the build are
+over the reserve stone." Asked when the reserve should be checked: "i keep seeing road markers
+disappear after some road hexes are laid". Asked what should happen to standing markers when stone
+runs low: "stones should also be owed to roads, so once the bot decides to lay a stretch of road,
+it does complete it. the only exception should be if the building at the end of the road is
+destroyed or salvaged". The reserve stays on top of what sites still need, and the rule is for
+the computer players only [O: the user].
+
+Why the markers went [V, `ai_roads` before the change]: while markers stood, each look weighed
+their walking saved against their stone at the day's price and withdrew all of them when it
+failed. Paving removes cells from the count but leaves the price to the stone left, and the cells
+paved first were often the hot ones, so the cold rest no longer paid.
+
+The rule now:
+
+- **Ordering** is unchanged: a road is ordered only when all its stone (one per two new cells)
+  fits above the sites' needs and the reserve.
+- **Owed.** The stone of his unpaved markers, `ai_road_stones(player_view_road_orders)`, comes
+  off `ai_slot_spare`, as a site's unmet need does. A new road or building counts only on the
+  stone left after it.
+- **Paved to the end.** Standing markers are no longer weighed. They are withdrawn only when the
+  building at either end is gone or marked for salvage: `Script_Roads.ends` holds the two doors,
+  and `ai_road_end_stands` looks for a building of his, not marked for salvage, with its door on
+  each.
+- Builders still fetch stone for an order whatever is left: the stone is owed to it.
+
+The stone a road takes, checked [O]: a counter of stones laid into roads
+(`economy.counts.roads_stones`, one per BuildStreet that paved a cell) now shows on the autoplay
+road line. f_010, 270 minutes, seeds 2-5: 186 cells for 91 stones, 242 for 126, 173 for 83, 272
+for 136. That is 1.9 to 2.1 cells per stone, so one stone per two cells holds.
+
+Same runs, before and after. The trace shows one look of each player every 10 minutes, so it
+undercounts withdrawals [O]:
+
+| Seed | Before: withdrawals seen (cells) | After | Cells paved before / after |
+|---|---|---|---|
+| 2 | none | none | 228 / 186 |
+| 3 | 1 (6) | none | 230 / 242 |
+| 4 | 1 (15) | 1 (6): P0's markers when his last building fell at minute 50 | 132 / 173 |
+| 5 | 3 (9, 3, 10) | none | 291 / 272 |
+
+Every withdrawal before was of half-paved markers in a standing base.
+
+Seen in seed 4: P2's last road, 11 cells, stood from minute 220 to the end with 11 to 27 stones in
+stock. Both his builders were at sites, and a builder at a site does not pave
+(construction_idle_builder takes road orders only for an idle builder). The road waits for a free
+builder; that was so before the change too.

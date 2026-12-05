@@ -34,8 +34,8 @@ import "core:slice"
 //   roads      every 30 s, with no road order left, stone above a reserve and
 //              every site manned: the road between two of his doors whose
 //              walking time saved (his people's measured footsteps) most
-//              exceeds its stone's price; unpaved markers that no longer pay
-//              are withdrawn (ai_roads).
+//              exceeds its stone's price; its stone is owed until it is
+//              paved, withdrawn only if an end building goes (ai_roads).
 //   refusals   a man whose order was refused is left alone for 30 s.
 // One owner per man per turn: every rule and service skips a man an order of
 // this turn, a pending trade change or a rest already names.
@@ -2348,10 +2348,15 @@ ai_affordable :: proc(view: ^Player_View, row: ^Player_Menu_House) -> bool {
 }
 
 // ai_slot_spare: the slot's material his builders could fetch
-// (ai_material_held) less what his sites still owe of it.
+// (ai_material_held) less what his sites still owe of it and, for stone, the
+// stone his unpaved road markers still take (ai_road_stones): once he orders
+// a road its stone is owed like a site's (the user: "stones should also be
+// owed to roads").
 ai_slot_spare :: proc(view: ^Player_View, slot: int) -> int {
-	n := ai_material_held(view, CONSTRUCTION_SLOT_GOODS[slot])
+	good := CONSTRUCTION_SLOT_GOODS[slot]
+	n := ai_material_held(view, good)
 	for &s in view.sites { n -= max(s.needed[slot] - s.delivered[slot] - s.used[slot], 0) }
+	if good == GOOD_STONE { n -= ai_road_stones(player_view_road_orders(view)) }
 	return n
 }
 
@@ -2740,10 +2745,9 @@ ai_site_keep :: proc(view: ^Player_View, row: ^Player_Menu_House) -> int {
 // of his road orders is left unpaved and every site has a builder, he orders
 // the road between two of his doors (any two within SCRIPT_ROAD_MAX steps)
 // whose walking time saved most exceeds the price of its stone, when the stone
-// above his sites' needs and a reserve pays for all of it. While a road's
-// markers stand, they are withdrawn once the walking time they would save no
-// longer pays their stone at the day's price. The values are guessed [A]
-// (docs/TO_MEASURE.md).
+// above his sites' needs and a reserve pays for all of it. Its stone is then
+// owed like a site's, and its markers stand until paved, unless a building at
+// either end goes. The values are guessed [A] (docs/TO_MEASURE.md).
 SCRIPT_ROAD_PERIOD :: 30.0
 // The heat map is sampled every SCRIPT_ROAD_SAMPLE seconds and halves every
 // SCRIPT_ROAD_HALF_LIFE (the user's choice of 30 minutes).
@@ -2775,15 +2779,18 @@ SCRIPT_ROAD_PULL :: 0.5
 // one per sample a settler of his stood on it having moved since the last,
 // halved every SCRIPT_ROAD_HALF_LIFE; `seen`: each settler's cell at the last
 // sample (y * width + x + 1, 0 for none); `width`: the map's, 0 before the
-// first sample; `sampled`: the last sample's time; `next`: the next look.
-// The rest is the route search's scratch, and `note` what the last look
-// found (the autoplay road trace).
+// first sample; `sampled`: the last sample's time; `next`: the next look;
+// `ends`: the doors at the two ends of the road he is paving, while
+// `ends_known`. The rest is the route search's scratch, and `note` what the
+// last look found (the autoplay road trace).
 Script_Roads :: struct {
 	heat:    [dynamic]f32,
 	seen:    [dynamic]i32,
 	width:   int,
 	sampled: f64,
 	next:    f64,
+	ends:       [2][2]int,
+	ends_known: bool,
 	enter:   [dynamic]f32,
 	open:    [dynamic]bool,
 	cost:    [dynamic]f32,
@@ -2803,11 +2810,12 @@ Script_Road_Node :: struct {
 }
 
 // Script_Road_Note: the last look. heat: the hottest cell's footsteps; spare:
-// his stone above his sites' needs; reserve; pairs: the door pairs scored;
-// price, value, cells, stones: the best road whose stone fits, ordered only
-// if it pays (or the markers weighed): a
-// stone's price and the walking seconds saved, both over the heat's memory,
-// the new cells and their stone; withdrawn: the markers taken back.
+// his stone above his sites' and roads' needs; reserve; pairs: the door pairs
+// scored; price, value, cells, stones: the best road whose stone fits,
+// ordered only if it pays: a stone's price and the walking seconds saved,
+// both over the heat's memory, the new cells and their stone (while markers
+// stand, only their cells and stone); withdrawn: the markers taken back when
+// an end building went.
 Script_Road_Note :: struct {
 	heat:      f32,
 	spare:     int,
@@ -2901,7 +2909,6 @@ ai_road_value :: proc(r: ^Script_Roads, c: [2]int, saved: f64) -> f64 {
 // ai_road_stones: the stone n new road cells take. One stone paves a cell
 // and the next one ordered (the builder's claim keeps the neighbours,
 // economy_roads.odin), so about one per two cells [I].
-@(private = "file")
 ai_road_stones :: proc(n: int) -> int {
 	return (n + 1) / 2
 }
@@ -2935,8 +2942,8 @@ ai_road_reserve :: proc(view: ^Player_View) -> int {
 	return max(rows > 0 ? 2 * total / rows : 0, SCRIPT_ROAD_RESERVE_MIN)
 }
 
-// ai_roads withdraws his road markers once they no longer pay, or orders the
-// next road (see SCRIPT_ROAD_PERIOD).
+// ai_roads withdraws his road markers once an end building is gone, or orders
+// the next road (see SCRIPT_ROAD_PERIOD).
 @(private = "file")
 ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 	r := &a.roads
@@ -2949,20 +2956,23 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 	saved := 1 - player_view_road_step_time(view)
 	r.note.spare, r.note.reserve = spare, reserve
 	player_view_road_markers(view, &r.own, &r.others)
-	// One road at a time. While his markers stand they are only weighed, by
-	// the rule that orders roads (the user: cold markers go, with no margin).
-	// None is ordered while any stands, so they are one road's, weighed as one.
+	// One road at a time. While his markers stand none is ordered, so they are
+	// one road's. Its stone is owed (ai_slot_spare) and it is paved to the
+	// end; it is withdrawn only when a building at either end is gone or
+	// marked for salvage (the user: "once the bot decides to lay a stretch of
+	// road, it does complete it"). Weighing standing markers by the walking
+	// they save took them back half paved: the paved cells were often the hot
+	// ones [O: the user saw markers go after some cells were laid].
 	if len(r.own) > 0 {
-		value := 0.0
-		for c in r.own { value += ai_road_value(r, c, saved) }
-		stones := ai_road_stones(len(r.own))
-		price := ai_road_price(spare, reserve, stones)
-		r.note.price, r.note.value, r.note.cells, r.note.stones = price, value, len(r.own), stones
-		if value >= f64(stones) * price { return }
-		for c in r.own { append(&a.orders, Command_Cancel_Road{x = c[0], y = c[1]}) }
-		r.note.withdrawn = len(r.own)
+		r.note.cells, r.note.stones = len(r.own), ai_road_stones(len(r.own))
+		if r.ends_known && (!ai_road_end_stands(view, r.ends[0]) || !ai_road_end_stands(view, r.ends[1])) {
+			for c in r.own { append(&a.orders, Command_Cancel_Road{x = c[0], y = c[1]}) }
+			r.note.withdrawn = len(r.own)
+			r.ends_known = false
+		}
 		return
 	}
+	r.ends_known = false
 	for &site in view.sites { if site.builders == 0 { return } }
 	// Only the stone above his sites' needs and the reserve pays for a road,
 	// and it must pay for all of it (the user's rules).
@@ -3005,6 +3015,7 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// even when it does not pay.
 	clear(&r.best)
 	best_net := math.INF_F64 * -1
+	best_ends: [2][2]int
 	for from, i in r.doors {
 		x0, y0, bw, bh := ai_road_search(r, from, width, height)
 		for j in i + 1 ..< len(r.doors) {
@@ -3036,6 +3047,7 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 			net := value - f64(stones) * p
 			if net <= best_net { continue }
 			best_net = net
+			best_ends = {from, to}
 			r.note.price, r.note.value, r.note.cells, r.note.stones = p, value, n, stones
 			clear(&r.best)
 			append(&r.best, ..r.route[:])
@@ -3045,6 +3057,18 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// One order on each new cell of the route: a line between its ends would
 	// follow the walking path, not the route.
 	#reverse for c in r.best { append(&a.orders, Command_Plan_Road{x0 = c[0], y0 = c[1], x1 = c[0], y1 = c[1]}) }
+	r.ends, r.ends_known = best_ends, true
+}
+
+// ai_road_end_stands: a building of his, not marked for salvage, has its door
+// on the cell (an end of the road he is paving).
+@(private = "file")
+ai_road_end_stands :: proc(view: ^Player_View, door: [2]int) -> bool {
+	for &h in view.houses {
+		if h.salvage { continue }
+		if x, y, ok := player_view_door(view, h.workplace); ok && x == door[0] && y == door[1] { return true }
+	}
+	return false
 }
 
 // ai_road_add puts the cell on Script_Roads.route when a new road may go on

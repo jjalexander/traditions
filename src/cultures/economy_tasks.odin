@@ -229,7 +229,9 @@ Economy_Counts :: struct {
 	water_holes:     int,
 	// Road cells paved (economy_roads.odin).
 	roads_paved:     int,
-	refunded:        [GOOD_TYPES]int,
+	// Stones laid into roads: one per BuildStreet that paved a cell.
+	roads_stones:    int,
+	refunded:       [GOOD_TYPES]int,
 	// The shepherds' tries, by player (for the autoplay trace).
 	shear:           [MAX_JOB_PLAYERS]Shear_Counts,
 }

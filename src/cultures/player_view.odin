@@ -893,6 +893,15 @@ player_view_road_markers :: proc(view: ^Player_View, own, others: ^[dynamic][2]i
 	}
 }
 
+// player_view_road_orders: how many of his road orders are not yet paved.
+player_view_road_orders :: proc(view: ^Player_View) -> int {
+	economy := view.place_world.economy
+	if economy == nil { return 0 }
+	n := 0
+	for &order in economy.road_orders { if order.player == view.player { n += 1 } }
+	return n
+}
+
 // player_view_road_step_time is a step onto a road as a share of a step off
 // one: the step speed onto a road is WalkSpeed x road_speed_num /
 // road_speed_den (needs config, 0x4172f1), so the time is den / num (2/3 by
