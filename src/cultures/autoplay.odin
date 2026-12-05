@@ -327,6 +327,97 @@ autoplay_capture_roads :: proc(viewer: ^Viewer, start: []u8, dir: string) {
 	}
 }
 
+// Gather_Trace: the footsteps of gatherers' own workers over the run
+// (`--capture-roads`), to check that their paths into the forest, quarry or
+// hunting ground stay unpaved: one per sample a worker of a gatherer's house
+// (ai_gatherer_row) stood on the cell having moved since the last, never
+// halved; each settler's last cell (y * width + x + 1, 0 for none); and which
+// workplaces are gatherers', refreshed every game minute.
+Gather_Trace :: struct {
+	heat:      []u32,
+	seen:      [dynamic]i32,
+	gatherers: [dynamic]bool,
+}
+
+AUTOPLAY_GATHER_SAMPLE_STEPS :: 5 * 60
+AUTOPLAY_GATHER_TOP :: 50
+
+gather_trace_destroy :: proc(t: ^Gather_Trace) {
+	delete(t.heat)
+	delete(t.seen)
+	delete(t.gatherers)
+}
+
+// autoplay_gather_refresh marks the player's gatherers' workplaces.
+autoplay_gather_refresh :: proc(t: ^Gather_Trace, view: ^Player_View) {
+	for &h in view.houses {
+		if h.workplace >= len(t.gatherers) { resize(&t.gatherers, h.workplace + 1) }
+		t.gatherers[h.workplace] = ai_gatherer_row(view, ai_house_row(view, &h))
+	}
+}
+
+// autoplay_gather_sample counts one footstep for each gatherer's worker on
+// the map who moved since the last sample.
+autoplay_gather_sample :: proc(t: ^Gather_Trace, economy: ^Economy, session: ^Job_Session) {
+	width, height := economy.grid.width, economy.grid.height
+	if len(t.heat) != width * height {
+		delete(t.heat)
+		t.heat = make([]u32, width * height)
+	}
+	for &s, i in session.settlers {
+		if i >= len(t.seen) { resize(&t.seen, i + 1) }
+		if s.dead || s.slot != .Worker || s.workplace < 0 || s.workplace >= len(t.gatherers) || !t.gatherers[s.workplace] {
+			t.seen[i] = 0
+			continue
+		}
+		x, y, hidden := player_settler_cell(session, economy, i)
+		if hidden || x < 0 || y < 0 || x >= width || y >= height {
+			t.seen[i] = 0
+			continue
+		}
+		cell := y * width + x
+		if t.seen[i] != 0 && int(t.seen[i]) != cell + 1 { t.heat[cell] += 1 }
+		t.seen[i] = i32(cell + 1)
+	}
+}
+
+// autoplay_gather_report prints how many of the gatherers' AUTOPLAY_GATHER_TOP
+// hottest cells are roads or hold a road order at the end, the five hottest,
+// and pictures the hottest one into `dir`/gatherpath.png.
+autoplay_gather_report :: proc(viewer: ^Viewer, t: ^Gather_Trace, dir: string) {
+	economy := &viewer.jobs.economy.economy
+	width := economy.grid.width
+	if width <= 0 || len(t.heat) == 0 { return }
+	Hot :: struct {
+		cell: int,
+		heat: u32,
+	}
+	cells := make([dynamic]Hot, context.temp_allocator)
+	for h, i in t.heat { if h > 0 { append(&cells, Hot{i, h}) } }
+	slice.sort_by(cells[:], proc(a, b: Hot) -> bool { return a.heat > b.heat || (a.heat == b.heat && a.cell < b.cell) })
+	top := cells[:min(len(cells), AUTOPLAY_GATHER_TOP)]
+	roads, orders := 0, 0
+	b := strings.builder_make(context.temp_allocator)
+	for hot, k in top {
+		c := hot.cell
+		x, y := c % width, c / width
+		road := economy_road_cell(economy, x, y)
+		order := economy_road_order(economy, x, y) >= 0
+		if road { roads += 1 }
+		if order { orders += 1 }
+		if k < 5 { fmt.sbprintf(&b, " %d,%d heat %d%s", x, y, t.heat[c], road ? " ROAD" : order ? " ORDER" : "") }
+	}
+	fmt.printfln("AUTOPLAY gatherers' paths: of the %d hottest cells (of %d walked), %d are roads and %d hold a road order; hottest:%s", len(top), len(cells), roads, orders, strings.to_string(b))
+	if len(top) == 0 { return }
+	rl.SetWindowSize(1280, 960)
+	view_width, view_height := game_view_size(viewer)
+	x, y := top[0].cell % width, top[0].cell / width
+	path := fmt.tprintf("%s/gatherpath.png", dir)
+	viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, x, y), 1, view_width, view_height)
+	capture_mission_layer(viewer, path, 0, proc(viewer: ^Viewer) { draw_road_markers(viewer, &viewer.camera) })
+	fmt.printfln("AUTOPLAY gatherers' paths picture at %d,%d -> %s", x, y, path)
+}
+
 // autoplay_capture_farms renders the map round each farm and farm site of
 // every faction, as the game draws it, into `dir`/p<player>_farm<n>.png, and
 // prints where each stands and the free sowable cells round its door.
@@ -1185,6 +1276,8 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	defer delete(start_roads)
 	fish_trace: Fish_Trace
 	defer { delete(fish_trace.last); delete(fish_trace.pictured) }
+	gather: Gather_Trace
+	defer gather_trace_destroy(&gather)
 
 	think_steps := int(COMPUTER_THINK_SECONDS * 60)
 	total_steps := options.minutes * AUTOPLAY_STEPS_PER_MINUTE
@@ -1213,8 +1306,10 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 				player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 				computer_player_turn(&players[p], &view, autoplay_apply, &viewer)
 				if options.trace_sites { autoplay_trace_recruit_orders(&players[p], &view, session, economy) }
+				if options.capture_roads != "" { autoplay_gather_refresh(&gather, &view) }
 			}
 		}
+		if options.capture_roads != "" && step % AUTOPLAY_GATHER_SAMPLE_STEPS == 0 { autoplay_gather_sample(&gather, economy, session) }
 		if options.capture_battles != "" && step % (AUTOPLAY_STEPS_PER_MINUTE / 4) == 0 {
 			autoplay_capture_battle(&viewer, &battle_best, options.capture_battles, f64(step) / 60)
 		}
@@ -1255,7 +1350,10 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	}
 	autoplay_print_summary(viewer.game_map, options, &summary)
 	if options.capture_farms != "" { autoplay_capture_farms(&viewer, present, options.capture_farms) }
-	if options.capture_roads != "" { autoplay_capture_roads(&viewer, start_roads, options.capture_roads) }
+	if options.capture_roads != "" {
+		autoplay_capture_roads(&viewer, start_roads, options.capture_roads)
+		autoplay_gather_report(&viewer, &gather, options.capture_roads)
+	}
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !present[p] { continue }
 		player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
