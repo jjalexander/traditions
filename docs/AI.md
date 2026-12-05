@@ -327,7 +327,9 @@ The harness works as follows:
 `--minutes` defaults to 30. `--trace-sites` also prints, each game minute, every site with what
 its builders are doing, and each player's materials and the build rows that fail a test, with the
 reason, and for a row whose site search failed what the preview says on the anchors within 40
-cells (see Why the Mayans on Heirs of Vinland stop building).
+cells (see Why the Mayans on Heirs of Vinland stop building). It also prints each dwelling site a
+script player places, with its walk from the nearest store and the search that found it, and for
+one found past the rings why every nearer spot failed (research/ai/dwelling_sites.md).
 
 **Regression checks.** `csv_hash` is FNV-1a 64 over the CSV with the two order-count columns at 0.
 A run whose orders are all refused therefore hashes the same as a no-op run.
@@ -1218,10 +1220,16 @@ the orders (end script line, game API).
       husband moves in, and where he works, is not known yet, and most work stands round them.
     So a site costs 2 × the walk from the workplace's door plus (3 × families − 2) × the walk
     from the nearest store's door. With no workplace named, only the stores count. The search
-    runs round the workplace's door and round every store's door, each search taking its least
-    costly site (every ring searched, `home` in `ai_find_site`), and the least costly of those
-    wins. The search past the rings still runs from the first store's door, nearest walk first,
-    with no limit.
+    runs round the workplace's door and round every store's door, off the green land first and
+    then on it, and past the rings round the first store's door with no limit
+    (`ai_search_beyond`). Every site any of them finds is scored the same way and the least
+    costly wins, so a site just past the rings round the store beats one by a far fisher's tent.
+    The rings of each search stop once no site in them can beat the best found
+    (`ai_home_bound`: a walk is never shorter than the cells between its ends). Before, the first
+    search to find any site won, and the search past the rings ran only when no ring round any
+    door had one: the Mayans put three-family homes by their fishers' tents at the lake, 72-86
+    steps from their only store [O: the user, live f_010; autoplay f_010 seeds 2-5,
+    research/ai/dwelling_sites.md].
   - **A workplace that runs dry** (`ai_runs_dry`: a fisher's or huntsman's tent, or a gatherer of
     stone, clay, ore or gold, whose good does not grow back) stands for only part of the
     dwelling's life, and the family then works elsewhere [O: the user: count that food tents run

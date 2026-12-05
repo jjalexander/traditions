@@ -950,6 +950,92 @@ autoplay_trace_bread_sites :: proc(view: ^Player_View, ai: ^Computer_Player, min
 	fmt.printfln("AUTOPLAY minute %d player %d bread sites: mills %d%s", minute, view.player, len(mills), strings.to_string(line))
 }
 
+// autoplay_trace_home_sites prints each dwelling site a script player placed
+// since the last call, once: where, the walk from his nearest store's door to
+// its door, and how ai_place found it (pass 0/1 the rings round the doors,
+// 2 the search past them; the door it searched round and the cells from it).
+autoplay_trace_home_sites :: proc(view: ^Player_View, ai: ^Computer_Player, seen: ^int, minute: int) {
+	if ai == nil || ai.name != "script" || ai.memory == nil { return }
+	sa := (^Script_Ai)(ai.memory)
+	stores := make([dynamic][2]int, context.temp_allocator)
+	for &h in view.houses {
+		if h.kind != .Storage { continue }
+		if x, y, ok := player_view_door(view, h.workplace); ok { append(&stores, [2]int{x, y}) }
+	}
+	for seen^ < len(sa.places) {
+		n := sa.places[seen^]
+		seen^ += 1
+		row := ai_menu_row(view, n.house)
+		if row == nil || row.kind != .Dwelling { continue }
+		dx, dy := player_view_site_door(view, n.house, n.at[0], n.at[1])
+		walk := -1
+		for s in stores {
+			steps, width := ai_walk_from(sa, view, s[0], s[1])
+			if d := ai_site_steps(view, steps, width, n.house, n.at[0], n.at[1]); d >= 0 && (walk < 0 || d < walk) { walk = d }
+		}
+		from := "?"
+		for &h in view.houses {
+			if x, y, ok := player_view_door(view, h.workplace); ok && x == n.from[0] && y == n.from[1] { from = h.name; break }
+		}
+		fmt.printfln("AUTOPLAY minute %d player %d home site: %s@%d,%d store walk %d of %d stores; pass %d centre %s@%d,%d cells %d", minute, view.player, row.name, n.at[0], n.at[1], walk, len(stores), n.pass, from, n.from[0], n.from[1], cell_steps(dx, dy, n.from[0], n.from[1]))
+		if n.pass == 2 { autoplay_probe_home_beyond(view, sa, row, n) }
+	}
+}
+
+// autoplay_probe_home_beyond: for a dwelling placed past the rings
+// (ai_search_beyond), every anchor in the rings it searched whose walk from
+// the centre is shorter than the placed site's and passes the detour rule,
+// sorted by the first of ai_find_site's checks it fails: a hostile building
+// or soldier within SCRIPT_HOSTILE_KEEP, another tribe's building within
+// SCRIPT_HOSTILE_KEEP, a farm's field, the build check (by refusal), or none.
+// Prints each reason's count and nearest cell.
+autoplay_probe_home_beyond :: proc(view: ^Player_View, sa: ^Script_Ai, row: ^Player_Menu_House, n: Script_Place_Note) {
+	cx, cy := n.from[0], n.from[1]
+	steps, width := ai_walk_from(sa, view, cx, cy)
+	if steps == nil { return }
+	placed := ai_site_steps(view, steps, width, n.house, n.at[0], n.at[1])
+	farms := make([dynamic][2]int, context.temp_allocator)
+	ai_farm_spots(view, &farms)
+	keep := max(ai_site_keep(view, row), SCRIPT_HOSTILE_KEEP)
+	Why :: struct {
+		count:   int,
+		walk:    int,
+		x, y:    int,
+	}
+	whys := make(map[string]Why, allocator = context.temp_allocator)
+	note :: proc(whys: ^map[string]Why, reason: string, walk, x, y: int) {
+		w := whys[reason] or_else Why{walk = max(int)}
+		w.count += 1
+		if walk < w.walk { w.walk, w.x, w.y = walk, x, y }
+		whys[reason] = w
+	}
+	for r in SCRIPT_SITE_REACH + 1 ..= max(placed, SCRIPT_SITE_REACH + 1) {
+		for dy in -r ..= r {
+			edge := abs(dy) == r
+			for dx := -r; dx <= r; dx += edge || dx == r ? 1 : 2 * r {
+				ax, ay := cx + dx, cy + dy
+				if ax < 0 || ay < 0 { continue }
+				if _, _, sx, sy := ground_cell_point(ax, ay); sx != 0 || sy != 0 { continue }
+				walk := ai_site_steps(view, steps, width, n.house, ax, ay)
+				if walk < 0 || walk >= placed { continue }
+				switch {
+				case walk > SCRIPT_DETOUR_FACTOR * r + SCRIPT_DETOUR_SLACK: note(&whys, "detour", walk, ax, ay)
+				case ai_near_hostile(view, ax, ay, keep):              note(&whys, "hostile", walk, ax, ay)
+				case ai_near_foreign(view, ax, ay, SCRIPT_HOSTILE_KEEP): note(&whys, "foreign", walk, ax, ay)
+				case len(farms) > 0 && ai_on_field(view, n.house, farms[:], ax, ay, SCRIPT_FIELD_RANGE): note(&whys, "field", walk, ax, ay)
+				case:
+					refusal := player_view_check_place(view, n.house, ax, ay, false)
+					note(&whys, refusal == .None ? "OPEN" : fmt.tprintf("place:%v", refusal), walk, ax, ay)
+				}
+			}
+		}
+	}
+	b := strings.builder_make(context.temp_allocator)
+	fmt.sbprintf(&b, "AUTOPLAY home probe: placed walk %d keep %d; nearer anchors by first failed check:", placed, keep)
+	for reason, w in whys { fmt.sbprintf(&b, " %s %d (nearest %d,%d walk %d)", reason, w.count, w.x, w.y, w.walk) }
+	fmt.println(strings.to_string(b))
+}
+
 // autoplay_trace_bread prints a player's bread ladder: the men who could take
 // the miller's and the baker's trade (a farmer master, a miller master), where
 // they work, the farm, mill, well and bakery (workers/places, sites), and the
@@ -1496,6 +1582,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	start_roads: []u8
 	if options.capture_roads != "" { start_roads = slice.clone(economy.roads) }
 	defer delete(start_roads)
+	home_traced: [MAX_JOB_PLAYERS]int
 	fish_trace: Fish_Trace
 	defer { delete(fish_trace.last); delete(fish_trace.pictured) }
 	gather: Gather_Trace
@@ -1530,7 +1617,10 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 				player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 				if options.capture_roads != "" { autoplay_road_walkers_sample(&walkers, &view, p) }
 				computer_player_turn(&players[p], &view, autoplay_apply, &viewer)
-				if options.trace_sites { autoplay_trace_recruit_orders(&players[p], &view, session, economy) }
+				if options.trace_sites {
+					autoplay_trace_recruit_orders(&players[p], &view, session, economy)
+					autoplay_trace_home_sites(&view, &players[p], &home_traced[p], step / AUTOPLAY_STEPS_PER_MINUTE)
+				}
 				if options.capture_roads != "" {
 					autoplay_gather_refresh(&gather, &view)
 					autoplay_road_walkers_trace(&walkers, &view, economy, &players[p], p, step / AUTOPLAY_STEPS_PER_MINUTE)

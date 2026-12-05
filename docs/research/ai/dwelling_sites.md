@@ -76,3 +76,60 @@ observed or measured [I].
   first store's door, nearest walk first.
 
 The trip counts are listed in docs/TO_MEASURE.md. Not checked in a game yet.
+
+## Far from the store again: the first search won (Dec 2026)
+
+The user, in a live all-computer game on f_010: a building for 3 families "was built very far
+away from food storage and other amenities that a house requires"; asked where it should go, "it
+should find the nearest good housing position" [O: the user]. At 4 h 21 min the game's API listed
+the Mayans (the last tribe left) with six three-family dwellings 92 to 209 cells from their only
+store, two of them 37 cells or more from any building of theirs [O: live API].
+
+`--trace-sites` now prints each dwelling site a script player places: the walk from his nearest
+store's door, the search that found it (`Script_Place_Note.pass`: 0 off the green land, 1 the
+rings round his doors, 2 past them) and the door it searched round (`autoplay_trace_home_sites`).
+For a site found past the rings it also sorts every nearer anchor by the first check it fails
+(`autoplay_probe_home_beyond`).
+
+f_010, 270 minutes, before the change [O]:
+
+| Seed | Store walks of the dwellings placed |
+|---|---|
+| 2 | 16 17 20 24 37 47 55 62 79 |
+| 3 | 14 45 51 72 78 |
+| 4 | 16 16 20 22 53 79 |
+| 5 | 12 13 13 17 40 49 53 79 86 |
+
+Every one past 30 was the Mayans', found round a fisher's tent by the lake or their bakery, by
+the off-green search (pass 0) or the rings (pass 1), none past the rings.
+
+The cause [V, `ai_place`]: the searches ran in order and the first to find any site won. The
+rings reach 20 cells round each door; with the base full round the store, only the rings round
+the far workplace had a site, and the search past the rings round the store, scored by the walk
+alone, ran only when no ring had one. The families' walking (`ai_home_cost`) compared only the
+sites of one search.
+
+The change: a dwelling scored by its families' walking weighs every search, the off-green one,
+the rings and the one past the rings round the first store's door, each site by `ai_home_cost`,
+and takes the least costly. The search past the rings counts only a site below the best the
+rings found, and every search stops at the ring past which no site can beat the best
+(`ai_home_bound`). `ai_place_rows`'s first call for a dwelling row runs all of it, so its second
+call has nothing left to search.
+
+After, same seeds [O]:
+
+| Seed | Store walks of the dwellings placed |
+|---|---|
+| 2 | 16 17 22 24 29 45 47 |
+| 3 | 14 18 45 45 47 47 54 |
+| 4 | 16 20 22 24 42 42 42 47 48 |
+| 5 | 12 13 13 15 17 38 45 |
+
+The Mayans' farthest dwelling fell from 72-86 steps to 45-54, most now just past the rings round
+the store (pass 2, 37-46 cells out). The probe found no nearer free spot for those: every anchor
+with a shorter walk from the store failed the build check (ground blocked, too steep, area
+covered) or stood on a farm's field. The four games ran in 119 s together, as before.
+
+Left as it was: the largest dwelling he can pay for still goes first (`ai_place_rows`); it now
+takes its least costly site anywhere rather than leave a smaller dwelling a near site. Not
+checked in the live game, which runs the build it was started with.
