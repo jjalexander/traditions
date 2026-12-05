@@ -325,8 +325,9 @@ at each withdrawal (seeds 4 and 5, removed) named the end that no longer stood.
 A building marked for salvage is no end for a new road either (`ai_roads` leaves its door out of
 the pairs). Otherwise the road would be ordered and withdrawn again every 30 s until it went.
 
-Open, seen in seed 4: P2's last road, 11 cells, stood from minute 220 to the end of the run
-(minute 270) with 11 to 27 stones in stock. Both his builders were at sites, and a builder at a
-site does not pave (construction_idle_builder takes road orders only for an idle builder). Under
-the old rule such markers could be withdrawn; now they hold their stone and block every new road
-until a builder comes free.
+Seen in seed 4: P2's last road, 11 cells, stood from minute 220 to the end of the run (minute
+270) with 11 to 27 stones in stock. Both his builders were at sites, and a builder at a site does
+not pave (construction_idle_builder takes road orders only for an idle builder). Under the old
+rule such markers could be withdrawn; now they hold their stone and block every new road until a
+builder comes free. Left so: asked whether the bot should hold off new sites while a road waits,
+the user answered "builders should prioritize actual buildings" [O: the user].
