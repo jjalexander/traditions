@@ -413,7 +413,7 @@ The walk step loop (0x411cc9, 0x411dc6) calls 0x412d41 on every step while `crea
 | 2 | Soldier_Attack_Creature (param = target id) | target within AttackRange (0x455799) → stop now (0x452cf9 + 0x414756) |
 | 4 | Soldier_Guard chase and task 52 | the walker is a soldier and *any* enemy is within AttackRange (0x4555ab) → stop |
 | 0x10 | Soldier_Attack_House/_Milestone, archers only (param = target cell) | `hexdist(me, cell) < AttackRange` (strictly less) → stop |
-| 8 | civilians walking to sleep | step-blocked avoidance; not combat |
+| 8 | Eat (task 21) and Sleep's walk to a free cell (task 24, not for WalkOn 0x100 types) | greeting walk: a settler of his own player standing 1-3 cells ahead switches the walk to slot 1003 (`BaseCharacter_Walk_greet`, civilians only); never stops or reroutes him. Not avoidance (corrected, stacking.md 1) |
 
 ### 4.10 Player orders to soldiers [V command switch 0x42ceb2]
 

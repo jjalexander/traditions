@@ -323,6 +323,35 @@ strike back. Every hit still lowers the victim's attitude (`drop_per_hit`), but 
 players' soldiers stops at 31, one above the enemy line: only a declared war (`Command_Declare_War`)
 makes them enemies. Nothing of this during the peace treaty.
 
+## Soldiers keep to their own cells
+
+In the original no walker waits for, steps round or paths round another creature: soldiers sent to
+one cell walk on top of each other. They spread before a walk, each with his own goal (the group
+move's scatter; the computer player's go-to scatters each goal up to 8 cells from the task cell),
+and after it, through the idle cycle (Waiting and Soldier_Guard's relocation to the nearest free
+standing cell) [V, research/combat/stacking.md]. The engine's walkers ignore one another the same
+way. On top of that, so that soldiers do not stand and fight as one stack (the user saw armies of up
+to 16 on one cell):
+
+- **An attacker makes room** (`combat_make_room`; the user's rule): within reach of his target on a
+  cell another settler stands on, he first walks to the nearest open cell within 2 steps
+  (`COMBAT_ROOM_STEPS` [A]) from which he still reaches it (within his reach of the creature; beside
+  the house for melee, strictly within reach of its position for an archer), at most 2 times
+  (`COMBAT_ROOM_TRIES` [A]) until the target next leaves his reach; with none he strikes from where
+  he stands. A melee house attacker's walk stops at the first cell beside the house nobody else
+  stands on.
+- **A free cell someone is walking to is taken** (`combat_cell_open`; the user's rule): the nearest
+  free cell search passes over a cell another soldier is walking to as the end of an idle walk
+  (spreading, Search_Free_Position, relocation, Guard's chase) or of making room. The original's
+  test (0x4563d3) counts only who stands there, so two soldiers leaving one cell in the same tick
+  took the same cell.
+- The script AI gives each marching soldier his own cell round the rally point (docs/AI.md).
+
+The autoplay prints `soldier stacks` every 10 game minutes and at the end: soldier-seconds on a
+shared cell by what the soldiers do. On f_010, 150 minutes, seeds 1-3, 23-28 % of soldier-seconds
+were on a shared cell before and 6-8 % after; the biggest stack went from 15-16 to 9-10. Attackers
+walking toward one target still share on the way, as in the original.
+
 ## Towers and stationed archers
 
 Assign workplace on a finished defended house (State 128) that is no barracks, such as a tower or
@@ -525,6 +554,9 @@ archers, swordsmen and spearmen by rank I-III, and the total), and
   The engine hides them and never targets them; melee is unaffected, since the
   house is tested first on every cell.
 - Forced exit below `forced_exit_below` (10%): the user's rule, see Buildings.
+- An attacker on a shared cell steps to one of his own before he strikes, and the free cell search
+  passes over cells other soldiers are walking to: the user's rules, see Soldiers keep to their own
+  cells.
 - Any archer inside a store, tower or headquarters shoots, not only a stationed one: the user's
   rule, see Towers and stationed archers.
 - No ruin, dust or BuildingDown sound when a house falls. The ruin needs

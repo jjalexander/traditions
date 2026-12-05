@@ -241,6 +241,11 @@ Combat_Fighter :: struct {
 	walking:         bool,
 	goal_x:          int,
 	goal_y:          int,
+	// An attacker walking off a shared cell to one of his own from which he
+	// still reaches his target (combat_make_room), and the times he did so
+	// since he last came within reach.
+	room:            bool,
+	room_tries:      int,
 	// The idle cycle.
 	idle:            Combat_Idle,
 	brain:           Combat_Brain,
@@ -783,6 +788,7 @@ combat_cancel :: proc(state: ^Combat_State, settler: int) {
 	fighter.house = -1
 	fighter.walking = false
 	fighter.stop_sent = false
+	fighter.room = false
 	fighter.idle = .None
 }
 
@@ -828,6 +834,8 @@ combat_start :: proc(state: ^Combat_State, attacker, target: int, guard: bool) {
 	fighter.chase_timer = 0
 	fighter.repath_timer = 0
 	fighter.walking = false
+	fighter.room = false
+	fighter.room_tries = 0
 	append(&state.events, Combat_Event{kind = .Engage, attacker = attacker, victim = target, seconds = state.seconds})
 }
 
@@ -1053,18 +1061,80 @@ combat_cell_free :: proc(state: ^Combat_State, bodies: []Combat_Body, self, x, y
 	return true
 }
 
+// combat_cell_open: a free standing cell no other soldier is walking to as
+// the end of an idle walk or a step to a cell of his own. Two soldiers off one
+// cell in the same tick took the same nearest free cell and shared it again
+// (the user's rule, research/combat/stacking.md; the original's test counts
+// only who stands there).
+combat_cell_open :: proc(state: ^Combat_State, bodies: []Combat_Body, self, x, y: int) -> bool {
+	if !combat_cell_free(state, bodies, self, x, y) { return false }
+	for &other, j in state.fighters {
+		if j == self || other.dead || !other.walking || other.goal_x != x || other.goal_y != y { continue }
+		if other.room || other.idle == .Spread || other.idle == .Free_Position || other.idle == .Relocate || other.idle == .Pursue { return false }
+	}
+	return true
+}
+
 // combat_free_cell_near is the nearest free standing cell to (cx, cy), from
-// ring `from_ring` outward to the search limit (0x455067).
+// ring `from_ring` outward to the search limit (0x455067), passing over cells
+// another soldier is walking to (combat_cell_open).
 combat_free_cell_near :: proc(state: ^Combat_State, rules: ^Combat_Rules, bodies: []Combat_Body, self, cx, cy, from_ring: int) -> (x, y: int, found: bool) {
 	for r in from_ring ..= rules.free_cell_rings {
 		for cy2 in cy - r ..= cy + r {
 			for cx2 in cx - r - 1 ..= cx + r + 1 {
 				if cell_steps(cx, cy, cx2, cy2) != r { continue }
-				if combat_cell_free(state, bodies, self, cx2, cy2) { return cx2, cy2, true }
+				if combat_cell_open(state, bodies, self, cx2, cy2) { return cx2, cy2, true }
 			}
 		}
 	}
 	return 0, 0, false
+}
+
+// COMBAT_ROOM_STEPS: how far an attacker on a shared cell looks for one of his
+// own; COMBAT_ROOM_TRIES: how often he moves so before he strikes from where he
+// stands [A].
+COMBAT_ROOM_STEPS :: 2
+COMBAT_ROOM_TRIES :: 2
+
+// combat_make_room: an attacker within reach of his target who shares his cell
+// with another settler walks first to the nearest open cell (combat_cell_open)
+// within COMBAT_ROOM_STEPS of him from which he still reaches it: for a
+// creature, a cell within his reach of it; for a house (`house` not nil), a
+// cell beside it for a melee soldier (combat_beside_house), one strictly within
+// reach of its position for an archer. False when he stays: his cell is his
+// own, he moved COMBAT_ROOM_TRIES times already, or there is no such cell (a
+// seventh swordsman on one enemy shares). Every attacker walked the same path
+// to the same cell and struck from it, a stack of up to 16 soldiers on one cell
+// [O: the user; autoplay f_010 seeds 1-3, research/combat/stacking.md].
+@(private = "file")
+combat_make_room :: proc(state: ^Combat_State, bodies: []Combat_Body, i, tx, ty, reach: int, house: ^Combat_House, ranged: bool) -> bool {
+	fighter := &state.fighters[i]
+	body := &bodies[i]
+	if fighter.room_tries >= COMBAT_ROOM_TRIES || combat_cell_free(state, bodies, i, body.x, body.y) { return false }
+	for r in 1 ..= COMBAT_ROOM_STEPS {
+		for y in body.y - r ..= body.y + r {
+			for x in body.x - r - 1 ..= body.x + r + 1 {
+				if cell_steps(body.x, body.y, x, y) != r { continue }
+				reaches: bool
+				if house == nil {
+					d := cell_steps(x, y, tx, ty)
+					reaches = d >= 1 && d <= reach
+				} else {
+					reaches = ranged ? cell_steps(x, y, house.x, house.y) < reach : combat_beside_house(house, x, y)
+				}
+				if !reaches || !combat_cell_open(state, bodies, i, x, y) { continue }
+				append(&state.orders, Combat_Order{kind = .Walk, settler = i, x = x, y = y})
+				fighter.walking = true
+				fighter.room = true
+				fighter.room_tries += 1
+				fighter.stop_sent = false
+				fighter.goal_x, fighter.goal_y = x, y
+				append(&state.events, Combat_Event{kind = .Relocate, attacker = i, victim = fighter.target, house = fighter.house, seconds = state.seconds})
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // combat_walk_free sends him to the nearest free standing cell; false when
@@ -1357,6 +1427,12 @@ combat_fight :: proc(state: ^Combat_State, config: ^Combat_Config, attack: ^Comb
 	for _ in 0 ..< 8 {
 		switch fighter.phase {
 		case .Approach:
+			if fighter.room {
+				// The step to a cell of his own ends before he goes on.
+				if body.moving { return }
+				fighter.room = false
+				fighter.walking = false
+			}
 			fighter.chase_timer += remaining
 			if rules.give_up_seconds > 0 && fighter.chase_timer > rules.give_up_seconds { combat_finish(state, rules, i, false); return }
 			fighter.repath_timer -= remaining
@@ -1375,6 +1451,7 @@ combat_fight :: proc(state: ^Combat_State, config: ^Combat_Config, attack: ^Comb
 				}
 				fighter.walking = false
 				fighter.chase_timer = 0
+				if combat_make_room(state, bodies, i, victim.x, victim.y, body.reach, nil, false) { return }
 				combat_aim(state, rules, unit, attack, bodies, i, 0)
 				return
 			}
@@ -1392,7 +1469,7 @@ combat_fight :: proc(state: ^Combat_State, config: ^Combat_Config, attack: ^Comb
 			return
 		case .Turn:
 			// Task 43 re-tests the reach; Soldier_Guard's brain is frozen in its face.
-			if !fighter.guard && !combat_in_reach(body, victim, body.reach) { fighter.phase = .Approach; fighter.elapsed = 0; return }
+			if !fighter.guard && !combat_in_reach(body, victim, body.reach) { fighter.phase = .Approach; fighter.elapsed = 0; fighter.room_tries = 0; return }
 			fighter.elapsed += remaining
 			remaining = 0
 			combat_turn_update(fighter, unit, fighter.elapsed)
@@ -1442,6 +1519,7 @@ combat_fight :: proc(state: ^Combat_State, config: ^Combat_Config, attack: ^Comb
 			if state.fighters[target].dead || !combat_in_reach(body, victim, body.reach) {
 				fighter.phase = .Approach
 				fighter.elapsed = 0
+				fighter.room_tries = 0
 				return
 			}
 			combat_aim(state, rules, unit, attack, bodies, i, left)
@@ -1477,10 +1555,17 @@ combat_fight_house :: proc(state: ^Combat_State, config: ^Combat_Config, attack:
 	for _ in 0 ..< 8 {
 		switch fighter.phase {
 		case .Approach:
+			if fighter.room {
+				// The step to a cell of his own ends; then he is there as before.
+				if body.moving { return }
+				fighter.room = false
+				fighter.walking = false
+			}
 			if fighter.walking {
 				if body.moving {
-					// Melee: the first cell beside the footprint is where he stops.
-					if !unit.ranged && !fighter.stop_sent && combat_beside_house(house, body.x, body.y) {
+					// Melee: the first cell beside the footprint that no one else
+					// stands on is where he stops.
+					if !unit.ranged && !fighter.stop_sent && combat_beside_house(house, body.x, body.y) && combat_cell_free(state, bodies, i, body.x, body.y) {
 						append(&state.orders, Combat_Order{kind = .Stop, settler = i})
 						fighter.stop_sent = true
 					}
@@ -1489,13 +1574,18 @@ combat_fight_house :: proc(state: ^Combat_State, config: ^Combat_Config, attack:
 				fighter.walking = false
 				if body.walk_failed && !fighter.stop_sent { combat_finish(state, rules, i, false); return }
 				fighter.stop_sent = false
+				if combat_make_room(state, bodies, i, house.x, house.y, body.reach, house, unit.ranged) { return }
 				combat_aim_house(state, rules, unit, bodies, i, 0)
 				return
 			}
 			if !combat_hostile(state, rules, body.player, house.player) { combat_finish(state, rules, i, false); return }
 			d := cell_steps(body.x, body.y, house.x, house.y)
 			there := unit.ranged ? d < body.reach : combat_beside_house(house, body.x, body.y)
-			if there { combat_aim_house(state, rules, unit, bodies, i, 0); return }
+			if there {
+				if combat_make_room(state, bodies, i, house.x, house.y, body.reach, house, unit.ranged) { return }
+				combat_aim_house(state, rules, unit, bodies, i, 0)
+				return
+			}
 			order := Combat_Order{kind = .Walk, settler = i, x = house.door_x, y = house.door_y}
 			if unit.ranged && body.reach > 1 { order.stop_near, order.stop_x, order.stop_y, order.within = true, house.x, house.y, body.reach - 1 }
 			append(&state.orders, order)

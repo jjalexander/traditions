@@ -116,6 +116,8 @@ When a value is settled: put the measured number in its place, change its tag to
 | Starting attitude between player 0 and players the mission gives no SetDiplomacy | 30 (hostile) | `hostility.local_vs_computer` | Probe (SPEC 7 Q5): `peek` rel[a][b] at [P(a)+0x194+4b] at mission start in a mission whose AI lacks SetDiplomacy |
 | Facing of a soldier that has not walked or waited yet | unknown, so his first swing starts unturned and his first wait snaps to its StartDirection | `Combat_Fighter.facing` = -1, combat.odin | Probe: read the map object's direction nibble (+0x1c) of placed soldiers at mission start |
 | Interval between new paths toward a moving target | 0.249 s | `chase.repath_seconds` | Probe: log a chasing soldier's path target each tick (follow mode 2) |
+| How far an attacker on a shared cell looks for a cell of his own in reach of his target, and how often he moves so per approach (the user's rule; the original lets attackers share) | 2 steps; 2 times | `COMBAT_ROOM_STEPS`, `COMBAT_ROOM_TRIES`, combat.odin; COMBAT.md, Soldiers keep to their own cells | A design value: autoplay `soldier stacks` line (attack standing shared) against attack orders |
+| Rings round an army's rally point each marching soldier's own cell is taken from (the original's computer player scatters a goal 3-14 random steps, at most 8 cells out) | 3 rings | `SCRIPT_WAR_SLOT_RINGS`, computer_script_ai.odin; docs/AI.md; research/combat/stacking.md | A design value: autoplay `soldier stacks` line (march order shared) against marches refused |
 
 ## Needs (docs/NEEDS.md)
 

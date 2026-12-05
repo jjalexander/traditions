@@ -881,7 +881,12 @@ the second Native tribe as beaten was not seen, U]. The march follows the walkin
 cells of that house (a house's door, `ai_house_goal`): the walking distances are flooded from the
 open cell nearest the goal (again for a new goal or every 60 s). The army first gathers at the soldier nearest its middle; once two thirds of it stand within
 4 cells of the rally point, or after 60 s for the slowest, the next rally point is the cell within 12
-cells of that soldier that is fewest steps from the goal [A] (`ai_war_march`). When no soldier can
+cells of that soldier that is fewest steps from the goal [A] (`ai_war_march`). Each soldier walks to
+his own cell round the rally point, the open cell within 3 rings of it [A] nearest him that no other
+soldier of the army took (`ai_war_slots`), as the original's computer player scatters each
+soldier's goal from the task cell [V 0x460d5a, 0x461ed3]; sent all to the rally point itself, the
+army walked one path as one stack and stood on one cell [O: the user; research/combat/stacking.md].
+When no soldier can
 walk to the goal, the army goes home and that player is left alone for 10 minutes [A]. When one is
 within 18 cells of the army's middle (the Attack task's reach), each soldier attacks the nearest of
 the target's soldiers there, else the nearest house with archers (`ai_war_fight`), and afterwards it

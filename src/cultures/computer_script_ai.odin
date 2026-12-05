@@ -210,6 +210,9 @@ Script_Warrior :: struct {
 	// him not moving, to tell a stalled walk.
 	x, y:    int,
 	stalls:  int,
+	// His own cell round the rally point, where his walk of this leg ends
+	// (ai_war_slots).
+	slot:    [2]int,
 	// While the army gets ready (ai_war_prepare): what he still has to do, and
 	// until when no new nap or meal is ordered for him.
 	prep:      enum u8 {Sleep, Eat, Ready},
@@ -7467,6 +7470,7 @@ ai_war_march :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy, gx, gy: int) -> 
 		}
 		w.rally = rally
 		w.has_rally, w.leg_since = true, view.seconds
+		ai_war_slots(view, w, steps_to_goal)
 	}
 	cell := w.rally[1] * 65536 + w.rally[0]
 	for &warrior in w.soldiers {
@@ -7483,11 +7487,61 @@ ai_war_march :: proc(a: ^Script_Ai, view: ^Player_View, cx, cy, gx, gy: int) -> 
 		}
 		warrior.tries = new_leg ? 0 : warrior.tries + 1
 		warrior.stalls = 0
-		append(&a.orders, Command_Go_To{settler = warrior.settler, x = w.rally[0], y = w.rally[1]})
+		append(&a.orders, Command_Go_To{settler = warrior.settler, x = warrior.slot[0], y = warrior.slot[1]})
 		warrior.order, warrior.target, warrior.x, warrior.y = .Walk, cell, s.x, s.y
 		a.marches += 1
 	}
 	return true
+}
+
+// SCRIPT_WAR_SLOT_RINGS: the rings round the rally point the soldiers' own
+// cells are taken from (37 cells; more soldiers than that share them).
+SCRIPT_WAR_SLOT_RINGS :: 3
+
+// ai_war_slots gives each soldier of the army his own cell round the rally
+// point: the open cells within SCRIPT_WAR_SLOT_RINGS of it from which the goal
+// can be walked to, nearest the rally point first, each soldier in turn taking
+// the one nearest him. Sent all to the rally point itself, the soldiers walked
+// the same path from cells side by side and stood on one cell, an army moving
+// as one stack [O: the user; autoplay f_010 seed 1, 100 minutes: 84 % of the
+// soldier-seconds on a march order shared their cell, research/combat/
+// stacking.md]. The original's group move gives each soldier after the first
+// his own goal too, up to 3 cells from the target [V 0x434afb,
+// research/combat/orders.md 3.4]. Without a map (the tests) every soldier
+// keeps the rally point.
+@(private = "file")
+ai_war_slots :: proc(view: ^Player_View, w: ^Script_War, steps_to_goal: proc(w: ^Script_War, x, y: int) -> i32) {
+	cells := make([dynamic][2]int, 0, 40, context.temp_allocator)
+	rx, ry := w.rally[0], w.rally[1]
+	for r in 0 ..= SCRIPT_WAR_SLOT_RINGS {
+		for y in ry - r ..= ry + r {
+			for x in rx - r - 1 ..= rx + r + 1 {
+				if cell_steps(rx, ry, x, y) != r || !player_view_walkable(view, x, y) { continue }
+				if w.goal_width > 0 && steps_to_goal(w, x, y) < 0 { continue }
+				append(&cells, [2]int{x, y})
+			}
+		}
+	}
+	taken := make([]bool, len(cells), context.temp_allocator)
+	free := len(cells)
+	for &warrior in w.soldiers {
+		warrior.slot = w.rally
+		if len(cells) == 0 { continue }
+		if free == 0 {
+			for &t in taken { t = false }
+			free = len(cells)
+		}
+		s := ai_settler(view, warrior.settler)
+		if s == nil { continue }
+		best, best_d := -1, max(int)
+		for c, i in cells {
+			if taken[i] { continue }
+			if d := cell_steps(s.x, s.y, c[0], c[1]); d < best_d { best, best_d = i, d }
+		}
+		taken[best] = true
+		free -= 1
+		warrior.slot = cells[best]
+	}
 }
 
 // defend: each soldier on the map with no order this turn attacks the nearest
