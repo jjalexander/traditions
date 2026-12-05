@@ -223,6 +223,83 @@ autoplay_capture_battle :: proc(viewer: ^Viewer, best: ^int, dir: string, second
 	capture_mission_layer(viewer, path)
 }
 
+// Soldier_Stacks counts, once a game second, the soldiers on the map and those
+// who share their cell with another soldier, split by what they do: walking
+// under an order (a player's Go to), fighting (an attack task), or else idle.
+// `stacked3` counts soldier-samples on a cell holding 3 or more; `worst` is
+// the most soldiers seen on one cell, at `worst_at` seconds (the user saw
+// armies walk as one "stack of doom", research/combat/stacking.md).
+Soldier_Stack_Kind :: enum u8 { Ordered, Attack_Walk, Attack_Stand, House_Walk, House_Stand, Idle_Walk, Idle_Stand }
+
+Soldier_Stacks :: struct {
+	seen, shared: [Soldier_Stack_Kind]int,
+	// Shared now and a second before, on another cell then: walking on with
+	// someone as a stack, not only crossing his path.
+	together:     int,
+	last_cell:    [dynamic][2]int,
+	last_shared:  [dynamic]bool,
+	stacked3:     int,
+	worst:        int,
+	worst_at:     f64,
+	worst_cell:   [2]int,
+}
+
+soldier_stack_kind :: proc(combat: ^Viewer_Combat, i: int) -> Soldier_Stack_Kind {
+	body := &combat.bodies[i]
+	if body.ordered { return .Ordered }
+	task := i < len(combat.state.fighters) ? combat.state.fighters[i].task : .None
+	switch task {
+	case .Attack: return body.moving ? .Attack_Walk : .Attack_Stand
+	case .Attack_House: return body.moving ? .House_Walk : .House_Stand
+	case .None:
+	}
+	return body.moving ? .Idle_Walk : .Idle_Stand
+}
+
+// autoplay_sample_stacks adds one sample of every soldier on the map.
+autoplay_sample_stacks :: proc(viewer: ^Viewer, t: ^Soldier_Stacks, seconds: f64) {
+	combat := &viewer.jobs.combat
+	if !combat.active { return }
+	cells := make(map[[2]int]int, 64, context.temp_allocator)
+	on_map :: proc(combat: ^Viewer_Combat, i: int) -> bool {
+		body := &combat.bodies[i]
+		if body.hidden || body.flags & MASTER_TYPE_SOLDIER == 0 || combat_life(body) <= 0 { return false }
+		return !(i < len(combat.state.fighters) && combat.state.fighters[i].dead)
+	}
+	for i in 0 ..< len(combat.bodies) {
+		if !on_map(combat, i) { continue }
+		cells[{combat.bodies[i].x, combat.bodies[i].y}] += 1
+	}
+	if len(t.last_cell) < len(combat.bodies) {
+		resize(&t.last_cell, len(combat.bodies))
+		resize(&t.last_shared, len(combat.bodies))
+	}
+	for i in 0 ..< len(combat.bodies) {
+		if !on_map(combat, i) { t.last_shared[i] = false; continue }
+		cell := [2]int{combat.bodies[i].x, combat.bodies[i].y}
+		n := cells[cell]
+		kind := soldier_stack_kind(combat, i)
+		t.seen[kind] += 1
+		if n > 1 { t.shared[kind] += 1 }
+		if n > 1 && t.last_shared[i] && t.last_cell[i] != cell { t.together += 1 }
+		t.last_cell[i], t.last_shared[i] = cell, n > 1
+		if n > 2 { t.stacked3 += 1 }
+		if n > t.worst { t.worst, t.worst_at, t.worst_cell = n, seconds, cell }
+	}
+}
+
+autoplay_print_stacks :: proc(t: ^Soldier_Stacks, label: string) {
+	b := strings.builder_make(context.temp_allocator)
+	total, shared := 0, 0
+	for kind in Soldier_Stack_Kind {
+		total += t.seen[kind]
+		shared += t.shared[kind]
+		fmt.sbprintf(&b, " %v=%d/%d", kind, t.shared[kind], t.seen[kind])
+	}
+	pct := total > 0 ? 100 * f64(shared) / f64(total) : 0
+	fmt.printfln("AUTOPLAY %s soldier stacks: shared=%d/%d (%.1f%%) on3+=%d walking_together=%d worst=%d at %d:%02d cell %d,%d; by kind (shared/seen):%s", label, shared, total, pct, t.stacked3, t.together, t.worst, int(t.worst_at) / 60, int(t.worst_at) % 60, t.worst_cell[0], t.worst_cell[1], strings.to_string(b))
+}
+
 // AUTOPLAY_ROAD_PICTURES: at most this many road pictures; AUTOPLAY_ROAD_SPAN:
 // the cells round a picture's centre it counts as shown.
 AUTOPLAY_ROAD_PICTURES :: 4
@@ -1597,13 +1674,22 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	run_start := time.tick_now()
 	viewer.sim_running = true
 	battle_best := 0
+	stacks: Soldier_Stacks
+	defer {
+		delete(stacks.last_cell)
+		delete(stacks.last_shared)
+	}
 	if options.api_port > 0 { game_api_start(&viewer.api, options.api_port) }
 	defer game_api_stop(&viewer.api)
 	for step in 1 ..= total_steps {
 		free_all(context.temp_allocator)
 		viewer_sim_step(&viewer)
 		// Once a game second, between steps (read-only).
-		if step % 60 == 0 { game_api_poll(&viewer.api, &viewer, players[:]) }
+		if step % 60 == 0 {
+			game_api_poll(&viewer.api, &viewer, players[:])
+			autoplay_sample_stacks(&viewer, &stacks, f64(step) / 60)
+			if step % (10 * AUTOPLAY_STEPS_PER_MINUTE) == 0 { autoplay_print_stacks(&stacks, fmt.tprintf("minute %d", step / AUTOPLAY_STEPS_PER_MINUTE)) }
+		}
 		if combat_state != nil && combat_state.peace_over && !truce_reported {
 			truce_reported = true
 			at := int(combat_state.peace_ended_at)
@@ -1669,6 +1755,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 		}
 	}
 	autoplay_print_summary(viewer.game_map, options, &summary)
+	autoplay_print_stacks(&stacks, "end")
 	if options.capture_farms != "" { autoplay_capture_farms(&viewer, present, options.capture_farms) }
 	if options.capture_roads != "" {
 		autoplay_capture_roads(&viewer, start_roads, options.capture_roads)
