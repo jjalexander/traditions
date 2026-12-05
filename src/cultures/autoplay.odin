@@ -332,11 +332,18 @@ autoplay_capture_roads :: proc(viewer: ^Viewer, start: []u8, dir: string) {
 // hunting ground stay unpaved: one per sample a worker of a gatherer's house
 // (ai_gatherer_row) stood on the cell having moved since the last, never
 // halved; each settler's last cell (y * width + x + 1, 0 for none); and which
-// workplaces are gatherers', refreshed every game minute.
+// workplaces are gatherers', refreshed every game minute. Also, counted the
+// same way: `wood`, the footsteps of woodcutters' workers alone (gatherers of
+// GOOD_WOOD), and `others`, those of everyone who is no gatherer's worker,
+// so a cell only woodcutters walk (the path from the hut to the trees) can be
+// told from one the village shares.
 Gather_Trace :: struct {
-	heat:      []u32,
-	seen:      [dynamic]i32,
-	gatherers: [dynamic]bool,
+	heat:        []u32,
+	wood:        []u32,
+	others:      []u32,
+	seen:        [dynamic]i32,
+	gatherers:   [dynamic]bool,
+	woodcutters: [dynamic]bool,
 }
 
 AUTOPLAY_GATHER_SAMPLE_STEPS :: 5 * 60
@@ -344,41 +351,122 @@ AUTOPLAY_GATHER_TOP :: 50
 
 gather_trace_destroy :: proc(t: ^Gather_Trace) {
 	delete(t.heat)
+	delete(t.wood)
+	delete(t.others)
 	delete(t.seen)
 	delete(t.gatherers)
+	delete(t.woodcutters)
 }
 
-// autoplay_gather_refresh marks the player's gatherers' workplaces.
+// autoplay_gather_refresh marks the player's gatherers' and woodcutters'
+// workplaces.
 autoplay_gather_refresh :: proc(t: ^Gather_Trace, view: ^Player_View) {
 	for &h in view.houses {
-		if h.workplace >= len(t.gatherers) { resize(&t.gatherers, h.workplace + 1) }
-		t.gatherers[h.workplace] = ai_gatherer_row(view, ai_house_row(view, &h))
+		if h.workplace >= len(t.gatherers) {
+			resize(&t.gatherers, h.workplace + 1)
+			resize(&t.woodcutters, h.workplace + 1)
+		}
+		row := ai_house_row(view, &h)
+		t.gatherers[h.workplace] = ai_gatherer_row(view, row)
+		good, gathers := player_view_land_good(view, row)
+		t.woodcutters[h.workplace] = t.gatherers[h.workplace] && gathers && good == GOOD_WOOD
 	}
 }
 
-// autoplay_gather_sample counts one footstep for each gatherer's worker on
-// the map who moved since the last sample.
+// autoplay_gather_sample counts one footstep for each settler on the map who
+// moved since the last sample: into `heat` (and `wood` for a woodcutter) for a
+// gatherer's worker, into `others` for anyone else.
 autoplay_gather_sample :: proc(t: ^Gather_Trace, economy: ^Economy, session: ^Job_Session) {
 	width, height := economy.grid.width, economy.grid.height
 	if len(t.heat) != width * height {
 		delete(t.heat)
+		delete(t.wood)
+		delete(t.others)
 		t.heat = make([]u32, width * height)
+		t.wood = make([]u32, width * height)
+		t.others = make([]u32, width * height)
 	}
 	for &s, i in session.settlers {
 		if i >= len(t.seen) { resize(&t.seen, i + 1) }
-		if s.dead || s.slot != .Worker || s.workplace < 0 || s.workplace >= len(t.gatherers) || !t.gatherers[s.workplace] {
-			t.seen[i] = 0
-			continue
-		}
 		x, y, hidden := player_settler_cell(session, economy, i)
-		if hidden || x < 0 || y < 0 || x >= width || y >= height {
+		if s.dead || hidden || x < 0 || y < 0 || x >= width || y >= height {
 			t.seen[i] = 0
 			continue
 		}
+		gathering := s.slot == .Worker && s.workplace >= 0 && s.workplace < len(t.gatherers) && t.gatherers[s.workplace]
 		cell := y * width + x
-		if t.seen[i] != 0 && int(t.seen[i]) != cell + 1 { t.heat[cell] += 1 }
+		if t.seen[i] != 0 && int(t.seen[i]) != cell + 1 {
+			if !gathering {
+				t.others[cell] += 1
+			} else {
+				t.heat[cell] += 1
+				if t.woodcutters[s.workplace] { t.wood[cell] += 1 }
+			}
+		}
 		t.seen[i] = i32(cell + 1)
 	}
+}
+
+// autoplay_wood_report checks the woodcutters' paths at the end of the run:
+// of every cell woodcutters walked that nobody else did (`others` 0: the way
+// from a hut to its trees), how many are roads or hold a road order; the
+// AUTOPLAY_GATHER_TOP hottest woodcutter cells, with each paved one's other
+// footsteps and cell steps to the nearest woodcutter's door; and pictures the
+// hottest woodcutter-only cell into `dir`/woodpath.png.
+autoplay_wood_report :: proc(viewer: ^Viewer, t: ^Gather_Trace, dir: string) {
+	economy := &viewer.jobs.economy.economy
+	width := economy.grid.width
+	if width <= 0 || len(t.wood) == 0 { return }
+	Hot :: struct {
+		cell: int,
+		heat: u32,
+	}
+	cells := make([dynamic]Hot, context.temp_allocator)
+	alone := make([dynamic]Hot, context.temp_allocator)
+	alone_paved := strings.builder_make(context.temp_allocator)
+	alone_roads := 0
+	for h, i in t.wood {
+		if h == 0 { continue }
+		append(&cells, Hot{i, h})
+		if t.others[i] != 0 { continue }
+		append(&alone, Hot{i, h})
+		x, y := i % width, i / width
+		if economy_road_cell(economy, x, y) || economy_road_order(economy, x, y) >= 0 {
+			alone_roads += 1
+			fmt.sbprintf(&alone_paved, " %d,%d wood %d", x, y, h)
+		}
+	}
+	by_heat :: proc(a, b: Hot) -> bool { return a.heat > b.heat || (a.heat == b.heat && a.cell < b.cell) }
+	slice.sort_by(cells[:], by_heat)
+	slice.sort_by(alone[:], by_heat)
+	top := cells[:min(len(cells), AUTOPLAY_GATHER_TOP)]
+	roads := 0
+	b := strings.builder_make(context.temp_allocator)
+	paved := strings.builder_make(context.temp_allocator)
+	for hot, k in top {
+		c := hot.cell
+		x, y := c % width, c / width
+		road := economy_road_cell(economy, x, y) || economy_road_order(economy, x, y) >= 0
+		if k < 5 { fmt.sbprintf(&b, " %d,%d wood %d others %d%s", x, y, hot.heat, t.others[c], road ? " PAVED" : "") }
+		if !road { continue }
+		roads += 1
+		near := -1
+		for g, w in t.woodcutters {
+			if !g || w >= len(economy.doors) { continue }
+			d := economy.doors[w]
+			if s := cell_steps(x, y, d[0], d[1]); near < 0 || s < near { near = s }
+		}
+		fmt.sbprintf(&paved, " %d,%d wood %d others %d door %d", x, y, hot.heat, t.others[c], near)
+	}
+	fmt.printfln("AUTOPLAY woodcutters' paths: %d cells walked by woodcutters, %d of them by nobody else, of which %d are roads or road orders:%s; of the %d hottest, %d paved or ordered:%s; hottest:%s", len(cells), len(alone), alone_roads, strings.to_string(alone_paved), len(top), roads, strings.to_string(paved), strings.to_string(b))
+	if len(alone) == 0 { return }
+	rl.SetWindowSize(1280, 960)
+	view_width, view_height := game_view_size(viewer)
+	x, y := alone[0].cell % width, alone[0].cell / width
+	path := fmt.tprintf("%s/woodpath.png", dir)
+	viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, x, y), 1, view_width, view_height)
+	capture_mission_layer(viewer, path, 0, proc(viewer: ^Viewer) { draw_road_markers(viewer, &viewer.camera) })
+	fmt.printfln("AUTOPLAY woodcutters' paths picture at %d,%d (wood %d, nobody else) -> %s", x, y, alone[0].heat, path)
 }
 
 // autoplay_gather_report prints how many of the gatherers' AUTOPLAY_GATHER_TOP
@@ -1355,7 +1443,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 					player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 					autoplay_trace_menu(&view, &players[p], minute)
 					autoplay_trace_bread(&view, minute)
-				autoplay_trace_bread_sites(&view, &players[p], minute)
+					autoplay_trace_bread_sites(&view, &players[p], minute)
 					autoplay_trace_ground(&view, &players[p], session, economy, minute)
 					autoplay_trace_barracks(&view, minute)
 				}
@@ -1374,6 +1462,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	if options.capture_roads != "" {
 		autoplay_capture_roads(&viewer, start_roads, options.capture_roads)
 		autoplay_gather_report(&viewer, &gather, players[:], options.capture_roads)
+		autoplay_wood_report(&viewer, &gather, options.capture_roads)
 	}
 	for p in 0 ..< MAX_JOB_PLAYERS {
 		if !present[p] { continue }

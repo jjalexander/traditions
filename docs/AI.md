@@ -293,7 +293,9 @@ wait and stone every 10 game minutes. At the end it pictures, in up to 4 `DIR/ro
 the spots that show the most cells paved during the run (research/ai/road_planning.md). It also
 prints the 50 cells gatherer workers walked most, which of them are roads or road orders, how far
 those lie from a gatherer's door and how much other people walk them, and pictures the hottest in
-`DIR/gatherpath.png`.
+`DIR/gatherpath.png`. The same for woodcutters alone: how many of the cells only woodcutters
+walked (the way from a hut to its trees) are roads or road orders, and the hottest of them in
+`DIR/woodpath.png`.
 
 The harness works as follows:
 

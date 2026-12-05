@@ -215,3 +215,23 @@ f_010, seed 1, 60 minutes [O]:
 
 So a woodcutter's walks add no value to any road [V: `ai_road_heat`]; a gatherer's cell is paved
 only where other people's walks pay for it, or as the door at the end of such a road.
+
+### The woodcutters' own paths
+
+The check above lumps all gatherers together and takes "others" from the bots' halved heat at the
+end. A stricter one (`autoplay_wood_report`) counts over the whole run, the same way, the steps of
+woodcutters' workers alone (gatherers of wood) and of everyone who is no gatherer's worker. A cell
+woodcutters walk and nobody else does is the path from a hut to its trees.
+
+f_010, seed 1, 60 minutes [O] (another run of the same seed: it paved 101 cells, not 97, so
+autoplay runs of one seed are not identical):
+
+- Woodcutters walked 918 cells; 464 of them nobody else walked. **None of those 464 is a road or
+  holds a road order.**
+- The five hottest woodcutter cells (127,21; 18,37; 302,229; 94,289; 235,153; 33 to 42
+  footsteps) are all unpaved.
+- Of the 50 hottest woodcutter cells two are paved: 86,293 (12 woodcutter steps, 30 by others)
+  and 237,176 (9 against 66), 10 and 23 steps from the nearest woodcutter's door: village paths
+  that woodcutters cross, where others walk more than they do.
+- `DIR/woodpath.png` pictures the hottest woodcutter-only cell, 17,38, beside a woodcutter's hut:
+  no road.
