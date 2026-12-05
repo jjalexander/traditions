@@ -342,6 +342,9 @@ Script_Ai :: struct {
 	staffed, births, searches, homes, recruits, kitted, promoted, stationed: int,
 	// Repairs ordered (ai_builders).
 	repaired: int,
+	// Builders taken off a road they were paving: to a repair, to a site
+	// (ai_builders).
+	paver_repairs, paver_sites: int,
 	// Recruits armed, by the kit they were armed with.
 	kitted_as: [Barracks_Option]int,
 	// New adults sent to the barracks (ai_draft; counted in recruits too).
@@ -1161,20 +1164,27 @@ ai_builders :: proc(a: ^Script_Ai, view: ^Player_View) {
 		}
 	}
 	for &s in view.settlers {
-		// A builder paving a road finishes it.
-		if !ai_is_builder(&s) || s.workplace >= 0 || ai_building_errand(&s) || !ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
+		// Buildings and repairs before roads (the user: "builders should
+		// prioritize actual buildings and repairs before roads"): a builder
+		// paving a road is free for them. The engine's idle builder takes the
+		// nearest order, road or site, as in the original
+		// (construction_idle_builder), so without this a road beside him won
+		// over a site farther off. A repairer finishes his house.
+		if !ai_is_builder(&s) || s.workplace >= 0 || s.repairing || !ai_reserved(a, s.settler) || ai_named(a, s.settler) { continue }
 		// A damaged house first (the original's AI sends builders straight to it).
 		if house := ai_repair_target(a, view, &s); house >= 0 {
 			append(&a.orders, Command_Repair{settler = s.settler, workplace = house})
 			a.repaired += 1
+			if s.paving { a.paver_repairs += 1 }
 			continue
 		}
 		best, fewest := -1, max(int)
 		for &site in view.sites {
-			if n := site.builders + ai_queued(a, site.workplace); n < fewest { best, fewest = site.workplace, n }
+			if n := site.builders + ai_queued(a, site.workplace); n < fewest && n < JOB_WORKPLACE_PLACES { best, fewest = site.workplace, n }
 		}
 		if best < 0 { continue }
 		append(&a.orders, Command_Assign_Workplace{settler = s.settler, workplace = best})
+		if s.paving { a.paver_sites += 1 }
 	}
 }
 

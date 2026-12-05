@@ -308,7 +308,7 @@ autoplay_capture_roads :: proc(viewer: ^Viewer, start: []u8, dir: string) {
 			}
 		}
 	}
-	fmt.printfln("AUTOPLAY roads: %d cells became roads during the run", len(fresh))
+	fmt.printfln("AUTOPLAY roads: %d cells became roads during the run; houses built %d, goods brought to sites past their need %d", len(fresh), economy.counts.houses_built, economy.counts.surplus)
 	rl.SetWindowSize(1280, 960)
 	view_width, view_height := game_view_size(viewer)
 	shown := make([]bool, len(fresh), context.temp_allocator)
@@ -1998,7 +1998,7 @@ autoplay_print_houses :: proc(view: ^Player_View, ai: ^Computer_Player) {
 		locks := strings.builder_make(context.temp_allocator)
 		for &u in view.unlocks { fmt.sbprintf(&locks, " %s<-%d%s(trade=%s)", u.house, u.job, job_set_has(view.mastered, u.job) ? "*" : "", ai_kit_trade_house(view, u.job)) }
 		fmt.printfln("AUTOPLAY end offer %d: menu:%s | mastered:%s | locked:%s", view.player, strings.to_string(offered), strings.to_string(masters), strings.to_string(locks))
-		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d disbanded=%d called_off=%d food_short=%d none_kept=%d repaired=%d prep_seconds=%.0f stormed=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.disbanded, sa.called_off, sa.food_short, sa.none_kept, sa.repaired, sa.prep_seconds, sa.stormed, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
+		fmt.printfln("AUTOPLAY end script %d: fired=%d staffed=%d births=%d searches=%d homes=%d courted=%d rehoused=%d recruits=%d drafted=%d kitted=%d promoted=%d stationed=%d armies=%d wars=%d attacks=%d retreats=%d disbanded=%d called_off=%d food_short=%d none_kept=%d repaired=%d pavers_to_repairs=%d pavers_to_sites=%d prep_seconds=%.0f stormed=%d marches=%d/%d food_workers=%d acted:%s", view.player, sa.fired, sa.staffed, sa.births, sa.searches, sa.homes, sa.courted, sa.rehoused, sa.recruits, sa.drafted, sa.kitted, sa.promoted, sa.stationed, sa.armies, sa.wars, sa.attacks, sa.retreats, sa.disbanded, sa.called_off, sa.food_short, sa.none_kept, sa.repaired, sa.paver_repairs, sa.paver_sites, sa.prep_seconds, sa.stormed, sa.marches, sa.marches_refused, ai_food_workers(sa, view), strings.to_string(acted))
 	}
 }
 

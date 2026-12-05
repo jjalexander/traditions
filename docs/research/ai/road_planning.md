@@ -329,5 +329,38 @@ Seen in seed 4: P2's last road, 11 cells, stood from minute 220 to the end of th
 270) with 11 to 27 stones in stock. Both his builders were at sites, and a builder at a site does
 not pave (construction_idle_builder takes road orders only for an idle builder). Under the old
 rule such markers could be withdrawn; now they hold their stone and block every new road until a
-builder comes free. Left so: asked whether the bot should hold off new sites while a road waits,
-the user answered "builders should prioritize actual buildings" [O: the user].
+builder comes free. Asked whether the bot should hold off new sites while a road waits, the user
+answered "builders should prioritize actual buildings and repairs before roads" [O: the user].
+
+## Buildings and repairs before roads (Dec 2026)
+
+Before, a builder of the bot's who was paving was left to finish (`ai_builders` skipped any
+builder on an errand), and the engine's idle builder takes the nearest order, road or site, as
+the original does (`construction_idle_builder`, 0x42f870). So a road beside him won over a site
+farther off. Now `ai_builders` treats a paving builder as free: a damaged building first, then
+the site with the fewest builders (a site holds 12). He paves only while no site or repair wants
+him. Human players' builders still choose the original's way. Both orders stop the paving
+(`construction_join_site` and `construction_order_repair` call `roads_stop`) [V].
+
+f_010, 270 minutes, seeds 2-8, before (6d6cb39) and after [O]. P2 is the one tribe alive at the
+end in every game:
+
+| Seed | Houses built, all players | Cells paved | Goods past a site's need | P2 alive | Pavers sent to sites / repairs |
+|---|---|---|---|---|---|
+| 2 | 69 / 66 | 186 / 84 | 6 / 7 | 165 / 136 | 2 / 0 |
+| 3 | 71 / 67 | 242 / 230 | 4 / 12 | 179 / 170 | 28 / 1 |
+| 4 | 68 / 69 | 176 / 214 | 4 / 17 | 137 / 157 | 62 / 0 |
+| 5 | 56 / 55 | 272 / 261 | 7 / 12 | 147 / 56 | 27 / 2 |
+| 6 | 67 / 54 | 256 / 198 | 6 / 5 | 155 / 95 | 12 / 1 |
+| 7 | 68 / 70 | 216 / 254 | 7 / 10 | 187 / 125 | 18 / 0 |
+| 8 | 72 / 67 | 199 / 176 | 7 / 11 | 157 / 131 | 15 / 0 |
+
+- Builders sent from roads: 12 to 62 a game, all accepted. A paver carrying his stone takes it
+  to the site; what it does not need is dropped there (the goods column: 33 more over the seven
+  games).
+- Houses built did not rise: 471 before, 448 after.
+- P2's people fell in 6 of 7 seeds. That is not conclusive: going from 7ef0e20 to 6d6cb39 moved
+  P2 by +40, +53, -33 and -37 on seeds 2-5. A variant that pulled a paver only to a site with no
+  builder paved as much as before and still showed the same drop.
+
+Kept as the user asked. Not checked in a live game.

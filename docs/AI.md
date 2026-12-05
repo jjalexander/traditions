@@ -2133,9 +2133,14 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
   doors lie nearest its ends, its cells, and its heat split by walker (builders, carriers,
   workers, soldiers, everyone else; `autoplay_road_walkers_trace`).
 - Road orders are building work for the builder crew (ai_builders): while any stand, an idle crew
-  builder is not sent to carry at a store, and a builder who is paving is not sent to a site.
-  Before this, the crew carried whenever no site stood, so no builder was ever idle to take a
-  road order [O: the user saw no road built].
+  builder is not sent to carry at a store. Before this, the crew carried whenever no site stood,
+  so no builder was ever idle to take a road order [O: the user saw no road built].
+- Buildings and repairs come before roads (the user: "builders should prioritize actual
+  buildings and repairs before roads"). A crew builder who is paving is free to be sent to a
+  damaged building or a site, as an idle one is; he paves only while no site or repair wants
+  him. The engine's idle builder takes the nearest order, road or site, as in the original
+  (`construction_idle_builder`), so a road beside him used to win over a site farther off.
+  Human players' builders still choose that way.
 - A builder who is paving counts as having work in the needs check, as a merchant does; without
   it he went on the no-work wait at every task boundary and never fetched his stone [O].
 - A paving builder is busy to the script, as a repairing one is (`ai_building_errand`): he is not
