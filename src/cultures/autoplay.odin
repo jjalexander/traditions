@@ -398,6 +398,7 @@ autoplay_gather_report :: proc(viewer: ^Viewer, t: ^Gather_Trace, dir: string) {
 	top := cells[:min(len(cells), AUTOPLAY_GATHER_TOP)]
 	roads, orders := 0, 0
 	b := strings.builder_make(context.temp_allocator)
+	paved := strings.builder_make(context.temp_allocator)
 	for hot, k in top {
 		c := hot.cell
 		x, y := c % width, c / width
@@ -406,8 +407,19 @@ autoplay_gather_report :: proc(viewer: ^Viewer, t: ^Gather_Trace, dir: string) {
 		if road { roads += 1 }
 		if order { orders += 1 }
 		if k < 5 { fmt.sbprintf(&b, " %d,%d heat %d%s", x, y, t.heat[c], road ? " ROAD" : order ? " ORDER" : "") }
+		// A road or order among them: its cell steps to the nearest
+		// gatherer's door (0: the door, which a road between doors takes).
+		if road || order {
+			near := -1
+			for g, w in t.gatherers {
+				if !g || w >= len(economy.doors) { continue }
+				d := economy.doors[w]
+				if s := cell_steps(x, y, d[0], d[1]); near < 0 || s < near { near = s }
+			}
+			fmt.sbprintf(&paved, " %d,%d heat %d door %d", x, y, t.heat[c], near)
+		}
 	}
-	fmt.printfln("AUTOPLAY gatherers' paths: of the %d hottest cells (of %d walked), %d are roads and %d hold a road order; hottest:%s", len(top), len(cells), roads, orders, strings.to_string(b))
+	fmt.printfln("AUTOPLAY gatherers' paths: of the %d hottest cells (of %d walked), %d are roads and %d hold a road order; hottest:%s; paved or ordered (steps to a gatherer's door):%s", len(top), len(cells), roads, orders, strings.to_string(b), strings.to_string(paved))
 	if len(top) == 0 { return }
 	rl.SetWindowSize(1280, 960)
 	view_width, view_height := game_view_size(viewer)
