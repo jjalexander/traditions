@@ -2072,10 +2072,16 @@ The original's computer player plans no roads (research/ai/road_planning.md). Ou
 weighs stone against walking (research/ai/road_planning.md has the rule and its reasons):
 
 - **Footsteps.** Every `SCRIPT_ROAD_SAMPLE` (5 s [A]) he counts one footstep on the cell of each
-  of his settlers on the map who has moved since the last sample (`ai_road_heat`). A gatherer's
-  workers (woodcutter, stone or clay collector, hunter, fisher, berry collector) count none: their
-  walks to the trees, stones or game move as the land is cleared and serve no other house, so a
-  woodcutter's path into the forest is never paved however hot (the user). The counts
+  of his settlers on the map who has moved since the last sample (`ai_road_heat`). Workers who
+  work the land count none (`ai_landwork_places`):
+  - a gatherer's (woodcutter, stone or clay collector, hunter, fisher, berry collector): their
+    walks to the trees, stones or game move as the land is cleared and serve no other house, so a
+    woodcutter's path into the forest is never paved however hot (the user);
+  - a farm's: the farmer's steps over his fields made a road across the field from the farm's door
+    to a tower's, all of whose heat was the farmer's [O: the user saw it live on f_010; the
+    autoplay road trace, research/ai/road_planning.md].
+
+  Their carriers count. The counts
   halve every `SCRIPT_ROAD_HALF_LIFE` (30 min, the user's choice). A cell's count times 5 s is
   about the seconds his people walked over it; times the share of a step a road saves (1 − den/num
   of the needs config's `road_speed`, a third by default; `player_view_road_step_time`) it is the
@@ -2108,7 +2114,9 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
   cell, spare, reserve, pairs scored, the best road whose stone fits (price, walking saved,
   cells, stones; ordered only if it pays) and markers withdrawn. For every player it also prints
   how many of his standing houses' doors are roads, how many more have a road beside them, and
-  how many doors he has.
+  how many doors he has. Each road a script player orders is printed once: the houses whose
+  doors lie nearest its ends, its cells, and its heat split by walker (builders, carriers,
+  workers, soldiers, everyone else; `autoplay_road_walkers_trace`).
 - Road orders are building work for the builder crew (ai_builders): while any stand, an idle crew
   builder is not sent to carry at a store, and a builder who is paving is not sent to a site.
   Before this, the crew carried whenever no site stood, so no builder was ever idle to take a

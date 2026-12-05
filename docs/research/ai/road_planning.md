@@ -26,7 +26,9 @@ The engine facts come from `player_view_road_ground` (road, may be paved, or nei
    collector, hunter, fisher, berry collector) count none, their carriers do: the user asked that
    a very hot path between a woodcutter's hut and the forest not be paved. Those walks follow the
    trees as they fall, out to land no other house uses. On f_010 seed 1 the bots then paved 97
-   cells in 60 minutes instead of 134 [O]. The whole map halves every `SCRIPT_ROAD_HALF_LIFE` (30 min, the
+   cells in 60 minutes instead of 134 [O]. A farm's workers (`ai_sows`) count none either: their
+   steps over the fields made a road across a field from the farm to a tower ("The farm to the
+   tower" below). Both are `ai_landwork_places`. The whole map halves every `SCRIPT_ROAD_HALF_LIFE` (30 min, the
    user's value). A sample stands for `SCRIPT_ROAD_SAMPLE` seconds of a walker's time, so a cell's
    heat × 5 s is about the seconds his people walked over it, the older the less [I].
 2. **Walking saved.** The step speed onto a road is WalkSpeed × num / den (needs config
@@ -215,6 +217,40 @@ f_010, seed 1, 60 minutes [O]:
 
 So a woodcutter's walks add no value to any road [V: `ai_road_heat`]; a gatherer's cell is paved
 only where other people's walks pay for it, or as the door at the end of such a road.
+
+## The farm to the tower (Dec 2026)
+
+The user saw player 0 (Vikings, f_010, live game at about 17 minutes) order a road between his
+farm (231,158) and a tower (230,148), which links nothing anyone walks between [O]. The live game's
+API showed little traffic there in 3 minutes of samples besides the hunter and the woodcutter, who
+count no heat already, and the farmer.
+
+`--capture-roads` now prints each road a script player orders once: the houses whose doors lie
+nearest its ends, its cells, and its heat split by walker, counted as `ai_road_heat` counts it
+(`autoplay_road_walkers_sample` / `_trace`, autoplay.odin).
+
+f_010, seed 1, before the change [O]:
+
+| Minute | Player | Ends | Heat by walker |
+|---|---|---|---|
+| 12 | 0 | tower's door, farm's door | farmer 100% |
+| 13 | 0 | farm's door, a home's | farmer 93%, builders 7% |
+| 26 | 0 | tower's door, farm's door (again) | farmer 100% |
+| 10 | 1 | store, farm's door | farmer 38% |
+| 14 | 1 | farm's door, a home | farmer 36% |
+
+The cause [V, computer_script_ai.odin]: a road's value is the heat on its cells, and any two doors
+may be its ends. The farmer's steps over his fields heat the field, so a route across it between
+the farm's and the tower's doors scored well, though no one walks from one to the other.
+
+The change: a farm's workers (`ai_sows`) count no heat, as gatherers' don't
+(`ai_landwork_places`). Their carriers still count.
+
+After, same run [O]: no road ends at a farm's door; the 14 roads ordered link stores, homes and
+workshops (most of their heat from settlers in no workplace slot, then workers). 94 cells paved in 60 minutes.
+Of the 414 cells only woodcutters walked, none is a road or road order.
+
+Not checked in the live game: it runs the build it was started with.
 
 ### The woodcutters' own paths
 

@@ -2856,19 +2856,13 @@ ai_road_heat :: proc(r: ^Script_Roads, view: ^Player_View) {
 		for &h in r.heat { h *= keep }
 	}
 	r.sampled = view.seconds
-	// A gatherer's own workers walk from the hut to the trees, stones or game
-	// and back: paths that move as the trees fall, out to land a road does not
-	// serve. They count no footsteps, so however hot, a woodcutter's path into
-	// the forest is never paved (the user). Their carriers count.
-	gatherers := make([dynamic]int, context.temp_allocator)
-	for &h in view.houses {
-		if ai_gatherer_row(view, ai_house_row(view, &h)) { append(&gatherers, h.workplace) }
-	}
+	landwork := make([dynamic]int, context.temp_allocator)
+	ai_landwork_places(view, &landwork)
 	for &s in view.settlers {
 		if s.settler < 0 { continue }
 		if s.settler >= len(r.seen) { resize(&r.seen, s.settler + 1) }
 		seen := &r.seen[s.settler]
-		gathering := s.slot == .Worker && slice.contains(gatherers[:], s.workplace)
+		gathering := s.slot == .Worker && slice.contains(landwork[:], s.workplace)
 		if gathering || s.inside || s.x < 0 || s.y < 0 || s.x >= width || s.y >= height {
 			seen^ = 0
 			continue
@@ -2876,6 +2870,23 @@ ai_road_heat :: proc(r: ^Script_Roads, view: ^Player_View) {
 		cell := s.y * width + s.x
 		if seen^ != 0 && int(seen^) != cell + 1 { r.heat[cell] += 1 }
 		seen^ = i32(cell + 1)
+	}
+}
+
+// ai_landwork_places appends the workplaces whose workers work the land, so
+// their walks count no road footsteps (ai_road_heat):
+// - a gatherer's (ai_gatherer_row): from the hut to the trees, stones or game
+//   and back, paths that move as the trees fall, out to land a road does not
+//   serve; however hot, a woodcutter's path into the forest is never paved
+//   (the user);
+// - a sowing house's (ai_sows): the farmer's steps over his fields, which made
+//   a road from his farm across the field to a tower [O: f_010, the user saw
+//   it live; the autoplay road trace put all its heat on the farmer].
+// Their carriers count.
+ai_landwork_places :: proc(view: ^Player_View, out: ^[dynamic]int) {
+	for &h in view.houses {
+		row := ai_house_row(view, &h)
+		if ai_sows(row) || ai_gatherer_row(view, row) { append(out, h.workplace) }
 	}
 }
 

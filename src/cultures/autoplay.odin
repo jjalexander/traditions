@@ -1,6 +1,7 @@
 package cultures
 
 import "core:fmt"
+import "core:math"
 import "core:os"
 import "core:slice"
 import "core:strconv"
@@ -325,6 +326,118 @@ autoplay_capture_roads :: proc(viewer: ^Viewer, start: []u8, dir: string) {
 		viewer.camera = map_focus_camera(map_cell_world(&viewer.map_view, c[0], c[1]), 1, view_width, view_height)
 		capture_mission_layer(viewer, path, 0, proc(viewer: ^Viewer) { draw_road_markers(viewer, &viewer.camera) })
 	}
+}
+
+// Road_Walkers: who the script players' road heat comes from
+// (`--capture-roads`): the footsteps ai_road_heat counts, read from the same
+// player view with the same period and half-life, split by walker; and per
+// player the last route traced (its first cell and length), so each new road
+// is traced once.
+Road_Walker :: enum u8 {
+	Builder,
+	Carrier,
+	Worker,
+	Soldier,
+	Other,
+}
+
+Road_Walkers :: struct {
+	heat:    [MAX_JOB_PLAYERS][Road_Walker][dynamic]f32,
+	seen:    [MAX_JOB_PLAYERS][dynamic]i32,
+	sampled: [MAX_JOB_PLAYERS]f64,
+	traced:  [MAX_JOB_PLAYERS][3]int,
+}
+
+road_walkers_destroy :: proc(t: ^Road_Walkers) {
+	for p in 0 ..< MAX_JOB_PLAYERS {
+		for w in Road_Walker { delete(t.heat[p][w]) }
+		delete(t.seen[p])
+	}
+}
+
+// autoplay_road_walkers_sample adds the player's footsteps as ai_road_heat
+// does (a settler on the map who moved since the last sample, the land
+// workers of ai_landwork_places left out), each to its walker's map:
+// builders, carriers, other workers, soldiers, everyone else.
+autoplay_road_walkers_sample :: proc(t: ^Road_Walkers, view: ^Player_View, p: int) {
+	width, height := player_view_map_size(view)
+	if width <= 0 || height <= 0 { return }
+	heat := &t.heat[p]
+	if len(heat[.Other]) != width * height {
+		for w in Road_Walker {
+			clear(&heat[w])
+			resize(&heat[w], width * height)
+		}
+		clear(&t.seen[p])
+	} else {
+		if view.seconds < t.sampled[p] + SCRIPT_ROAD_SAMPLE { return }
+		keep := f32(math.pow(0.5, (view.seconds - t.sampled[p]) / SCRIPT_ROAD_HALF_LIFE))
+		for w in Road_Walker { for &h in heat[w] { h *= keep } }
+	}
+	t.sampled[p] = view.seconds
+	landwork := make([dynamic]int, context.temp_allocator)
+	ai_landwork_places(view, &landwork)
+	for &s in view.settlers {
+		if s.settler < 0 { continue }
+		if s.settler >= len(t.seen[p]) { resize(&t.seen[p], s.settler + 1) }
+		seen := &t.seen[p][s.settler]
+		gathering := s.slot == .Worker && slice.contains(landwork[:], s.workplace)
+		if gathering || s.inside || s.x < 0 || s.y < 0 || s.x >= width || s.y >= height {
+			seen^ = 0
+			continue
+		}
+		cell := s.y * width + s.x
+		if seen^ != 0 && int(seen^) != cell + 1 {
+			walker := Road_Walker.Other
+			switch {
+			case s.slot == .Builder || job_is_builder(s.job): walker = .Builder
+			case s.class == .Soldier:                        walker = .Soldier
+			case s.slot == .Carrier:                         walker = .Carrier
+			case s.slot == .Worker:                          walker = .Worker
+			}
+			heat[walker][cell] += 1
+		}
+		seen^ = i32(cell + 1)
+	}
+}
+
+// autoplay_road_walkers_trace prints a script player's road once he orders
+// it: the houses whose doors lie nearest its two ends (steps from the end),
+// and its cells' heat split by walker.
+autoplay_road_walkers_trace :: proc(t: ^Road_Walkers, view: ^Player_View, economy: ^Economy, ai: ^Computer_Player, p, minute: int) {
+	if ai.name != "script" || ai.memory == nil { return }
+	r := &(^Script_Ai)(ai.memory).roads
+	if len(r.best) == 0 { return }
+	first := r.best[0]
+	key := [3]int{first[0], first[1], len(r.best)}
+	if key == t.traced[p] || economy_road_order(economy, first[0], first[1]) < 0 { return }
+	t.traced[p] = key
+	width, _ := player_view_map_size(view)
+	b := strings.builder_make(context.temp_allocator)
+	fmt.sbprintf(&b, "AUTOPLAY minute %d p%d road of %d cells, saves %.1f s for %d stones at %.1f;", minute, p, len(r.best), r.note.value, r.note.stones, r.note.price)
+	for end in ([2][2]int{first, r.best[len(r.best) - 1]}) {
+		name, near := "", -1
+		for &h in view.houses {
+			x, y, ok := player_view_door(view, h.workplace)
+			if !ok { continue }
+			if s := cell_steps(end[0], end[1], x, y); near < 0 || s < near { name, near = h.name, s }
+		}
+		fmt.sbprintf(&b, " end %d,%d by %s's door (%d)", end[0], end[1], name, near)
+	}
+	total: f32 = 0
+	by: [Road_Walker]f32
+	for c in r.best {
+		cell := c[1] * width + c[0]
+		for w in Road_Walker {
+			if cell < len(t.heat[p][w]) { by[w] += t.heat[p][w][cell] }
+		}
+	}
+	for w in Road_Walker { total += by[w] }
+	fmt.sbprintf(&b, "; heat %.1f:", total)
+	for w in Road_Walker { fmt.sbprintf(&b, " %v %.0f%%", w, total > 0 ? 100 * by[w] / total : 0) }
+	fmt.sbprintf(&b, "; cells:")
+	for c in r.best { fmt.sbprintf(&b, " %d,%d", c[0], c[1]) }
+	fmt.println(strings.to_string(b))
 }
 
 // Gather_Trace: the footsteps of gatherers' own workers over the run
@@ -1387,6 +1500,8 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 	defer { delete(fish_trace.last); delete(fish_trace.pictured) }
 	gather: Gather_Trace
 	defer gather_trace_destroy(&gather)
+	walkers: Road_Walkers
+	defer road_walkers_destroy(&walkers)
 
 	think_steps := int(COMPUTER_THINK_SECONDS * 60)
 	total_steps := options.minutes * AUTOPLAY_STEPS_PER_MINUTE
@@ -1413,9 +1528,13 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 			for p in 0 ..< MAX_JOB_PLAYERS {
 				if !present[p] { continue }
 				player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
+				if options.capture_roads != "" { autoplay_road_walkers_sample(&walkers, &view, p) }
 				computer_player_turn(&players[p], &view, autoplay_apply, &viewer)
 				if options.trace_sites { autoplay_trace_recruit_orders(&players[p], &view, session, economy) }
-				if options.capture_roads != "" { autoplay_gather_refresh(&gather, &view) }
+				if options.capture_roads != "" {
+					autoplay_gather_refresh(&gather, &view)
+					autoplay_road_walkers_trace(&walkers, &view, economy, &players[p], p, step / AUTOPLAY_STEPS_PER_MINUTE)
+				}
 			}
 		}
 		if options.capture_roads != "" && step % AUTOPLAY_GATHER_SAMPLE_STEPS == 0 { autoplay_gather_sample(&gather, economy, session) }
