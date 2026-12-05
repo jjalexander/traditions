@@ -594,6 +594,49 @@ autoplay_trace_chain :: proc(session: ^Job_Session, economy: ^Economy, minute: i
 	}
 }
 
+// autoplay_trace_bread_sites prints where a script player's bakeries and
+// wells stand against his mills: each one's door's cell steps to the nearest
+// mill door, and how ai_place found its site (pass, the centre's house or
+// cell; Script_Place_Note), houses and sites alike.
+autoplay_trace_bread_sites :: proc(view: ^Player_View, ai: ^Computer_Player, minute: int) {
+	if ai == nil || ai.name != "script" || ai.memory == nil { return }
+	sa := (^Script_Ai)(ai.memory)
+	mills := make([dynamic][2]int, context.temp_allocator)
+	for &h in view.houses {
+		if ai_bread_role(ai_menu_row(view, h.house)) != .Mill { continue }
+		if x, y, ok := player_view_door(view, h.workplace); ok { append(&mills, [2]int{x, y}) }
+	}
+	line := strings.builder_make(context.temp_allocator)
+	report :: proc(line: ^strings.Builder, view: ^Player_View, sa: ^Script_Ai, mills: [][2]int, name: string, house: int, at, door: [2]int, site: bool) {
+		near := -1
+		for m in mills { if d := cell_steps(door[0], door[1], m[0], m[1]); near < 0 || d < near { near = d } }
+		fmt.sbprintf(line, " %s%s@%d,%d mill=%d", site ? "site:" : "", name, at[0], at[1], near)
+		#reverse for &n in sa.places {
+			if n.house != house || n.at != at { continue }
+			from := "?"
+			for &h in view.houses {
+				if x, y, ok := player_view_door(view, h.workplace); ok && x == n.from[0] && y == n.from[1] { from = h.name; break }
+			}
+			fmt.sbprintf(line, " pass%d centre%d=%s", n.pass, n.centre, from)
+			break
+		}
+	}
+	for &h in view.houses {
+		role := ai_bread_role(ai_menu_row(view, h.house))
+		if role != .Bakery && role != .Well { continue }
+		x, y, _ := player_view_door(view, h.workplace)
+		report(&line, view, sa, mills[:], h.name, h.house, {h.x, h.y}, {x, y}, false)
+	}
+	for &s in view.sites {
+		row := ai_menu_row(view, s.house)
+		role := ai_bread_role(row)
+		if role != .Bakery && role != .Well { continue }
+		x, y := player_view_site_door(view, s.house, s.x, s.y)
+		report(&line, view, sa, mills[:], row.name, s.house, {s.x, s.y}, {x, y}, true)
+	}
+	fmt.printfln("AUTOPLAY minute %d player %d bread sites: mills %d%s", minute, view.player, len(mills), strings.to_string(line))
+}
+
 // autoplay_trace_bread prints a player's bread ladder: the men who could take
 // the miller's and the baker's trade (a farmer master, a miller master), where
 // they work, the farm, mill, well and bakery (workers/places, sites), and the
@@ -1196,6 +1239,7 @@ run_autoplay :: proc(installation: ^Installation, options: Autoplay_Options) -> 
 					player_view_build(&view, p, session, economy, &viewer.map_view.house_set, combat_state, combat_rules)
 					autoplay_trace_menu(&view, &players[p], minute)
 					autoplay_trace_bread(&view, minute)
+				autoplay_trace_bread_sites(&view, &players[p], minute)
 					autoplay_trace_ground(&view, &players[p], session, economy, minute)
 					autoplay_trace_barracks(&view, minute)
 				}

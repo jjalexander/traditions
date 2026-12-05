@@ -22,7 +22,11 @@ The engine facts come from `player_view_road_ground` (road, may be paved, or nei
 
 1. **Footsteps** (`ai_road_heat`). Every `SCRIPT_ROAD_SAMPLE` [A] he adds one to the cell of each
    of his settlers on the map who stands elsewhere than at the last sample, so walking counts and
-   standing at work does not. The whole map halves every `SCRIPT_ROAD_HALF_LIFE` (30 min, the
+   standing at work does not. A gatherer's workers (`ai_gatherer_row`: woodcutter, stone or clay
+   collector, hunter, fisher, berry collector) count none, their carriers do: the user asked that
+   a very hot path between a woodcutter's hut and the forest not be paved. Those walks follow the
+   trees as they fall, out to land no other house uses. On f_010 seed 1 the bots then paved 97
+   cells in 60 minutes instead of 134 [O]. The whole map halves every `SCRIPT_ROAD_HALF_LIFE` (30 min, the
    user's value). A sample stands for `SCRIPT_ROAD_SAMPLE` seconds of a walker's time, so a cell's
    heat × 5 s is about the seconds his people walked over it, the older the less [I].
 2. **Walking saved.** The step speed onto a road is WalkSpeed × num / den (needs config

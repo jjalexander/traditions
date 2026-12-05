@@ -1804,8 +1804,14 @@ bakeries made, food is all food made:
 
 The user wants the houses of a production chain built close to one another [O: the user]. A
 workshop's site is now searched round its partners' doors before the stores' doors
-(`ai_chain_anchors`). Partners are his workshops and sites that make what the new house takes in, or
+(`ai_chain_partners`). Partners are his workshops and sites that make what the new house takes in, or
 take in what it makes: the farm and the bakery for a mill, the mill and the well for a bakery.
+A house that takes nothing in (a well) also counts the workshops making its customers' other
+goods (the mill, for the bakery's flour), so wells go by the mills. Of the sites found round every
+centre in a search pass, the one nearest its partners wins (`ai_chain_cost`: per partner good,
+the cell steps to the nearest partner's door, summed), not the first found. Before, wells and
+bakeries anchored on each other and crept away from the mill [O: the user, Heirs of Vinland;
+research/ai/bread_chain_sites.md].
 Stores, homes, schools and barracks never count as partners, because every chain passes through
 them. Neither do gatherers' huts (woodcutter, stone and clay collectors, hunters, fishers, berry
 collectors): each stands by its wood, stone or game, out from the base, and its goods go to the
@@ -2061,7 +2067,10 @@ The original's computer player plans no roads (research/ai/road_planning.md). Ou
 weighs stone against walking (research/ai/road_planning.md has the rule and its reasons):
 
 - **Footsteps.** Every `SCRIPT_ROAD_SAMPLE` (5 s [A]) he counts one footstep on the cell of each
-  of his settlers on the map who has moved since the last sample (`ai_road_heat`). The counts
+  of his settlers on the map who has moved since the last sample (`ai_road_heat`). A gatherer's
+  workers (woodcutter, stone or clay collector, hunter, fisher, berry collector) count none: their
+  walks to the trees, stones or game move as the land is cleared and serve no other house, so a
+  woodcutter's path into the forest is never paved however hot (the user). The counts
   halve every `SCRIPT_ROAD_HALF_LIFE` (30 min, the user's choice). A cell's count times 5 s is
   about the seconds his people walked over it; times the share of a step a road saves (1 − den/num
   of the needs config's `road_speed`, a third by default; `player_view_road_step_time`) it is the

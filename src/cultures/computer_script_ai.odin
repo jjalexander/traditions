@@ -272,6 +272,17 @@ Script_Outpost :: struct {
 }
 
 // Script_Placed: a far gatherer he placed, waiting for its store.
+// Script_Place_Note: a site ai_place ordered: its house type and anchor, the
+// search pass (0 off the green land, 1 the rings, 2 beyond them) and the
+// centre searched round (its index in ai_place's list, and its cell).
+Script_Place_Note :: struct {
+	house:  int,
+	at:     [2]int,
+	pass:   int,
+	centre: int,
+	from:   [2]int,
+}
+
 Script_Placed :: struct {
 	at:    [2]int,
 	since: f64,
@@ -376,6 +387,8 @@ Script_Ai :: struct {
 	outpost_failed: [dynamic][2]int,
 	outpost_placed: [dynamic]Script_Placed,
 	outposts:       int,
+	// How ai_place found each site it placed (the autoplay site trace).
+	places:         [dynamic]Script_Place_Note,
 	// Roads (ai_roads): his people's footsteps and the route search's scratch.
 	roads:          Script_Roads,
 	// What scale-bread measures of the bread chain (ai_bread_sample).
@@ -525,6 +538,7 @@ script_destroy :: proc(memory: rawptr) {
 	delete(a.walk_queue)
 	delete(a.outpost_failed)
 	delete(a.outpost_placed)
+	delete(a.places)
 	ai_roads_destroy(&a.roads)
 	for &w in a.walks { delete(w.steps) }
 	delete(a.walks)
@@ -2842,11 +2856,20 @@ ai_road_heat :: proc(r: ^Script_Roads, view: ^Player_View) {
 		for &h in r.heat { h *= keep }
 	}
 	r.sampled = view.seconds
+	// A gatherer's own workers walk from the hut to the trees, stones or game
+	// and back: paths that move as the trees fall, out to land a road does not
+	// serve. They count no footsteps, so however hot, a woodcutter's path into
+	// the forest is never paved (the user). Their carriers count.
+	gatherers := make([dynamic]int, context.temp_allocator)
+	for &h in view.houses {
+		if ai_gatherer_row(view, ai_house_row(view, &h)) { append(&gatherers, h.workplace) }
+	}
 	for &s in view.settlers {
 		if s.settler < 0 { continue }
 		if s.settler >= len(r.seen) { resize(&r.seen, s.settler + 1) }
 		seen := &r.seen[s.settler]
-		if s.inside || s.x < 0 || s.y < 0 || s.x >= width || s.y >= height {
+		gathering := s.slot == .Worker && slice.contains(gatherers[:], s.workplace)
+		if gathering || s.inside || s.x < 0 || s.y < 0 || s.x >= width || s.y >= height {
 			seen^ = 0
 			continue
 		}
@@ -4073,8 +4096,15 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 	centres := make([dynamic][2]int, context.temp_allocator)
 	stores := make([dynamic][2]int, context.temp_allocator)
 	dwelling := row.kind == .Dwelling
+	// A workshop also searches round its chain partners' doors first, and of
+	// the sites round every centre takes the one nearest its partners
+	// (ai_chain_cost), not the first one found.
+	partners := make([dynamic][dynamic][2]int, context.temp_allocator)
 	p, anchored := at.?
-	if anchored { append(&centres, p) } else { ai_chain_anchors(view, row, &centres) }
+	if anchored { append(&centres, p) } else {
+		ai_chain_partners(view, row, &partners)
+		for g in partners { for d in g { if !slice.contains(centres[:], d) { append(&centres, d) } } }
+	}
 	if !anchored || dwelling {
 		for &h in view.houses {
 			if h.kind != .Storage { continue }
@@ -4120,7 +4150,7 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 		if pass < 2 && !near { continue }
 		if pass == 2 && !beyond { continue }
 		hw: ^Home_Walks = pass < 2 ? walks : nil
-		bx, by, best := 0, 0, max(int)
+		bx, by, best, best_ci := 0, 0, max(int), 0
 		for c, ci in centres {
 			if pass == 2 && ci != beyond_from { continue }
 			x, y: int
@@ -4135,12 +4165,22 @@ ai_place :: proc(a: ^Script_Ai, view: ^Player_View, row: ^Player_Menu_House, far
 			// houses, as the far ones do.
 			if a.sn[.Outposts] > 0 && ai_gatherer_row(view, row) && ai_near_foreign(view, x, y, ai_site_keep(view, row)) { continue }
 			if hw != nil {
-				if cost := ai_home_cost(view, hw, row.house, x, y); cost >= 0 && cost < best { bx, by, best = x, y, cost }
+				if cost := ai_home_cost(view, hw, row.house, x, y); cost >= 0 && cost < best { bx, by, best, best_ci = x, y, cost, ci }
 				continue
 			}
-			if ai_place_at(a, view, row, x, y, clear) { return true }
+			if len(partners) > 0 && pass < 2 {
+				if cost := ai_chain_cost(view, partners[:], row.house, x, y); cost < best { bx, by, best, best_ci = x, y, cost, ci }
+				continue
+			}
+			if ai_place_at(a, view, row, x, y, clear) {
+				append(&a.places, Script_Place_Note{house = row.house, at = {x, y}, pass = pass, centre = ci, from = c})
+				return true
+			}
 		}
-		if best < max(int) && ai_place_at(a, view, row, bx, by, clear) { return true }
+		if best < max(int) && ai_place_at(a, view, row, bx, by, clear) {
+			append(&a.places, Script_Place_Note{house = row.house, at = {bx, by}, pass = pass, centre = best_ci, from = centres[best_ci]})
+			return true
+		}
 	}
 	if retry { append(&a.retry, Script_Retry{house = row.house, until = view.seconds + f64(a.sn[.Site_Retry])}) }
 	a.refused[.No_Site] += 1
@@ -4175,35 +4215,78 @@ ai_place_rows :: proc(a: ^Script_Ai, view: ^Player_View, rows: []^Player_Menu_Ho
 	return false
 }
 
-// ai_chain_anchors adds the doors of his workshops and sites that make what
-// the row takes in, or take in what it makes (the farm and the bakery for a
-// mill, the mill and the well for a bakery), so the houses of a production
-// chain stand together [O: the user]. Stores, homes, schools and barracks are
-// no anchors: every chain passes through them. Neither is a gatherer's hut
-// (woodcutter, stone or clay collector, hunter, fisher, berry collector): it
-// stands by its wood, stone or game, out from the base, and its goods go to
-// the stores; only the farm and the well, which feed the mill and the bakery,
-// anchor of the houses that take nothing in [O: the user saw a Native
-// American carpenter's workshop put up by a woodcutter's tent at the forest's
-// edge, far from the village].
-ai_chain_anchors :: proc(view: ^Player_View, row: ^Player_Menu_House, centres: ^[dynamic][2]int) {
+// ai_chain_partners fills `groups` with the row's chain partners, one group of
+// doors per good: his workshops and sites that make a good the row takes in,
+// or take in a good it makes (the farm and the bakery for a mill, the mill and
+// the well for a bakery), so the houses of a production chain stand together
+// [O: the user]. Stores, homes, schools and barracks are no partners: every
+// chain passes through them. Neither is a gatherer's hut (woodcutter, stone
+// or clay collector, hunter, fisher, berry collector): it stands by its wood,
+// stone or game, out from the base, and its goods go to the stores; only the
+// farm and the well, which feed the mill and the bakery, are partners of the
+// houses that take nothing in (ai_anchors) [O: the user saw a Native American
+// carpenter's workshop put up by a woodcutter's tent at the forest's edge, far
+// from the village].
+// A row that takes nothing in (a well) also has the workshops that make its
+// customers' other goods as partners (the mill, whose flour the bakery takes
+// with the well's water), so it stands where its customer should: by the
+// mill. Before, a well's only partner was the bakery and a second bakery's
+// first site was found by the well, so bakeries and wells crept away from the
+// mill one by one [O: the user saw two bakeries and a well far from the mills,
+// Heirs of Vinland player 1; research/ai/bread_chain_sites.md].
+ai_chain_partners :: proc(view: ^Player_View, row: ^Player_Menu_House, groups: ^[dynamic][dynamic][2]int) {
+	clear(groups)
 	if !ai_producer_kind(row.kind) { return }
-	for &h in view.houses {
-		if !ai_producer_kind(h.kind) { continue }
-		if !ai_anchors(ai_menu_row(view, h.house)) { continue }
-		if row.incoming & h.stock.outgoing == {} && row.outgoing & h.stock.incoming == {} { continue }
-		if x, y, ok := player_view_door(view, h.workplace); ok { append(centres, [2]int{x, y}) }
+	// Each link: a good, whether the partner makes it (else takes it in), and
+	// whether only partners that take goods in count.
+	Link :: struct {
+		good:      int,
+		makes:     bool,
+		workshops: bool,
 	}
-	for &s in view.sites {
-		r := ai_menu_row(view, s.house)
-		if r == nil || !ai_producer_kind(r.kind) || !ai_anchors(r) { continue }
-		if row.incoming & r.outgoing == {} && row.outgoing & r.incoming == {} { continue }
-		if x, y := player_view_site_door(view, s.house, s.x, s.y); x >= 0 && y >= 0 { append(centres, [2]int{x, y}) }
+	links := make([dynamic]Link, context.temp_allocator)
+	for g in row.incoming { append(&links, Link{good = g, makes = true}) }
+	for g in row.outgoing { append(&links, Link{good = g, makes = false}) }
+	if row.incoming == {} {
+		for &m in view.menu {
+			if m.incoming & row.outgoing == {} { continue }
+			for g in m.incoming - row.outgoing { append(&links, Link{good = g, makes = true, workshops = true}) }
+		}
+	}
+	for link in links {
+		doors := make([dynamic][2]int, context.temp_allocator)
+		for &h in view.houses {
+			r := ai_menu_row(view, h.house)
+			if !ai_producer_kind(h.kind) || !ai_anchors(r) || (link.workshops && h.stock.incoming == {}) { continue }
+			if link.good not_in (link.makes ? h.stock.outgoing : h.stock.incoming) { continue }
+			if x, y, ok := player_view_door(view, h.workplace); ok { append(&doors, [2]int{x, y}) }
+		}
+		for &s in view.sites {
+			r := ai_menu_row(view, s.house)
+			if r == nil || !ai_producer_kind(r.kind) || !ai_anchors(r) || (link.workshops && r.incoming == {}) { continue }
+			if link.good not_in (link.makes ? r.outgoing : r.incoming) { continue }
+			if x, y := player_view_site_door(view, s.house, s.x, s.y); x >= 0 && y >= 0 { append(&doors, [2]int{x, y}) }
+		}
+		if len(doors) > 0 { append(groups, doors) }
 	}
 }
 
+// ai_chain_cost: how far a site of this type at (x, y) would stand from its
+// chain partners (ai_chain_partners): for each group, the cell steps from its
+// door to the nearest partner's door, summed.
+ai_chain_cost :: proc(view: ^Player_View, groups: [][dynamic][2]int, house, x, y: int) -> int {
+	dx, dy := player_view_site_door(view, house, x, y)
+	cost := 0
+	for g in groups {
+		near := max(int)
+		for d in g { near = min(near, cell_steps(dx, dy, d[0], d[1])) }
+		cost += near
+	}
+	return cost
+}
+
 // ai_anchors: a house of this row draws its chain partners to it
-// (ai_chain_anchors): a workshop that takes goods in, a farm or a well.
+// (ai_chain_partners): a workshop that takes goods in, a farm or a well.
 ai_anchors :: proc(row: ^Player_Menu_House) -> bool {
 	if row == nil { return false }
 	if row.incoming != {} { return true }
