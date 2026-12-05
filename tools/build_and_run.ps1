@@ -1,7 +1,7 @@
 # Builds the game (optimised for speed) into bin/traditions-private.exe, then
 # starts it with the live API and the truce settings. Arguments given to the
 # script are passed on to the game after the defaults, e.g.
-#   tools/build_and_run.ps1 --seed 3
+#   tools/build_and_run.ps1 --vsync
 param(
 	[string]$Game = "D:/GOG Games/Cultures",
 	[int]$Api = 8765,

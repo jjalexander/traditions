@@ -13,7 +13,7 @@ with `--game "D:/GOG Games/Cultures" --api 8765 --truce-soldiers 30`. `-Game`,
 
 ```powershell
 tools/build_and_run.ps1
-tools/build_and_run.ps1 -Api 8766 --seed 3
+tools/build_and_run.ps1 -Api 8766 --vsync
 ```
 
 ## `probes/` — installed-data inspection (Odin)
