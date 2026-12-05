@@ -5,6 +5,17 @@ captures. They are not build dependencies: the Odin engine, `odin test
 src/cultures`, and `--check` never invoke them, and nothing here bundles or
 caches original data.
 
+## `build_and_run.ps1` — build, then play
+
+Builds the game with `-o:speed` into `bin/traditions-private.exe`, then starts it
+with `--game "D:/GOG Games/Cultures" --api 8765 --truce-soldiers 30`. `-Game`,
+`-Api` and `-TruceSoldiers` change those; any further arguments go to the game.
+
+```powershell
+tools/build_and_run.ps1
+tools/build_and_run.ps1 -Api 8766 --seed 3
+```
+
 ## `probes/` — installed-data inspection (Odin)
 
 Small Odin programs that read the archives under `--game` and print findings or
