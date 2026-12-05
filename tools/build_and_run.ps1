@@ -2,6 +2,10 @@
 # starts it with the live API and the truce settings. Arguments given to the
 # script are passed on to the game after the defaults, e.g.
 #   tools/build_and_run.ps1 --vsync
+#
+# The script's own parameters are named only, so a bare argument (such as
+# `--vsync` or a value after it) is never taken for -Game or -TruceSoldiers.
+[CmdletBinding(PositionalBinding = $false)]
 param(
 	[string]$Game = "D:/GOG Games/Cultures",
 	[int]$Api = 8765,
