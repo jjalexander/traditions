@@ -2098,7 +2098,8 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
   reserve is twice the mean stone of his build window's rows that need stone, at least
   `SCRIPT_ROAD_RESERVE_MIN` (4 [A]). A stone costs `SCRIPT_ROAD_STONE_SECONDS` (30 walking
   seconds [A], tuned in autoplay to the user's "pave more") × reserve / the stone left above the sites' needs after the road. A road takes
-  one stone per two new cells [I].
+  one stone per two new cells [O: 1.9 to 2.1 cells per stone over four 270-minute autoplays,
+  research/ai/road_planning.md].
 - **Which road.** Only while he has no road orders left and every site of his has a builder.
   Every pair of his doors at most `SCRIPT_ROAD_MAX` (40 [A]) cell steps apart is scored: one
   search from each door, kept within `SCRIPT_ROAD_DETOUR` (8 [A]) more cells, finds the route
@@ -2119,7 +2120,8 @@ weighs stone against walking (research/ai/road_planning.md has the rule and its 
   neither a new road nor a new building counts on it (the user: "stones should also be owed to
   roads, so once the bot decides to lay a stretch of road, it does complete it"). The markers
   are withdrawn (`Command_Cancel_Road`) only when the building at either end is gone or marked
-  for salvage (the user's one exception); paved cells stay. Before, standing markers were
+  for salvage (the user's one exception); paved cells stay. A building marked for salvage is no
+  end for a new road. Before, standing markers were
   weighed again by the walking they would save and withdrawn half paved
   (research/ai/road_planning.md, "Roads owe their stone").
 - The autoplay road trace (`--capture-roads`) prints each script player's last look: hottest

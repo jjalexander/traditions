@@ -2781,8 +2781,9 @@ SCRIPT_ROAD_PULL :: 0.5
 // sample (y * width + x + 1, 0 for none); `width`: the map's, 0 before the
 // first sample; `sampled`: the last sample's time; `next`: the next look;
 // `ends`: the doors at the two ends of the road he is paving, while
-// `ends_known`. The rest is the route search's scratch, and `note` what the
-// last look found (the autoplay road trace).
+// `ends_known`; `ordered`, `withdrawals`: the roads ordered and withdrawn so
+// far (the autoplay road trace). The rest is the route search's scratch, and
+// `note` what the last look found.
 Script_Roads :: struct {
 	heat:    [dynamic]f32,
 	seen:    [dynamic]i32,
@@ -2791,6 +2792,8 @@ Script_Roads :: struct {
 	next:    f64,
 	ends:       [2][2]int,
 	ends_known: bool,
+	ordered:     int,
+	withdrawals: int,
 	enter:   [dynamic]f32,
 	open:    [dynamic]bool,
 	cost:    [dynamic]f32,
@@ -2908,7 +2911,8 @@ ai_road_value :: proc(r: ^Script_Roads, c: [2]int, saved: f64) -> f64 {
 
 // ai_road_stones: the stone n new road cells take. One stone paves a cell
 // and the next one ordered (the builder's claim keeps the neighbours,
-// economy_roads.odin), so about one per two cells [I].
+// economy_roads.odin), so about one per two cells [O: 1.9 to 2.1 cells per
+// stone in four 270-minute f_010 autoplays, research/ai/road_planning.md].
 ai_road_stones :: proc(n: int) -> int {
 	return (n + 1) / 2
 }
@@ -2968,6 +2972,7 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 		if r.ends_known && (!ai_road_end_stands(view, r.ends[0]) || !ai_road_end_stands(view, r.ends[1])) {
 			for c in r.own { append(&a.orders, Command_Cancel_Road{x = c[0], y = c[1]}) }
 			r.note.withdrawn = len(r.own)
+			r.withdrawals += 1
 			r.ends_known = false
 		}
 		return
@@ -3006,7 +3011,10 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 		pq.init(&r.queue, proc(l, m: Script_Road_Node) -> bool { return l.cost < m.cost }, pq.default_swap_proc(Script_Road_Node))
 	}
 	clear(&r.doors)
+	// A building marked for salvage is no end: its road would be withdrawn
+	// at the next look (ai_road_end_stands).
 	for &h in view.houses {
+		if h.salvage { continue }
 		if x, y, ok := player_view_door(view, h.workplace); ok { append(&r.doors, [2]int{x, y}) }
 	}
 	// Every pair of his doors: one search from each door scores every door
@@ -3058,6 +3066,7 @@ ai_roads :: proc(a: ^Script_Ai, view: ^Player_View) {
 	// follow the walking path, not the route.
 	#reverse for c in r.best { append(&a.orders, Command_Plan_Road{x0 = c[0], y0 = c[1], x1 = c[0], y1 = c[1]}) }
 	r.ends, r.ends_known = best_ends, true
+	r.ordered += 1
 }
 
 // ai_road_end_stands: a building of his, not marked for salvage, has its door

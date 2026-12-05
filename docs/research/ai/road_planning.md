@@ -45,7 +45,8 @@ The engine facts come from `player_view_road_ground` (road, may be paved, or nei
    over the heat's memory.
 4. **Stone per road.** One stone paves up to 7 cells (construction.md §9.3). Along a line, a
    builder's claim keeps the next order free for him, so each stone paves his cell and the next:
-   about one stone per two cells, (n + 1) / 2 for n new cells [I].
+   about one stone per two cells, (n + 1) / 2 for n new cells [I; measured 1.9 to 2.1 cells per
+   stone, see "Roads owe their stone"].
 5. **One road at a time.** Nothing is planned while he has road orders standing or a site of his
    has no builder, so roads never take builders a site needs. A road is planned only when its
    stones fit the stone above the sites' needs and the reserve (the user's "only true surplus" and
@@ -94,7 +95,7 @@ spare, reserve, pairs, price, walking saved, cells, stones, withdrawn), so `base
 | `SCRIPT_ROAD_MAX` / `SCRIPT_ROAD_DETOUR` | 40 cell steps between doors / 8 cells more for the search | [A] |
 | `SCRIPT_ROAD_STEP` | 0.01 s per cell, a tie-break toward shorter routes | [A] |
 | `SCRIPT_ROAD_PULL` | a new cell costs the search at least half its half stone | [A] |
-| Stone per road | one per two new cells | [I] |
+| Stone per road | one per two new cells | [O] (1.9 to 2.1 cells per stone, "Roads owe their stone") |
 | Road step time | den / num of a step off a road (2/3) | [V viewer_family.odin, needs config] |
 | `ROAD_NO_STONE_SECONDS` (engine) | 20 s a player's builders leave roads after no stone was found | [A] |
 
@@ -281,10 +282,13 @@ it does complete it. the only exception should be if the building at the end of 
 destroyed or salvaged". The reserve stays on top of what sites still need, and the rule is for
 the computer players only [O: the user].
 
-Why the markers went [V, `ai_roads` before the change]: while markers stood, each look weighed
-their walking saved against their stone at the day's price and withdrew all of them when it
-failed. Paving removes cells from the count but leaves the price to the stone left, and the cells
-paved first were often the hot ones, so the cold rest no longer paid.
+Why the markers went. The rule [V, `ai_roads` before the change]: while markers stood, each look
+weighed their walking saved against their stone at the day's price and withdrew all of them when
+it failed. What made it fail [O: the before runs below]: at each withdrawal the trace caught, the
+stone left after the road had fallen, because new sites had taken stone, and the price had risen
+with it. Seed 5 at minute 220: 7 stones spare for a road of 5, so 2 left and a price of 60 s a
+stone. The road saved 230 s against 300. Seed 4 at minute 20: 14 spare for 8, price 25, 160 s
+saved against 200.
 
 The rule now:
 
@@ -304,19 +308,25 @@ The stone a road takes, checked [O]: a counter of stones laid into roads
 road line. f_010, 270 minutes, seeds 2-5: 186 cells for 91 stones, 242 for 126, 173 for 83, 272
 for 136. That is 1.9 to 2.1 cells per stone, so one stone per two cells holds.
 
-Same runs, before and after. The trace shows one look of each player every 10 minutes, so it
-undercounts withdrawals [O]:
+Same runs, before and after [O]. Before, the trace showed only one look of each player every 10
+minutes, so it undercounts withdrawals. After, the road line counts every road ordered and
+withdrawn (`Script_Roads.ordered`, `withdrawals`).
 
-| Seed | Before: withdrawals seen (cells) | After | Cells paved before / after |
+| Seed | Before: withdrawals seen (cells) | After: roads ordered, withdrawn | Cells paved before / after |
 |---|---|---|---|
-| 2 | none | none | 228 / 186 |
-| 3 | 1 (6) | none | 230 / 242 |
-| 4 | 1 (15) | 1 (6): P0's markers when his last building fell at minute 50 | 132 / 173 |
-| 5 | 3 (9, 3, 10) | none | 291 / 272 |
+| 2 | none | 14, none | 228 / 186 |
+| 3 | 1 (6) | 22, none | 230 / 242 |
+| 4 | 1 (15) | 19, 1: P0's, as his buildings fell | 132 / 176 |
+| 5 | 3 (9, 3, 10) | 20, 2: P0's as his buildings fell, P2's when a huntsman's tent at its end was marked for salvage | 291 / 272 |
 
-Every withdrawal before was of half-paved markers in a standing base.
+Every withdrawal before was of half-paved markers in a standing base. After, a temporary print
+at each withdrawal (seeds 4 and 5, removed) named the end that no longer stood.
 
-Seen in seed 4: P2's last road, 11 cells, stood from minute 220 to the end with 11 to 27 stones in
-stock. Both his builders were at sites, and a builder at a site does not pave
-(construction_idle_builder takes road orders only for an idle builder). The road waits for a free
-builder; that was so before the change too.
+A building marked for salvage is no end for a new road either (`ai_roads` leaves its door out of
+the pairs). Otherwise the road would be ordered and withdrawn again every 30 s until it went.
+
+Open, seen in seed 4: P2's last road, 11 cells, stood from minute 220 to the end of the run
+(minute 270) with 11 to 27 stones in stock. Both his builders were at sites, and a builder at a
+site does not pave (construction_idle_builder takes road orders only for an idle builder). Under
+the old rule such markers could be withdrawn; now they hold their stone and block every new road
+until a builder comes free.

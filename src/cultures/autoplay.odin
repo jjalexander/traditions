@@ -232,9 +232,10 @@ AUTOPLAY_ROAD_SPAN :: 14
 // With them, per player: his builders at a site, without a workplace, paving,
 // and the seconds his builders still leave the roads after finding no stone.
 // A script player's last road look follows (Script_Road_Note): hottest cell,
-// stone above his sites, reserve, pairs scored, then the road ordered or the
-// markers weighed: price per stone, walking seconds saved, cells, stones, and
-// markers withdrawn. Last, his standing houses' doors: how many are roads,
+// stone above his sites and roads, reserve, pairs scored, then the road
+// ordered (price per stone, walking seconds saved, cells, stones) or the
+// standing markers' cells and stones, and markers withdrawn; then the roads
+// he has ordered and withdrawn so far. Last, his standing houses' doors: how many are roads,
 // how many more have a road beside them, and how many there are.
 autoplay_trace_roads :: proc(economy: ^Economy, session: ^Job_Session, present: [MAX_JOB_PLAYERS]bool, players: []Computer_Player, minute: int) {
 	b := strings.builder_make(context.temp_allocator)
@@ -264,8 +265,9 @@ autoplay_trace_roads :: proc(economy: ^Economy, session: ^Job_Session, present: 
 		}
 		fmt.sbprintf(&b, " doors road %d beside %d of %d", on, beside, doors)
 		if p < len(players) && players[p].name == "script" && players[p].memory != nil {
-			n := (^Script_Ai)(players[p].memory).roads.note
-			fmt.sbprintf(&b, " heat %.1f spare %d reserve %d pairs %d price %.1f saves %.1f cells %d stones %d withdrawn %d", n.heat, n.spare, n.reserve, n.pairs, n.price, n.value, n.cells, n.stones, n.withdrawn)
+			r := &(^Script_Ai)(players[p].memory).roads
+			n := r.note
+			fmt.sbprintf(&b, " heat %.1f spare %d reserve %d pairs %d price %.1f saves %.1f cells %d stones %d withdrawn %d roads ordered %d withdrawn %d", n.heat, n.spare, n.reserve, n.pairs, n.price, n.value, n.cells, n.stones, n.withdrawn, r.ordered, r.withdrawals)
 		}
 		strings.write_byte(&b, ')')
 	}
